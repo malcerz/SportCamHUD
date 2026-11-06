@@ -24,6 +24,30 @@ isolate_user_dirs(_USER_DATA_ROOT)
 def pytest_unconfigure(config):
     shutil.rmtree(_USER_DATA_ROOT, ignore_errors=True)
 
+
+# The repository def_layout.json is the user's working layout: no test may change it. Some tests
+# drive AppController/settings code whose base_dir defaults to the repository; an order-dependent
+# combination once rewrote it (2026-11-06, the "integrations" key vanished). Every test is checked:
+# a change is reverted at once and the test that made it fails with its name.
+import pytest  # noqa: E402
+
+_REPO_DEF_LAYOUT = Path(__file__).resolve().parents[1] / "def_layout.json"
+_REPO_DEF_LAYOUT_BYTES = _REPO_DEF_LAYOUT.read_bytes() if _REPO_DEF_LAYOUT.is_file() else None
+
+
+@pytest.fixture(autouse=True)
+def _guard_repository_def_layout(request):
+    yield
+    if _REPO_DEF_LAYOUT_BYTES is None:
+        return
+    try:
+        current = _REPO_DEF_LAYOUT.read_bytes()
+    except OSError:
+        current = None
+    if current != _REPO_DEF_LAYOUT_BYTES:
+        _REPO_DEF_LAYOUT.write_bytes(_REPO_DEF_LAYOUT_BYTES)
+        pytest.fail(f"{request.node.nodeid} modified the repository def_layout.json (restored)", pytrace=False)
+
 ff_bin = Path(r"C:\_Dev\SportCamHUD-intel\third_party\ffmpeg-9.0.1-full_build-shared\bin")
 if ff_bin.exists():
     if hasattr(os, "add_dll_directory"):

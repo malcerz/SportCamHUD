@@ -470,3 +470,38 @@ def log_indicator_availability(
 
     for key, (avail, reason) in sorted(availability_results.items()):
         print(f"[INDICATOR AVAILABILITY] key={key} visible={avail} reason=\"{reason}\"", flush=True)
+
+
+def resolve_export_indicator_availability(
+    layout: Mapping[str, Any],
+    telemetry: Any = None,
+    provider: Any = None,
+) -> tuple[dict[str, bool] | None, str]:
+    """Availability flags ({key: bool}) for ONE export and where they came from.
+
+    Single rule for direct GUI exports and queued jobs (the queue snapshot deliberately drops
+    the runtime ``_indicator_availability`` key, see project_mixin._working_layout_copy):
+
+    1. ``gui``           - the layout still carries the GUI flags (direct export): used unchanged;
+    2. ``export_check``  - ``compute_indicator_availability(layout, telemetry)``, the same function
+                           and input the GUI uses for its flags, evaluated on the export's own
+                           project data (queued job, any caller with telemetry);
+    3. ``prepared_model`` - no telemetry object (e.g. child process): the prepared HUD provider's
+                           ``cache.static.indicator_availability``;
+    4. ``none``          - nothing known: no filtering (previous behaviour).
+
+    Case A (no source in the project) is hidden by every consumer of these flags; Case B
+    (source present, value missing in a frame) is unaffected and keeps its '--' placeholder.
+    Source selection (FIT/GPX/GPMF) is not changed here.
+    """
+    flags = layout.get("_indicator_availability") if layout else None
+    if isinstance(flags, Mapping):
+        return {str(k): bool(v) for k, v in flags.items()}, "gui"
+    if telemetry is not None and layout and layout.get("indicators"):
+        computed = compute_indicator_availability(layout, telemetry=telemetry)
+        return {k: bool(v[0]) for k, v in computed.items()}, "export_check"
+    static = getattr(getattr(provider, "cache", None), "static", None)
+    model = getattr(static, "indicator_availability", None)
+    if isinstance(model, Mapping) and model:
+        return {str(k): bool(v) for k, v in model.items()}, "prepared_model"
+    return None, "none"

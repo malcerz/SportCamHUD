@@ -2545,6 +2545,26 @@ def export_nvidia_native_d3d11(
         )
     auto_ranges = provider.cache.static.auto_ranges
 
+    # One availability rule for direct and queued exports: a queued job's layout snapshot has no
+    # runtime _indicator_availability, so without this every enabled indicator - also those whose
+    # source does not exist in the project (availability Case A) - was handed to the DLL and drawn
+    # as an empty '--' widget, unlike the direct GUI export of the same project.
+    from src.indicators.availability import resolve_export_indicator_availability
+    _avail_flags, _avail_source = resolve_export_indicator_availability(layout, telemetry=telemetry, provider=provider)
+    if _avail_flags is not None and "_indicator_availability" not in layout:
+        layout = dict(layout, _indicator_availability=_avail_flags)
+    _model_flags = getattr(provider.cache.static, "indicator_availability", None) or {}
+    _enabled_keys = [k for k, c in (layout.get("indicators") or {}).items() if isinstance(c, dict) and c.get("enabled", True)]
+    _avail_msg = (
+        f"[HUD AVAILABILITY] source={_avail_source} "
+        f"unavailable={sorted(k for k in _enabled_keys if _avail_flags is not None and _avail_flags.get(k, True) is False)} "
+        f"prepared_model_disagrees={sorted(k for k in _enabled_keys if _avail_flags is not None and k in _model_flags and bool(_model_flags[k]) != _avail_flags.get(k, True))}"
+    )
+    print(_avail_msg, flush=True)
+    if export_log_path:
+        from src.export_log import append_export_log
+        append_export_log(export_log_path, _avail_msg)
+
     indicators_list = build_canonical_indicators(layout, auto_ranges)
     map_desc = build_map_indicator_desc(layout)
     if map_desc:
