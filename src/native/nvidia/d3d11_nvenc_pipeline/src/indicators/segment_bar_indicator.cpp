@@ -224,12 +224,12 @@ void SegmentBarIndicator::RenderRef(ID2D1DeviceContext* pD2D, const TelemFrameSt
     auto mix = [&](uint64_t v) { sig ^= v; sig *= 1099511628211ull; };
     mix((uint64_t)active); mix(has_val ? 1u : 0u);
     for (const wchar_t* p = wVal; *p; ++p) mix((uint64_t)*p);
-    // OPT-IN ONLY (TELEM_NVIDIA_SEGBAR_CACHE=1): the bar itself is pixel-exact, but the changed draw history shifts
-    // single anti-aliased pixels (max 1/255) of later rotated widgets (lean) -> not bit-exact for the whole HUD.
+    // Production default (approved 2026-11-06): the bar itself is pixel-exact; the changed draw history shifts single
+    // anti-aliased pixels (max 1/255) of later rotated widgets (lean). TELEM_NVIDIA_SEGBAR_CACHE=0 draws directly.
     static char seg_mode[4] = {};
     static const bool seg_read = (GetEnvironmentVariableA("TELEM_NVIDIA_SEGBAR_CACHE", seg_mode, 4), true);
     (void)seg_read;
-    if (seg_mode[0] != '1' || !DrawCachedStatic(pD2D, m_refLayer, sig, 'S', [&]() { RenderRefBody(pD2D, state, active, has_val); }))
+    if (seg_mode[0] == '0' || !DrawCachedStatic(pD2D, m_refLayer, sig, 'S', [&]() { RenderRefBody(pD2D, state, active, has_val); }))
         RenderRefBody(pD2D, state, active, has_val);
 }
 

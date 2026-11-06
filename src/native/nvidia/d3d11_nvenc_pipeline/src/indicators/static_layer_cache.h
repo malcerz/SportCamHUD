@@ -21,6 +21,8 @@ struct StaticLayer {
     uint32_t w = 0, h = 0;
     D2D1_MATRIX_3X2_F xf = D2D1::Matrix3x2F::Identity();
     uint64_t sig = 0;
+    uint32_t tw = 0, th = 0;  // target pixel size and DPI the layer was rendered for
+    float dpix = 0, dpiy = 0;
     bool valid = false;       // `bmp` (or "nothing visible") is current for sig + xf
     bool empty = false;       // static content has no visible pixels
     uint32_t builds = 0;      // diagnostics: how many times the layer was rendered
@@ -54,7 +56,11 @@ bool DrawCachedStatic(ID2D1DeviceContext* dc, StaticLayer& L, uint64_t sig, char
     dc->GetTransform(&t);
     if (!StaticLayerEligible(t)) return false;
 
-    if (!(L.valid && L.sig == sig && StaticLayerSameXf(L.xf, t))) {
+    const D2D1_SIZE_U tsz = dc->GetPixelSize();
+    float dpix = 0, dpiy = 0;
+    dc->GetDpi(&dpix, &dpiy);
+    if (!(L.valid && L.sig == sig && StaticLayerSameXf(L.xf, t) && L.tw == tsz.width && L.th == tsz.height &&
+          L.dpix == dpix && L.dpiy == dpiy)) {
         L.Reset();
         ID2D1Image* pTarget = nullptr;
         dc->GetTarget(&pTarget);
@@ -72,6 +78,7 @@ bool DrawCachedStatic(ID2D1DeviceContext* dc, StaticLayer& L, uint64_t sig, char
         // No extent probe: the bitmap covers the whole target and is copied whole (see below).
         int l = 0, tp = 0, r = (int)ts.width, bt = (int)ts.height;
         L.xf = t; L.sig = sig; L.builds++;
+        L.tw = ts.width; L.th = ts.height; L.dpix = dpix; L.dpiy = dpiy;
         L.left = l; L.top = tp; L.w = (uint32_t)(r - l); L.h = (uint32_t)(bt - tp);
         D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));

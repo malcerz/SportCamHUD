@@ -56,8 +56,8 @@ def cmd_enqueue(a) -> int:
     fit = a.fit if not a.missing_fit else str(work / "does_not_exist.fit")
     opts = {
         "encoder": a.encoder, "nvidia_backend": a.backend, "nvidia_codec": "hevc_main10", "nvidia_quality": "P1",
-        "resolution": "source", "rotation": "auto", "update_rate": "Full", "bitrate": "40M", "render_mode": "gpu",
-        "hud_preview": False, "max_frames": a.frames, "start_frame": a.start, "output": str(out),
+        "resolution": "source", "rotation": "auto", "update_rate": "Full", "bitrate": a.bitrate, "render_mode": "gpu",
+        "hud_preview": bool(a.preview), "max_frames": a.frames, "start_frame": a.start, "output": str(out),
     }
     job = ExportJob(video_paths=a.video, fit_path=fit or "", layout=copy.deepcopy(layout), options=opts, output_path=str(out))
     rt._export_queue.add_job(job)
@@ -126,6 +126,8 @@ def main() -> int:
     e.add_argument("--encoder", default="nv")
     e.add_argument("--backend", default="native_d3d11")
     e.add_argument("--missing-fit", action="store_true")
+    e.add_argument("--bitrate", default="40M")
+    e.add_argument("--preview", action="store_true", help="live render preview on (as in the GUI default)")
     r = sub.add_parser("run")
     r.add_argument("work")
     r.add_argument("--cancel-after", type=float, default=0.0)
