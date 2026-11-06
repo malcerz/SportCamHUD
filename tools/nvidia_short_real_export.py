@@ -31,7 +31,10 @@ def main() -> int:
     ap.add_argument("--frames", type=int, default=150)
     ap.add_argument("--video", action="append", help="source MP4, repeatable for multi-clip (default: golden-frame fixture)")
     ap.add_argument("--fit", default=FIT, help="FIT file paired with --video (empty string = no FIT, GPMF only)")
-    ap.add_argument("--log", type=Path, help="export log file (passed as _export_log_path, like the GUI)")
+    ap.add_argument("--log", type=Path,
+                    help="copy of the export log. The GUI always writes its log beside the MP4 "
+                         "(OUT_DIR/nvidia_short_export.log, src.export_log.export_log_path) and resets any "
+                         "_export_log_path passed in; that file is copied here after the export.")
     ap.add_argument("--encoder", default="nv", choices=["nv", "generic"], help="GUI Encoder entry")
     ap.add_argument("--backend", default="native_d3d11", help="GUI 'Backend NVIDIA' value (nv encoder only)")
     ap.add_argument("--codec", default="hevc_main10")
@@ -66,6 +69,11 @@ def main() -> int:
         nexp.load_native_pipeline = load_legacy
     args.out_dir.mkdir(parents=True, exist_ok=True)
     out_mp4 = (args.out_dir / "nvidia_short_export.mp4").resolve()
+    # AppController persists session layout / export settings / preferences under APPDATA and
+    # LOCALAPPDATA: run on an isolated copy so the user's real files are never written.
+    sys.path.insert(0, str(PROJECT_ROOT / "tools"))
+    from user_data_isolation import isolate_user_dirs
+    isolate_user_dirs(args.out_dir / "userdata")
 
     from PySide6.QtWidgets import QApplication
     from src.gui.qt.controller import AppController
@@ -127,9 +135,7 @@ def main() -> int:
         "start_frame": args.start,
         "max_frames": args.frames,
     }
-    if args.log:
-        options["_export_log_path"] = str(args.log.resolve())
-    preview = {"frames": 0, "w": 0, "h": 0}
+    preview ={"frames": 0, "w": 0, "h": 0}
     if args.preview:
         # Same options the GUI sets in RenderTab._on_render when the HUD preview checkbox is on.
         def on_preview(buf, w, h):
@@ -188,6 +194,18 @@ def main() -> int:
     stats = result.get("stats")
     if isinstance(stats, dict):
         result["stats"] = {k: _jsonable(v) for k, v in stats.items()}
+    from src.export_log import export_log_path
+    gui_log = Path(export_log_path(out_mp4, backend=args.encoder))
+    result["export_log"] = str(gui_log) if gui_log.exists() else None
+    if args.log:
+        if gui_log.exists():
+            import shutil
+            args.log.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(gui_log, args.log)
+            result["export_log_copy"] = str(args.log.resolve())
+        else:
+            result["export_log_copy"] = None
+            print(f"[SHORT EXPORT] --log: no GUI export log at {gui_log}", flush=True)
     (args.out_dir / "export_stats.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(f"[SHORT EXPORT] done: {json.dumps(result)[:2000]}", flush=True)
     return 0 if "error" not in result and "stats" in result and out_mp4.exists() else 1

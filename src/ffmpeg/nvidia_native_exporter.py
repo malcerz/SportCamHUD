@@ -2997,18 +2997,15 @@ def export_nvidia_native_d3d11(
         indicators_accepted = bool(dll.telem_nvenc_set_indicators(handle, c_inds, len(indicators_list)))
 
     # HUD diagnostics: one-time section from the FINAL descriptor list the renderer received.
-    from src.export_hud_report import build_indicator_records, log_hud_indicator_section
+    from src.export_hud_report import (build_indicator_records, check_availability, export_model_availability,
+                                       log_hud_indicator_section)
     _hud_submitted = [bytes(d.key).split(b"\0", 1)[0].decode("utf-8", errors="replace") for d in indicators_list]
-    try:
-        from src.indicators.availability import compute_indicator_availability
-        _hud_reasons = {k: v[1] for k, v in compute_indicator_availability(layout, telemetry=telemetry).items()}
-    except Exception:
-        _hud_reasons = {}
     hud_records = build_indicator_records(
         layout,
         submitted_keys=_hud_submitted,
         submit_ok=indicators_accepted,
-        availability_reasons=_hud_reasons,
+        availability=check_availability(layout, telemetry=telemetry),
+        model_availability=export_model_availability(provider, layout),
     )
     log_hud_indicator_section(export_log_path, hud_records, backend="NVIDIA Native D3D11")
 

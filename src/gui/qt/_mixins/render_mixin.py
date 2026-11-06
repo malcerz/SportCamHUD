@@ -1915,10 +1915,17 @@ active_process_holder=getattr(self, "render_process_holder", {}),
         # AMD does not report per-indicator submission, so no SUBMITTED status is claimed.
         amd_hud_records = None
         if encoder in ("amd", "amd_native"):
-            from src.export_hud_report import build_indicator_records, log_hud_indicator_section
+            from src.export_hud_report import (build_indicator_records, check_availability,
+                                               export_model_availability, log_hud_indicator_section)
             _amd_hud_layout = stream_kwargs.get("layout") or effective_layout
             _amd_hud_log = options.get("_amd_export_log_path") or options.get("_export_log_path")
-            amd_hud_records = build_indicator_records(_amd_hud_layout, submission_reported=False)
+            amd_hud_records = build_indicator_records(
+                _amd_hud_layout,
+                submission_reported=False,
+                availability=check_availability(_amd_hud_layout, telemetry=getattr(self, "telemetry", None)),
+                model_availability=export_model_availability(stream_kwargs.get("prepared_hud_provider"),
+                                                             _amd_hud_layout),
+            )
             log_hud_indicator_section(_amd_hud_log, amd_hud_records, backend="AMD Native D3D11",
                                       submission_reported=False)
 
@@ -2113,6 +2120,13 @@ active_process_holder=getattr(self, "render_process_holder", {}),
                 native_fps = float(prof_data.get("true_fps") or eff_fps or rend_fps or 0.0)
                 print(f"{mode_str}_NATIVE_FPS={native_fps:.2f}", flush=True)
 
+            # The child path returns here: write the one summary of this export before leaving.
+            if amd_hud_records is not None:
+                from src.export_hud_report import log_hud_summary
+                log_hud_summary(
+                    _amd_hud_log, amd_hud_records,
+                    renderer="AMD Native D3D11 (AMF)", submission_reported=False,
+                )
             return stats
         else:
             stream_overlay_to_ffmpeg(**stream_kwargs)

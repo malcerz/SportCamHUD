@@ -1197,7 +1197,22 @@ def stream_overlay_to_ffmpeg(
             _hud_backend = "CPU x265"
         else:
             _hud_backend = f"FFmpeg streaming ({encoder})"
-        hud_records = build_indicator_records(layout, submission_reported=False)
+        from src.export_hud_report import check_availability, export_model_availability
+        hud_records = build_indicator_records(
+            layout,
+            submission_reported=False,
+            availability=check_availability(
+                layout,
+                speed_samples=speed_samples, track_samples=track_samples, alt_samples=alt_samples,
+                iso_samples=iso_samples, exposure_samples=exposure_samples, temperature_samples=temperature_samples,
+                gpx_speed_samples=gpx_speed_samples, gpx_track_samples=gpx_track_samples,
+                gpx_alt_samples=gpx_alt_samples, gpx_power_samples=gpx_power_samples,
+                gpx_atemp_samples=gpx_atemp_samples, gpx_hr_samples=gpx_hr_samples,
+                gpx_cad_samples=gpx_cad_samples, fit_data=fit_data, gps_track=gps_track or [],
+                start_dt_utc=start_dt_utc, video_timeline=video_timeline,
+            ),
+            model_availability=export_model_availability(kwargs.get("prepared_hud_provider"), layout),
+        )
         log_hud_indicator_section(export_log_path, hud_records, backend=_hud_backend, submission_reported=False)
 
     t_prod_start = time.perf_counter()
