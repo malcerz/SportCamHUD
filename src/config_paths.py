@@ -1,0 +1,32 @@
+"""Separate a harness configuration from the user's application defaults."""
+import hashlib
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
+
+def default_layout_path(base_dir=None):
+    root = os.environ.get("TELEM_CONFIG_DIR")
+    if root:
+        return Path(root) / "def_layout.json"
+    if base_dir is None:
+        base_dir = Path(__file__).resolve().parents[1]
+    return Path(base_dir) / "def_layout.json"
+
+
+def isolate_harness_config(argv, base_dir):
+    if not any(a.startswith("--test-") or a in ("-test", "--test") for a in argv):
+        return None
+    source = Path(base_dir) / "def_layout.json"
+    if "--layout" in argv:
+        index = argv.index("--layout") + 1
+        if index < len(argv) and Path(argv[index]).is_file():
+            source = Path(argv[index]).resolve()
+    directory = Path(tempfile.mkdtemp(prefix="SportCamHUD_harness_"))
+    if source.is_file():
+        shutil.copy2(source, directory / "def_layout.json")
+    os.environ["TELEM_CONFIG_DIR"] = str(directory)
+    print(f"[HARNESS CONFIG] private={directory} source={source} "
+          f"sha256={hashlib.sha256(source.read_bytes()).hexdigest() if source.is_file() else 'missing'}", flush=True)
+    return directory

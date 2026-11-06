@@ -1,0 +1,34 @@
+{
+  "load": {
+    "equal_shape": true,
+    "max_diff": 0,
+    "MAE": 0.0,
+    "different_pixels": 0,
+    "total_pixels": 1978704,
+    "bbox": null
+  },
+  "project": {
+    "equal_shape": true,
+    "max_diff": 0,
+    "MAE": 0.0,
+    "different_pixels": 0,
+    "total_pixels": 1978704,
+    "bbox": null
+  },
+  "render": {
+    "equal_shape": true,
+    "max_diff": 0,
+    "MAE": 0.0,
+    "different_pixels": 0,
+    "total_pixels": 1978704,
+    "bbox": null
+  },
+  "settings": {
+    "equal_shape": true,
+    "max_diff": 0,
+    "MAE": 0.0,
+    "different_pixels": 0,
+    "total_pixels": 1978704,
+    "bbox": null
+  }
+}

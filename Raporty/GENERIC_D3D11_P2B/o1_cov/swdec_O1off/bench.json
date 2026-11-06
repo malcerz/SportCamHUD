@@ -1,0 +1,37 @@
+{
+  "mode": "static",
+  "frames_fed": 60,
+  "frames_encoded": 60,
+  "returncode": 0,
+  "plan_s": 1.018,
+  "open_s": 0.241,
+  "feed_s": 1.151,
+  "finish_s": 0.116,
+  "total_s": 2.526,
+  "wall_fps_feed": 52.117,
+  "wall_fps_total": 23.755,
+  "hud_rgba": "D:\\SCH_GENERIC_P2B\\hud_1080p\\export_hud_f150.rgba",
+  "resolution": "1080p",
+  "out": [
+    1920,
+    1080
+  ],
+  "plan": {
+    "input_path": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+    "adapter_index": 0,
+    "adapter_name": "AMD Radeon (TM) Graphics",
+    "encoder": "amf_native",
+    "main10": true,
+    "full_range": true,
+    "out_w": 1920,
+    "out_h": 1080,
+    "fps_num": 30000,
+    "fps_den": 1001,
+    "target_kbps": 40000,
+    "max_kbps": 50000,
+    "buffer_kbits": 80000,
+    "rotation": 180,
+    "diagnostic_only": false
+  },
+  "mux_tail": "frame=60\nfps=0.00\nstream_0_0_q=-1.0\nbitrate=20442.7kbits/s\ntotal_size=5233340\nout_time_us=2048000\nout_time_ms=2048000\nout_time=00:00:02.048000\ndup_frames=0\ndrop_frames=0\nspeed=11.6x\nprogress=end\n"
+}

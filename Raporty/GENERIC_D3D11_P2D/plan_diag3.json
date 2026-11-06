@@ -1,0 +1,21 @@
+{
+ "video": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+ "fit": "F:\\GoPro\\2026-10-28\\2026-10-28_06-42-44.fit",
+ "runs": [
+  {
+   "label": "cprof_cont900",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 900,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_HUD_PROFILE": "D:\\SCH_GENERIC_P2D\\diag3\\prof\\cprof_cont900\\w",
+    "TELEM_GENERIC_HUD_PROFILE_CPROFILE": "300-380,800-880"
+   },
+   "mode": "cprof_cont900",
+   "interval": 300
+  }
+ ]
+}

@@ -1,0 +1,84 @@
+{
+ "video": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+ "fit": "F:\\GoPro\\2026-10-28\\2026-10-28_06-42-44.fit",
+ "runs": [
+  {
+   "label": "4k300_A0_noinstr_ov1",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2b",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native"
+   },
+   "mode": "full"
+  },
+  {
+   "label": "4k300_A_ov2",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2b",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_GPU_TIMING": "1",
+    "TELEM_PIPELINE_AUDIT": "1"
+   },
+   "mode": "full"
+  },
+  {
+   "label": "4k300_A_ov3",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2b",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_GPU_TIMING": "1",
+    "TELEM_PIPELINE_AUDIT": "1"
+   },
+   "mode": "full"
+  },
+  {
+   "label": "4k300_A0_noinstr_ov4",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2b",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native"
+   },
+   "mode": "full"
+  },
+  {
+   "label": "4k300_A0_noinstr_ov5",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2b",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native"
+   },
+   "mode": "full"
+  },
+  {
+   "label": "4k300_A_ov6",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2b",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_GPU_TIMING": "1",
+    "TELEM_PIPELINE_AUDIT": "1"
+   },
+   "mode": "full"
+  }
+ ]
+}

@@ -1,0 +1,198 @@
+[
+  {
+    "check": "A: startup theme is Jasny",
+    "ok": true
+  },
+  {
+    "check": "A: settings combo shows Jasny",
+    "ok": true
+  },
+  {
+    "check": "A: combo lists only Jasny/Ciemny",
+    "ok": true
+  },
+  {
+    "check": "audit light/load: labels/checkboxes/groups >= 4.5:1 (checked 47)",
+    "ok": true,
+    "enforced": false,
+    "below": [
+      {
+        "widget": "QLabel:Wczytano pomy\u015blnie.",
+        "ratio": 3.44
+      },
+      {
+        "widget": "QLabel:#1",
+        "ratio": 4.41
+      }
+    ],
+    "count_below": 2,
+    "checked": 47
+  },
+  {
+    "check": "audit light/load: push buttons (informational, colour-coded buttons keep their colours)",
+    "ok": true,
+    "count_below": 1,
+    "below": [
+      {
+        "widget": "QPushButton:Wczytaj",
+        "ratio": 4.43
+      }
+    ]
+  },
+  {
+    "check": "audit light/project: labels/checkboxes/groups >= 4.5:1 (checked 50)",
+    "ok": true,
+    "enforced": false,
+    "below": [
+      {
+        "widget": "QLabel:Kliknij przycisk danych po lewej,\naby wy",
+        "ratio": 3.41
+      },
+      {
+        "widget": "QLabel:<b>SYNCHRONIZACJA TELEMETRII</b>",
+        "ratio": 1.89
+      },
+      {
+        "widget": "QLabel:\u0179r\u00f3d\u0142o: brak korekty (czas z plik\u00f3w)",
+        "ratio": 2.3
+      }
+    ],
+    "count_below": 3,
+    "checked": 50
+  },
+  {
+    "check": "audit light/project: push buttons (informational, colour-coded buttons keep their colours)",
+    "ok": true,
+    "count_below": 33,
+    "below": [
+      {
+        "widget": "QPushButton:Pr\u0119dko\u015b\u0107\nGPMF",
+        "ratio": 4.33
+      },
+      {
+        "widget": "QPushButton:Dystans\nGPMF",
+        "ratio": 4.32
+      },
+      {
+        "widget": "QPushButton:Compass / GPS course\nGPMF",
+        "ratio": 4.32
+      },
+      {
+        "widget": "QPushButton:Nachylenie trasy (Grade)\nGPMF",
+        "ratio": 4.29
+      },
+      {
+        "widget": "QPushButton:Przechy\u0142 (Lean)\nGPMF",
+        "ratio": 4.37
+      },
+      {
+        "widget": "QPushButton:Wysoko\u015b\u0107\nGPMF",
+        "ratio": 4.3
+      },
+      {
+        "widget": "QPushButton:ISO\nGPMF",
+        "ratio": 4.27
+      },
+      {
+        "widget": "QPushButton:Czas na\u015bwietlania\nGPMF",
+        "ratio": 4.32
+      }
+    ]
+  },
+  {
+    "check": "audit light/render: labels/checkboxes/groups >= 4.5:1 (checked 53)",
+    "ok": true,
+    "enforced": false,
+    "below": [
+      {
+        "widget": "QLabel:IN: --:--",
+        "ratio": 1.37
+      },
+      {
+        "widget": "QLabel:OUT: --:--",
+        "ratio": 2.24
+      },
+      {
+        "widget": "QLabel:Zbalansowany",
+        "ratio": 4.1
+      },
+      {
+        "widget": "QLabel:source",
+        "ratio": 4.17
+      },
+      {
+        "widget": "QLabel:Full",
+        "ratio": 4.15
+      },
+      {
+        "widget": "QLabel:Auto",
+        "ratio": 4.08
+      }
+    ],
+    "count_below": 6,
+    "checked": 53
+  },
+  {
+    "check": "audit light/render: push buttons (informational, colour-coded buttons keep their colours)",
+    "ok": true,
+    "count_below": 2,
+    "below": [
+      {
+        "widget": "QPushButton:\u23f9 STOP",
+        "ratio": 3.88
+      },
+      {
+        "widget": "QPushButton:EKSPORTUJ",
+        "ratio": 4.42
+      }
+    ]
+  },
+  {
+    "check": "audit light/settings: labels/checkboxes/groups >= 4.5:1 (checked 47)",
+    "ok": true,
+    "enforced": false,
+    "below": [
+      {
+        "widget": "QLabel:Status: Po\u0142\u0105czono z Garmin Connect \u2014 Pio",
+        "ratio": 1.22
+      },
+      {
+        "widget": "QLabel:98.7 MB (2416 kafelk\u00f3w)",
+        "ratio": 1.77
+      }
+    ],
+    "count_below": 2,
+    "checked": 47
+  },
+  {
+    "check": "audit light/settings: push buttons (informational, colour-coded buttons keep their colours)",
+    "ok": true,
+    "count_below": 0,
+    "below": []
+  },
+  {
+    "check": "idle LIGHT: lbl_stats",
+    "ok": true,
+    "ratio": 17.86
+  },
+  {
+    "check": "idle LIGHT: lbl_queue_status",
+    "ok": true,
+    "ratio": 4.93
+  },
+  {
+    "check": "light: combo popup text",
+    "ok": true,
+    "ratio": 15.05
+  },
+  {
+    "check": "light: context menu text",
+    "ok": true,
+    "ratio": 14.24
+  },
+  {
+    "check": "light: message box text",
+    "ok": true,
+    "ratio": 14.81
+  }
+]

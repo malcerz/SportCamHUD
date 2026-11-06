@@ -1,0 +1,235 @@
+{
+ "schema": "telem-nvidia-etap5f-v1",
+ "metadata": {
+  "encoder": "cpu",
+  "frames": 300,
+  "workers": 1,
+  "max_in_flight": 1,
+  "shm_slots": 1,
+  "frame_size_bytes": 33177600,
+  "stream_size": [
+   3840,
+   2160
+  ],
+  "overlay_size": [
+   3840,
+   2160
+  ],
+  "preview": true,
+  "hud_mode": "FULL_FRAME",
+  "pipeline_fps": 10.673104341664578,
+  "real_export_fps": 10.272323754063821,
+  "writer": {
+   "mode": "buffered",
+   "stream_type": "_Stdin",
+   "stream_module": "src.ffmpeg.generic_d3d11_exporter",
+   "frames_written": 300,
+   "requested_bytes": 0,
+   "returned_bytes": 0,
+   "write_calls": 0,
+   "partial_write_frames": 0,
+   "idle_wait_ms": 22090.4987,
+   "busy_write_ms": 6693.7915,
+   "thread_active_ms": 28798.9218,
+   "idle_percent": 76.70599216669285,
+   "busy_write_percent": 23.243201764588285
+  }
+ },
+ "frames": 0,
+ "phases_ms": {
+  "wait_for_free_slot": {
+   "avg": 0.0,
+   "median": 0.0,
+   "p90": 0.0,
+   "p95": 0.0,
+   "p99": 0.0,
+   "max": 0.0
+  },
+  "executor_submit": {
+   "avg": 0.0,
+   "median": 0.0,
+   "p90": 0.0,
+   "p95": 0.0,
+   "p99": 0.0,
+   "max": 0.0
+  },
+  "worker_queue_delay": {
+   "avg": 0.0,
+   "median": 0.0,
+   "p90": 0.0,
+   "p95": 0.0,
+   "p99": 0.0,
+   "max": 0.0
+  },
+  "worker_render": {
+   "avg": 0.0,
+   "median": 0.0,
+   "p90": 0.0,
+   "p95": 0.0,
+   "p99": 0.0,
+   "max": 0.0
+  },
+  "worker_clear_target": {
+   "avg": 0.0,
+   "median": 0.0,
+   "p90": 0.0,
+   "p95": 0.0,
+   "p99": 0.0,
+   "max": 0.0
+  },
+  "worker_shm_copy": {
+   "avg": 0.0,
+   "median": 0.0,
+   "p90": 0.0,
+   "p95": 0.0,
+   "p99": 0.0,
+   "max": 0.0
+  },
+  "worker_compute": {
+   "avg": 0.0,
+   "median": 0.0,
+   "p90": 0.0,
+   "p95": 0.0,
+   "p99": 0.0,
+   "max": 0.0
+  },
+  "result_delivery_main": {
+   "avg": 0.0,
+   "median": 0.0,
+   "p90": 0.0,
+   "p95": 0.0,
+   "p99": 0.0,
+   "max": 0.0
+  },
+  "ordered_output_wait_hol": {
+   "avg": 0.0,
+   "median": 0.0,
+   "p90": 0.0,
+   "p95": 0.0,
+   "p99": 0.0,
+   "max": 0.0
+  },
+  "main_shm_view": {
+   "avg": 0.0,
+   "median": 0.0,
+   "p90": 0.0,
+   "p95": 0.0,
+   "p99": 0.0,
+   "max": 0.0
+  },
+  "main_queue_put": {
+   "avg": 0.0,
+   "median": 0.0,
+   "p90": 0.0,
+   "p95": 0.0,
+   "p99": 0.0,
+   "max": 0.0
+  },
+  "writer_ready_wait": {
+   "avg": 0.0,
+   "median": 0.0,
+   "p90": 0.0,
+   "p95": 0.0,
+   "p99": 0.0,
+   "max": 0.0
+  },
+  "queue_to_writer_wait": {
+   "avg": 0.0,
+   "median": 0.0,
+   "p90": 0.0,
+   "p95": 0.0,
+   "p99": 0.0,
+   "max": 0.0
+  },
+  "ffmpeg_stdin_write": {
+   "avg": 0.0,
+   "median": 0.0,
+   "p90": 0.0,
+   "p95": 0.0,
+   "p99": 0.0,
+   "max": 0.0
+  },
+  "slot_post_worker_hold": {
+   "avg": 0.0,
+   "median": 0.0,
+   "p90": 0.0,
+   "p95": 0.0,
+   "p99": 0.0,
+   "max": 0.0
+  },
+  "slot_lifetime": {
+   "avg": 0.0,
+   "median": 0.0,
+   "p90": 0.0,
+   "p95": 0.0,
+   "p99": 0.0,
+   "max": 0.0
+  }
+ },
+ "worker_utilization": {},
+ "occupancy": {
+  "in_flight": {
+   "counts": {},
+   "percentages": {},
+   "buckets": {}
+  },
+  "shm_used": {
+   "counts": {},
+   "percentages": {},
+   "buckets": {}
+  },
+  "writer_queue": {
+   "counts": {},
+   "percentages": {},
+   "buckets": {}
+  }
+ },
+ "main_serial_ms": {
+  "progress_callback": {
+   "avg": 7.660449333333332,
+   "median": 7.6808499999999995,
+   "p90": 8.320350000000001,
+   "p95": 8.971720000000001,
+   "p99": 9.65718199999999,
+   "max": 13.8132
+  },
+  "preview_progress_callback": {
+   "avg": 0.23408966666666667,
+   "median": 0.13785,
+   "p90": 0.22511000000000003,
+   "p95": 0.27576500000000004,
+   "p99": 0.5203759999999369,
+   "max": 8.195
+  }
+ },
+ "worker_render_breakdown": {},
+ "counters": {
+  "raw_bytes_writer_items": 300
+ },
+ "hol": {
+  "frames_with_ordered_wait_over_1ms": 0,
+  "frames_with_ordered_wait_over_5ms": 0,
+  "total_ordered_wait_ms": 0
+ },
+ "ffmpeg_backpressure": {
+  "writes_over_1ms": 0,
+  "writes_over_5ms": 0,
+  "total_write_ms": 0
+ },
+ "zero_copy": {
+  "frames": 0,
+  "fallback_copy_frames": 0,
+  "all_frames_zero_copy": false
+ },
+ "pipe_bandwidth": {
+  "bytes_per_frame": 0,
+  "total_bytes": 0,
+  "writer_span_ms": 0.0,
+  "writer_MB_per_s": 0.0,
+  "writer_GB_per_s": 0.0
+ },
+ "correlation": {
+  "write_duration_vs_in_flight": null,
+  "slot_wait_vs_in_flight": null
+ }
+}

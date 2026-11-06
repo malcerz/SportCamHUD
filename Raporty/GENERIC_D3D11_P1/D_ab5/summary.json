@@ -1,0 +1,38 @@
+[
+  {
+    "label": "4k1800_B_P1fix",
+    "encoder": "generic",
+    "frames": 1800,
+    "resolution": "source",
+    "exit_code": 0,
+    "wall_s": 86.8,
+    "steady_fps_gui": 27.267,
+    "progress_points": 127,
+    "window": [
+      186,
+      1610,
+      52.224
+    ],
+    "v_profile": "Main 10",
+    "v_frames": "1800",
+    "v_dur": "60.060000",
+    "a_dur": "60.053333",
+    "pix_fmt": "yuv420p10le",
+    "trc": "arib-std-b67",
+    "hud_upload_ms": 6.013,
+    "hud_mb_per_frame": 33.178,
+    "encode_send_ms": 22.267,
+    "encode_receive_ms": 1.335,
+    "decode_ms": 1.466,
+    "composite_submit_ms": 0.03,
+    "open_ms": 112.0,
+    "vram_peak_mb": 750.7,
+    "step_p50_ms": 29.38200000062352,
+    "diagnostic_only": true,
+    "cpu_sys_avg": 25.9,
+    "gpu_3d_avg": 32.6,
+    "gpu_vcn_avg": 49.4,
+    "cpu_mhz_avg": 3642.2,
+    "rss_max_mb": 2213.4
+  }
+]

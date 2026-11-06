@@ -1,0 +1,1559 @@
+{
+ "test1/4k300_A2w": {
+  "n": 3,
+  "exit_codes": [
+   0,
+   0,
+   0
+  ],
+  "v_frames": [
+   "300"
+  ],
+  "fps_each": [
+   39.013,
+   38.485,
+   39.219
+  ],
+  "steady_fps_dll": {
+   "mean": 38.91,
+   "min": 38.48,
+   "max": 39.22
+  },
+  "wall_s": {
+   "mean": 31.87,
+   "min": 26.9,
+   "max": 41.7
+  },
+  "first_encoded_ms": {
+   "mean": 1839.93,
+   "min": 1756.1,
+   "max": 1919.8
+  },
+  "producer_gap_p50": {
+   "mean": 1.49,
+   "min": 0.79,
+   "max": 2.07
+  },
+  "producer_gap_p95": {
+   "mean": 7.62,
+   "min": 6.16,
+   "max": 9.93
+  },
+  "workers_private_sum_max_mb": {
+   "mean": 1304.33,
+   "min": 1300,
+   "max": 1308
+  },
+  "root_private_max_mb": {
+   "mean": 2083.67,
+   "min": 2082,
+   "max": 2086
+  },
+  "tree_private_sum_max_mb": {
+   "mean": 3416,
+   "min": 3411,
+   "max": 3422
+  },
+  "mem_avail_min_mb": {
+   "mean": 11051.33,
+   "min": 10890,
+   "max": 11268
+  },
+  "committed_max_gb": {
+   "mean": 37.09,
+   "min": 36.96,
+   "max": 37.25
+  },
+  "pages_output_per_s_max": {
+   "mean": 0.0,
+   "min": 0.0,
+   "max": 0.0
+  },
+  "adl_vcnclk_avg": {
+   "mean": 854.9,
+   "min": 832.7,
+   "max": 866.0
+  },
+  "win_gpu_3d_avg": {
+   "mean": 73.6,
+   "min": 71.6,
+   "max": 74.8
+  },
+  "win_vcn_codec_avg": {
+   "mean": 91.67,
+   "min": 91.1,
+   "max": 92.2
+  },
+  "win_cpu_util_avg": {
+   "mean": 89.8,
+   "min": 83.6,
+   "max": 95.8
+  },
+  "vram_peak_mb": {
+   "mean": 928.77,
+   "min": 928.1,
+   "max": 929.1
+  },
+  "flush_p50": {
+   "mean": 11.37,
+   "min": 11.16,
+   "max": 11.49
+  },
+  "composite_p50": {
+   "mean": 0.02,
+   "min": 0.02,
+   "max": 0.02
+  },
+  "interval_fps_mean": [
+   36.89
+  ]
+ },
+ "test1/4k300_B3w": {
+  "n": 3,
+  "exit_codes": [
+   0,
+   0,
+   0
+  ],
+  "v_frames": [
+   "300"
+  ],
+  "fps_each": [
+   40.768,
+   39.609,
+   40.71
+  ],
+  "steady_fps_dll": {
+   "mean": 40.36,
+   "min": 39.61,
+   "max": 40.77
+  },
+  "wall_s": {
+   "mean": 26.8,
+   "min": 26.7,
+   "max": 26.9
+  },
+  "first_encoded_ms": {
+   "mean": 1965.53,
+   "min": 1903.0,
+   "max": 2017.7
+  },
+  "producer_gap_p50": {
+   "mean": 0.1,
+   "min": 0.09,
+   "max": 0.1
+  },
+  "producer_gap_p95": {
+   "mean": 0.86,
+   "min": 0.83,
+   "max": 0.91
+  },
+  "workers_private_sum_max_mb": {
+   "mean": 1956.67,
+   "min": 1952,
+   "max": 1959
+  },
+  "root_private_max_mb": {
+   "mean": 2081.67,
+   "min": 2081,
+   "max": 2082
+  },
+  "tree_private_sum_max_mb": {
+   "mean": 4066,
+   "min": 4061,
+   "max": 4069
+  },
+  "mem_avail_min_mb": {
+   "mean": 10969,
+   "min": 10808,
+   "max": 11149
+  },
+  "committed_max_gb": {
+   "mean": 37.67,
+   "min": 37.61,
+   "max": 37.75
+  },
+  "pages_output_per_s_max": {
+   "mean": 0.0,
+   "min": 0.0,
+   "max": 0.0
+  },
+  "adl_vcnclk_avg": {
+   "mean": 866.0,
+   "min": 866.0,
+   "max": 866.0
+  },
+  "win_gpu_3d_avg": {
+   "mean": 75.07,
+   "min": 74.3,
+   "max": 76.3
+  },
+  "win_vcn_codec_avg": {
+   "mean": 94.83,
+   "min": 94.1,
+   "max": 95.6
+  },
+  "win_cpu_util_avg": {
+   "mean": 87.07,
+   "min": 83.3,
+   "max": 89.3
+  },
+  "vram_peak_mb": {
+   "mean": 929.3,
+   "min": 929.1,
+   "max": 929.7
+  },
+  "flush_p50": {
+   "mean": 11.48,
+   "min": 11.13,
+   "max": 11.69
+  },
+  "composite_p50": {
+   "mean": 0.02,
+   "min": 0.02,
+   "max": 0.02
+  },
+  "interval_fps_mean": [
+   38.38
+  ]
+ },
+ "test1/4k300_C4w": {
+  "n": 3,
+  "exit_codes": [
+   0,
+   0,
+   0
+  ],
+  "v_frames": [
+   "300"
+  ],
+  "fps_each": [
+   40.677,
+   39.392,
+   39.254
+  ],
+  "steady_fps_dll": {
+   "mean": 39.77,
+   "min": 39.25,
+   "max": 40.68
+  },
+  "wall_s": {
+   "mean": 26.77,
+   "min": 26.7,
+   "max": 26.9
+  },
+  "first_encoded_ms": {
+   "mean": 2066.1,
+   "min": 2016.2,
+   "max": 2154.6
+  },
+  "producer_gap_p50": {
+   "mean": 0.1,
+   "min": 0.09,
+   "max": 0.1
+  },
+  "producer_gap_p95": {
+   "mean": 0.82,
+   "min": 0.75,
+   "max": 0.88
+  },
+  "workers_private_sum_max_mb": {
+   "mean": 2603.33,
+   "min": 2598,
+   "max": 2607
+  },
+  "root_private_max_mb": {
+   "mean": 2082.67,
+   "min": 2080,
+   "max": 2085
+  },
+  "tree_private_sum_max_mb": {
+   "mean": 4715,
+   "min": 4707,
+   "max": 4719
+  },
+  "mem_avail_min_mb": {
+   "mean": 10760.33,
+   "min": 10619,
+   "max": 10970
+  },
+  "committed_max_gb": {
+   "mean": 38.38,
+   "min": 38.31,
+   "max": 38.46
+  },
+  "pages_output_per_s_max": {
+   "mean": 0.0,
+   "min": 0.0,
+   "max": 0.0
+  },
+  "adl_vcnclk_avg": {
+   "mean": 866.0,
+   "min": 866.0,
+   "max": 866.0
+  },
+  "win_gpu_3d_avg": {
+   "mean": 74.5,
+   "min": 74.0,
+   "max": 74.9
+  },
+  "win_vcn_codec_avg": {
+   "mean": 93.97,
+   "min": 92.9,
+   "max": 96.0
+  },
+  "win_cpu_util_avg": {
+   "mean": 90.33,
+   "min": 84.3,
+   "max": 94.4
+  },
+  "vram_peak_mb": {
+   "mean": 928.27,
+   "min": 928.1,
+   "max": 928.6
+  },
+  "flush_p50": {
+   "mean": 11.36,
+   "min": 11.1,
+   "max": 11.54
+  },
+  "composite_p50": {
+   "mean": 0.02,
+   "min": 0.02,
+   "max": 0.02
+  },
+  "interval_fps_mean": [
+   37.9
+  ]
+ },
+ "test2/4k1800_A2w": {
+  "n": 2,
+  "exit_codes": [
+   0,
+   0
+  ],
+  "v_frames": [
+   "1800"
+  ],
+  "fps_each": [
+   29.181,
+   29.283
+  ],
+  "steady_fps_dll": {
+   "mean": 29.23,
+   "min": 29.18,
+   "max": 29.28
+  },
+  "wall_s": {
+   "mean": 79.3,
+   "min": 79.2,
+   "max": 79.4
+  },
+  "first_encoded_ms": {
+   "mean": 1835.85,
+   "min": 1830.2,
+   "max": 1841.5
+  },
+  "producer_gap_p50": {
+   "mean": 16.08,
+   "min": 15.62,
+   "max": 16.54
+  },
+  "producer_gap_p95": {
+   "mean": 37.73,
+   "min": 37.6,
+   "max": 37.87
+  },
+  "workers_private_sum_max_mb": {
+   "mean": 1777.5,
+   "min": 1759,
+   "max": 1796
+  },
+  "root_private_max_mb": {
+   "mean": 2081.5,
+   "min": 2081,
+   "max": 2082
+  },
+  "tree_private_sum_max_mb": {
+   "mean": 3888,
+   "min": 3870,
+   "max": 3906
+  },
+  "mem_avail_min_mb": {
+   "mean": 10905.5,
+   "min": 10803,
+   "max": 11008
+  },
+  "committed_max_gb": {
+   "mean": 37.38,
+   "min": 37.35,
+   "max": 37.4
+  },
+  "pages_output_per_s_max": {
+   "mean": 0.0,
+   "min": 0.0,
+   "max": 0.0
+  },
+  "adl_vcnclk_avg": {
+   "mean": 736.95,
+   "min": 731.8,
+   "max": 742.1
+  },
+  "win_gpu_3d_avg": {
+   "mean": 41.85,
+   "min": 40.3,
+   "max": 43.4
+  },
+  "win_vcn_codec_avg": {
+   "mean": 78.55,
+   "min": 78.2,
+   "max": 78.9
+  },
+  "win_cpu_util_avg": {
+   "mean": 60.0,
+   "min": 59.8,
+   "max": 60.2
+  },
+  "vram_peak_mb": {
+   "mean": 929.15,
+   "min": 929.1,
+   "max": 929.2
+  },
+  "flush_p50": {
+   "mean": 8.17,
+   "min": 8.01,
+   "max": 8.34
+  },
+  "composite_p50": {
+   "mean": 0.02,
+   "min": 0.02,
+   "max": 0.02
+  },
+  "interval_fps_mean": [
+   38.7,
+   37.41,
+   27.84,
+   26.16,
+   26.59,
+   26.66
+  ]
+ },
+ "test2/4k1800_B3w": {
+  "n": 2,
+  "exit_codes": [
+   0,
+   0
+  ],
+  "v_frames": [
+   "1800"
+  ],
+  "fps_each": [
+   34.564,
+   34.329
+  ],
+  "steady_fps_dll": {
+   "mean": 34.45,
+   "min": 34.33,
+   "max": 34.56
+  },
+  "wall_s": {
+   "mean": 76.2,
+   "min": 75.9,
+   "max": 76.5
+  },
+  "first_encoded_ms": {
+   "mean": 1969.05,
+   "min": 1901.1,
+   "max": 2037.0
+  },
+  "producer_gap_p50": {
+   "mean": 4.37,
+   "min": 4.25,
+   "max": 4.5
+  },
+  "producer_gap_p95": {
+   "mean": 22.36,
+   "min": 21.41,
+   "max": 23.32
+  },
+  "workers_private_sum_max_mb": {
+   "mean": 2632,
+   "min": 2631,
+   "max": 2633
+  },
+  "root_private_max_mb": {
+   "mean": 2082,
+   "min": 2082,
+   "max": 2082
+  },
+  "tree_private_sum_max_mb": {
+   "mean": 4742,
+   "min": 4741,
+   "max": 4743
+  },
+  "mem_avail_min_mb": {
+   "mean": 10430,
+   "min": 10350,
+   "max": 10510
+  },
+  "committed_max_gb": {
+   "mean": 38.48,
+   "min": 38.44,
+   "max": 38.52
+  },
+  "pages_output_per_s_max": {
+   "mean": 2757.1,
+   "min": 0.0,
+   "max": 5514.2
+  },
+  "adl_vcnclk_avg": {
+   "mean": 824.65,
+   "min": 816.2,
+   "max": 833.1
+  },
+  "win_gpu_3d_avg": {
+   "mean": 61.5,
+   "min": 59.1,
+   "max": 63.9
+  },
+  "win_vcn_codec_avg": {
+   "mean": 83.75,
+   "min": 83.6,
+   "max": 83.9
+  },
+  "win_cpu_util_avg": {
+   "mean": 78.1,
+   "min": 77.4,
+   "max": 78.8
+  },
+  "vram_peak_mb": {
+   "mean": 928.6,
+   "min": 928.1,
+   "max": 929.1
+  },
+  "flush_p50": {
+   "mean": 9.89,
+   "min": 9.69,
+   "max": 10.09
+  },
+  "composite_p50": {
+   "mean": 0.02,
+   "min": 0.02,
+   "max": 0.02
+  },
+  "interval_fps_mean": [
+   38.53,
+   37.82,
+   33.86,
+   32.74,
+   32.52,
+   33.09
+  ]
+ },
+ "test2/4k1800_C4w": {
+  "n": 2,
+  "exit_codes": [
+   0,
+   0
+  ],
+  "v_frames": [
+   "1800"
+  ],
+  "fps_each": [
+   36.222,
+   36.724
+  ],
+  "steady_fps_dll": {
+   "mean": 36.47,
+   "min": 36.22,
+   "max": 36.72
+  },
+  "wall_s": {
+   "mean": 69.85,
+   "min": 69.8,
+   "max": 69.9
+  },
+  "first_encoded_ms": {
+   "mean": 2003.9,
+   "min": 1979.7,
+   "max": 2028.1
+  },
+  "producer_gap_p50": {
+   "mean": 0.74,
+   "min": 0.73,
+   "max": 0.75
+  },
+  "producer_gap_p95": {
+   "mean": 14.89,
+   "min": 13.48,
+   "max": 16.3
+  },
+  "workers_private_sum_max_mb": {
+   "mean": 3517,
+   "min": 3509,
+   "max": 3525
+  },
+  "root_private_max_mb": {
+   "mean": 2086.5,
+   "min": 2086,
+   "max": 2087
+  },
+  "tree_private_sum_max_mb": {
+   "mean": 5631.5,
+   "min": 5623,
+   "max": 5640
+  },
+  "mem_avail_min_mb": {
+   "mean": 10182.5,
+   "min": 10146,
+   "max": 10219
+  },
+  "committed_max_gb": {
+   "mean": 39.2,
+   "min": 39.15,
+   "max": 39.25
+  },
+  "pages_output_per_s_max": {
+   "mean": 0.0,
+   "min": 0.0,
+   "max": 0.0
+  },
+  "adl_vcnclk_avg": {
+   "mean": 858.4,
+   "min": 855.8,
+   "max": 861.0
+  },
+  "win_gpu_3d_avg": {
+   "mean": 69.75,
+   "min": 67.8,
+   "max": 71.7
+  },
+  "win_vcn_codec_avg": {
+   "mean": 88.0,
+   "min": 87.7,
+   "max": 88.3
+  },
+  "win_cpu_util_avg": {
+   "mean": 89.3,
+   "min": 89.2,
+   "max": 89.4
+  },
+  "vram_peak_mb": {
+   "mean": 929.15,
+   "min": 929.1,
+   "max": 929.2
+  },
+  "flush_p50": {
+   "mean": 11.12,
+   "min": 10.96,
+   "max": 11.29
+  },
+  "composite_p50": {
+   "mean": 0.02,
+   "min": 0.02,
+   "max": 0.02
+  },
+  "interval_fps_mean": [
+   38.17,
+   38.29,
+   36.68,
+   35.39,
+   35.53,
+   36.3
+  ]
+ },
+ "test3/1080p300_A2w": {
+  "n": 2,
+  "exit_codes": [
+   0,
+   0
+  ],
+  "v_frames": [
+   "300"
+  ],
+  "fps_each": [
+   73.868,
+   74.133
+  ],
+  "steady_fps_dll": {
+   "mean": 74.0,
+   "min": 73.87,
+   "max": 74.13
+  },
+  "wall_s": {
+   "mean": 25.1,
+   "min": 24.9,
+   "max": 25.3
+  },
+  "first_encoded_ms": {
+   "mean": 1491.25,
+   "min": 1485.9,
+   "max": 1496.6
+  },
+  "producer_gap_p50": {
+   "mean": 0.06,
+   "min": 0.06,
+   "max": 0.06
+  },
+  "producer_gap_p95": {
+   "mean": 0.61,
+   "min": 0.61,
+   "max": 0.61
+  },
+  "root_private_max_mb": {
+   "mean": 1332,
+   "min": 1330,
+   "max": 1334
+  },
+  "tree_private_sum_max_mb": {
+   "mean": 1332,
+   "min": 1330,
+   "max": 1334
+  },
+  "mem_avail_min_mb": {
+   "mean": 11824.5,
+   "min": 11749,
+   "max": 11900
+  },
+  "committed_max_gb": {
+   "mean": 36.33,
+   "min": 36.23,
+   "max": 36.42
+  },
+  "pages_output_per_s_max": {
+   "mean": 0.0,
+   "min": 0.0,
+   "max": 0.0
+  },
+  "adl_vcnclk_avg": {
+   "mean": 866.0,
+   "min": 866.0,
+   "max": 866.0
+  },
+  "win_gpu_3d_avg": {
+   "mean": 77.3,
+   "min": 77.2,
+   "max": 77.4
+  },
+  "win_vcn_codec_avg": {
+   "mean": 96.3,
+   "min": 95.5,
+   "max": 97.1
+  },
+  "win_cpu_util_avg": {
+   "mean": 59.35,
+   "min": 56.2,
+   "max": 62.5
+  },
+  "vram_peak_mb": {
+   "mean": 649.85,
+   "min": 649.8,
+   "max": 649.9
+  },
+  "flush_p50": {
+   "mean": 9.98,
+   "min": 9.97,
+   "max": 9.98
+  },
+  "composite_p50": {
+   "mean": 0.02,
+   "min": 0.01,
+   "max": 0.02
+  },
+  "interval_fps_mean": [
+   70.19
+  ]
+ },
+ "test3/1080p300_B3w": {
+  "n": 2,
+  "exit_codes": [
+   0,
+   0
+  ],
+  "v_frames": [
+   "300"
+  ],
+  "fps_each": [
+   73.966,
+   73.9
+  ],
+  "steady_fps_dll": {
+   "mean": 73.93,
+   "min": 73.9,
+   "max": 73.97
+  },
+  "wall_s": {
+   "mean": 25.05,
+   "min": 24.9,
+   "max": 25.2
+  },
+  "first_encoded_ms": {
+   "mean": 1650.65,
+   "min": 1645.4,
+   "max": 1655.9
+  },
+  "producer_gap_p50": {
+   "mean": 0.05,
+   "min": 0.05,
+   "max": 0.05
+  },
+  "producer_gap_p95": {
+   "mean": 0.49,
+   "min": 0.47,
+   "max": 0.51
+  },
+  "root_private_max_mb": {
+   "mean": 1329.5,
+   "min": 1329,
+   "max": 1330
+  },
+  "tree_private_sum_max_mb": {
+   "mean": 1329.5,
+   "min": 1329,
+   "max": 1330
+  },
+  "mem_avail_min_mb": {
+   "mean": 11729.5,
+   "min": 11724,
+   "max": 11735
+  },
+  "committed_max_gb": {
+   "mean": 36.91,
+   "min": 36.91,
+   "max": 36.92
+  },
+  "pages_output_per_s_max": {
+   "mean": 0.0,
+   "min": 0.0,
+   "max": 0.0
+  },
+  "adl_vcnclk_avg": {
+   "mean": 866.0,
+   "min": 866.0,
+   "max": 866.0
+  },
+  "win_gpu_3d_avg": {
+   "mean": 76.85,
+   "min": 76.3,
+   "max": 77.4
+  },
+  "win_vcn_codec_avg": {
+   "mean": 96.9,
+   "min": 96.6,
+   "max": 97.2
+  },
+  "win_cpu_util_avg": {
+   "mean": 56.7,
+   "min": 56.2,
+   "max": 57.2
+  },
+  "vram_peak_mb": {
+   "mean": 649.55,
+   "min": 649.2,
+   "max": 649.9
+  },
+  "flush_p50": {
+   "mean": 10.02,
+   "min": 10.02,
+   "max": 10.02
+  },
+  "composite_p50": {
+   "mean": 0.02,
+   "min": 0.02,
+   "max": 0.02
+  },
+  "interval_fps_mean": [
+   70.07
+  ]
+ },
+ "test3/1080p300_C4w": {
+  "n": 2,
+  "exit_codes": [
+   0,
+   0
+  ],
+  "v_frames": [
+   "300"
+  ],
+  "fps_each": [
+   73.922,
+   74.032
+  ],
+  "steady_fps_dll": {
+   "mean": 73.98,
+   "min": 73.92,
+   "max": 74.03
+  },
+  "wall_s": {
+   "mean": 25.0,
+   "min": 24.8,
+   "max": 25.2
+  },
+  "first_encoded_ms": {
+   "mean": 1599.7,
+   "min": 1574.7,
+   "max": 1624.7
+  },
+  "producer_gap_p50": {
+   "mean": 0.05,
+   "min": 0.05,
+   "max": 0.05
+  },
+  "producer_gap_p95": {
+   "mean": 0.48,
+   "min": 0.47,
+   "max": 0.48
+  },
+  "root_private_max_mb": {
+   "mean": 1347,
+   "min": 1332,
+   "max": 1362
+  },
+  "tree_private_sum_max_mb": {
+   "mean": 1347,
+   "min": 1332,
+   "max": 1362
+  },
+  "mem_avail_min_mb": {
+   "mean": 11644.5,
+   "min": 11627,
+   "max": 11662
+  },
+  "committed_max_gb": {
+   "mean": 37.51,
+   "min": 37.51,
+   "max": 37.51
+  },
+  "pages_output_per_s_max": {
+   "mean": 0.0,
+   "min": 0.0,
+   "max": 0.0
+  },
+  "adl_vcnclk_avg": {
+   "mean": 866.0,
+   "min": 866.0,
+   "max": 866.0
+  },
+  "win_gpu_3d_avg": {
+   "mean": 77.0,
+   "min": 76.8,
+   "max": 77.2
+  },
+  "win_vcn_codec_avg": {
+   "mean": 97.7,
+   "min": 97.6,
+   "max": 97.8
+  },
+  "win_cpu_util_avg": {
+   "mean": 57.25,
+   "min": 56.9,
+   "max": 57.6
+  },
+  "vram_peak_mb": {
+   "mean": 649.85,
+   "min": 649.8,
+   "max": 649.9
+  },
+  "flush_p50": {
+   "mean": 9.94,
+   "min": 9.89,
+   "max": 10.0
+  },
+  "composite_p50": {
+   "mean": 0.02,
+   "min": 0.02,
+   "max": 0.02
+  },
+  "interval_fps_mean": [
+   70.04
+  ]
+ },
+ "audit/4k1800_audit_C4w": {
+  "n": 1,
+  "exit_codes": [
+   0
+  ],
+  "v_frames": [
+   "1800"
+  ],
+  "fps_each": [
+   34.7
+  ],
+  "steady_fps_dll": {
+   "mean": 34.7,
+   "min": 34.7,
+   "max": 34.7
+  },
+  "wall_s": {
+   "mean": 74.5,
+   "min": 74.5,
+   "max": 74.5
+  },
+  "first_encoded_ms": {
+   "mean": 2398.2,
+   "min": 2398.2,
+   "max": 2398.2
+  },
+  "producer_gap_p50": {
+   "mean": 1.04,
+   "min": 1.04,
+   "max": 1.04
+  },
+  "producer_gap_p95": {
+   "mean": 14.43,
+   "min": 14.43,
+   "max": 14.43
+  },
+  "workers_private_sum_max_mb": {
+   "mean": 3514,
+   "min": 3514,
+   "max": 3514
+  },
+  "root_private_max_mb": {
+   "mean": 2082,
+   "min": 2082,
+   "max": 2082
+  },
+  "tree_private_sum_max_mb": {
+   "mean": 5626,
+   "min": 5626,
+   "max": 5626
+  },
+  "mem_avail_min_mb": {
+   "mean": 9930,
+   "min": 9930,
+   "max": 9930
+  },
+  "committed_max_gb": {
+   "mean": 39.42,
+   "min": 39.42,
+   "max": 39.42
+  },
+  "pages_output_per_s_max": {
+   "mean": 0.0,
+   "min": 0.0,
+   "max": 0.0
+  },
+  "adl_vcnclk_avg": {
+   "mean": 845.2,
+   "min": 845.2,
+   "max": 845.2
+  },
+  "win_gpu_3d_avg": {
+   "mean": 71.0,
+   "min": 71.0,
+   "max": 71.0
+  },
+  "win_vcn_codec_avg": {
+   "mean": 84.5,
+   "min": 84.5,
+   "max": 84.5
+  },
+  "win_cpu_util_avg": {
+   "mean": 100.3,
+   "min": 100.3,
+   "max": 100.3
+  },
+  "vram_peak_mb": {
+   "mean": 929.1,
+   "min": 929.1,
+   "max": 929.1
+  },
+  "flush_p50": {
+   "mean": 12.39,
+   "min": 12.39,
+   "max": 12.39
+  },
+  "composite_p50": {
+   "mean": 0.02,
+   "min": 0.02,
+   "max": 0.02
+  },
+  "audit_worker_render_p50": {
+   "mean": 104.39,
+   "min": 104.39,
+   "max": 104.39
+  },
+  "audit_worker_render_p95": {
+   "mean": 138.05,
+   "min": 138.05,
+   "max": 138.05
+  },
+  "interval_fps_mean": [
+   38.49,
+   36.62,
+   37.25,
+   31.3,
+   33.39,
+   34.66
+  ]
+ },
+ "audit/4k1800_audit_A2w": {
+  "n": 1,
+  "exit_codes": [
+   0
+  ],
+  "v_frames": [
+   "1800"
+  ],
+  "fps_each": [
+   29.216
+  ],
+  "steady_fps_dll": {
+   "mean": 29.22,
+   "min": 29.22,
+   "max": 29.22
+  },
+  "wall_s": {
+   "mean": 80.1,
+   "min": 80.1,
+   "max": 80.1
+  },
+  "first_encoded_ms": {
+   "mean": 1837.4,
+   "min": 1837.4,
+   "max": 1837.4
+  },
+  "producer_gap_p50": {
+   "mean": 18.61,
+   "min": 18.61,
+   "max": 18.61
+  },
+  "producer_gap_p95": {
+   "mean": 34.62,
+   "min": 34.62,
+   "max": 34.62
+  },
+  "workers_private_sum_max_mb": {
+   "mean": 1769,
+   "min": 1769,
+   "max": 1769
+  },
+  "root_private_max_mb": {
+   "mean": 2086,
+   "min": 2086,
+   "max": 2086
+  },
+  "tree_private_sum_max_mb": {
+   "mean": 3882,
+   "min": 3882,
+   "max": 3882
+  },
+  "mem_avail_min_mb": {
+   "mean": 10755,
+   "min": 10755,
+   "max": 10755
+  },
+  "committed_max_gb": {
+   "mean": 37.6,
+   "min": 37.6,
+   "max": 37.6
+  },
+  "pages_output_per_s_max": {
+   "mean": 0.0,
+   "min": 0.0,
+   "max": 0.0
+  },
+  "adl_vcnclk_avg": {
+   "mean": 742.1,
+   "min": 742.1,
+   "max": 742.1
+  },
+  "win_gpu_3d_avg": {
+   "mean": 42.3,
+   "min": 42.3,
+   "max": 42.3
+  },
+  "win_vcn_codec_avg": {
+   "mean": 78.4,
+   "min": 78.4,
+   "max": 78.4
+  },
+  "win_cpu_util_avg": {
+   "mean": 62.3,
+   "min": 62.3,
+   "max": 62.3
+  },
+  "vram_peak_mb": {
+   "mean": 929.1,
+   "min": 929.1,
+   "max": 929.1
+  },
+  "flush_p50": {
+   "mean": 8.04,
+   "min": 8.04,
+   "max": 8.04
+  },
+  "composite_p50": {
+   "mean": 0.02,
+   "min": 0.02,
+   "max": 0.02
+  },
+  "audit_worker_render_p50": {
+   "mean": 67.87,
+   "min": 67.87,
+   "max": 67.87
+  },
+  "audit_worker_render_p95": {
+   "mean": 83.3,
+   "min": 83.3,
+   "max": 83.3
+  },
+  "interval_fps_mean": [
+   37.22,
+   37.35,
+   27.48,
+   26.39,
+   27.07,
+   27.1
+  ]
+ },
+ "audit/4k1800_audit_B3w": {
+  "n": 1,
+  "exit_codes": [
+   0
+  ],
+  "v_frames": [
+   "1800"
+  ],
+  "fps_each": [
+   34.249
+  ],
+  "steady_fps_dll": {
+   "mean": 34.25,
+   "min": 34.25,
+   "max": 34.25
+  },
+  "wall_s": {
+   "mean": 76.7,
+   "min": 76.7,
+   "max": 76.7
+  },
+  "first_encoded_ms": {
+   "mean": 2100.3,
+   "min": 2100.3,
+   "max": 2100.3
+  },
+  "producer_gap_p50": {
+   "mean": 6.22,
+   "min": 6.22,
+   "max": 6.22
+  },
+  "producer_gap_p95": {
+   "mean": 23.77,
+   "min": 23.77,
+   "max": 23.77
+  },
+  "workers_private_sum_max_mb": {
+   "mean": 2640,
+   "min": 2640,
+   "max": 2640
+  },
+  "root_private_max_mb": {
+   "mean": 2085,
+   "min": 2085,
+   "max": 2085
+  },
+  "tree_private_sum_max_mb": {
+   "mean": 4753,
+   "min": 4753,
+   "max": 4753
+  },
+  "mem_avail_min_mb": {
+   "mean": 10427,
+   "min": 10427,
+   "max": 10427
+  },
+  "committed_max_gb": {
+   "mean": 38.4,
+   "min": 38.4,
+   "max": 38.4
+  },
+  "pages_output_per_s_max": {
+   "mean": 0.0,
+   "min": 0.0,
+   "max": 0.0
+  },
+  "adl_vcnclk_avg": {
+   "mean": 819.0,
+   "min": 819.0,
+   "max": 819.0
+  },
+  "win_gpu_3d_avg": {
+   "mean": 59.4,
+   "min": 59.4,
+   "max": 59.4
+  },
+  "win_vcn_codec_avg": {
+   "mean": 83.0,
+   "min": 83.0,
+   "max": 83.0
+  },
+  "win_cpu_util_avg": {
+   "mean": 80.2,
+   "min": 80.2,
+   "max": 80.2
+  },
+  "vram_peak_mb": {
+   "mean": 929.1,
+   "min": 929.1,
+   "max": 929.1
+  },
+  "flush_p50": {
+   "mean": 9.59,
+   "min": 9.59,
+   "max": 9.59
+  },
+  "composite_p50": {
+   "mean": 0.02,
+   "min": 0.02,
+   "max": 0.02
+  },
+  "audit_worker_render_p50": {
+   "mean": 83.08,
+   "min": 83.08,
+   "max": 83.08
+  },
+  "audit_worker_render_p95": {
+   "mean": 102.62,
+   "min": 102.62,
+   "max": 102.62
+  },
+  "interval_fps_mean": [
+   37.45,
+   37.52,
+   33.92,
+   33.04,
+   32.42,
+   32.42
+  ]
+ },
+ "long/4k6000_policy_default": {
+  "n": 1,
+  "exit_codes": [
+   0
+  ],
+  "v_frames": [
+   "6000"
+  ],
+  "fps_each": [
+   35.031
+  ],
+  "steady_fps_dll": {
+   "mean": 35.03,
+   "min": 35.03,
+   "max": 35.03
+  },
+  "wall_s": {
+   "mean": 189.4,
+   "min": 189.4,
+   "max": 189.4
+  },
+  "first_encoded_ms": {
+   "mean": 2048.6,
+   "min": 2048.6,
+   "max": 2048.6
+  },
+  "producer_gap_p50": {
+   "mean": 0.88,
+   "min": 0.88,
+   "max": 0.88
+  },
+  "producer_gap_p95": {
+   "mean": 13.89,
+   "min": 13.89,
+   "max": 13.89
+  },
+  "workers_private_sum_max_mb": {
+   "mean": 3611,
+   "min": 3611,
+   "max": 3611
+  },
+  "root_private_max_mb": {
+   "mean": 2083,
+   "min": 2083,
+   "max": 2083
+  },
+  "tree_private_sum_max_mb": {
+   "mean": 5724,
+   "min": 5724,
+   "max": 5724
+  },
+  "mem_avail_min_mb": {
+   "mean": 10026,
+   "min": 10026,
+   "max": 10026
+  },
+  "committed_max_gb": {
+   "mean": 39.52,
+   "min": 39.52,
+   "max": 39.52
+  },
+  "pages_output_per_s_max": {
+   "mean": 3053.0,
+   "min": 3053.0,
+   "max": 3053.0
+  },
+  "adl_vcnclk_avg": {
+   "mean": 849.9,
+   "min": 849.9,
+   "max": 849.9
+  },
+  "win_gpu_3d_avg": {
+   "mean": 73.1,
+   "min": 73.1,
+   "max": 73.1
+  },
+  "win_vcn_codec_avg": {
+   "mean": 84.9,
+   "min": 84.9,
+   "max": 84.9
+  },
+  "win_cpu_util_avg": {
+   "mean": 93.8,
+   "min": 93.8,
+   "max": 93.8
+  },
+  "vram_peak_mb": {
+   "mean": 929.7,
+   "min": 929.7,
+   "max": 929.7
+  },
+  "flush_p50": {
+   "mean": 12.3,
+   "min": 12.3,
+   "max": 12.3
+  },
+  "composite_p50": {
+   "mean": 0.02,
+   "min": 0.02,
+   "max": 0.02
+  },
+  "interval_fps_mean": [
+   37.69,
+   35.88,
+   35.69,
+   35.63,
+   33.58,
+   33.95,
+   35.34,
+   35.66,
+   34.67,
+   35.52
+  ]
+ },
+ "long/4k6000_forced2w": {
+  "n": 1,
+  "exit_codes": [
+   0
+  ],
+  "v_frames": [
+   "6000"
+  ],
+  "fps_each": [
+   26.764
+  ],
+  "steady_fps_dll": {
+   "mean": 26.76,
+   "min": 26.76,
+   "max": 26.76
+  },
+  "wall_s": {
+   "mean": 238.4,
+   "min": 238.4,
+   "max": 238.4
+  },
+  "first_encoded_ms": {
+   "mean": 1843.6,
+   "min": 1843.6,
+   "max": 1843.6
+  },
+  "producer_gap_p50": {
+   "mean": 21.59,
+   "min": 21.59,
+   "max": 21.59
+  },
+  "producer_gap_p95": {
+   "mean": 39.56,
+   "min": 39.56,
+   "max": 39.56
+  },
+  "workers_private_sum_max_mb": {
+   "mean": 1839,
+   "min": 1839,
+   "max": 1839
+  },
+  "root_private_max_mb": {
+   "mean": 2084,
+   "min": 2084,
+   "max": 2084
+  },
+  "tree_private_sum_max_mb": {
+   "mean": 3952,
+   "min": 3952,
+   "max": 3952
+  },
+  "mem_avail_min_mb": {
+   "mean": 10952,
+   "min": 10952,
+   "max": 10952
+  },
+  "committed_max_gb": {
+   "mean": 37.77,
+   "min": 37.77,
+   "max": 37.77
+  },
+  "pages_output_per_s_max": {
+   "mean": 0.0,
+   "min": 0.0,
+   "max": 0.0
+  },
+  "adl_vcnclk_avg": {
+   "mean": 725.0,
+   "min": 725.0,
+   "max": 725.0
+  },
+  "win_gpu_3d_avg": {
+   "mean": 34.1,
+   "min": 34.1,
+   "max": 34.1
+  },
+  "win_vcn_codec_avg": {
+   "mean": 74.9,
+   "min": 74.9,
+   "max": 74.9
+  },
+  "win_cpu_util_avg": {
+   "mean": 54.1,
+   "min": 54.1,
+   "max": 54.1
+  },
+  "vram_peak_mb": {
+   "mean": 929.2,
+   "min": 929.2,
+   "max": 929.2
+  },
+  "flush_p50": {
+   "mean": 7.69,
+   "min": 7.69,
+   "max": 7.69
+  },
+  "composite_p50": {
+   "mean": 0.01,
+   "min": 0.01,
+   "max": 0.01
+  },
+  "interval_fps_mean": [
+   37.3,
+   26.68,
+   26.14,
+   26.65,
+   26.97,
+   26.47,
+   27.25,
+   27.02,
+   26.96,
+   26.65
+  ]
+ }
+}

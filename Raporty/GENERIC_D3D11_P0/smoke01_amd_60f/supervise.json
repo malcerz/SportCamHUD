@@ -1,0 +1,32 @@
+{
+  "cmd": [
+    "python",
+    "tools\\generic_d3d11_real_export.py",
+    "D:\\SCH_GENERIC_P0\\smoke01_amd_60f",
+    "--video",
+    "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+    "--fit",
+    "F:\\GoPro\\2026-10-28\\2026-10-28_06-42-44.fit",
+    "--frames",
+    "60",
+    "--encoder",
+    "generic"
+  ],
+  "pid": 23880,
+  "exit_code": 1,
+  "wall_s": 6.6,
+  "samples": [
+    {
+      "t": 5.0,
+      "alive": false,
+      "progress": "",
+      "mp4_mb": 0.0,
+      "gpu_3d_pct": 0.2,
+      "gpu_decode_pct": 0,
+      "gpu_encode_pct": 0,
+      "gpu_dedicated_mb": 1333.7,
+      "gpu_shared_mb": 202.1
+    }
+  ],
+  "ffprobe": {}
+}

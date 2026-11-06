@@ -1,0 +1,623 @@
+{
+ "frames": 1750,
+ "first_frame": 0,
+ "bins": {
+  "0": {
+   "n": 300,
+   "render_p50": 61.6,
+   "render_p95": 76.5,
+   "widgets": {
+    "alt_text.total": 1.02,
+    "build_frame_data_ms": 0.08,
+    "compass.total": 6.17,
+    "custom_texts.total": 0.0,
+    "exposure_text.total": 0.41,
+    "fit_cadence_text.total": 5.08,
+    "fit_curVpower_text.total": 1.77,
+    "fit_distance_text.total": 3.82,
+    "fit_garmin_battery_percent_text.total": 0.6,
+    "fit_gopro_battery_text.total": 0.19,
+    "fit_heart_rate_text.total": 4.78,
+    "fit_solar_text.total": 1.31,
+    "fit_temperature_text.total": 0.91,
+    "iso_text.total": 1.48,
+    "lean_indicator.total": 5.19,
+    "rotated_paste_ms": 25.48,
+    "speed_text.total": 7.39,
+    "temp_text.total": 0.37,
+    "time_display.total": 0.8,
+    "track_map.base_render": 10.44,
+    "track_map.total": 14.38
+   }
+  },
+  "1": {
+   "n": 300,
+   "render_p50": 70.9,
+   "render_p95": 94.4,
+   "widgets": {
+    "alt_text.total": 1.95,
+    "build_frame_data_ms": 0.08,
+    "compass.total": 5.72,
+    "custom_texts.total": 0.0,
+    "exposure_text.total": 1.12,
+    "fit_cadence_text.total": 4.58,
+    "fit_curVpower_text.total": 6.72,
+    "fit_distance_text.total": 6.58,
+    "fit_garmin_battery_percent_text.total": 0.79,
+    "fit_gopro_battery_text.total": 0.22,
+    "fit_heart_rate_text.total": 5.74,
+    "fit_solar_text.total": 1.12,
+    "fit_temperature_text.total": 0.78,
+    "iso_text.total": 1.23,
+    "lean_indicator.total": 4.31,
+    "rotated_paste_ms": 26.88,
+    "speed_text.total": 10.08,
+    "temp_text.total": 0.39,
+    "time_display.total": 3.04,
+    "track_map.base_render": 10.03,
+    "track_map.total": 13.13
+   }
+  },
+  "2": {
+   "n": 300,
+   "render_p50": 118.2,
+   "render_p95": 135.7,
+   "widgets": {
+    "alt_text.total": 2.05,
+    "build_frame_data_ms": 0.05,
+    "compass.total": 5.44,
+    "custom_texts.total": 0.0,
+    "exposure_text.total": 0.32,
+    "fit_cadence_text.total": 4.76,
+    "fit_curVpower_text.total": 6.29,
+    "fit_distance_text.total": 4.62,
+    "fit_garmin_battery_percent_text.total": 0.65,
+    "fit_gopro_battery_text.total": 0.19,
+    "fit_heart_rate_text.total": 4.64,
+    "fit_solar_text.total": 1.17,
+    "fit_temperature_text.total": 0.79,
+    "iso_text.total": 1.18,
+    "lean_indicator.total": 3.97,
+    "rotated_paste_ms": 21.41,
+    "speed_text.total": 7.38,
+    "temp_text.total": 0.37,
+    "time_display.total": 0.53,
+    "track_map.base_render": 67.89,
+    "track_map.total": 69.95
+   }
+  },
+  "3": {
+   "n": 300,
+   "render_p50": 115.3,
+   "render_p95": 129.9,
+   "widgets": {
+    "alt_text.total": 2.01,
+    "build_frame_data_ms": 0.05,
+    "compass.total": 5.16,
+    "custom_texts.total": 0.0,
+    "exposure_text.total": 0.28,
+    "fit_cadence_text.total": 4.31,
+    "fit_curVpower_text.total": 6.5,
+    "fit_distance_text.total": 4.42,
+    "fit_garmin_battery_percent_text.total": 0.68,
+    "fit_gopro_battery_text.total": 0.2,
+    "fit_heart_rate_text.total": 4.33,
+    "fit_solar_text.total": 0.99,
+    "fit_temperature_text.total": 2.17,
+    "iso_text.total": 0.67,
+    "lean_indicator.total": 4.12,
+    "rotated_paste_ms": 21.41,
+    "speed_text.total": 7.62,
+    "temp_text.total": 0.37,
+    "time_display.total": 0.56,
+    "track_map.base_render": 64.33,
+    "track_map.total": 66.33
+   }
+  },
+  "4": {
+   "n": 300,
+   "render_p50": 114.3,
+   "render_p95": 130.6,
+   "widgets": {
+    "alt_text.total": 2.15,
+    "build_frame_data_ms": 0.05,
+    "compass.total": 4.98,
+    "custom_texts.total": 0.0,
+    "exposure_text.total": 0.24,
+    "fit_cadence_text.total": 4.25,
+    "fit_curVpower_text.total": 5.79,
+    "fit_distance_text.total": 4.16,
+    "fit_garmin_battery_percent_text.total": 0.62,
+    "fit_gopro_battery_text.total": 0.19,
+    "fit_heart_rate_text.total": 4.19,
+    "fit_solar_text.total": 1.02,
+    "fit_temperature_text.total": 2.23,
+    "iso_text.total": 0.23,
+    "lean_indicator.total": 4.06,
+    "rotated_paste_ms": 20.8,
+    "speed_text.total": 7.36,
+    "temp_text.total": 0.36,
+    "time_display.total": 0.51,
+    "track_map.base_render": 65.53,
+    "track_map.total": 67.69
+   }
+  },
+  "5": {
+   "n": 250,
+   "render_p50": 117.5,
+   "render_p95": 135.8,
+   "widgets": {
+    "alt_text.total": 2.0,
+    "build_frame_data_ms": 0.05,
+    "compass.total": 4.91,
+    "custom_texts.total": 0.0,
+    "exposure_text.total": 0.39,
+    "fit_cadence_text.total": 4.6,
+    "fit_curVpower_text.total": 5.88,
+    "fit_distance_text.total": 4.46,
+    "fit_garmin_battery_percent_text.total": 0.64,
+    "fit_gopro_battery_text.total": 0.2,
+    "fit_heart_rate_text.total": 4.18,
+    "fit_solar_text.total": 0.99,
+    "fit_temperature_text.total": 2.25,
+    "iso_text.total": 0.36,
+    "lean_indicator.total": 4.25,
+    "rotated_paste_ms": 21.03,
+    "speed_text.total": 7.51,
+    "temp_text.total": 0.37,
+    "time_display.total": 0.5,
+    "track_map.base_render": 66.97,
+    "track_map.total": 69.02
+   }
+  }
+ },
+ "memory": {
+  "13188": {
+   "samples": 16,
+   "private_first": 632.2,
+   "private_last": 876.9,
+   "private_max": 877.3,
+   "ws_last": 631.2,
+   "gc_objs_first": 52369,
+   "gc_objs_last": 55575,
+   "series_private": [
+    [
+     1,
+     632.2
+    ],
+    [
+     30,
+     644.2
+    ],
+    [
+     60,
+     648.9
+    ],
+    [
+     90,
+     725.8
+    ],
+    [
+     120,
+     819.5
+    ],
+    [
+     150,
+     850.1
+    ],
+    [
+     180,
+     850.6
+    ],
+    [
+     210,
+     851.9
+    ],
+    [
+     240,
+     846.3
+    ],
+    [
+     270,
+     867.5
+    ],
+    [
+     300,
+     868.5
+    ],
+    [
+     330,
+     871.2
+    ],
+    [
+     360,
+     877.3
+    ],
+    [
+     390,
+     876.4
+    ],
+    [
+     420,
+     876.9
+    ],
+    [
+     450,
+     876.9
+    ]
+   ]
+  },
+  "15760": {
+   "samples": 16,
+   "private_first": 633.3,
+   "private_last": 868.0,
+   "private_max": 880.2,
+   "ws_last": 559.8,
+   "gc_objs_first": 52369,
+   "gc_objs_last": 55549,
+   "series_private": [
+    [
+     1,
+     633.3
+    ],
+    [
+     30,
+     644.6
+    ],
+    [
+     60,
+     648.6
+    ],
+    [
+     90,
+     728.4
+    ],
+    [
+     120,
+     820.2
+    ],
+    [
+     150,
+     850.0
+    ],
+    [
+     180,
+     850.6
+    ],
+    [
+     210,
+     853.0
+    ],
+    [
+     240,
+     846.4
+    ],
+    [
+     270,
+     866.6
+    ],
+    [
+     300,
+     870.8
+    ],
+    [
+     330,
+     878.4
+    ],
+    [
+     360,
+     878.9
+    ],
+    [
+     390,
+     880.2
+    ],
+    [
+     420,
+     871.2
+    ],
+    [
+     450,
+     868.0
+    ]
+   ]
+  },
+  "27068": {
+   "samples": 16,
+   "private_first": 633.9,
+   "private_last": 866.5,
+   "private_max": 875.9,
+   "ws_last": 557.8,
+   "gc_objs_first": 52369,
+   "gc_objs_last": 55532,
+   "series_private": [
+    [
+     1,
+     633.9
+    ],
+    [
+     30,
+     644.3
+    ],
+    [
+     60,
+     649.4
+    ],
+    [
+     90,
+     728.3
+    ],
+    [
+     120,
+     820.8
+    ],
+    [
+     150,
+     847.9
+    ],
+    [
+     180,
+     856.1
+    ],
+    [
+     210,
+     851.2
+    ],
+    [
+     240,
+     841.1
+    ],
+    [
+     270,
+     865.5
+    ],
+    [
+     300,
+     870.7
+    ],
+    [
+     330,
+     875.9
+    ],
+    [
+     360,
+     875.6
+    ],
+    [
+     390,
+     875.9
+    ],
+    [
+     420,
+     874.5
+    ],
+    [
+     450,
+     866.5
+    ]
+   ]
+  },
+  "28148": {
+   "samples": 14,
+   "private_first": 633.7,
+   "private_last": 879.8,
+   "private_max": 880.0,
+   "ws_last": 509.1,
+   "gc_objs_first": 52369,
+   "gc_objs_last": 55246,
+   "series_private": [
+    [
+     1,
+     633.7
+    ],
+    [
+     30,
+     644.4
+    ],
+    [
+     60,
+     649.6
+    ],
+    [
+     90,
+     730.1
+    ],
+    [
+     120,
+     820.9
+    ],
+    [
+     150,
+     849.9
+    ],
+    [
+     180,
+     851.5
+    ],
+    [
+     210,
+     849.8
+    ],
+    [
+     240,
+     848.4
+    ],
+    [
+     270,
+     864.3
+    ],
+    [
+     300,
+     870.2
+    ],
+    [
+     330,
+     880.0
+    ],
+    [
+     360,
+     876.9
+    ],
+    [
+     390,
+     879.8
+    ]
+   ]
+  }
+ },
+ "caches": {
+  "13188": {
+   "last": {
+    "src.indicators.text._TEXT_INDICATOR_CACHE": 507,
+    "src.indicators.time_display._TEXT_METRIC_CACHE": 218,
+    "src.__builtins__": 160,
+    "src.ffmpeg.detection.__builtins__": 160,
+    "src.render_logging.__builtins__": 160,
+    "src.ffmpeg.intel_backend.__builtins__": 160,
+    "src.indicators.registry.__builtins__": 160,
+    "src.indicators.helpers.__builtins__": 160,
+    "src.indicators.profiling.__builtins__": 160,
+    "src.indicators.chart_utils.__builtins__": 160,
+    "src.indicators.custom_text.__builtins__": 160,
+    "src.indicators.rotated_paste.__builtins__": 160,
+    "src.indicators.icons.__builtins__": 160,
+    "src.indicators.text.__builtins__": 160,
+    "src.indicators.bar.__builtins__": 160,
+    "src.indicators.gauge.__builtins__": 160,
+    "src.indicators.chart.__builtins__": 160,
+    "src.indicators.segment_bar.__builtins__": 160,
+    "src.map_providers.__builtins__": 160,
+    "src.map_attribution.__builtins__": 160,
+    "src.indicators.static_map.__builtins__": 160,
+    "src.indicators.moving_map.__builtins__": 160,
+    "src.indicators.lean.__builtins__": 160,
+    "src.indicators.widget_cache.__builtins__": 160,
+    "src.indicators.dispatcher.__builtins__": 160
+   },
+   "grown": {
+    "src.indicators.text._TEXT_INDICATOR_CACHE": [
+     0,
+     507
+    ],
+    "src.indicators.time_display._TEXT_METRIC_CACHE": [
+     0,
+     218
+    ]
+   }
+  },
+  "15760": {
+   "last": {
+    "src.indicators.text._TEXT_INDICATOR_CACHE": 506,
+    "src.indicators.time_display._TEXT_METRIC_CACHE": 218,
+    "src.__builtins__": 160,
+    "src.ffmpeg.detection.__builtins__": 160,
+    "src.render_logging.__builtins__": 160,
+    "src.ffmpeg.intel_backend.__builtins__": 160,
+    "src.indicators.registry.__builtins__": 160,
+    "src.indicators.helpers.__builtins__": 160,
+    "src.indicators.profiling.__builtins__": 160,
+    "src.indicators.chart_utils.__builtins__": 160,
+    "src.indicators.custom_text.__builtins__": 160,
+    "src.indicators.rotated_paste.__builtins__": 160,
+    "src.indicators.icons.__builtins__": 160,
+    "src.indicators.text.__builtins__": 160,
+    "src.indicators.bar.__builtins__": 160,
+    "src.indicators.gauge.__builtins__": 160,
+    "src.indicators.chart.__builtins__": 160,
+    "src.indicators.segment_bar.__builtins__": 160,
+    "src.map_providers.__builtins__": 160,
+    "src.map_attribution.__builtins__": 160,
+    "src.indicators.static_map.__builtins__": 160,
+    "src.indicators.moving_map.__builtins__": 160,
+    "src.indicators.lean.__builtins__": 160,
+    "src.indicators.widget_cache.__builtins__": 160,
+    "src.indicators.dispatcher.__builtins__": 160
+   },
+   "grown": {
+    "src.indicators.text._TEXT_INDICATOR_CACHE": [
+     0,
+     506
+    ],
+    "src.indicators.time_display._TEXT_METRIC_CACHE": [
+     0,
+     218
+    ]
+   }
+  },
+  "27068": {
+   "last": {
+    "src.indicators.text._TEXT_INDICATOR_CACHE": 503,
+    "src.indicators.time_display._TEXT_METRIC_CACHE": 218,
+    "src.__builtins__": 160,
+    "src.ffmpeg.detection.__builtins__": 160,
+    "src.render_logging.__builtins__": 160,
+    "src.ffmpeg.intel_backend.__builtins__": 160,
+    "src.indicators.registry.__builtins__": 160,
+    "src.indicators.helpers.__builtins__": 160,
+    "src.indicators.profiling.__builtins__": 160,
+    "src.indicators.chart_utils.__builtins__": 160,
+    "src.indicators.custom_text.__builtins__": 160,
+    "src.indicators.rotated_paste.__builtins__": 160,
+    "src.indicators.icons.__builtins__": 160,
+    "src.indicators.text.__builtins__": 160,
+    "src.indicators.bar.__builtins__": 160,
+    "src.indicators.gauge.__builtins__": 160,
+    "src.indicators.chart.__builtins__": 160,
+    "src.indicators.segment_bar.__builtins__": 160,
+    "src.map_providers.__builtins__": 160,
+    "src.map_attribution.__builtins__": 160,
+    "src.indicators.static_map.__builtins__": 160,
+    "src.indicators.moving_map.__builtins__": 160,
+    "src.indicators.lean.__builtins__": 160,
+    "src.indicators.widget_cache.__builtins__": 160,
+    "src.indicators.dispatcher.__builtins__": 160
+   },
+   "grown": {
+    "src.indicators.text._TEXT_INDICATOR_CACHE": [
+     0,
+     503
+    ],
+    "src.indicators.time_display._TEXT_METRIC_CACHE": [
+     0,
+     218
+    ]
+   }
+  },
+  "28148": {
+   "last": {
+    "src.indicators.text._TEXT_INDICATOR_CACHE": 406,
+    "src.__builtins__": 160,
+    "src.ffmpeg.detection.__builtins__": 160,
+    "src.render_logging.__builtins__": 160,
+    "src.ffmpeg.intel_backend.__builtins__": 160,
+    "src.indicators.registry.__builtins__": 160,
+    "src.indicators.helpers.__builtins__": 160,
+    "src.indicators.profiling.__builtins__": 160,
+    "src.indicators.chart_utils.__builtins__": 160,
+    "src.indicators.custom_text.__builtins__": 160,
+    "src.indicators.rotated_paste.__builtins__": 160,
+    "src.indicators.icons.__builtins__": 160,
+    "src.indicators.text.__builtins__": 160,
+    "src.indicators.bar.__builtins__": 160,
+    "src.indicators.gauge.__builtins__": 160,
+    "src.indicators.chart.__builtins__": 160,
+    "src.indicators.segment_bar.__builtins__": 160,
+    "src.map_providers.__builtins__": 160,
+    "src.map_attribution.__builtins__": 160,
+    "src.indicators.static_map.__builtins__": 160,
+    "src.indicators.moving_map.__builtins__": 160,
+    "src.indicators.lean.__builtins__": 160,
+    "src.indicators.widget_cache.__builtins__": 160,
+    "src.indicators.dispatcher.__builtins__": 160,
+    "src.indicators.chart_builder.__builtins__": 160
+   },
+   "grown": {
+    "src.indicators.text._TEXT_INDICATOR_CACHE": [
+     0,
+     406
+    ]
+   }
+  }
+ },
+ "tracemalloc": {}
+}

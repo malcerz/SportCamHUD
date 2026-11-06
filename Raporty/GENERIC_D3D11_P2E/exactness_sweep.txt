@@ -1,0 +1,4 @@
+out=692 W=979: 151 angles, 0 differ; pillow 52.0 ms, fast 19.4 ms
+out=173 W=245: 351 angles, 0 differ; pillow 3.2 ms, fast 2.6 ms
+out=346 W=490: 451 angles, 0 differ; pillow 13.0 ms, fast 4.7 ms
+out=1000 W=1415: 111 angles, 0 differ; pillow 109.0 ms, fast 41.4 ms

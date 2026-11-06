@@ -1,0 +1,170 @@
+[
+  {
+    "frame": 0,
+    "hud_pixels": 240308,
+    "planes": {
+      "Y": {
+        "all": {
+          "samples": 2073600,
+          "max_diff": 70,
+          "mae": 0.4722,
+          "different_pixels": 671398,
+          "different_pct": 32.3784,
+          "diff_gt1": 57694
+        },
+        "hud": {
+          "samples": 240308,
+          "max_diff": 16,
+          "mae": 0.16071,
+          "different_pixels": 38332,
+          "different_pct": 15.9512,
+          "diff_gt1": 223
+        },
+        "outside_hud": {
+          "samples": 1833292,
+          "max_diff": 70,
+          "mae": 0.51303,
+          "different_pixels": 633066,
+          "different_pct": 34.5317,
+          "diff_gt1": 57471
+        }
+      },
+      "U": {
+        "all": {
+          "samples": 518400,
+          "max_diff": 10,
+          "mae": 0.11779,
+          "different_pixels": 60268,
+          "different_pct": 11.6258,
+          "diff_gt1": 577
+        },
+        "hud": {
+          "samples": 65524,
+          "max_diff": 4,
+          "mae": 0.23156,
+          "different_pixels": 15082,
+          "different_pct": 23.0175,
+          "diff_gt1": 68
+        },
+        "outside_hud": {
+          "samples": 452876,
+          "max_diff": 10,
+          "mae": 0.10133,
+          "different_pixels": 45186,
+          "different_pct": 9.9776,
+          "diff_gt1": 509
+        }
+      },
+      "V": {
+        "all": {
+          "samples": 518400,
+          "max_diff": 14,
+          "mae": 0.14655,
+          "different_pixels": 73635,
+          "different_pct": 14.2043,
+          "diff_gt1": 1350
+        },
+        "hud": {
+          "samples": 65524,
+          "max_diff": 6,
+          "mae": 0.25417,
+          "different_pixels": 16260,
+          "different_pct": 24.8153,
+          "diff_gt1": 328
+        },
+        "outside_hud": {
+          "samples": 452876,
+          "max_diff": 14,
+          "mae": 0.13098,
+          "different_pixels": 57375,
+          "different_pct": 12.669,
+          "diff_gt1": 1022
+        }
+      }
+    }
+  },
+  {
+    "frame": 150,
+    "hud_pixels": 240093,
+    "planes": {
+      "Y": {
+        "all": {
+          "samples": 2073600,
+          "max_diff": 53,
+          "mae": 0.38057,
+          "different_pixels": 574195,
+          "different_pct": 27.6907,
+          "diff_gt1": 51545
+        },
+        "hud": {
+          "samples": 240093,
+          "max_diff": 10,
+          "mae": 0.13509,
+          "different_pixels": 32088,
+          "different_pct": 13.3648,
+          "diff_gt1": 270
+        },
+        "outside_hud": {
+          "samples": 1833507,
+          "max_diff": 53,
+          "mae": 0.41271,
+          "different_pixels": 542107,
+          "different_pct": 29.5667,
+          "diff_gt1": 51275
+        }
+      },
+      "U": {
+        "all": {
+          "samples": 518400,
+          "max_diff": 5,
+          "mae": 0.12688,
+          "different_pixels": 65352,
+          "different_pct": 12.6065,
+          "diff_gt1": 354
+        },
+        "hud": {
+          "samples": 65483,
+          "max_diff": 4,
+          "mae": 0.23489,
+          "different_pixels": 15289,
+          "different_pct": 23.348,
+          "diff_gt1": 69
+        },
+        "outside_hud": {
+          "samples": 452917,
+          "max_diff": 5,
+          "mae": 0.11126,
+          "different_pixels": 50063,
+          "different_pct": 11.0535,
+          "diff_gt1": 285
+        }
+      },
+      "V": {
+        "all": {
+          "samples": 518400,
+          "max_diff": 7,
+          "mae": 0.10248,
+          "different_pixels": 52277,
+          "different_pct": 10.0843,
+          "diff_gt1": 614
+        },
+        "hud": {
+          "samples": 65483,
+          "max_diff": 6,
+          "mae": 0.2458,
+          "different_pixels": 15711,
+          "different_pct": 23.9925,
+          "diff_gt1": 320
+        },
+        "outside_hud": {
+          "samples": 452917,
+          "max_diff": 7,
+          "mae": 0.08176,
+          "different_pixels": 36566,
+          "different_pct": 8.0734,
+          "diff_gt1": 294
+        }
+      }
+    }
+  }
+]

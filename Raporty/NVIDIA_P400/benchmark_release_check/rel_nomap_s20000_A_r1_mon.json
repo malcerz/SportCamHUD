@@ -1,0 +1,122 @@
+{
+  "pid": 19124,
+  "command": [
+    "C:\\Users\\adminik\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+    "C:\\_DEV\\SportCamHUD\\Raporty\\NVIDIA_P400\\bench.py",
+    "C:\\_DEV\\SportCamHUD\\Raporty\\NVIDIA_P400\\benchmark_release_check",
+    "--start",
+    "20000",
+    "--frames",
+    "300",
+    "--name",
+    "rel_nomap_s20000_A_r1",
+    "--unthrottle",
+    "--no-map"
+  ],
+  "start_time": "2026-10-31T14:49:13",
+  "end_time": "2026-10-31T14:49:48",
+  "wall_s": 35.02,
+  "exit_code": 0,
+  "stagnation_detected": false,
+  "cpu_total_mean_max": [
+    null,
+    null
+  ],
+  "engine_mean_max": {
+    "3D": [
+      0.4,
+      2.2
+    ],
+    "VideoDecode": [
+      0.0,
+      0.0
+    ],
+    "Copy": [
+      1.1,
+      10.4
+    ],
+    "VideoEncode": [
+      0.0,
+      0.0
+    ],
+    "VideoProcessing": [
+      0.0,
+      0.0
+    ]
+  },
+  "smi_mean_active": {},
+  "smi_max": {},
+  "samples_count": 7,
+  "samples": [
+    {
+      "elapsed_s": 5.0,
+      "completed_frames": -1,
+      "fps": -1.0,
+      "proc_ram_mb": 1431.0,
+      "gpu_pct": 0.0,
+      "enc_pct": 0.0,
+      "dec_pct": 0.0,
+      "vram_mb": 1602.0
+    },
+    {
+      "elapsed_s": 10.0,
+      "completed_frames": -1,
+      "fps": -1.0,
+      "proc_ram_mb": 1617.8,
+      "gpu_pct": 0.0,
+      "enc_pct": 0.0,
+      "dec_pct": 0.0,
+      "vram_mb": 1662.0
+    },
+    {
+      "elapsed_s": 15.0,
+      "completed_frames": -1,
+      "fps": -1.0,
+      "proc_ram_mb": 1859.8,
+      "gpu_pct": 0.0,
+      "enc_pct": 0.0,
+      "dec_pct": 0.0,
+      "vram_mb": 1662.0
+    },
+    {
+      "elapsed_s": 20.0,
+      "completed_frames": -1,
+      "fps": -1.0,
+      "proc_ram_mb": 1868.4,
+      "gpu_pct": 5.0,
+      "enc_pct": 0.0,
+      "dec_pct": 0.0,
+      "vram_mb": 1662.0
+    },
+    {
+      "elapsed_s": 25.0,
+      "completed_frames": 0,
+      "fps": 0.0,
+      "proc_ram_mb": 3570.9,
+      "gpu_pct": 0.0,
+      "enc_pct": 0.0,
+      "dec_pct": 0.0,
+      "vram_mb": 1643.0
+    },
+    {
+      "elapsed_s": 30.0,
+      "completed_frames": 300,
+      "fps": 67.5,
+      "proc_ram_mb": 2079.4,
+      "gpu_pct": 75.0,
+      "enc_pct": 100.0,
+      "dec_pct": 60.0,
+      "vram_mb": 1702.0
+    },
+    {
+      "elapsed_s": 35.0,
+      "completed_frames": 300,
+      "fps": 67.5,
+      "proc_ram_mb": 0.0,
+      "gpu_pct": 0.0,
+      "enc_pct": 0.0,
+      "dec_pct": 0.0,
+      "vram_mb": 1061.0
+    }
+  ]
+}

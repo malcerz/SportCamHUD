@@ -1,0 +1,53 @@
+         111707 function calls (111589 primitive calls) in 0.555 seconds
+
+   Ordered by: cumulative time
+   List reduced from 914 to 45 due to restriction <45>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    0.000    0.000    0.550    0.550 C:\_DEV\SportCamHUD-generic\src\ffmpeg\frame_renderer.py:55(render_overlay_frame)
+        1    0.004    0.004    0.550    0.550 C:\_DEV\SportCamHUD-generic\src\indicators\compositor.py:236(compose_overlay)
+       16    0.000    0.000    0.422    0.026 C:\_DEV\SportCamHUD-generic\src\indicators\dispatcher.py:230(render_value_indicator_borrowed)
+       16    0.001    0.000    0.422    0.026 C:\_DEV\SportCamHUD-generic\src\indicators\dispatcher.py:181(_render_value_indicator_borrowed_uncached)
+       16    0.002    0.000    0.405    0.025 C:\_DEV\SportCamHUD-generic\src\indicators\dispatcher.py:31(_render_value_indicator)
+        1    0.001    0.001    0.177    0.177 C:\_DEV\SportCamHUD-generic\src\indicators\moving_map.py:651(_render_moving_map_indicator)
+        2    0.004    0.002    0.147    0.073 C:\_DEV\SportCamHUD-generic\src\indicators\gauge.py:923(_render_gauge_indicator)
+       17    0.000    0.000    0.097    0.006 C:\_DEV\SportCamHUD-generic\src\indicators\rotated_paste.py:373(rotated_paste)
+     14/7    0.001    0.000    0.094    0.013 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:2329(resize)
+       17    0.000    0.000    0.089    0.005 C:\_DEV\SportCamHUD-generic\src\indicators\rotated_paste.py:223(composite_final)
+       16    0.001    0.000    0.084    0.005 C:\_DEV\SportCamHUD-generic\src\indicators\rotated_paste.py:164(_plain_paste_safe)
+       15    0.069    0.005    0.081    0.005 C:\_DEV\SportCamHUD-generic\src\indicators\rotated_paste.py:151(_clean_transparency)
+        7    0.077    0.011    0.077    0.011 {method 'resize' of 'ImagingCore' objects}
+        1    0.000    0.000    0.075    0.075 C:\_DEV\SportCamHUD-generic\src\moving_map.py:1302(render_track_up)
+        1    0.001    0.001    0.075    0.075 C:\_DEV\SportCamHUD-generic\src\moving_map.py:1123(render)
+        1    0.000    0.000    0.069    0.069 C:\_DEV\SportCamHUD-generic\src\map_attribution.py:291(apply_map_attribution)
+        1    0.001    0.001    0.068    0.068 C:\_DEV\SportCamHUD-generic\src\map_attribution.py:269(map_attribution_overlay)
+        1    0.012    0.012    0.068    0.068 C:\_DEV\SportCamHUD-generic\src\map_attribution.py:112(get_attribution_overlay)
+       49    0.000    0.000    0.067    0.001 C:\_DEV\SportCamHUD-generic\src\moving_map.py:489(get)
+       49    0.001    0.000    0.066    0.001 C:\_DEV\SportCamHUD-generic\src\integrations\esri.py:376(cached_image)
+       70    0.001    0.000    0.045    0.001 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:1017(convert)
+        2    0.000    0.000    0.033    0.016 C:\_DEV\SportCamHUD-generic\src\indicators\chart.py:488(_render_chart_indicator)
+     14/9    0.000    0.000    0.032    0.004 <frozen importlib._bootstrap>:1360(_find_and_load)
+        2    0.000    0.000    0.032    0.016 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:1442(filter)
+        2    0.000    0.000    0.032    0.016 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\ImageFilter.py:200(filter)
+        2    0.032    0.016    0.032    0.016 {method 'gaussian_blur' of 'ImagingCore' objects}
+     14/9    0.000    0.000    0.032    0.004 <frozen importlib._bootstrap>:1308(_find_and_load_unlocked)
+     14/9    0.000    0.000    0.029    0.003 <frozen importlib._bootstrap>:914(_load_unlocked)
+       75    0.001    0.000    0.029    0.000 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\ImageDraw.py:530(text)
+     13/9    0.000    0.000    0.029    0.003 <frozen importlib._bootstrap_external>:753(exec_module)
+        1    0.002    0.002    0.029    0.029 C:\_DEV\SportCamHUD-generic\src\moving_map.py:1018(__init__)
+       54    0.001    0.000    0.028    0.001 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:3585(open)
+      145    0.001    0.000    0.027    0.000 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\ImageDraw.py:583(draw_text)
+    40/17    0.000    0.000    0.027    0.002 <frozen importlib._bootstrap>:483(_call_with_frames_removed)
+        6    0.000    0.000    0.026    0.004 C:\_DEV\SportCamHUD-generic\src\indicators\bar.py:2085(_render_bar_indicator_borrowed)
+       59    0.001    0.000    0.024    0.000 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\ImageFile.py:291(load)
+        1    0.000    0.000    0.024    0.024 C:\_DEV\SportCamHUD-generic\src\moving_map.py:378(__init__)
+        4    0.023    0.006    0.023    0.006 {method 'execute' of 'sqlite3.Connection' objects}
+        2    0.000    0.000    0.023    0.011 C:\_DEV\SportCamHUD-generic\src\indicators\chart_utils.py:463(get_history_chart_background)
+        2    0.000    0.000    0.023    0.011 C:\_DEV\SportCamHUD-generic\src\indicators\chart_utils.py:358(generate_history_chart)
+        2    0.004    0.002    0.022    0.011 C:\_DEV\SportCamHUD-generic\src\indicators\chart_utils.py:742(_build_chart_bg)
+       33    0.000    0.000    0.022    0.001 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:1932(alpha_composite)
+       88    0.000    0.000    0.021    0.000 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:3193(new)
+      145    0.000    0.000    0.020    0.000 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\ImageFont.py:562(getmask2)
+      166    0.001    0.000    0.020    0.000 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:1840(paste)
+
+

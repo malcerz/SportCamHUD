@@ -1,0 +1,117 @@
+{
+  "cmd": [
+    "python",
+    "tools\\generic_d3d11_real_export.py",
+    "D:\\SCH_GENERIC_P0\\R2_amd_native_regression_60f",
+    "--video",
+    "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+    "--fit",
+    "F:\\GoPro\\2026-10-28\\2026-10-28_06-42-44.fit",
+    "--frames",
+    "60",
+    "--encoder",
+    "amd"
+  ],
+  "pid": 17932,
+  "exit_code": 0,
+  "wall_s": 23.7,
+  "samples": [
+    {
+      "t": 5.0,
+      "alive": true,
+      "progress": "",
+      "mp4_mb": 0.0,
+      "tree_cpu_pct": 0.0,
+      "tree_rss_mb": 656.2,
+      "tree_procs": 1,
+      "system_cpu_pct": 13.9,
+      "system_ram_used_mb": 15223,
+      "gpu_3d_pct": 0.1,
+      "gpu_video_codec_pct": 0,
+      "gpu_decode_pct": 0,
+      "gpu_encode_pct": 0,
+      "gpu_compute_pct": 0,
+      "gpu_copy_pct": 0,
+      "gpu_dedicated_mb": 1523.3,
+      "gpu_shared_mb": 370.6
+    },
+    {
+      "t": 13.0,
+      "alive": true,
+      "progress": "",
+      "mp4_mb": 0.0,
+      "tree_cpu_pct": 63.8,
+      "tree_rss_mb": 1072.5,
+      "tree_procs": 2,
+      "system_cpu_pct": 15.7,
+      "system_ram_used_mb": 15640,
+      "gpu_3d_pct": 0,
+      "gpu_video_codec_pct": 0,
+      "gpu_decode_pct": 0,
+      "gpu_encode_pct": 0,
+      "gpu_compute_pct": 0,
+      "gpu_copy_pct": 0,
+      "gpu_dedicated_mb": 1523.3,
+      "gpu_shared_mb": 370.6
+    },
+    {
+      "t": 20.6,
+      "alive": true,
+      "progress": "[REAL EXPORT PROGRESS] t=5.4s (1, 60, 0.5779163837432861, 0.0)",
+      "mp4_mb": 0.0,
+      "tree_cpu_pct": 33.6,
+      "tree_rss_mb": 1763.6,
+      "tree_procs": 3,
+      "system_cpu_pct": 12.6,
+      "system_ram_used_mb": 16302,
+      "gpu_3d_pct": 0,
+      "gpu_video_codec_pct": 0.0,
+      "gpu_decode_pct": 0,
+      "gpu_encode_pct": 0,
+      "gpu_compute_pct": 0.0,
+      "gpu_copy_pct": 1.9,
+      "gpu_dedicated_mb": 1333.9,
+      "gpu_shared_mb": 199.0
+    }
+  ],
+  "ffprobe": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+      {
+        "index": 0,
+        "codec_name": "hevc",
+        "profile": "Main 10",
+        "codec_type": "video",
+        "width": 3840,
+        "height": 2160,
+        "pix_fmt": "yuv420p10le",
+        "color_range": "pc",
+        "color_space": "bt2020nc",
+        "color_transfer": "arib-std-b67",
+        "color_primaries": "bt2020",
+        "r_frame_rate": "30000/1001",
+        "duration": "2.002000",
+        "nb_frames": "60"
+      },
+      {
+        "index": 1,
+        "codec_name": "aac",
+        "profile": "LC",
+        "codec_type": "audio",
+        "sample_rate": "48000",
+        "channels": 2,
+        "r_frame_rate": "0/0",
+        "duration": "2.005333",
+        "nb_frames": "94"
+      }
+    ],
+    "format": {
+      "duration": "2.005333",
+      "size": "9383923",
+      "bit_rate": "37435869"
+    },
+    "ffprobe_rc": 0,
+    "ffprobe_stderr": ""
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "mode": "none",
+  "frames_fed": 120,
+  "frames_encoded": 120,
+  "returncode": 0,
+  "plan_s": 1.167,
+  "open_s": 0.159,
+  "feed_s": 4.069,
+  "finish_s": 0.206,
+  "total_s": 5.6,
+  "wall_fps_feed": 29.492,
+  "wall_fps_total": 21.427,
+  "hud_rgba": "",
+  "resolution": "source",
+  "out": [
+    3840,
+    2160
+  ],
+  "plan": {
+    "input_path": "F:\\GoPro\\2026-10-05\\DJI_0010.MP4",
+    "adapter_index": 0,
+    "adapter_name": "AMD Radeon (TM) Graphics",
+    "encoder": "amf_native",
+    "main10": false,
+    "full_range": false,
+    "out_w": 3840,
+    "out_h": 2160,
+    "fps_num": 30000,
+    "fps_den": 1001,
+    "target_kbps": 40000,
+    "max_kbps": 50000,
+    "buffer_kbits": 80000,
+    "rotation": 180,
+    "diagnostic_only": false
+  },
+  "mux_tail": "=81\nfps=39.39\nstream_0_0_q=-1.0\nbitrate=37981.2kbits/s\ntotal_size=13369388\nout_time_us=2816000\nout_time_ms=2816000\nout_time=00:00:02.816000\ndup_frames=0\ndrop_frames=0\nspeed=1.37x\nprogress=continue\nframe=98\nfps=38.09\nstream_0_0_q=-1.0\nbitrate=37330.7kbits/s\ntotal_size=15728684\nout_time_us=3370667\nout_time_ms=3370667\nout_time=00:00:03.370667\ndup_frames=0\ndrop_frames=0\nspeed=1.31x\nprogress=continue\nframe=115\nfps=37.20\nstream_0_0_q=-1.0\nbitrate=37727.6kbits/s\ntotal_size=18612268\nout_time_us=3946667\nout_time_ms=3946667\nout_time=00:00:03.946667\ndup_frames=0\ndrop_frames=0\nspeed=1.28x\nprogress=continue\nframe=120\nfps=37.20\nstream_0_0_q=-1.0\nbitrate=39321.1kbits/s\ntotal_size=19922698\nout_time_us=4053333\nout_time_ms=4053333\nout_time=00:00:04.053333\ndup_frames=0\ndrop_frames=0\nspeed=1.26x\nprogress=end\n"
+}

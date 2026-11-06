@@ -1,0 +1,26 @@
+{
+  "readiness": "('ready', '')",
+  "load_s": 5.34,
+  "layout_sha256": "144c684c267f3e11f73d27634091089b246a8fc3321a65ecaedef554b7d4c318",
+  "render_start_epoch": 1793738665.829701,
+  "error": "Intel: wybrany kodek  jest niedost\u0119pny na tym sprz\u0119cie/sterowniku/runtime. Obs\u0142ugiwane: H.264 8-bit SDR, HEVC 8-bit SDR, HEVC Main10/HDR. Wybierz obs\u0142ugiwany kodek w zak\u0142adce eksportu. HDR nie zosta\u0142o zmienione na SDR.",
+  "gui_error_dialogs": [
+    {
+      "kind": "critical",
+      "title": "B\u0142\u0105d",
+      "text": "Intel: wybrany kodek  jest niedost\u0119pny na tym sprz\u0119cie/sterowniku/runtime. Obs\u0142ugiwane: H.264 8-bit SDR, HEVC 8-bit SDR, HEVC Main10/HDR. Wybierz obs\u0142ugiwany kodek w zak\u0142adce eksportu. HDR nie zosta\u0142o zmienione na SDR."
+    }
+  ],
+  "render_worker_alive_at_end": false,
+  "wall_s": 0.52,
+  "boot_to_end_s": 9.53,
+  "options": {
+    "encoder": "intel",
+    "resolution": "source",
+    "rotation": "auto",
+    "update_rate": "Full",
+    "bitrate": "40M",
+    "output": "C:\\_DEV\\SportCamHUD-generic\\Raporty\\generic_universal_20261103\\intel\\export.mp4",
+    "max_frames": 60
+  }
+}

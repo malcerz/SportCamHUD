@@ -1,0 +1,254 @@
+[
+  {
+    "frame": 0,
+    "hud_pixels": 937491,
+    "planes": {
+      "Y": {
+        "all": {
+          "samples": 8294400,
+          "max_diff": 2,
+          "mae": 0.00963,
+          "different_pixels": 79698,
+          "different_pct": 0.9609,
+          "diff_gt1": 166
+        },
+        "hud": {
+          "samples": 937491,
+          "max_diff": 2,
+          "mae": 0.08519,
+          "different_pixels": 79698,
+          "different_pct": 8.5012,
+          "diff_gt1": 166
+        },
+        "outside_hud": {
+          "samples": 7356909,
+          "max_diff": 0,
+          "mae": 0.0,
+          "different_pixels": 0,
+          "different_pct": 0.0,
+          "diff_gt1": 0
+        }
+      },
+      "U": {
+        "all": {
+          "samples": 2073600,
+          "max_diff": 1,
+          "mae": 0.02215,
+          "different_pixels": 45937,
+          "different_pct": 2.2153,
+          "diff_gt1": 0
+        },
+        "hud": {
+          "samples": 244610,
+          "max_diff": 1,
+          "mae": 0.1878,
+          "different_pixels": 45937,
+          "different_pct": 18.7797,
+          "diff_gt1": 0
+        },
+        "outside_hud": {
+          "samples": 1828990,
+          "max_diff": 0,
+          "mae": 0.0,
+          "different_pixels": 0,
+          "different_pct": 0.0,
+          "diff_gt1": 0
+        }
+      },
+      "V": {
+        "all": {
+          "samples": 2073600,
+          "max_diff": 2,
+          "mae": 0.01983,
+          "different_pixels": 41104,
+          "different_pct": 1.9823,
+          "diff_gt1": 15
+        },
+        "hud": {
+          "samples": 244610,
+          "max_diff": 2,
+          "mae": 0.1681,
+          "different_pixels": 41104,
+          "different_pct": 16.8039,
+          "diff_gt1": 15
+        },
+        "outside_hud": {
+          "samples": 1828990,
+          "max_diff": 0,
+          "mae": 0.0,
+          "different_pixels": 0,
+          "different_pct": 0.0,
+          "diff_gt1": 0
+        }
+      }
+    }
+  },
+  {
+    "frame": 150,
+    "hud_pixels": 936605,
+    "planes": {
+      "Y": {
+        "all": {
+          "samples": 8294400,
+          "max_diff": 2,
+          "mae": 0.00914,
+          "different_pixels": 75613,
+          "different_pct": 0.9116,
+          "diff_gt1": 173
+        },
+        "hud": {
+          "samples": 936605,
+          "max_diff": 2,
+          "mae": 0.08092,
+          "different_pixels": 75613,
+          "different_pct": 8.0731,
+          "diff_gt1": 173
+        },
+        "outside_hud": {
+          "samples": 7357795,
+          "max_diff": 0,
+          "mae": 0.0,
+          "different_pixels": 0,
+          "different_pct": 0.0,
+          "diff_gt1": 0
+        }
+      },
+      "U": {
+        "all": {
+          "samples": 2073600,
+          "max_diff": 1,
+          "mae": 0.02188,
+          "different_pixels": 45378,
+          "different_pct": 2.1884,
+          "diff_gt1": 0
+        },
+        "hud": {
+          "samples": 244418,
+          "max_diff": 1,
+          "mae": 0.18566,
+          "different_pixels": 45378,
+          "different_pct": 18.5657,
+          "diff_gt1": 0
+        },
+        "outside_hud": {
+          "samples": 1829182,
+          "max_diff": 0,
+          "mae": 0.0,
+          "different_pixels": 0,
+          "different_pct": 0.0,
+          "diff_gt1": 0
+        }
+      },
+      "V": {
+        "all": {
+          "samples": 2073600,
+          "max_diff": 1,
+          "mae": 0.0196,
+          "different_pixels": 40640,
+          "different_pct": 1.9599,
+          "diff_gt1": 0
+        },
+        "hud": {
+          "samples": 244418,
+          "max_diff": 1,
+          "mae": 0.16627,
+          "different_pixels": 40640,
+          "different_pct": 16.6273,
+          "diff_gt1": 0
+        },
+        "outside_hud": {
+          "samples": 1829182,
+          "max_diff": 0,
+          "mae": 0.0,
+          "different_pixels": 0,
+          "different_pct": 0.0,
+          "diff_gt1": 0
+        }
+      }
+    }
+  },
+  {
+    "frame": 299,
+    "hud_pixels": 937208,
+    "planes": {
+      "Y": {
+        "all": {
+          "samples": 8294400,
+          "max_diff": 2,
+          "mae": 0.00991,
+          "different_pixels": 82101,
+          "different_pct": 0.9898,
+          "diff_gt1": 111
+        },
+        "hud": {
+          "samples": 937208,
+          "max_diff": 2,
+          "mae": 0.08772,
+          "different_pixels": 82101,
+          "different_pct": 8.7602,
+          "diff_gt1": 111
+        },
+        "outside_hud": {
+          "samples": 7357192,
+          "max_diff": 0,
+          "mae": 0.0,
+          "different_pixels": 0,
+          "different_pct": 0.0,
+          "diff_gt1": 0
+        }
+      },
+      "U": {
+        "all": {
+          "samples": 2073600,
+          "max_diff": 2,
+          "mae": 0.02232,
+          "different_pixels": 46209,
+          "different_pct": 2.2284,
+          "diff_gt1": 72
+        },
+        "hud": {
+          "samples": 244543,
+          "max_diff": 2,
+          "mae": 0.18926,
+          "different_pixels": 46209,
+          "different_pct": 18.8961,
+          "diff_gt1": 72
+        },
+        "outside_hud": {
+          "samples": 1829057,
+          "max_diff": 0,
+          "mae": 0.0,
+          "different_pixels": 0,
+          "different_pct": 0.0,
+          "diff_gt1": 0
+        }
+      },
+      "V": {
+        "all": {
+          "samples": 2073600,
+          "max_diff": 1,
+          "mae": 0.01904,
+          "different_pixels": 39485,
+          "different_pct": 1.9042,
+          "diff_gt1": 0
+        },
+        "hud": {
+          "samples": 244543,
+          "max_diff": 1,
+          "mae": 0.16146,
+          "different_pixels": 39485,
+          "different_pct": 16.1464,
+          "diff_gt1": 0
+        },
+        "outside_hud": {
+          "samples": 1829057,
+          "max_diff": 0,
+          "mae": 0.0,
+          "different_pixels": 0,
+          "different_pct": 0.0,
+          "diff_gt1": 0
+        }
+      }
+    }
+  }
+]

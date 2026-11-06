@@ -1,0 +1,32 @@
+[
+  {
+    "case": "missing_file",
+    "input": "F:\\GoPro\\does_not_exist.MP4",
+    "open_rc": -20,
+    "error": "cannot open F:\\GoPro\\does_not_exist.MP4 (-2)",
+    "finish_after_failed_open_rc": 0
+  },
+  {
+    "case": "not_a_video",
+    "input": "F:\\GoPro\\2026-10-28\\2026-10-28_06-42-44.fit",
+    "open_rc": -20,
+    "error": "cannot open F:\\GoPro\\2026-10-28\\2026-10-28_06-42-44.fit (-1094995529)",
+    "finish_after_failed_open_rc": 0
+  },
+  {
+    "case": "empty_path",
+    "input": "",
+    "open_rc": -20,
+    "error": "cannot open  (-22)",
+    "finish_after_failed_open_rc": 0
+  },
+  {
+    "case": "valid_after_failures",
+    "input": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+    "open_rc": 0,
+    "error": "",
+    "finish_rc": 0,
+    "frames": 0,
+    "steps": 30
+  }
+]

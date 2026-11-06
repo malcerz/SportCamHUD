@@ -1,0 +1,2 @@
+a_dur,composite_submit_ms,cpu_mhz_avg,cpu_sys_avg,decode_ms,diagnostic_only,encode_receive_ms,encode_send_ms,encoder,exit_code,frames,gpu_3d_avg,gpu_vcn_avg,hud_mb_per_frame,hud_upload_ms,label,open_ms,pix_fmt,progress_points,resolution,rss_max_mb,steady_fps_gui,step_p50_ms,trc,v_dur,v_frames,v_profile,vram_peak_mb,wall_s,window
+60.053333,0.03,3642.2,25.9,1.466,True,1.335,22.267,generic,0,1800,32.6,49.4,33.178,6.013,4k1800_B_P1fix,112.0,yuv420p10le,127,source,2213.4,27.267,29.38200000062352,arib-std-b67,60.060000,1800,Main 10,750.7,86.8,"[186, 1610, 52.224]"

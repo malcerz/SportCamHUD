@@ -1,0 +1,16 @@
+﻿{
+    "fit":  "F:\\GoPro\\2026-10-28\\2026-10-28_06-42-44.fit",
+    "video":  "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+    "runs":  [
+                 {
+                     "label":  "4k1800_B_P1fix",
+                     "encoder":  "generic",
+                     "resolution":  "source",
+                     "env":  {
+                                 "TELEM_GENERIC_AMF_MAIN10_GATE":  "override"
+                             },
+                     "tree":  "C:\\_DEV\\SportCamHUD-generic-test",
+                     "frames":  1800
+                 }
+             ]
+}

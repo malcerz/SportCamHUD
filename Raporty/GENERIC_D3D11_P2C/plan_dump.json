@@ -1,0 +1,57 @@
+{
+ "video": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+ "fit": "F:\\GoPro\\2026-10-28\\2026-10-28_06-42-44.fit",
+ "runs": [
+  {
+   "label": "hud_dump_4w",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2c",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_DECODE_SRV": "1",
+    "TELEM_GENERIC_HUD_TILE_DIFF": "0",
+    "TELEM_CPU_WORKERS": "4",
+    "TELEM_CPU_DIAG_DUMP_DIR": "D:\\SCH_GENERIC_P2C\\hud_dump\\w4",
+    "TELEM_CPU_DIAG_DUMP_FRAMES": "0,1,2,100,150,298,299"
+   },
+   "mode": "dump4"
+  },
+  {
+   "label": "hud_dump_2w",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2c",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_DECODE_SRV": "1",
+    "TELEM_GENERIC_HUD_TILE_DIFF": "0",
+    "TELEM_CPU_WORKERS": "2",
+    "TELEM_CPU_DIAG_DUMP_DIR": "D:\\SCH_GENERIC_P2C\\hud_dump\\w2",
+    "TELEM_CPU_DIAG_DUMP_FRAMES": "0,1,2,100,150,298,299"
+   },
+   "mode": "dump2"
+  },
+  {
+   "label": "hud_dump_3w",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2c",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_DECODE_SRV": "1",
+    "TELEM_GENERIC_HUD_TILE_DIFF": "0",
+    "TELEM_CPU_WORKERS": "3",
+    "TELEM_CPU_DIAG_DUMP_DIR": "D:\\SCH_GENERIC_P2C\\hud_dump\\w3",
+    "TELEM_CPU_DIAG_DUMP_FRAMES": "0,1,2,100,150,298,299"
+   },
+   "mode": "dump3"
+  }
+ ]
+}

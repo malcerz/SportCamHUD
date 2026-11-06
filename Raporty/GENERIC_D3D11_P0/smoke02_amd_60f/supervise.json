@@ -1,0 +1,161 @@
+{
+  "cmd": [
+    "python",
+    "tools\\generic_d3d11_real_export.py",
+    "D:\\SCH_GENERIC_P0\\smoke02_amd_60f",
+    "--video",
+    "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+    "--fit",
+    "F:\\GoPro\\2026-10-28\\2026-10-28_06-42-44.fit",
+    "--frames",
+    "60",
+    "--encoder",
+    "generic"
+  ],
+  "pid": 6412,
+  "exit_code": 0,
+  "wall_s": 40.2,
+  "samples": [
+    {
+      "t": 5.0,
+      "alive": true,
+      "progress": "",
+      "mp4_mb": 0.0,
+      "tree_cpu_pct": 0.0,
+      "tree_rss_mb": 214.6,
+      "tree_procs": 2,
+      "system_cpu_pct": 11.2,
+      "system_ram_used_mb": 14932,
+      "gpu_3d_pct": 0.0,
+      "gpu_decode_pct": 0,
+      "gpu_encode_pct": 0,
+      "gpu_dedicated_mb": 1398.5,
+      "gpu_shared_mb": 228.5
+    },
+    {
+      "t": 11.7,
+      "alive": true,
+      "progress": "",
+      "mp4_mb": 0.0,
+      "tree_cpu_pct": 24.8,
+      "tree_rss_mb": 599.5,
+      "tree_procs": 1,
+      "system_cpu_pct": 13.1,
+      "system_ram_used_mb": 15361,
+      "gpu_3d_pct": 0.1,
+      "gpu_decode_pct": 0,
+      "gpu_encode_pct": 0,
+      "gpu_dedicated_mb": 1523.5,
+      "gpu_shared_mb": 368.7
+    },
+    {
+      "t": 18.4,
+      "alive": true,
+      "progress": "",
+      "mp4_mb": 0.0,
+      "tree_cpu_pct": 28.1,
+      "tree_rss_mb": 708.3,
+      "tree_procs": 3,
+      "system_cpu_pct": 8.6,
+      "system_ram_used_mb": 15465,
+      "gpu_3d_pct": 0.1,
+      "gpu_decode_pct": 0,
+      "gpu_encode_pct": 0,
+      "gpu_dedicated_mb": 1523.5,
+      "gpu_shared_mb": 368.7
+    },
+    {
+      "t": 25.0,
+      "alive": true,
+      "progress": "",
+      "mp4_mb": 0.0,
+      "tree_cpu_pct": 16.5,
+      "tree_rss_mb": 686.3,
+      "tree_procs": 1,
+      "system_cpu_pct": 6.5,
+      "system_ram_used_mb": 15466,
+      "gpu_3d_pct": 0,
+      "gpu_decode_pct": 0,
+      "gpu_encode_pct": 0,
+      "gpu_dedicated_mb": 1523.5,
+      "gpu_shared_mb": 367.7
+    },
+    {
+      "t": 31.6,
+      "alive": true,
+      "progress": "",
+      "mp4_mb": 0.0,
+      "tree_cpu_pct": 82.7,
+      "tree_rss_mb": 994.5,
+      "tree_procs": 2,
+      "system_cpu_pct": 12.4,
+      "system_ram_used_mb": 15719,
+      "gpu_3d_pct": 0.1,
+      "gpu_decode_pct": 0,
+      "gpu_encode_pct": 0,
+      "gpu_dedicated_mb": 1523.5,
+      "gpu_shared_mb": 367.7
+    },
+    {
+      "t": 38.3,
+      "alive": true,
+      "progress": "[GENERIC D3D11 PROGRESS] frames=30/60 steady_fps=25.67 step_ms_last=24.0",
+      "mp4_mb": 4.8,
+      "tree_cpu_pct": 25.9,
+      "tree_rss_mb": 1685.7,
+      "tree_procs": 5,
+      "system_cpu_pct": 18.8,
+      "system_ram_used_mb": 16300,
+      "gpu_3d_pct": 0.0,
+      "gpu_decode_pct": 0,
+      "gpu_encode_pct": 0,
+      "gpu_dedicated_mb": 1333.9,
+      "gpu_shared_mb": 199.8
+    }
+  ],
+  "ffprobe": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+      {
+        "index": 0,
+        "codec_name": "hevc",
+        "profile": "Main 10",
+        "codec_type": "video",
+        "width": 3840,
+        "height": 2160,
+        "pix_fmt": "yuv420p10le",
+        "color_range": "pc",
+        "color_space": "bt2020nc",
+        "color_transfer": "arib-std-b67",
+        "color_primaries": "bt2020",
+        "r_frame_rate": "30000/1001",
+        "duration": "2.002000",
+        "nb_frames": "60",
+        "side_data_list": [
+          {
+            "rotation": -180
+          }
+        ]
+      },
+      {
+        "index": 1,
+        "codec_name": "aac",
+        "profile": "LC",
+        "codec_type": "audio",
+        "sample_rate": "48000",
+        "channels": 2,
+        "r_frame_rate": "0/0",
+        "duration": "1.984000",
+        "nb_frames": "93"
+      }
+    ],
+    "format": {
+      "duration": "2.002000",
+      "size": "9551023",
+      "bit_rate": "38165926"
+    },
+    "ffprobe_rc": 0,
+    "ffprobe_stderr": ""
+  }
+}

@@ -1,0 +1,54 @@
+{
+ "s1/S1_1800_w2_r1": {
+  "video_md5": "f411d1ef01ac",
+  "audio_md5": "9fd03aefae3d"
+ },
+ "s1/S1_1800_w2_r6": {
+  "video_md5": "f411d1ef01ac",
+  "audio_md5": "9fd03aefae3d"
+ },
+ "s1/S1_1800_w3_r2": {
+  "video_md5": "f411d1ef01ac",
+  "audio_md5": "9fd03aefae3d"
+ },
+ "s1/S1_1800_w3_r5": {
+  "video_md5": "f411d1ef01ac",
+  "audio_md5": "9fd03aefae3d"
+ },
+ "s1/S1_1800_w4_r3": {
+  "video_md5": "f411d1ef01ac",
+  "audio_md5": "9fd03aefae3d"
+ },
+ "s1/S1_1800_w4_r4": {
+  "video_md5": "f411d1ef01ac",
+  "audio_md5": "9fd03aefae3d"
+ },
+ "s2/S2_6000_w3_r1": {
+  "video_md5": "13399a919b5f",
+  "audio_md5": "979c656f76a5"
+ },
+ "s2/S2_6000_w3_r4": {
+  "video_md5": "13399a919b5f",
+  "audio_md5": "979c656f76a5"
+ },
+ "s2/S2_6000_w4_r2": {
+  "video_md5": "13399a919b5f",
+  "audio_md5": "979c656f76a5"
+ },
+ "s2/S2_6000_w4_r3": {
+  "video_md5": "13399a919b5f",
+  "audio_md5": "979c656f76a5"
+ },
+ "s3/S3_1080p300_auto": {
+  "video_md5": "55738738fa74",
+  "audio_md5": "28e04fd601a1"
+ },
+ "s3/S3_1080p300_w2": {
+  "video_md5": "55738738fa74",
+  "audio_md5": "28e04fd601a1"
+ },
+ "s3/S3_1080p300_w4": {
+  "video_md5": "55738738fa74",
+  "audio_md5": "28e04fd601a1"
+ }
+}

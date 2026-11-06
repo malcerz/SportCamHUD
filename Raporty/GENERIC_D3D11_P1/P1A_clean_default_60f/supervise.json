@@ -1,0 +1,35 @@
+{
+  "cmd": [
+    "python",
+    "tools\\generic_d3d11_real_export.py",
+    "D:\\SCH_GENERIC_P1\\P1A_clean_default_60f",
+    "--video",
+    "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+    "--fit",
+    "F:\\GoPro\\2026-10-28\\2026-10-28_06-42-44.fit",
+    "--frames",
+    "60",
+    "--encoder",
+    "generic"
+  ],
+  "pid": 13344,
+  "exit_code": 1,
+  "wall_s": 7.6,
+  "samples": [
+    {
+      "t": 5.0,
+      "alive": false,
+      "progress": "",
+      "mp4_mb": 0.0,
+      "gpu_3d_pct": 0.1,
+      "gpu_video_codec_pct": 0,
+      "gpu_decode_pct": 0,
+      "gpu_encode_pct": 0,
+      "gpu_compute_pct": 0,
+      "gpu_copy_pct": 0,
+      "gpu_dedicated_mb": 1670.1,
+      "gpu_shared_mb": 379.9
+    }
+  ],
+  "ffprobe": {}
+}

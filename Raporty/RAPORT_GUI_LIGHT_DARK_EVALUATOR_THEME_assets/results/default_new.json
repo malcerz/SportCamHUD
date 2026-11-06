@@ -1,0 +1,10 @@
+[
+  {
+    "check": "N1: new profile -> Jasny",
+    "ok": true
+  },
+  {
+    "check": "N1: no preferences file created by startup",
+    "ok": true
+  }
+]

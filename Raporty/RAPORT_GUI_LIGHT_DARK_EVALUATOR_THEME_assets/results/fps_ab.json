@@ -1,0 +1,14 @@
+{
+  "fps_baseline": {
+    "fps": 283.5,
+    "wall_s": 3.36
+  },
+  "fps_light": {
+    "fps": 284.0,
+    "wall_s": 3.34
+  },
+  "fps_dark": {
+    "fps": 281.0,
+    "wall_s": 3.36
+  }
+}

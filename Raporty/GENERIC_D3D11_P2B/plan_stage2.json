@@ -1,0 +1,89 @@
+{
+ "video": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+ "fit": "F:\\GoPro\\2026-10-28\\2026-10-28_06-42-44.fit",
+ "runs": [
+  {
+   "label": "4k1800_A",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2b",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_GPU_TIMING": "1",
+    "TELEM_PIPELINE_AUDIT": "1"
+   },
+   "mode": "full"
+  },
+  {
+   "label": "4k1800_B",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2b",
+   "kind": "bench",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "mode": "none",
+   "hud_rgba": "",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_GPU_TIMING": "1"
+   }
+  },
+  {
+   "label": "4k1800_C",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2b",
+   "kind": "bench",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "mode": "static",
+   "hud_rgba": "D:\\SCH_GENERIC_P2B\\hud_4k\\export_hud_f150.rgba",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_GPU_TIMING": "1"
+   }
+  },
+  {
+   "label": "4k1800_D",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2b",
+   "kind": "bench",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "mode": "static_upload",
+   "hud_rgba": "D:\\SCH_GENERIC_P2B\\hud_4k\\export_hud_f150.rgba",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_GPU_TIMING": "1"
+   }
+  },
+  {
+   "label": "4k1800_Dapp",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2b",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_GPU_TIMING": "1",
+    "TELEM_GENERIC_HUD_MODE": "static_upload",
+    "TELEM_PIPELINE_AUDIT": "1"
+   },
+   "mode": "static_upload"
+  },
+  {
+   "label": "4k1800_AMDnative",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2b",
+   "kind": "app",
+   "encoder": "amd",
+   "frames": 1800,
+   "resolution": "source",
+   "env": {
+    "TELEM_MAX_FRAMES": "1800"
+   },
+   "mode": "amd_native"
+  }
+ ]
+}

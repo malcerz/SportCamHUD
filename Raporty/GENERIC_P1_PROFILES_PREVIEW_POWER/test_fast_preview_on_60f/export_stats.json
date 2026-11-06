@@ -1,0 +1,77 @@
+{
+  "readiness": "('ready', '')",
+  "load_s": 5.76,
+  "layout_sha256": "144c684c267f3e11f73d27634091089b246a8fc3321a65ecaedef554b7d4c318",
+  "render_start_epoch": 1793770359.132513,
+  "stats": {
+    "_queue_job_id": null,
+    "generation_id": 1,
+    "output_validation": {
+      "duration_s": 2.002,
+      "has_audio": true,
+      "size_bytes": 10013606,
+      "state": "valid"
+    },
+    "png_duration": 0,
+    "power_monitoring": {
+      "avg_w": 15.0,
+      "current_w": 14.19,
+      "energy_wh": 0.0809,
+      "max_w": 15.89,
+      "partial": false,
+      "samples": 38,
+      "source": "Intel Level Zero Package (SoC/RAPL)"
+    },
+    "total_overlay_frames": 0
+  },
+  "output": "C:\\_DEV\\SportCamHUD-generic\\Raporty\\GENERIC_P1_PROFILES_PREVIEW_POWER\\test_fast_preview_on_60f\\export.mp4",
+  "power_stats": "PowerSnapshot(source='Intel Level Zero Package (SoC/RAPL)', current_w=14.19, avg_w=15.0, max_w=15.89, energy_wh=0.0809, samples=38, partial=False)",
+  "preview_timing": {
+    "frames": 13,
+    "first_after_request_s": 3.638,
+    "updates_per_s": 1.088,
+    "interval_median_s": 0.9204,
+    "interval_max_s": 1.5938
+  },
+  "gui_error_dialogs": [
+    {
+      "kind": "information",
+      "title": "Eksport zako\u0144czony",
+      "text": "Plik zapisany:\nC:\\_DEV\\SportCamHUD-generic\\Raporty\\GENERIC_P1_PROFILES_PREVIEW_POWER\\test_fast_preview_on_60f\\export.mp4\n\nCzas eksportu: 00:19\n\u015arednia wydajno\u015b\u0107: 3.0 FPS\n\nMoc (Intel Level Zero Package (SoC/RAPL)): ostatnia 14.2 W, \u015brednia 15.0 W, maksymalna 15.9 W, energia 0.081 Wh\n"
+    }
+  ],
+  "render_worker_alive_at_end": false,
+  "wall_s": 20.37,
+  "boot_to_end_s": 30.91,
+  "options": {
+    "encoder": "generic",
+    "resolution": "source",
+    "rotation": "auto",
+    "update_rate": "Full",
+    "bitrate": "40M",
+    "output": "C:\\_DEV\\SportCamHUD-generic\\Raporty\\GENERIC_P1_PROFILES_PREVIEW_POWER\\test_fast_preview_on_60f\\export.mp4",
+    "max_frames": 60,
+    "encoder_profile": "fast",
+    "_render_generation_id": 1,
+    "_generic_preview_session": "<src.ffmpeg.generic_preview.GenericNativePreviewTap object at 0x0000020AED8330E0>",
+    "_cpu_preview_tap": "<src.ffmpeg.cpu_preview.CpuPreviewTap object at 0x0000020AED832F90>",
+    "_amd_export_preview_session": null,
+    "_amd_export_preview_config": null,
+    "_power_monitor": "<src.monitoring.intel_power_monitor.IntelPowerMonitor object at 0x0000020AED833380>",
+    "_render_output_raw": "C:\\_DEV\\SportCamHUD-generic\\Raporty\\GENERIC_P1_PROFILES_PREVIEW_POWER\\test_fast_preview_on_60f\\export.mp4",
+    "_resolved_output_path": "C:\\_DEV\\SportCamHUD-generic\\Raporty\\GENERIC_P1_PROFILES_PREVIEW_POWER\\test_fast_preview_on_60f\\export.mp4",
+    "_export_log_path": "C:\\_DEV\\SportCamHUD-generic\\Raporty\\GENERIC_P1_PROFILES_PREVIEW_POWER\\test_fast_preview_on_60f\\export.log",
+    "_amd_export_log_path": "C:\\_DEV\\SportCamHUD-generic\\Raporty\\GENERIC_P1_PROFILES_PREVIEW_POWER\\test_fast_preview_on_60f\\export.log",
+    "export_logging_enabled": true,
+    "amd_export_logging_enabled": true,
+    "_storage_plan": {
+      "duration_s": 188.4883,
+      "required_bytes": 2382390557,
+      "finalization_reserve_bytes": 536870912,
+      "video_bitrate_bps": 40000000,
+      "budget_bitrate_bps": 60000000,
+      "audio_bitrate_bps": 253310
+    },
+    "_final_power_snapshot": "PowerSnapshot(source='Intel Level Zero Package (SoC/RAPL)', current_w=14.19, avg_w=15.0, max_w=15.89, energy_wh=0.0809, samples=38, partial=False)"
+  }
+}

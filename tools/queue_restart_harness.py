@@ -1,0 +1,139 @@
+"""Queue persistence + restart harness (headless GUI, same widgets/controller as the app).
+
+Usage:
+    python tools/queue_restart_harness.py enqueue WORK_DIR --video V.MP4 [--video V2.MP4] [--fit F.fit] [--frames N]
+                                            [--encoder nv] [--backend native_d3d11] [--missing-fit]
+    python tools/queue_restart_harness.py run     WORK_DIR [--cancel-after S] [--timeout S]
+
+`enqueue` adds a job (full snapshot: sources, layout, options) and exits WITHOUT loading anything into
+the session of the next process; `run` is a fresh process: nothing loaded in the Wczytywanie tab, the
+persisted queue is restored from disk and started. APPDATA is redirected to WORK_DIR so the user's real
+queue is never touched; all outputs/logs stay in WORK_DIR (outside the repository).
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+
+def _boot(work: Path):
+    os.environ["APPDATA"] = str(work / "appdata")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    from src.gui.qt.controller import AppController
+    from src.gui.qt.main_window import MainWindow
+    app = QApplication.instance() or QApplication([])
+    ctrl = AppController()
+    win = MainWindow()
+    win.set_controller(ctrl)
+    rt = next(w for w in [win, *win.findChildren(object)] if hasattr(w, "cmb_encoder") and hasattr(w, "_init_export_queue"))
+    rt._init_export_queue()
+    return app, ctrl, win, rt
+
+
+def _pump(app, seconds):
+    t0 = time.time()
+    while time.time() - t0 < seconds:
+        app.processEvents()
+        time.sleep(0.02)
+
+
+def cmd_enqueue(a) -> int:
+    work = Path(a.work)
+    work.mkdir(parents=True, exist_ok=True)
+    app, ctrl, win, rt = _boot(work)
+    from src.gui.export_queue import ExportJob
+    layout = json.loads(Path(a.layout).read_text(encoding="utf-8"))
+    out = work / f"out_{len(list((work).glob('out_*.mp4'))) + 1}.mp4"
+    fit = a.fit if not a.missing_fit else str(work / "does_not_exist.fit")
+    opts = {
+        "encoder": a.encoder, "nvidia_backend": a.backend, "nvidia_codec": "hevc_main10", "nvidia_quality": "P1",
+        "resolution": "source", "rotation": "auto", "update_rate": "Full", "bitrate": "40M", "render_mode": "gpu",
+        "hud_preview": False, "max_frames": a.frames, "start_frame": a.start, "output": str(out),
+    }
+    job = ExportJob(video_paths=a.video, fit_path=fit or "", layout=copy.deepcopy(layout), options=opts, output_path=str(out))
+    rt._export_queue.add_job(job)
+    print(f"[HARNESS] enqueued {job.job_id} videos={a.video} fit={fit} out={out}", flush=True)
+    return 0
+
+
+def cmd_run(a) -> int:
+    work = Path(a.work)
+    app, ctrl, win, rt = _boot(work)
+    q = rt._export_queue
+    assert not getattr(ctrl, "video_paths", None), "session must start with nothing loaded"
+    jobs = q.get_jobs()
+    print(f"[HARNESS] restored {len(jobs)} job(s); loaded video_paths={getattr(ctrl, 'video_paths', None)}", flush=True)
+    if a.requeue:
+        print("[HARNESS] requeued", q.requeue_jobs([j.job_id for j in jobs if j.render_status != "done"]), flush=True)
+    q.start()
+    t0 = time.time()
+    cancelled = False
+    gui_seen = {}
+    while time.time() - t0 < a.timeout:
+        app.processEvents()
+        time.sleep(0.05)
+        if not gui_seen and q.get_jobs() and q.get_jobs()[0].render_status == "running":
+            gui_seen = {"encoder": rt.cmb_encoder.currentText(), "nvidia_quality": rt.cmb_nvidia_quality.currentData(),
+                        "job_quality": q.get_jobs()[0].options.get("nvidia_quality")}
+        if a.cancel_after and not cancelled and time.time() - t0 > a.cancel_after:
+            rt._on_queue_stop()  # same handler as the STOP button
+            cancelled = True
+            print(f"[HARNESS] cancel requested -> {cancelled}", flush=True)
+        if all(j.is_done() for j in q.get_jobs()):
+            break
+    _pump(app, 1.0)
+    from src.gui.export_queue import queue_summary_counts, queue_summary_text
+    locked = []
+    for f in work.glob("*.tmp.mp4"):  # handles of a cancelled attempt must be released (rename round trip)
+        try:
+            tmp = f.with_name(f.name + ".chk")
+            f.rename(tmp)
+            tmp.rename(f)
+        except OSError as exc:
+            locked.append(f"{f.name}: {exc}")
+    report = {
+        "partials_locked": locked, "gui_during_job": gui_seen,
+        "gui_after_job": {"encoder": rt.cmb_encoder.currentText(), "nvidia_quality": rt.cmb_nvidia_quality.currentData()},
+        "jobs": [{"id": j.job_id, "status": j.render_status, "error": j.render_error, "fps": j.average_fps,
+                  "output": j.output_path, "exists": Path(j.output_path).exists()} for j in q.get_jobs()],
+        "counts": queue_summary_counts(q.get_jobs()), "label": queue_summary_text(q.get_jobs()),
+        "wall_s": round(time.time() - t0, 1),
+    }
+    (work / "run_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    print("[HARNESS] REPORT " + json.dumps(report, ensure_ascii=False), flush=True)
+    return 0 if all(j["status"] == "done" for j in report["jobs"]) else 1
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    e = sub.add_parser("enqueue")
+    e.add_argument("work")
+    e.add_argument("--video", action="append", required=True)
+    e.add_argument("--fit", default="")
+    e.add_argument("--layout", default=str(ROOT / "def_layout.json"))
+    e.add_argument("--frames", type=int, default=300)
+    e.add_argument("--start", type=int, default=0)
+    e.add_argument("--encoder", default="nv")
+    e.add_argument("--backend", default="native_d3d11")
+    e.add_argument("--missing-fit", action="store_true")
+    r = sub.add_parser("run")
+    r.add_argument("work")
+    r.add_argument("--cancel-after", type=float, default=0.0)
+    r.add_argument("--requeue", action="store_true")
+    r.add_argument("--timeout", type=float, default=600.0)
+    a = ap.parse_args()
+    return cmd_enqueue(a) if a.cmd == "enqueue" else cmd_run(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

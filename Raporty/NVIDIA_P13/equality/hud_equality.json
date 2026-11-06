@@ -1,0 +1,238 @@
+[
+  {
+    "start": 3000,
+    "frames": 300,
+    "steady_fps_cull0": 12.68,
+    "steady_fps_cull1": 23.31,
+    "frames_cmp": [
+      {
+        "frame": 3000,
+        "differing_px": 0,
+        "bbox": null,
+        "max_delta": 0
+      },
+      {
+        "frame": 3001,
+        "differing_px": 0,
+        "bbox": null,
+        "max_delta": 0
+      },
+      {
+        "frame": 3007,
+        "differing_px": 0,
+        "bbox": null,
+        "max_delta": 0
+      },
+      {
+        "frame": 3100,
+        "differing_px": 0,
+        "bbox": null,
+        "max_delta": 0
+      },
+      {
+        "frame": 3150,
+        "differing_px": 0,
+        "bbox": null,
+        "max_delta": 0
+      },
+      {
+        "frame": 3299,
+        "differing_px": 0,
+        "bbox": null,
+        "max_delta": 0
+      }
+    ]
+  },
+  {
+    "start": 20000,
+    "frames": 300,
+    "steady_fps_cull0": 26.26,
+    "steady_fps_cull1": 23.38,
+    "frames_cmp": [
+      {
+        "frame": 20000,
+        "differing_px": 0,
+        "bbox": null,
+        "max_delta": 0
+      },
+      {
+        "frame": 20001,
+        "differing_px": 0,
+        "bbox": null,
+        "max_delta": 0
+      },
+      {
+        "frame": 20007,
+        "differing_px": 0,
+        "bbox": null,
+        "max_delta": 0
+      },
+      {
+        "frame": 20100,
+        "differing_px": 0,
+        "bbox": null,
+        "max_delta": 0
+      },
+      {
+        "frame": 20150,
+        "differing_px": 0,
+        "bbox": null,
+        "max_delta": 0
+      },
+      {
+        "frame": 20299,
+        "differing_px": 0,
+        "bbox": null,
+        "max_delta": 0
+      }
+    ]
+  },
+  {
+    "start": 40000,
+    "frames": 300,
+    "steady_fps_cull0": 21.75,
+    "steady_fps_cull1": 21.47,
+    "frames_cmp": [
+      {
+        "frame": 40000,
+        "differing_px": 6,
+        "bbox": [
+          3655,
+          1433,
+          3657,
+          1435
+        ],
+        "max_delta": 9
+      },
+      {
+        "frame": 40001,
+        "differing_px": 6,
+        "bbox": [
+          3655,
+          1433,
+          3657,
+          1435
+        ],
+        "max_delta": 9
+      },
+      {
+        "frame": 40007,
+        "differing_px": 6,
+        "bbox": [
+          3655,
+          1433,
+          3657,
+          1435
+        ],
+        "max_delta": 9
+      },
+      {
+        "frame": 40100,
+        "differing_px": 6,
+        "bbox": [
+          3655,
+          1433,
+          3657,
+          1435
+        ],
+        "max_delta": 9
+      },
+      {
+        "frame": 40150,
+        "differing_px": 6,
+        "bbox": [
+          3655,
+          1433,
+          3657,
+          1435
+        ],
+        "max_delta": 9
+      },
+      {
+        "frame": 40299,
+        "differing_px": 6,
+        "bbox": [
+          3655,
+          1433,
+          3657,
+          1435
+        ],
+        "max_delta": 9
+      }
+    ]
+  },
+  {
+    "start": 52000,
+    "frames": 300,
+    "steady_fps_cull0": 24.99,
+    "steady_fps_cull1": 26.96,
+    "frames_cmp": [
+      {
+        "frame": 52000,
+        "differing_px": 9,
+        "bbox": [
+          3511,
+          1555,
+          3519,
+          1658
+        ],
+        "max_delta": 7
+      },
+      {
+        "frame": 52001,
+        "differing_px": 9,
+        "bbox": [
+          3511,
+          1555,
+          3519,
+          1658
+        ],
+        "max_delta": 7
+      },
+      {
+        "frame": 52007,
+        "differing_px": 9,
+        "bbox": [
+          3511,
+          1555,
+          3519,
+          1658
+        ],
+        "max_delta": 7
+      },
+      {
+        "frame": 52100,
+        "differing_px": 9,
+        "bbox": [
+          3511,
+          1555,
+          3519,
+          1658
+        ],
+        "max_delta": 7
+      },
+      {
+        "frame": 52150,
+        "differing_px": 9,
+        "bbox": [
+          3511,
+          1555,
+          3519,
+          1658
+        ],
+        "max_delta": 7
+      },
+      {
+        "frame": 52299,
+        "differing_px": 9,
+        "bbox": [
+          3511,
+          1555,
+          3519,
+          1658
+        ],
+        "max_delta": 7
+      }
+    ]
+  }
+]

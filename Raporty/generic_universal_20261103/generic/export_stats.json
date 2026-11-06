@@ -1,0 +1,49 @@
+{
+  "readiness": "('ready', '')",
+  "load_s": 5.21,
+  "layout_sha256": "144c684c267f3e11f73d27634091089b246a8fc3321a65ecaedef554b7d4c318",
+  "render_start_epoch": 1793738590.47577,
+  "stats": {
+    "state": "worker_exited"
+  },
+  "output": "C:\\_DEV\\SportCamHUD-generic\\Raporty\\generic_universal_20261103\\generic\\export.mp4",
+  "error": "Eksport zako\u0144czy\u0142 si\u0119 b\u0142\u0119dem:\nProjekt nie jest gotowy do eksportu: brak 49 kafelk\u00f3w mapy (mapa nie zosta\u0142a przygotowana). Eksport nie pobiera danych z sieci.\nLokalizacja: C:\\_DEV\\SportCamHUD-generic\\Raporty\\generic_universal_20261103\\generic\\export.mp4\nLog: C:\\_DEV\\SportCamHUD-generic\\Raporty\\generic_universal_20261103\\generic\\export.log",
+  "gui_error_dialogs": [
+    {
+      "kind": "critical",
+      "title": "B\u0142\u0105d",
+      "text": "Eksport zako\u0144czy\u0142 si\u0119 b\u0142\u0119dem:\nProjekt nie jest gotowy do eksportu: brak 49 kafelk\u00f3w mapy (mapa nie zosta\u0142a przygotowana). Eksport nie pobiera danych z sieci.\nLokalizacja: C:\\_DEV\\SportCamHUD-generic\\Raporty\\generic_universal_20261103\\generic\\export.mp4\nLog: C:\\_DEV\\SportCamHUD-generic\\Raporty\\generic_universal_20261103\\generic\\export.log"
+    }
+  ],
+  "render_worker_alive_at_end": false,
+  "wall_s": 2.8,
+  "boot_to_end_s": 11.76,
+  "options": {
+    "encoder": "generic",
+    "resolution": "source",
+    "rotation": "auto",
+    "update_rate": "Full",
+    "bitrate": "40M",
+    "output": "C:\\_DEV\\SportCamHUD-generic\\Raporty\\generic_universal_20261103\\generic\\export.mp4",
+    "max_frames": 60,
+    "_render_generation_id": 1,
+    "_generic_preview_session": "<src.ffmpeg.generic_preview.GenericNativePreviewTap object at 0x000001820D982F90>",
+    "_amd_export_preview_session": null,
+    "_amd_export_preview_config": null,
+    "_render_output_raw": "C:\\_DEV\\SportCamHUD-generic\\Raporty\\generic_universal_20261103\\generic\\export.mp4",
+    "_resolved_output_path": "C:\\_DEV\\SportCamHUD-generic\\Raporty\\generic_universal_20261103\\generic\\export.mp4",
+    "_export_log_path": "C:\\_DEV\\SportCamHUD-generic\\Raporty\\generic_universal_20261103\\generic\\export.log",
+    "_amd_export_log_path": "C:\\_DEV\\SportCamHUD-generic\\Raporty\\generic_universal_20261103\\generic\\export.log",
+    "export_logging_enabled": true,
+    "amd_export_logging_enabled": true,
+    "_storage_plan": {
+      "duration_s": 188.4883,
+      "required_bytes": 2382390557,
+      "finalization_reserve_bytes": 536870912,
+      "video_bitrate_bps": 40000000,
+      "budget_bitrate_bps": 60000000,
+      "audio_bitrate_bps": 253310
+    },
+    "_final_power_snapshot": "PowerSnapshot(source='', current_w=None, avg_w=None, max_w=None, energy_wh=None, samples=0, partial=False)"
+  }
+}

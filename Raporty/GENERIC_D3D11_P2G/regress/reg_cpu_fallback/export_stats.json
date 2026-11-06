@@ -1,0 +1,44 @@
+{
+  "readiness": "('ready', '')",
+  "load_s": 9.79,
+  "stats": {
+    "_queue_job_id": null,
+    "generation_id": 1,
+    "output_validation": {
+      "duration_s": 2.002,
+      "has_audio": true,
+      "size_bytes": 408819,
+      "state": "valid"
+    },
+    "png_duration": 0,
+    "total_overlay_frames": 0
+  },
+  "output": "D:\\SCH_GENERIC_P2G\\regress\\reg_cpu_fallback\\export.mp4",
+  "gui_error_dialogs": [],
+  "render_worker_alive_at_end": false,
+  "wall_s": 5.58,
+  "boot_to_end_s": 18.22,
+  "options": {
+    "encoder": "generic",
+    "resolution": "1080p",
+    "rotation": "auto",
+    "update_rate": "Full",
+    "bitrate": "40M",
+    "output": "D:\\SCH_GENERIC_P2G\\regress\\reg_cpu_fallback\\export.mp4",
+    "max_frames": 60,
+    "_render_output_raw": "D:\\SCH_GENERIC_P2G\\regress\\reg_cpu_fallback\\export.mp4",
+    "_resolved_output_path": "D:\\SCH_GENERIC_P2G\\regress\\reg_cpu_fallback\\export.mp4",
+    "_export_log_path": "D:\\SCH_GENERIC_P2G\\regress\\reg_cpu_fallback\\export.log",
+    "_amd_export_log_path": "D:\\SCH_GENERIC_P2G\\regress\\reg_cpu_fallback\\export.log",
+    "export_logging_enabled": true,
+    "amd_export_logging_enabled": true,
+    "_storage_plan": {
+      "duration_s": 1326.9589666666666,
+      "required_bytes": 13529337323,
+      "finalization_reserve_bytes": 536870912,
+      "video_bitrate_bps": 40000000,
+      "budget_bitrate_bps": 60000000,
+      "audio_bitrate_bps": 253287
+    }
+  }
+}

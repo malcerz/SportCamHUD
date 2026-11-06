@@ -1,0 +1,50 @@
+[
+  {
+    "video": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+    "mode": "COLD",
+    "pass": true,
+    "first_gui_frame_s": 1.867610599998443,
+    "first_visible_s": 11.102790899996762,
+    "elapsed_s": 11.102790899996762,
+    "ready_s": 11.102790899996762,
+    "map_prep_s": 9.136,
+    "planned_tiles": 208,
+    "downloaded_tiles": 208,
+    "tile_cache_hits": 0,
+    "tile_cache_misses": 208,
+    "telemetry_cache_hit": true,
+    "esri_session_bytes": 4717203,
+    "rss_mb": 872.56,
+    "system_ram_gb": 15.17,
+    "map_prep": {
+      "generation": 2,
+      "state": "ready",
+      "error": "",
+      "required": 208,
+      "prepared": 208,
+      "downloaded": 208,
+      "elapsed_s": 9.136,
+      "per_consumer": {
+        "track_map": {
+          "preview": {
+            "zoom": 14,
+            "footprint_px": 815,
+            "tiles": 85
+          },
+          "export:amd": {
+            "zoom": 15,
+            "footprint_px": 815,
+            "tiles": 123
+          }
+        }
+      }
+    },
+    "rescued": false,
+    "preview_visible": true,
+    "preview_hidden": false,
+    "prepared": true,
+    "hud_frame": "done",
+    "settings_hud_hidden": true,
+    "provider_reused_on_tabs": true
+  }
+]

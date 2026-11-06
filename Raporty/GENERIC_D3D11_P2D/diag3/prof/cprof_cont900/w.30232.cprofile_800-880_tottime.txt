@@ -1,0 +1,49 @@
+frames 800-880, 20 frames profiled in this worker
+         289461 function calls (288901 primitive calls) in 2.507 seconds
+
+   Ordered by: internal time
+   List reduced from 364 to 40 due to restriction <40>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+       40    0.986    0.025    0.986    0.025 {method 'transform' of 'ImagingCore' objects}
+      340    0.218    0.001    0.218    0.001 {method 'transpose' of 'ImagingCore' objects}
+      643    0.103    0.000    0.103    0.000 {method 'paste' of 'ImagingCore' objects}
+       20    0.094    0.005    2.501    0.125 C:\_DEV\SportCamHUD-generic\src\indicators\compositor.py:236(compose_overlay)
+       60    0.088    0.001    0.088    0.001 {method 'convert' of 'ImagingCore' objects}
+      345    0.085    0.000    0.085    0.000 {method 'crop' of 'ImagingCore' objects}
+      267    0.078    0.000    0.078    0.000 {built-in method PIL._imaging.alpha_composite}
+      108    0.071    0.001    0.071    0.001 {method 'copy' of 'ImagingCore' objects}
+      250    0.053    0.000    0.056    0.000 {method 'render' of 'Font' objects}
+      640    0.035    0.000    0.035    0.000 {built-in method PIL._imaging.fill}
+      417    0.025    0.000    0.025    0.000 {method 'getsize' of 'Font' objects}
+      414    0.024    0.000    0.024    0.000 {method 'getbbox' of 'ImagingCore' objects}
+       40    0.022    0.001    0.022    0.001 {warpAffine}
+       20    0.022    0.001    1.286    0.064 C:\_DEV\SportCamHUD-generic\src\indicators\moving_map.py:651(_render_moving_map_indicator)
+      330    0.017    0.000    0.017    0.000 {method 'draw_bitmap' of 'ImagingDraw' objects}
+       80    0.017    0.000    0.050    0.001 {built-in method numpy.array}
+    60/40    0.017    0.000    1.109    0.028 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:2917(transform)
+       80    0.016    0.000    0.016    0.000 {method 'putband' of 'ImagingCore' objects}
+    31191    0.016    0.000    0.016    0.000 {method 'get' of 'dict' objects}
+       20    0.015    0.001    0.015    0.001 {built-in method PIL._imaging.merge}
+      320    0.014    0.000    1.909    0.006 C:\_DEV\SportCamHUD-generic\src\indicators\dispatcher.py:181(_render_value_indicator_borrowed_uncached)
+      536    0.014    0.000    0.014    0.000 {method 'encode' of 'ImagingEncoder' objects}
+      101    0.014    0.000    0.014    0.000 {method 'getband' of 'ImagingCore' objects}
+       61    0.013    0.000    0.013    0.000 {method 'join' of 'bytes' objects}
+      320    0.013    0.000    1.754    0.005 C:\_DEV\SportCamHUD-generic\src\indicators\dispatcher.py:31(_render_value_indicator)
+       60    0.013    0.000    0.139    0.002 C:\_DEV\SportCamHUD-generic\src\indicators\effects.py:121(apply_indicator_effects)
+      126    0.012    0.000    0.012    0.000 {LUT}
+       20    0.012    0.001    0.012    0.001 {method 'split' of 'ImagingCore' objects}
+       20    0.011    0.001    0.011    0.001 {warpPerspective}
+       82    0.011    0.000    0.011    0.000 {method 'reduce' of 'numpy.ufunc' objects}
+     1891    0.010    0.000    0.016    0.000 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:678(_new)
+       40    0.010    0.000    0.010    0.000 {method 'point' of 'ImagingCore' objects}
+     5968    0.008    0.000    0.009    0.000 C:\_DEV\SportCamHUD-generic\src\indicators\bar.py:2171(<genexpr>)
+      246    0.008    0.000    0.008    0.000 C:\_DEV\SportCamHUD-generic\src\indicators\helpers.py:384(__setitem__)
+       40    0.007    0.000    0.148    0.004 C:\_DEV\SportCamHUD-generic\src\indicators\gauge.py:923(_render_gauge_indicator)
+       40    0.007    0.000    0.076    0.002 C:\_DEV\SportCamHUD-generic\src\indicators\chart.py:488(_render_chart_indicator)
+    21567    0.007    0.000    0.010    0.000 {built-in method builtins.isinstance}
+    23745    0.007    0.000    0.007    0.000 {built-in method builtins.round}
+      101    0.006    0.000    0.122    0.001 C:\_DEV\SportCamHUD-generic\src\indicators\bar.py:2085(_render_bar_indicator_borrowed)
+     4376    0.006    0.000    0.014    0.000 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:968(load)
+
+

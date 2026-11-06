@@ -1,0 +1,34 @@
+{
+    "programs": [
+
+    ],
+    "stream_groups": [
+
+    ],
+    "streams": [
+        {
+            "index": 0,
+            "codec_name": "hevc",
+            "width": 3840,
+            "height": 2160,
+            "pix_fmt": "yuv420p10le",
+            "color_space": "bt2020nc",
+            "color_transfer": "arib-std-b67",
+            "color_primaries": "bt2020",
+            "nb_read_frames": "60",
+            "side_data_list": [
+                {
+                    "rotation": -180
+                }
+            ]
+        },
+        {
+            "index": 1,
+            "codec_name": "aac",
+            "nb_read_frames": "93"
+        }
+    ],
+    "format": {
+        "duration": "2.002000"
+    }
+}

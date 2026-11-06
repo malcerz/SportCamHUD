@@ -1,0 +1,740 @@
+{
+ "frames": 1750,
+ "first_frame": 0,
+ "bins": {
+  "0": {
+   "n": 600,
+   "render_p50": 336.5,
+   "render_p95": 464.1,
+   "widgets": {
+    "alt_text.total": 13.04,
+    "build_frame_data_ms": 0.25,
+    "compass.total": 51.28,
+    "custom_texts.total": 0.13,
+    "exposure_text.total": 9.2,
+    "fit_cadence_text.total": 20.87,
+    "fit_curVpower_text.total": 24.54,
+    "fit_distance_text.total": 17.01,
+    "fit_garmin_battery_percent_text.total": 8.37,
+    "fit_gopro_battery_text.total": 7.51,
+    "fit_heart_rate_text.total": 20.78,
+    "fit_solar_text.total": 9.82,
+    "fit_temperature_text.total": 9.46,
+    "iso_text.total": 12.32,
+    "lean_indicator.total": 35.89,
+    "rotated_paste_ms": 52.58,
+    "speed_text.total": 28.26,
+    "temp_text.total": 8.64,
+    "time_display.total": 8.48,
+    "track_map.base_render": 23.27,
+    "track_map.total": 30.39
+   }
+  },
+  "1": {
+   "n": 600,
+   "render_p50": 458.0,
+   "render_p95": 520.9,
+   "widgets": {
+    "alt_text.total": 30.55,
+    "build_frame_data_ms": 0.29,
+    "compass.total": 55.49,
+    "custom_texts.total": 0.17,
+    "exposure_text.total": 9.27,
+    "fit_cadence_text.total": 23.2,
+    "fit_curVpower_text.total": 39.2,
+    "fit_distance_text.total": 23.29,
+    "fit_garmin_battery_percent_text.total": 9.46,
+    "fit_gopro_battery_text.total": 8.93,
+    "fit_heart_rate_text.total": 23.61,
+    "fit_solar_text.total": 12.14,
+    "fit_temperature_text.total": 13.66,
+    "iso_text.total": 10.92,
+    "lean_indicator.total": 33.87,
+    "rotated_paste_ms": 63.35,
+    "speed_text.total": 43.11,
+    "temp_text.total": 9.54,
+    "time_display.total": 3.44,
+    "track_map.base_render": 80.61,
+    "track_map.total": 88.96
+   }
+  },
+  "2": {
+   "n": 550,
+   "render_p50": 476.1,
+   "render_p95": 535.8,
+   "widgets": {
+    "alt_text.total": 31.38,
+    "build_frame_data_ms": 0.32,
+    "compass.total": 57.5,
+    "custom_texts.total": 0.19,
+    "exposure_text.total": 9.22,
+    "fit_cadence_text.total": 24.64,
+    "fit_curVpower_text.total": 38.62,
+    "fit_distance_text.total": 24.4,
+    "fit_garmin_battery_percent_text.total": 9.75,
+    "fit_gopro_battery_text.total": 9.09,
+    "fit_heart_rate_text.total": 23.89,
+    "fit_solar_text.total": 12.37,
+    "fit_temperature_text.total": 30.28,
+    "iso_text.total": 10.26,
+    "lean_indicator.total": 34.48,
+    "rotated_paste_ms": 67.22,
+    "speed_text.total": 43.39,
+    "temp_text.total": 9.66,
+    "time_display.total": 3.55,
+    "track_map.base_render": 85.94,
+    "track_map.total": 94.9
+   }
+  }
+ },
+ "memory": {
+  "15564": {
+   "samples": 14,
+   "private_first": 633.7,
+   "private_last": 884.9,
+   "private_max": 884.9,
+   "ws_last": 641.2,
+   "gc_objs_first": 52422,
+   "gc_objs_last": 58656,
+   "series_private": [
+    [
+     1,
+     633.7
+    ],
+    [
+     30,
+     644.7
+    ],
+    [
+     60,
+     650.5
+    ],
+    [
+     90,
+     735.0
+    ],
+    [
+     120,
+     826.5
+    ],
+    [
+     150,
+     855.4
+    ],
+    [
+     180,
+     857.0
+    ],
+    [
+     210,
+     855.4
+    ],
+    [
+     240,
+     853.7
+    ],
+    [
+     270,
+     868.1
+    ],
+    [
+     300,
+     871.2
+    ],
+    [
+     330,
+     881.4
+    ],
+    [
+     360,
+     880.9
+    ],
+    [
+     390,
+     884.9
+    ]
+   ]
+  },
+  "18216": {
+   "samples": 16,
+   "private_first": 634.1,
+   "private_last": 878.7,
+   "private_max": 886.9,
+   "ws_last": 633.8,
+   "gc_objs_first": 52422,
+   "gc_objs_last": 59126,
+   "series_private": [
+    [
+     1,
+     634.1
+    ],
+    [
+     30,
+     645.1
+    ],
+    [
+     60,
+     650.6
+    ],
+    [
+     90,
+     729.9
+    ],
+    [
+     120,
+     823.9
+    ],
+    [
+     150,
+     850.2
+    ],
+    [
+     180,
+     857.5
+    ],
+    [
+     210,
+     853.6
+    ],
+    [
+     240,
+     852.0
+    ],
+    [
+     270,
+     868.6
+    ],
+    [
+     300,
+     870.0
+    ],
+    [
+     330,
+     883.2
+    ],
+    [
+     360,
+     883.2
+    ],
+    [
+     390,
+     886.9
+    ],
+    [
+     420,
+     882.9
+    ],
+    [
+     450,
+     878.7
+    ]
+   ]
+  },
+  "23544": {
+   "samples": 16,
+   "private_first": 633.9,
+   "private_last": 880.5,
+   "private_max": 887.3,
+   "ws_last": 635.8,
+   "gc_objs_first": 52422,
+   "gc_objs_last": 59041,
+   "series_private": [
+    [
+     1,
+     633.9
+    ],
+    [
+     30,
+     645.3
+    ],
+    [
+     60,
+     649.9
+    ],
+    [
+     90,
+     726.0
+    ],
+    [
+     120,
+     822.1
+    ],
+    [
+     150,
+     845.8
+    ],
+    [
+     180,
+     853.6
+    ],
+    [
+     210,
+     855.9
+    ],
+    [
+     240,
+     853.9
+    ],
+    [
+     270,
+     872.1
+    ],
+    [
+     300,
+     875.4
+    ],
+    [
+     330,
+     880.1
+    ],
+    [
+     360,
+     886.3
+    ],
+    [
+     390,
+     887.3
+    ],
+    [
+     420,
+     878.4
+    ],
+    [
+     450,
+     880.5
+    ]
+   ]
+  },
+  "3452": {
+   "samples": 16,
+   "private_first": 634.3,
+   "private_last": 875.6,
+   "private_max": 887.9,
+   "ws_last": 629.0,
+   "gc_objs_first": 52422,
+   "gc_objs_last": 59125,
+   "series_private": [
+    [
+     1,
+     634.3
+    ],
+    [
+     30,
+     645.7
+    ],
+    [
+     60,
+     649.7
+    ],
+    [
+     90,
+     731.6
+    ],
+    [
+     120,
+     823.2
+    ],
+    [
+     150,
+     852.6
+    ],
+    [
+     180,
+     862.9
+    ],
+    [
+     210,
+     856.2
+    ],
+    [
+     240,
+     851.9
+    ],
+    [
+     270,
+     872.9
+    ],
+    [
+     300,
+     872.0
+    ],
+    [
+     330,
+     885.7
+    ],
+    [
+     360,
+     882.8
+    ],
+    [
+     390,
+     887.9
+    ],
+    [
+     420,
+     880.5
+    ],
+    [
+     450,
+     875.6
+    ]
+   ]
+  }
+ },
+ "caches": {
+  "15564": {
+   "last": {
+    "src.indicators.text._TEXT_INDICATOR_CACHE": 402,
+    "src.__builtins__": 160,
+    "src.ffmpeg.detection.__builtins__": 160,
+    "src.render_logging.__builtins__": 160,
+    "src.ffmpeg.intel_backend.__builtins__": 160,
+    "src.indicators.registry.__builtins__": 160,
+    "src.indicators.helpers.__builtins__": 160,
+    "src.indicators.profiling.__builtins__": 160,
+    "src.indicators.chart_utils.__builtins__": 160,
+    "src.indicators.custom_text.__builtins__": 160,
+    "src.indicators.rotated_paste.__builtins__": 160,
+    "src.indicators.icons.__builtins__": 160,
+    "src.indicators.text.__builtins__": 160,
+    "src.indicators.bar.__builtins__": 160,
+    "src.indicators.gauge.__builtins__": 160,
+    "src.indicators.chart.__builtins__": 160,
+    "src.indicators.segment_bar.__builtins__": 160,
+    "src.map_providers.__builtins__": 160,
+    "src.map_attribution.__builtins__": 160,
+    "src.indicators.static_map.__builtins__": 160,
+    "src.indicators.moving_map.__builtins__": 160,
+    "src.indicators.lean.__builtins__": 160,
+    "src.indicators.widget_cache.__builtins__": 160,
+    "src.indicators.dispatcher.__builtins__": 160,
+    "src.indicators.chart_builder.__builtins__": 160
+   },
+   "grown": {
+    "src.indicators.text._TEXT_INDICATOR_CACHE": [
+     0,
+     402
+    ]
+   }
+  },
+  "18216": {
+   "last": {
+    "src.indicators.text._TEXT_INDICATOR_CACHE": 512,
+    "src.indicators.time_display._TEXT_METRIC_CACHE": 218,
+    "src.__builtins__": 160,
+    "src.ffmpeg.detection.__builtins__": 160,
+    "src.render_logging.__builtins__": 160,
+    "src.ffmpeg.intel_backend.__builtins__": 160,
+    "src.indicators.registry.__builtins__": 160,
+    "src.indicators.helpers.__builtins__": 160,
+    "src.indicators.profiling.__builtins__": 160,
+    "src.indicators.chart_utils.__builtins__": 160,
+    "src.indicators.custom_text.__builtins__": 160,
+    "src.indicators.rotated_paste.__builtins__": 160,
+    "src.indicators.icons.__builtins__": 160,
+    "src.indicators.text.__builtins__": 160,
+    "src.indicators.bar.__builtins__": 160,
+    "src.indicators.gauge.__builtins__": 160,
+    "src.indicators.chart.__builtins__": 160,
+    "src.indicators.segment_bar.__builtins__": 160,
+    "src.map_providers.__builtins__": 160,
+    "src.map_attribution.__builtins__": 160,
+    "src.indicators.static_map.__builtins__": 160,
+    "src.indicators.moving_map.__builtins__": 160,
+    "src.indicators.lean.__builtins__": 160,
+    "src.indicators.widget_cache.__builtins__": 160,
+    "src.indicators.dispatcher.__builtins__": 160
+   },
+   "grown": {
+    "src.indicators.text._TEXT_INDICATOR_CACHE": [
+     0,
+     512
+    ],
+    "src.indicators.time_display._TEXT_METRIC_CACHE": [
+     0,
+     218
+    ]
+   }
+  },
+  "23544": {
+   "last": {
+    "src.indicators.text._TEXT_INDICATOR_CACHE": 495,
+    "src.indicators.time_display._TEXT_METRIC_CACHE": 217,
+    "src.__builtins__": 160,
+    "src.ffmpeg.detection.__builtins__": 160,
+    "src.render_logging.__builtins__": 160,
+    "src.ffmpeg.intel_backend.__builtins__": 160,
+    "src.indicators.registry.__builtins__": 160,
+    "src.indicators.helpers.__builtins__": 160,
+    "src.indicators.profiling.__builtins__": 160,
+    "src.indicators.chart_utils.__builtins__": 160,
+    "src.indicators.custom_text.__builtins__": 160,
+    "src.indicators.rotated_paste.__builtins__": 160,
+    "src.indicators.icons.__builtins__": 160,
+    "src.indicators.text.__builtins__": 160,
+    "src.indicators.bar.__builtins__": 160,
+    "src.indicators.gauge.__builtins__": 160,
+    "src.indicators.chart.__builtins__": 160,
+    "src.indicators.segment_bar.__builtins__": 160,
+    "src.map_providers.__builtins__": 160,
+    "src.map_attribution.__builtins__": 160,
+    "src.indicators.static_map.__builtins__": 160,
+    "src.indicators.moving_map.__builtins__": 160,
+    "src.indicators.lean.__builtins__": 160,
+    "src.indicators.widget_cache.__builtins__": 160,
+    "src.indicators.dispatcher.__builtins__": 160
+   },
+   "grown": {
+    "src.indicators.text._TEXT_INDICATOR_CACHE": [
+     0,
+     495
+    ],
+    "src.indicators.time_display._TEXT_METRIC_CACHE": [
+     0,
+     217
+    ]
+   }
+  },
+  "3452": {
+   "last": {
+    "src.indicators.text._TEXT_INDICATOR_CACHE": 504,
+    "src.indicators.time_display._TEXT_METRIC_CACHE": 218,
+    "src.__builtins__": 160,
+    "src.ffmpeg.detection.__builtins__": 160,
+    "src.render_logging.__builtins__": 160,
+    "src.ffmpeg.intel_backend.__builtins__": 160,
+    "src.indicators.registry.__builtins__": 160,
+    "src.indicators.helpers.__builtins__": 160,
+    "src.indicators.profiling.__builtins__": 160,
+    "src.indicators.chart_utils.__builtins__": 160,
+    "src.indicators.custom_text.__builtins__": 160,
+    "src.indicators.rotated_paste.__builtins__": 160,
+    "src.indicators.icons.__builtins__": 160,
+    "src.indicators.text.__builtins__": 160,
+    "src.indicators.bar.__builtins__": 160,
+    "src.indicators.gauge.__builtins__": 160,
+    "src.indicators.chart.__builtins__": 160,
+    "src.indicators.segment_bar.__builtins__": 160,
+    "src.map_providers.__builtins__": 160,
+    "src.map_attribution.__builtins__": 160,
+    "src.indicators.static_map.__builtins__": 160,
+    "src.indicators.moving_map.__builtins__": 160,
+    "src.indicators.lean.__builtins__": 160,
+    "src.indicators.widget_cache.__builtins__": 160,
+    "src.indicators.dispatcher.__builtins__": 160
+   },
+   "grown": {
+    "src.indicators.text._TEXT_INDICATOR_CACHE": [
+     0,
+     504
+    ],
+    "src.indicators.time_display._TEXT_METRIC_CACHE": [
+     0,
+     218
+    ]
+   }
+  }
+ },
+ "tracemalloc": {
+  "15564": [
+   {
+    "loc": "\\src\\indicators\\gauge.py:1306",
+    "diff_kb": 8780.6,
+    "kb": 8780.6,
+    "cnt": 80
+   },
+   {
+    "loc": "\\src\\indicators\\bar.py:2171",
+    "diff_kb": 317.6,
+    "kb": 319.3,
+    "cnt": 5170
+   },
+   {
+    "loc": "C:\\Users\\Malcerz\\AppData\\Local\\Python\\pythoncore-3.14-64\\Lib\\json\\encoder.py:263",
+    "diff_kb": 158.8,
+    "kb": 197.6,
+    "cnt": 44
+   },
+   {
+    "loc": "C:\\Users\\Malcerz\\AppData\\Local\\Python\\pythoncore-3.14-64\\Lib\\site-packages\\PIL\\Image.py:679",
+    "diff_kb": 131.9,
+    "kb": 164.1,
+    "cnt": 734
+   },
+   {
+    "loc": "\\src\\indicators\\helpers.py:385",
+    "diff_kb": 83.3,
+    "kb": 102.6,
+    "cnt": 740
+   },
+   {
+    "loc": "\\src\\indicators\\bar.py:61",
+    "diff_kb": 50.9,
+    "kb": 50.9,
+    "cnt": 652
+   },
+   {
+    "loc": "\\src\\indicators\\text.py:118",
+    "diff_kb": 49.5,
+    "kb": 61.9,
+    "cnt": 317
+   },
+   {
+    "loc": "C:\\Users\\Malcerz\\AppData\\Local\\Python\\pythoncore-3.14-64\\Lib\\site-packages\\PIL\\Image.py:682",
+    "diff_kb": 49.4,
+    "kb": 49.9,
+    "cnt": 931
+   }
+  ],
+  "18216": [
+   {
+    "loc": "\\src\\indicators\\gauge.py:1306",
+    "diff_kb": 8557.8,
+    "kb": 8557.8,
+    "cnt": 78
+   },
+   {
+    "loc": "\\src\\indicators\\bar.py:2171",
+    "diff_kb": 315.1,
+    "kb": 316.8,
+    "cnt": 5130
+   },
+   {
+    "loc": "C:\\Users\\Malcerz\\AppData\\Local\\Python\\pythoncore-3.14-64\\Lib\\json\\encoder.py:263",
+    "diff_kb": 158.9,
+    "kb": 197.6,
+    "cnt": 43
+   },
+   {
+    "loc": "C:\\Users\\Malcerz\\AppData\\Local\\Python\\pythoncore-3.14-64\\Lib\\site-packages\\PIL\\Image.py:679",
+    "diff_kb": 133.5,
+    "kb": 166.4,
+    "cnt": 743
+   },
+   {
+    "loc": "\\src\\indicators\\helpers.py:385",
+    "diff_kb": 83.6,
+    "kb": 103.0,
+    "cnt": 749
+   },
+   {
+    "loc": "\\src\\indicators\\bar.py:61",
+    "diff_kb": 51.2,
+    "kb": 51.2,
+    "cnt": 655
+   },
+   {
+    "loc": "\\src\\indicators\\text.py:118",
+    "diff_kb": 50.5,
+    "kb": 63.1,
+    "cnt": 323
+   },
+   {
+    "loc": "C:\\Users\\Malcerz\\AppData\\Local\\Python\\pythoncore-3.14-64\\Lib\\site-packages\\PIL\\Image.py:682",
+    "diff_kb": 49.4,
+    "kb": 50.0,
+    "cnt": 927
+   }
+  ],
+  "23544": [
+   {
+    "loc": "\\src\\indicators\\gauge.py:1306",
+    "diff_kb": 8115.7,
+    "kb": 8115.7,
+    "cnt": 74
+   },
+   {
+    "loc": "\\src\\indicators\\bar.py:2171",
+    "diff_kb": 308.8,
+    "kb": 310.5,
+    "cnt": 5026
+   },
+   {
+    "loc": "C:\\Users\\Malcerz\\AppData\\Local\\Python\\pythoncore-3.14-64\\Lib\\json\\encoder.py:263",
+    "diff_kb": 158.9,
+    "kb": 197.7,
+    "cnt": 44
+   },
+   {
+    "loc": "C:\\Users\\Malcerz\\AppData\\Local\\Python\\pythoncore-3.14-64\\Lib\\site-packages\\PIL\\Image.py:679",
+    "diff_kb": 132.4,
+    "kb": 165.0,
+    "cnt": 737
+   },
+   {
+    "loc": "\\src\\indicators\\helpers.py:385",
+    "diff_kb": 86.8,
+    "kb": 102.7,
+    "cnt": 743
+   },
+   {
+    "loc": "\\src\\indicators\\bar.py:61",
+    "diff_kb": 50.1,
+    "kb": 50.1,
+    "cnt": 641
+   },
+   {
+    "loc": "\\src\\indicators\\text.py:118",
+    "diff_kb": 49.7,
+    "kb": 61.9,
+    "cnt": 318
+   },
+   {
+    "loc": "C:\\Users\\Malcerz\\AppData\\Local\\Python\\pythoncore-3.14-64\\Lib\\site-packages\\PIL\\Image.py:682",
+    "diff_kb": 48.5,
+    "kb": 48.9,
+    "cnt": 912
+   }
+  ],
+  "3452": [
+   {
+    "loc": "\\src\\indicators\\gauge.py:1306",
+    "diff_kb": 8559.5,
+    "kb": 8559.5,
+    "cnt": 78
+   },
+   {
+    "loc": "\\src\\indicators\\bar.py:2171",
+    "diff_kb": 314.8,
+    "kb": 316.5,
+    "cnt": 5125
+   },
+   {
+    "loc": "C:\\Users\\Malcerz\\AppData\\Local\\Python\\pythoncore-3.14-64\\Lib\\json\\encoder.py:263",
+    "diff_kb": 158.9,
+    "kb": 197.7,
+    "cnt": 44
+   },
+   {
+    "loc": "C:\\Users\\Malcerz\\AppData\\Local\\Python\\pythoncore-3.14-64\\Lib\\site-packages\\PIL\\Image.py:679",
+    "diff_kb": 129.0,
+    "kb": 162.4,
+    "cnt": 718
+   },
+   {
+    "loc": "\\src\\indicators\\helpers.py:385",
+    "diff_kb": 82.8,
+    "kb": 102.3,
+    "cnt": 724
+   },
+   {
+    "loc": "\\src\\indicators\\bar.py:61",
+    "diff_kb": 52.3,
+    "kb": 52.3,
+    "cnt": 669
+   },
+   {
+    "loc": "C:\\Users\\Malcerz\\AppData\\Local\\Python\\pythoncore-3.14-64\\Lib\\site-packages\\PIL\\Image.py:682",
+    "diff_kb": 48.6,
+    "kb": 49.4,
+    "cnt": 912
+   },
+   {
+    "loc": "\\src\\indicators\\text.py:118",
+    "diff_kb": 47.2,
+    "kb": 60.2,
+    "cnt": 302
+   }
+  ]
+ }
+}

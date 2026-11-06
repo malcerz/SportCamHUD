@@ -1,0 +1,9 @@
+[
+  {
+    "check": "FPS export finished",
+    "ok": true,
+    "fps": 281.0,
+    "wall_s": 3.36,
+    "stats": "Frame: 599 / 599   |   100.0%   |   FPS: 281.0   |   QP: 48 | QP avg: 49.0   |   Moc: 75.0 W, \u015br 46.7 W, max 75.4 W, 0.046 Wh   |   Czas: 00:02   |   ETA: 00:00"
+  }
+]

@@ -1,0 +1,76 @@
+{
+  "DLL_A_P400": {
+    "steady_fps": {
+      "mean": 58.07,
+      "median": 55.31,
+      "stdev": 4.98,
+      "min": 55.08,
+      "max": 63.81
+    },
+    "pipe_fps": {
+      "mean": 54.9,
+      "median": 53.0,
+      "stdev": 3.64,
+      "min": 52.6,
+      "max": 59.1
+    },
+    "wall_fps": {
+      "mean": 41.36,
+      "median": 41.21,
+      "stdev": 0.32,
+      "min": 41.14,
+      "max": 41.72
+    },
+    "hud_d2d_ms": {
+      "mean": 4.72,
+      "median": 4.7,
+      "stdev": 0.12,
+      "min": 4.62,
+      "max": 4.85
+    },
+    "bitstream_ms": {
+      "mean": 12.6,
+      "median": 13.09,
+      "stdev": 1.12,
+      "min": 11.32,
+      "max": 13.38
+    }
+  },
+  "DLL_B_Cull": {
+    "steady_fps": {
+      "mean": 57.9,
+      "median": 58.38,
+      "stdev": 0.92,
+      "min": 56.84,
+      "max": 58.49
+    },
+    "pipe_fps": {
+      "mean": 55.03,
+      "median": 55.1,
+      "stdev": 0.7,
+      "min": 54.3,
+      "max": 55.7
+    },
+    "wall_fps": {
+      "mean": 42.11,
+      "median": 42.22,
+      "stdev": 0.74,
+      "min": 41.32,
+      "max": 42.78
+    },
+    "hud_d2d_ms": {
+      "mean": 4.54,
+      "median": 4.48,
+      "stdev": 0.13,
+      "min": 4.44,
+      "max": 4.69
+    },
+    "bitstream_ms": {
+      "mean": 12.73,
+      "median": 12.83,
+      "stdev": 0.31,
+      "min": 12.38,
+      "max": 12.97
+    }
+  }
+}

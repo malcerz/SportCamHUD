@@ -1,0 +1,129 @@
+{
+  "timestamp_start": "2026-11-05T07:39:43.240146+00:00",
+  "video1": "C:\\GoPro\\2026-11-02\\GX010418.MP4",
+  "video2": "C:\\GoPro\\2026-11-02\\GX010417.MP4",
+  "fit": "C:\\GoPro\\2026-11-02\\2026-11-02_14-55-08.fit",
+  "steps": {
+    "step1": {
+      "description": "Uruchomienie aplikacji i inicjalizacja GUI",
+      "status": "PASS",
+      "duration_s": 0.0,
+      "queue_paused": true,
+      "queue_jobs_count": 0
+    },
+    "step2": {
+      "description": "Dodanie do kolejki krótkiego testowego eksportu (Job 1)",
+      "status": "PASS",
+      "duration_s": 4.578,
+      "job1_id": "4f77b057-f9ec-4cc8-8bf2-21fb8e87e04e",
+      "job1_status": "queued",
+      "queue_paused": true,
+      "btn_start_enabled": true,
+      "btn_pause_enabled": false
+    },
+    "step3": {
+      "description": "Kliknięcie Start i rozpoczęcie przetwarzania kolejki",
+      "status": "PASS",
+      "duration_s": 0.222,
+      "queue_paused": false,
+      "job1_status": "running",
+      "rendering": true
+    },
+    "step4": {
+      "description": "Ukończenie eksportu Job 1 i finalizacja pliku MP4",
+      "status": "PASS",
+      "duration_s": 4.608,
+      "job1_status": "done",
+      "output_path": "C:\\_DEV\\SportCamHUD-generic\\scratch\\gui_queue_test\\queue_test_job1.mp4",
+      "output_size_bytes": 11215577
+    },
+    "step5": {
+      "description": "Weryfikacja statusu ukończonego zadania i stanu auto-pause/drain kolejki",
+      "status": "PASS",
+      "duration_s": 0.001,
+      "job1_status": "done",
+      "queue_paused": true,
+      "active_render_id": null,
+      "btn_start_enabled": true,
+      "btn_pause_enabled": false
+    },
+    "step6": {
+      "description": "Dodanie kolejnego filmu przyciskiem '+ Dodaj' (Job 2)",
+      "status": "PASS",
+      "duration_s": 16.769,
+      "job2_id": "0756e79e-b438-4f31-a60f-773f366fc4be",
+      "total_jobs": 2
+    },
+    "step7": {
+      "description": "Weryfikacja braku samoczynnego startu nowego filmu (obserwacja 4.0 s)",
+      "status": "PASS",
+      "duration_s": 4.024,
+      "checks_count": 39,
+      "invariants": {
+        "job2_status_is_queued": true,
+        "worker_not_running": true,
+        "active_render_id_is_none": true,
+        "out2_not_exists": true,
+        "btn_start_is_active": true,
+        "btn_pause_is_inactive": true
+      }
+    },
+    "step8": {
+      "description": "Świadome kliknięcie Start i rozpoczęcie drugiego eksportu",
+      "status": "PASS",
+      "duration_s": 0.239,
+      "job2_status": "running",
+      "queue_paused": false,
+      "rendering": true
+    },
+    "step9": {
+      "description": "Ukończenie drugiego zadania i finalizacja pliku MP4",
+      "status": "PASS",
+      "duration_s": 5.571,
+      "job2_status": "done",
+      "output_path": "C:\\_DEV\\SportCamHUD-generic\\scratch\\gui_queue_test\\queue_test_job2.mp4",
+      "output_size_bytes": 9676771
+    },
+    "step10": {
+      "description": "Potwierdzenie powrotu kolejki do stanu oczekiwania (idle / paused)",
+      "status": "PASS",
+      "duration_s": 0.001,
+      "queue_paused": true,
+      "active_render_id": null,
+      "job1_status": "done",
+      "job2_status": "done",
+      "btn_start_enabled": true,
+      "btn_pause_enabled": false
+    }
+  },
+  "verifications": {
+    "job1_media": {
+      "path": "C:\\_DEV\\SportCamHUD-generic\\scratch\\gui_queue_test\\queue_test_job1.mp4",
+      "size_bytes": 11215577,
+      "container": "mov,mp4,m4a,3gp,3g2,mj2",
+      "duration_s": 2.002,
+      "video_codec": "hevc",
+      "video_profile": "Main 10",
+      "video_resolution": "3840x2160",
+      "audio_codec": "aac",
+      "live_mux": true,
+      "no_separate_audio_dump": true,
+      "no_final_remux": true
+    },
+    "job2_media": {
+      "path": "C:\\_DEV\\SportCamHUD-generic\\scratch\\gui_queue_test\\queue_test_job2.mp4",
+      "size_bytes": 9676771,
+      "container": "mov,mp4,m4a,3gp,3g2,mj2",
+      "duration_s": 2.002,
+      "video_codec": "hevc",
+      "video_profile": "Main 10",
+      "video_resolution": "3840x2160",
+      "audio_codec": "aac",
+      "live_mux": true,
+      "no_separate_audio_dump": true,
+      "no_final_remux": true
+    }
+  },
+  "pass": true,
+  "timestamp_end": "2026-11-05T07:40:23.236757+00:00"
+}

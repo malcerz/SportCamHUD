@@ -1,0 +1,47 @@
+{
+  "40M/cuda": {
+    "steady_mean": 160.77,
+    "steady_range": "160.8-160.8",
+    "encode_phase_fps": 154.2,
+    "start_s": 10.93,
+    "finalize_s": 1.28,
+    "total_s": 18.05,
+    "mbps": 40.63,
+    "3D": -2.4,
+    "Copy": -22.7,
+    "VideoDecode": -4.0,
+    "VideoEncode": -8.0,
+    "cpu": 14.6,
+    "vram_max": 5789.0
+  },
+  "40M/d3d11_new": {
+    "steady_mean": 203.39,
+    "steady_range": "203.4-203.4",
+    "encode_phase_fps": null,
+    "start_s": 1.1,
+    "finalize_s": null,
+    "total_s": 7.12,
+    "mbps": 37.24,
+    "3D": 0.7,
+    "Copy": 0.5,
+    "VideoDecode": 0.0,
+    "VideoEncode": 0.0,
+    "cpu": 6.7,
+    "vram_max": 5069.0
+  },
+  "40M/d3d11_old": {
+    "steady_mean": 189.3,
+    "steady_range": "189.3-189.3",
+    "encode_phase_fps": null,
+    "start_s": 1.11,
+    "finalize_s": null,
+    "total_s": 7.37,
+    "mbps": 37.24,
+    "3D": 0.8,
+    "Copy": 0.7,
+    "VideoDecode": 0.0,
+    "VideoEncode": 0.0,
+    "cpu": 6.7,
+    "vram_max": 5064.0
+  }
+}

@@ -1,0 +1,7 @@
+tag,section,variant,start_frame,no_map,pid,exit_code,duration_s,steady_fps,wall_fps,encode_phase_fps,t_total_s,t_first_progress_s,t_finalize_s,hud_d2d_ms,bitstream_ms,decode_ms,nvenc_submit_ms,peak_gpu_util_pct,peak_nvenc_pct,peak_nvdec_pct,peak_vram_mb,peak_ram_mb,active_inds
+s3000_mapA,Start 3000,Map ON (A),3000,False,31912,0,30.01,70.13,47.25,62.36,6.349,1.068,0.47,5.84,8.53,0.2,0.32,3.0,0.0,0.0,1706.0,4120.1,17
+s3000_nomapB,Start 3000,Map OFF (B),3000,True,43572,0,30.01,72.8,52.1,66.72,5.758,0.774,0.488,4.01,9.53,0.19,0.3,100.0,100.0,60.0,1672.0,3959.8,16
+s20000_nomapB,Start 20000,Map OFF (B),20000,True,13496,0,30.01,72.88,51.87,66.0,5.784,0.763,0.475,4.06,9.41,0.19,0.3,81.0,52.0,63.0,1674.0,4084.7,16
+s20000_mapA,Start 20000,Map ON (A),20000,False,28292,0,30.02,52.95,38.22,47.49,7.849,1.067,0.464,18.71,0.15,0.2,0.37,95.0,82.0,51.0,1710.0,4221.0,17
+s40000_mapA,Start 40000,Map ON (A),40000,False,7060,0,30.02,45.29,35.0,42.03,8.571,0.945,0.487,6.41,15.52,0.24,0.35,100.0,64.0,40.0,1715.0,4201.1,17
+s40000_nomapB,Start 40000,Map OFF (B),40000,True,48356,0,30.01,71.99,51.52,65.22,5.823,0.746,0.478,4.24,9.34,0.2,0.34,9.0,0.0,26.0,1662.0,4162.4,16

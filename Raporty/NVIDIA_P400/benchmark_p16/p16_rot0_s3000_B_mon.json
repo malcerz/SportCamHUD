@@ -1,0 +1,85 @@
+{
+  "pid": 15536,
+  "command": [
+    "C:\\Users\\adminik\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+    "C:\\_DEV\\SportCamHUD\\Raporty\\NVIDIA_P400\\bench.py",
+    "C:\\_DEV\\SportCamHUD\\Raporty\\NVIDIA_P400\\benchmark_p16",
+    "--start",
+    "0",
+    "--frames",
+    "150",
+    "--rotation",
+    "0",
+    "--name",
+    "p16_rot0_s3000_B",
+    "--unthrottle",
+    "--video",
+    "C:\\_DEV\\SportCamHUD\\Raporty\\NVIDIA_P400\\benchmark_p16\\clip_4k_0deg.mp4"
+  ],
+  "start_time": "2026-10-31T14:23:07",
+  "end_time": "2026-10-31T14:23:22",
+  "wall_s": 15.02,
+  "exit_code": 0,
+  "stagnation_detected": false,
+  "cpu_total_mean_max": [
+    null,
+    null
+  ],
+  "engine_mean_max": {
+    "3D": [
+      0.1,
+      0.5
+    ],
+    "VideoDecode": [
+      0.0,
+      0.0
+    ],
+    "Copy": [
+      2.2,
+      8.2
+    ],
+    "VideoEncode": [
+      0.0,
+      0.0
+    ],
+    "VideoProcessing": [
+      0.0,
+      0.0
+    ]
+  },
+  "smi_mean_active": {},
+  "smi_max": {},
+  "samples_count": 3,
+  "samples": [
+    {
+      "elapsed_s": 5.0,
+      "completed_frames": 300,
+      "fps": 66.2,
+      "proc_ram_mb": 1328.3,
+      "gpu_pct": 0.0,
+      "enc_pct": 0.0,
+      "dec_pct": 0.0,
+      "vram_mb": 1094.0
+    },
+    {
+      "elapsed_s": 10.0,
+      "completed_frames": 113,
+      "fps": 69.3,
+      "proc_ram_mb": 3312.9,
+      "gpu_pct": 74.0,
+      "enc_pct": 100.0,
+      "dec_pct": 58.0,
+      "vram_mb": 1673.0
+    },
+    {
+      "elapsed_s": 15.0,
+      "completed_frames": 150,
+      "fps": 70.3,
+      "proc_ram_mb": 0.0,
+      "gpu_pct": 0.0,
+      "enc_pct": 0.0,
+      "dec_pct": 0.0,
+      "vram_mb": 984.0
+    }
+  ]
+}

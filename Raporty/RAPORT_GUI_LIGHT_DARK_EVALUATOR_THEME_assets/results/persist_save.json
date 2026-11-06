@@ -1,0 +1,22 @@
+[
+  {
+    "check": "E0: legacy stored 'Fusion' migrated to Jasny in preferences file",
+    "ok": true
+  },
+  {
+    "check": "E0: legacy value starts as Jasny",
+    "ok": true
+  },
+  {
+    "check": "E1: choosing Ciemny applies immediately",
+    "ok": true
+  },
+  {
+    "check": "E1: not persisted before 'Zapisz ustawienia'",
+    "ok": true
+  },
+  {
+    "check": "E2: 'Zapisz ustawienia' persisted Ciemny",
+    "ok": true
+  }
+]

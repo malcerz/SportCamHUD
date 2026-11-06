@@ -1,0 +1,49 @@
+frames 800-880, 20 frames profiled in this worker
+         288471 function calls (287911 primitive calls) in 2.556 seconds
+
+   Ordered by: internal time
+   List reduced from 364 to 40 due to restriction <40>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+       40    1.040    0.026    1.040    0.026 {method 'transform' of 'ImagingCore' objects}
+      340    0.221    0.001    0.221    0.001 {method 'transpose' of 'ImagingCore' objects}
+      640    0.102    0.000    0.102    0.000 {method 'paste' of 'ImagingCore' objects}
+       20    0.096    0.005    2.551    0.128 C:\_DEV\SportCamHUD-generic\src\indicators\compositor.py:236(compose_overlay)
+      339    0.094    0.000    0.094    0.000 {method 'crop' of 'ImagingCore' objects}
+       60    0.092    0.002    0.092    0.002 {method 'convert' of 'ImagingCore' objects}
+      264    0.073    0.000    0.073    0.000 {built-in method PIL._imaging.alpha_composite}
+      110    0.068    0.001    0.068    0.001 {method 'copy' of 'ImagingCore' objects}
+      242    0.053    0.000    0.056    0.000 {method 'render' of 'Font' objects}
+      628    0.040    0.000    0.040    0.000 {built-in method PIL._imaging.fill}
+      411    0.029    0.000    0.029    0.000 {method 'getbbox' of 'ImagingCore' objects}
+      406    0.023    0.000    0.023    0.000 {method 'getsize' of 'Font' objects}
+       40    0.020    0.001    0.020    0.001 {warpAffine}
+      322    0.017    0.000    0.017    0.000 {method 'draw_bitmap' of 'ImagingDraw' objects}
+    31191    0.017    0.000    0.017    0.000 {method 'get' of 'dict' objects}
+       20    0.017    0.001    1.323    0.066 C:\_DEV\SportCamHUD-generic\src\indicators\moving_map.py:651(_render_moving_map_indicator)
+       81    0.016    0.000    0.042    0.001 {built-in method numpy.array}
+       81    0.016    0.000    0.016    0.000 {method 'putband' of 'ImagingCore' objects}
+      320    0.014    0.000    1.778    0.006 C:\_DEV\SportCamHUD-generic\src\indicators\dispatcher.py:31(_render_value_indicator)
+      103    0.013    0.000    0.013    0.000 {method 'getband' of 'ImagingCore' objects}
+       60    0.013    0.000    0.137    0.002 C:\_DEV\SportCamHUD-generic\src\indicators\effects.py:121(apply_indicator_effects)
+      129    0.013    0.000    0.013    0.000 {LUT}
+    60/40    0.012    0.000    1.171    0.029 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:2917(transform)
+       84    0.012    0.000    0.012    0.000 {method 'reduce' of 'numpy.ufunc' objects}
+      320    0.012    0.000    1.929    0.006 C:\_DEV\SportCamHUD-generic\src\indicators\dispatcher.py:181(_render_value_indicator_borrowed_uncached)
+       20    0.011    0.001    0.011    0.001 {built-in method PIL._imaging.merge}
+       20    0.011    0.001    0.011    0.001 {warpPerspective}
+       62    0.011    0.000    0.011    0.000 {method 'join' of 'bytes' objects}
+     1883    0.011    0.000    0.016    0.000 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:678(_new)
+      540    0.009    0.000    0.009    0.000 {method 'encode' of 'ImagingEncoder' objects}
+      244    0.009    0.000    0.010    0.000 C:\_DEV\SportCamHUD-generic\src\indicators\helpers.py:384(__setitem__)
+       20    0.009    0.000    0.009    0.000 {method 'split' of 'ImagingCore' objects}
+     5968    0.008    0.000    0.009    0.000 C:\_DEV\SportCamHUD-generic\src\indicators\bar.py:2171(<genexpr>)
+       40    0.008    0.000    0.139    0.003 C:\_DEV\SportCamHUD-generic\src\indicators\gauge.py:923(_render_gauge_indicator)
+       40    0.008    0.000    0.008    0.000 {method 'point' of 'ImagingCore' objects}
+    21454    0.007    0.000    0.011    0.000 {built-in method builtins.isinstance}
+       40    0.007    0.000    0.079    0.002 C:\_DEV\SportCamHUD-generic\src\indicators\chart.py:488(_render_chart_indicator)
+    23703    0.007    0.000    0.007    0.000 {built-in method builtins.round}
+     4650    0.007    0.000    0.007    0.000 {built-in method builtins.getattr}
+     4357    0.006    0.000    0.016    0.000 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:968(load)
+
+

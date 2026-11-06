@@ -1,0 +1,3 @@
+[GENERIC D3D11 PROBE] adapter=0 'AMD Radeon (TM) Graphics' luid=00000000:0000b271 encoder=hevc_nvenc ok=False sps_profile=0 depth=0 hw_input=0 isolated=True wall_ms=1038 msg=avcodec_open2(hevc_nvenc, p010le 1920x1080) failed: Operation not permitted
+[GENERIC D3D11 SELECTION] {"adapter": {"index": 0, "name": "AMD Radeon (TM) Graphics", "vendor_id": 4098, "vendor": "AMD", "device_id": 5607, "luid": "00000000:0000b271", "driver_version": "31.0.21925.1001", "feature_level": "11_1", "info": {"index": 0, "name": "AMD Radeon (TM) Graphics", "vendor_id": 4098, "device_id": 5607, "subsys_id": 372641794, "revision": 196, "luid_low": 45681, "luid_high":
+[GENERIC D3D11] path=CPU_X265_FALLBACK reason=no hardware encoder passed the probe; required HEVC Main10 (HLG preserve)

@@ -1,0 +1,40 @@
+{
+  "options": {
+    "encoder": "generic",
+    "resolution": "source",
+    "rotation": "auto",
+    "update_rate": "Full",
+    "bitrate": "40M",
+    "output": "D:\\SCH_GENERIC_P2A\\regress\\cancel_restart\\restart.mp4",
+    "max_frames": 150,
+    "_render_output_raw": "D:\\SCH_GENERIC_P2A\\regress\\cancel_restart\\restart.mp4",
+    "_resolved_output_path": "D:\\SCH_GENERIC_P2A\\regress\\cancel_restart\\restart.mp4",
+    "_export_log_path": "D:\\SCH_GENERIC_P2A\\regress\\cancel_restart\\restart.log",
+    "_amd_export_log_path": "D:\\SCH_GENERIC_P2A\\regress\\cancel_restart\\restart.log",
+    "export_logging_enabled": true,
+    "amd_export_logging_enabled": true,
+    "_storage_plan": {
+      "duration_s": 1326.9589666666666,
+      "required_bytes": 13529337323,
+      "finalization_reserve_bytes": 536870912,
+      "video_bitrate_bps": 40000000,
+      "budget_bitrate_bps": 60000000,
+      "audio_bitrate_bps": 253287
+    }
+  },
+  "wall_s": 8.03,
+  "error": null,
+  "output_exists": true,
+  "stats": {
+    "_queue_job_id": null,
+    "generation_id": 2,
+    "output_validation": {
+      "duration_s": 5.005,
+      "has_audio": true,
+      "size_bytes": 25235626,
+      "state": "valid"
+    },
+    "png_duration": 0,
+    "total_overlay_frames": 0
+  }
+}

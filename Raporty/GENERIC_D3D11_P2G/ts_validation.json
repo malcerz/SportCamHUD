@@ -1,0 +1,16 @@
+{
+ "v_packets": 39768,
+ "pts_monotonic": true,
+ "dts_monotonic": true,
+ "pts_eq_dts": true,
+ "v_deltas": {
+  "1001": 39767
+ },
+ "keyframes": 663,
+ "a_packets": 62200,
+ "a_deltas": {
+  "1024": 62199
+ },
+ "a_first": 0,
+ "a_last": 63691776
+}

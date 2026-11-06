@@ -1,0 +1,691 @@
+"""ctypes binding of runtime/generic/bin/telem_d3d11_generic.dll (ABI 1).
+
+Generic D3D11 is the vendor-neutral backend for GPUs without a dedicated
+native backend.  This module owns:
+
+* loading the DLL from ``runtime/generic/bin`` only (runtime separation),
+* the DXGI adapter capability matrix,
+* encoder selection by *real* probes: the encoder is opened on the selected
+  adapter with the export's parameters and must emit a Main10 SPS when Main10
+  is required.  A name present in FFmpeg is never taken as proof.
+
+Diagnostic selection only (P0): nothing here is used by automatic backend
+resolution.
+"""
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import threading
+from ctypes import wintypes
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Optional
+
+ABI_VERSION = 1
+DLL_NAME = "telem_d3d11_generic.dll"
+FFMPEG_RUNTIME = ("avcodec-63.dll", "avformat-63.dll", "avutil-61.dll")
+
+VENDOR_NAMES = {0x10DE: "NVIDIA", 0x1002: "AMD", 0x1022: "AMD", 0x8086: "Intel", 0x1414: "Microsoft"}
+# Vendor-native encoder first.  Media Foundation is opt-in only
+# (TELEM_GENERIC_ALLOW_MF=1): on AMD 31.0.21925, once AMF had been initialised
+# in the process, hevc_mf opened Main10 with D3D11 input and then blocked on
+# the first encode; a hung native probe cannot be cancelled safely.
+VENDOR_ENCODERS = {0x10DE: ["hevc_nvenc"], 0x1002: ["hevc_amf"], 0x1022: ["hevc_amf"], 0x8086: ["hevc_qsv"]}
+
+
+def optional_encoders() -> list[str]:
+    return ["hevc_mf"] if os.environ.get("TELEM_GENERIC_ALLOW_MF", "").strip() == "1" else []
+
+D3D11_FORMAT_SUPPORT_TEXTURE2D = 0x20
+D3D11_FORMAT_SUPPORT_RENDER_TARGET = 0x4000
+D3D11_FORMAT_SUPPORT_SHADER_LOAD = 0x100
+
+
+class TgAdapterInfo(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_int32), ("index", ctypes.c_int32), ("name", ctypes.c_char * 128),
+        ("vendor_id", ctypes.c_uint32), ("device_id", ctypes.c_uint32), ("subsys_id", ctypes.c_uint32),
+        ("revision", ctypes.c_uint32), ("luid_low", ctypes.c_uint32), ("luid_high", ctypes.c_int32),
+        ("dedicated_video_memory", ctypes.c_uint64), ("dedicated_system_memory", ctypes.c_uint64),
+        ("shared_system_memory", ctypes.c_uint64), ("driver_version", ctypes.c_uint64),
+        ("is_software", ctypes.c_int32), ("d3d11_ok", ctypes.c_int32), ("feature_level", ctypes.c_int32),
+        ("video_device_ok", ctypes.c_int32),
+        ("fmt_bgra8", ctypes.c_uint32), ("fmt_rgba8", ctypes.c_uint32), ("fmt_nv12", ctypes.c_uint32),
+        ("fmt_p010", ctypes.c_uint32),
+        ("nv12_planar_views", ctypes.c_int32), ("p010_planar_views", ctypes.c_int32),
+        ("dec_hevc_main", ctypes.c_int32), ("dec_hevc_main10", ctypes.c_int32), ("dec_h264", ctypes.c_int32),
+        ("dec_hevc_main10_4k", ctypes.c_int32), ("vp_ok", ctypes.c_int32),
+        ("vp_p010_in", ctypes.c_int32), ("vp_p010_out", ctypes.c_int32), ("vp_nv12_in", ctypes.c_int32),
+        ("vp_nv12_out", ctypes.c_int32), ("vp_bgra_in", ctypes.c_int32), ("d2d_ok", ctypes.c_int32),
+        ("reserved", ctypes.c_int32 * 16),
+    ]
+
+
+class TgEncoderProbe(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_int32), ("status", ctypes.c_int32), ("opened", ctypes.c_int32),
+        ("frames_sent", ctypes.c_int32), ("packets", ctypes.c_int32), ("hw_frames_input", ctypes.c_int32),
+        ("sps_found", ctypes.c_int32), ("sps_profile_idc", ctypes.c_int32),
+        ("sps_bit_depth_luma", ctypes.c_int32), ("sps_bit_depth_chroma", ctypes.c_int32),
+        ("accepted_bit_rate_kbps", ctypes.c_int32), ("accepted_max_rate_kbps", ctypes.c_int32),
+        ("accepted_buffer_kbits", ctypes.c_int32),
+        ("open_ms", ctypes.c_double), ("first_packet_ms", ctypes.c_double),
+        ("message", ctypes.c_char * 256), ("amf_main10_gate_overridden", ctypes.c_int32),
+        ("reserved", ctypes.c_int32 * 15),
+    ]
+
+
+class TgPipelineConfig(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_int32), ("abi_version", ctypes.c_int32), ("adapter_index", ctypes.c_int32),
+        ("luid_low", ctypes.c_uint32), ("luid_high", ctypes.c_int32),
+        ("input_path", ctypes.c_char_p), ("encoder_name", ctypes.c_char_p),
+        ("output_handle", ctypes.c_void_p), ("output_path", ctypes.c_char_p),
+        ("out_width", ctypes.c_int32), ("out_height", ctypes.c_int32),
+        ("hud_width", ctypes.c_int32), ("hud_height", ctypes.c_int32),
+        ("main10", ctypes.c_int32), ("full_range", ctypes.c_int32),
+        ("target_kbps", ctypes.c_int32), ("max_kbps", ctypes.c_int32), ("buffer_kbits", ctypes.c_int32),
+        ("gop", ctypes.c_int32), ("fps_num", ctypes.c_int32), ("fps_den", ctypes.c_int32),
+        ("allow_hw_decode", ctypes.c_int32), ("max_frames", ctypes.c_int32),
+        ("quality", ctypes.c_char_p), ("reserved", ctypes.c_int32 * 16),
+    ]
+
+
+class TgRect(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_int32), ("y", ctypes.c_int32), ("w", ctypes.c_int32), ("h", ctypes.c_int32)]
+
+
+class TgPipelineStats(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_int32), ("adapter_name", ctypes.c_char * 128),
+        ("vendor_id", ctypes.c_uint32), ("device_id", ctypes.c_uint32),
+        ("luid_low", ctypes.c_uint32), ("luid_high", ctypes.c_int32), ("feature_level", ctypes.c_int32),
+        ("encoder_name", ctypes.c_char * 32), ("decoder_mode", ctypes.c_char * 32),
+        ("zero_copy_decode", ctypes.c_int32), ("zero_copy_encode", ctypes.c_int32), ("main10", ctypes.c_int32),
+        ("frames_decoded", ctypes.c_int32), ("frames_encoded", ctypes.c_int32), ("packets_written", ctypes.c_int32),
+        ("bytes_written", ctypes.c_int64),
+        ("t_device_ms", ctypes.c_double), ("t_decoder_open_ms", ctypes.c_double),
+        ("t_encoder_open_ms", ctypes.c_double), ("t_open_total_ms", ctypes.c_double),
+        ("t_first_decoded_ms", ctypes.c_double), ("t_first_encoded_ms", ctypes.c_double),
+        ("sum_decode_ms", ctypes.c_double), ("sum_upload_base_ms", ctypes.c_double),
+        ("sum_hud_upload_ms", ctypes.c_double), ("sum_composite_ms", ctypes.c_double),
+        ("sum_encode_send_ms", ctypes.c_double), ("sum_encode_receive_ms", ctypes.c_double),
+        ("sum_write_ms", ctypes.c_double), ("max_step_ms", ctypes.c_double),
+        ("hud_upload_bytes", ctypes.c_int64), ("base_upload_bytes", ctypes.c_int64),
+        ("encoder_eagain", ctypes.c_int32), ("t_finish_ms", ctypes.c_double),
+        ("vram_current_usage", ctypes.c_uint64), ("vram_peak_usage", ctypes.c_uint64),
+        ("vram_budget", ctypes.c_uint64),
+        ("accepted_bit_rate_kbps", ctypes.c_int32), ("accepted_max_rate_kbps", ctypes.c_int32),
+        ("accepted_buffer_kbits", ctypes.c_int32),
+        ("sps_profile_idc", ctypes.c_int32), ("sps_bit_depth_luma", ctypes.c_int32),
+        ("amf_main10_gate_overridden", ctypes.c_int32),
+        ("amf_ring", ctypes.c_int32), ("amf_inflight_max", ctypes.c_int32), ("amf_input_full", ctypes.c_int32),
+        ("amf_query_timeout", ctypes.c_int32),
+        ("qp_samples", ctypes.c_int32), ("qp_min", ctypes.c_int32), ("qp_max", ctypes.c_int32),
+        ("sum_amf_wait_ms", ctypes.c_double), ("qp_sum", ctypes.c_double),
+        ("amf_runtime_version", ctypes.c_uint64),
+        ("reserved", ctypes.c_int32 * 2),
+    ]
+
+
+class TgPreviewConfig(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_int32), ("width", ctypes.c_int32), ("height", ctypes.c_int32),
+        ("every_n_frames", ctypes.c_int32), ("rot180", ctypes.c_int32), ("enabled", ctypes.c_int32),
+        ("reserved", ctypes.c_int32 * 10),
+    ]
+
+
+class TgPreviewFrame(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_int32), ("width", ctypes.c_int32), ("height", ctypes.c_int32),
+        ("frame_index", ctypes.c_int32), ("sequence", ctypes.c_int64), ("reserved", ctypes.c_int32 * 4),
+    ]
+
+
+class TgPreviewStats(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_int32), ("offered", ctypes.c_int32), ("captured", ctypes.c_int32),
+        ("ready", ctypes.c_int32), ("dropped_busy", ctypes.c_int32), ("errors", ctypes.c_int32),
+        ("polled", ctypes.c_int32), ("disabled_after_errors", ctypes.c_int32),
+        ("sum_capture_cpu_ms", ctypes.c_double), ("max_capture_cpu_ms", ctypes.c_double),
+        ("sum_collect_cpu_ms", ctypes.c_double), ("reserved", ctypes.c_int32 * 8),
+    ]
+
+
+def struct_to_dict(s: ctypes.Structure) -> dict:
+    out = {}
+    for name, _ in s._fields_:
+        if name in ("reserved", "struct_size"):
+            continue
+        v = getattr(s, name)
+        out[name] = v.decode("utf-8", "replace") if isinstance(v, bytes) else v
+    return out
+
+
+def runtime_dir() -> Path:
+    from src.runtime_paths import get_runtime_dir
+    return Path(get_runtime_dir()) / "generic" / "bin"
+
+
+_lib = None
+_lib_lock = threading.Lock()
+
+
+def _module_path(name: str) -> str:
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+    k32.GetModuleHandleW.restype = wintypes.HMODULE
+    k32.GetModuleFileNameW.argtypes = [wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD]
+    h = k32.GetModuleHandleW(name)
+    if not h:
+        return ""
+    buf = ctypes.create_unicode_buffer(1024)
+    k32.GetModuleFileNameW(h, buf, 1024)
+    return buf.value
+
+
+class _AVBufferRef(ctypes.Structure):
+    _fields_ = [
+        ("buffer", ctypes.c_void_p),
+        ("data", ctypes.c_void_p),
+        ("size", ctypes.c_size_t),
+    ]
+
+
+class _AVHWDeviceContext(ctypes.Structure):
+    _fields_ = [
+        ("av_class", ctypes.c_void_p),
+        ("type", ctypes.c_int),
+        ("_pad", ctypes.c_int),
+        ("hwctx", ctypes.c_void_p),
+        ("free", ctypes.c_void_p),
+        ("user_opaque", ctypes.c_void_p),
+    ]
+
+
+class _AVQSVDeviceContext(ctypes.Structure):
+    _fields_ = [
+        ("session", ctypes.c_void_p),
+        ("loader", ctypes.c_void_p),
+    ]
+
+
+class _AVD3D11VAFramesContext(ctypes.Structure):
+    _fields_ = [
+        ("texture", ctypes.c_void_p),
+        ("BindFlags", wintypes.UINT),
+        ("MiscFlags", wintypes.UINT),
+    ]
+
+
+class _AVHWFramesContext(ctypes.Structure):
+    _fields_ = [
+        ("av_class", ctypes.c_void_p),
+        ("device_ref", ctypes.POINTER(_AVBufferRef)),
+        ("device_ctx", ctypes.POINTER(_AVHWDeviceContext)),
+        ("hwctx", ctypes.c_void_p),
+        ("free", ctypes.c_void_p),
+        ("user_opaque", ctypes.c_void_p),
+        ("pool", ctypes.c_void_p),
+        ("initial_pool_size", ctypes.c_int),
+        ("format", ctypes.c_int),
+        ("sw_format", ctypes.c_int),
+        ("width", ctypes.c_int),
+        ("height", ctypes.c_int),
+    ]
+
+
+_DERIVED_FN = ctypes.WINFUNCTYPE(
+    ctypes.c_int,
+    ctypes.POINTER(ctypes.POINTER(_AVBufferRef)),
+    ctypes.c_int,
+    ctypes.POINTER(_AVBufferRef),
+    ctypes.c_int,
+)
+_FRAME_INIT_FN = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.POINTER(_AVBufferRef))
+
+_HOOK_REFS: list[Any] = []
+
+
+def _find_iat_entries(base: int, target_dll: str, target_funcs: tuple[str, ...]) -> dict[str, int]:
+    e_lfanew = ctypes.c_uint32.from_address(base + 0x3C).value
+    import_dir_rva = ctypes.c_uint32.from_address(base + e_lfanew + 0x90).value
+    if not import_dir_rva:
+        return {}
+    desc_addr = base + import_dir_rva
+    found: dict[str, int] = {}
+    while True:
+        oft = ctypes.c_uint32.from_address(desc_addr).value
+        ft = ctypes.c_uint32.from_address(desc_addr + 0x10).value
+        name_rva = ctypes.c_uint32.from_address(desc_addr + 0x0C).value
+        if ft == 0 and name_rva == 0:
+            break
+        dll_name = ctypes.string_at(base + name_rva).decode("ascii", "ignore")
+        if target_dll.lower() in dll_name.lower():
+            thunk_rva = oft if oft else ft
+            iat_rva = ft
+            idx = 0
+            while True:
+                orig_thunk = ctypes.c_uint64.from_address(base + thunk_rva + idx * 8).value
+                if orig_thunk == 0:
+                    break
+                if not (orig_thunk & 0x8000000000000000):
+                    fname = ctypes.string_at(base + orig_thunk + 2).decode("ascii", "ignore")
+                    if fname in target_funcs:
+                        found[fname] = base + iat_rva + idx * 8
+                idx += 1
+        desc_addr += 20
+    return found
+
+
+def _install_qsv_compatibility_hooks(lib_handle: int) -> None:
+    """Apply surgical in-memory IAT patches to telem_d3d11_generic.dll:
+    1) av_hwdevice_ctx_create_derived: Clear qsv_hwctx.loader = NULL when deriving AV_HWDEVICE_TYPE_QSV.
+       avutil-61.dll and avcodec-63.dll statically link separate oneVPL dispatchers.
+       When loader is NULL, avcodec creates its own hardware MFX session (MFXLoad/API 2.15)
+       avoiding MFX_ERR_NOT_FOUND (-9).
+    2) av_hwframe_ctx_init: Clear D3D11_BIND_DECODER (0x200) from BindFlags.
+       Intel Iris Xe driver rejects D3D11_BIND_RENDER_TARGET | D3D11_BIND_DECODER with E_INVALIDARG (0x80070057).
+       Intel Native encoder operates without D3D11_BIND_DECODER.
+    """
+    if os.environ.get("TELEM_GENERIC_DISABLE_QSV_HOOKS", "").strip() == "1":
+        return
+    try:
+        entries = _find_iat_entries(lib_handle, "avutil", ("av_hwdevice_ctx_create_derived", "av_hwframe_ctx_init"))
+        if not entries:
+            return
+
+        k32 = ctypes.windll.kernel32
+        PAGE_READWRITE = 0x04
+        old_protect = wintypes.DWORD()
+
+        def _patch_iat(iat_addr: int, new_ptr: int) -> None:
+            k32.VirtualProtect(ctypes.c_void_p(iat_addr), 8, PAGE_READWRITE, ctypes.byref(old_protect))
+            ctypes.c_void_p.from_address(iat_addr).value = new_ptr
+            k32.VirtualProtect(ctypes.c_void_p(iat_addr), 8, old_protect.value, ctypes.byref(old_protect))
+
+        patched = []
+        if "av_hwdevice_ctx_create_derived" in entries:
+            iat_derived = entries["av_hwdevice_ctx_create_derived"]
+            real_derived_addr = ctypes.c_void_p.from_address(iat_derived).value
+            real_derived = _DERIVED_FN(real_derived_addr)
+
+            @_DERIVED_FN
+            def _hooked_create_derived(dst_ref_ptr, dev_type, src_ref, flags):
+                ret = real_derived(dst_ref_ptr, dev_type, src_ref, flags)
+                if ret == 0 and dev_type == 5:  # AV_HWDEVICE_TYPE_QSV = 5
+                    try:
+                        dst_ref = dst_ref_ptr.contents
+                        hd = ctypes.cast(dst_ref.contents.data, ctypes.POINTER(_AVHWDeviceContext)).contents
+                        qsv_hwctx = ctypes.cast(hd.hwctx, ctypes.POINTER(_AVQSVDeviceContext)).contents
+                        qsv_hwctx.loader = None
+                    except Exception:
+                        pass
+                return ret
+
+            _patch_iat(iat_derived, ctypes.cast(_hooked_create_derived, ctypes.c_void_p).value)
+            _HOOK_REFS.extend([real_derived, _hooked_create_derived])
+            patched.append("qsv_loader_isolation")
+
+        if "av_hwframe_ctx_init" in entries:
+            iat_frame_init = entries["av_hwframe_ctx_init"]
+            real_frame_init_addr = ctypes.c_void_p.from_address(iat_frame_init).value
+            real_frame_init = _FRAME_INIT_FN(real_frame_init_addr)
+
+            @_FRAME_INIT_FN
+            def _hooked_frame_ctx_init(frames_ref):
+                if frames_ref and frames_ref.contents and frames_ref.contents.data:
+                    try:
+                        fc = ctypes.cast(frames_ref.contents.data, ctypes.POINTER(_AVHWFramesContext)).contents
+                        if fc.format == 171:  # AV_PIX_FMT_D3D11 = 171
+                            fh = ctypes.cast(fc.hwctx, ctypes.POINTER(_AVD3D11VAFramesContext)).contents
+                            if fh.BindFlags & 0x200:  # D3D11_BIND_DECODER = 0x200
+                                fh.BindFlags &= ~0x200
+                    except Exception:
+                        pass
+                return real_frame_init(frames_ref)
+
+            _patch_iat(iat_frame_init, ctypes.cast(_hooked_frame_ctx_init, ctypes.c_void_p).value)
+            _HOOK_REFS.extend([real_frame_init, _hooked_frame_ctx_init])
+            patched.append("d3d11_bind_fix")
+
+        if patched:
+            print(f"[GENERIC D3D11] Intel QSV compatibility hooks active: {', '.join(patched)}", flush=True)
+    except Exception as exc:
+        print(f"[GENERIC D3D11] Warning: failed to apply QSV compatibility hooks: {exc}", flush=True)
+
+
+def load_generic_dll():
+    """Load the DLL; refuse when the FFmpeg runtime already comes from elsewhere."""
+    global _lib
+    with _lib_lock:
+        if _lib is not None:
+            return _lib
+        bin_dir = runtime_dir()
+        dll_path = bin_dir / DLL_NAME
+        override = os.environ.get("TELEM_GENERIC_DLL_OVERRIDE", "").strip()  # A/B diagnostics: another build of the DLL
+        if override:
+            dll_path = Path(override)
+            print(f"[GENERIC D3D11] DLL override: {dll_path}", flush=True)
+        if not dll_path.exists():
+            raise FileNotFoundError(f"Generic D3D11 runtime missing: {dll_path}")
+        for name in FFMPEG_RUNTIME:
+            loaded = _module_path(name)
+            if loaded and Path(loaded).resolve().parent != bin_dir.resolve():
+                raise RuntimeError(f"RUNTIME_SEPARATION: {name} already loaded from {loaded}; "
+                                   f"Generic D3D11 requires {bin_dir}")
+        os.add_dll_directory(str(bin_dir))
+        lib = ctypes.CDLL(str(dll_path))
+        _install_qsv_compatibility_hooks(lib._handle)
+        for name in FFMPEG_RUNTIME:
+            loaded = _module_path(name)
+            if not loaded or Path(loaded).resolve().parent != bin_dir.resolve():
+                raise RuntimeError(f"RUNTIME_SEPARATION: {name} resolved to {loaded or 'nothing'}")
+        lib.tg_get_abi_version.restype = ctypes.c_int
+        lib.tg_get_last_error.restype = ctypes.c_char_p
+        lib.tg_get_libav_version.restype = ctypes.c_char_p
+        lib.tg_enumerate_adapters.argtypes = [ctypes.POINTER(TgAdapterInfo), ctypes.c_int]
+        lib.tg_probe_encoder.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                         ctypes.c_int, ctypes.POINTER(TgEncoderProbe)]
+        lib.tg_pipeline_open.argtypes = [ctypes.POINTER(TgPipelineConfig)]
+        lib.tg_pipeline_step.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(TgRect), ctypes.c_int]
+        lib.tg_pipeline_finish.argtypes = [ctypes.POINTER(TgPipelineStats)]
+        lib.tg_pipeline_get_stats.argtypes = [ctypes.POINTER(TgPipelineStats)]
+        lib.tg_pipeline_cancel.argtypes = []
+        lib.tg_pipeline_cancel.restype = None
+        lib.tg_debug_composite_still.argtypes = [ctypes.POINTER(TgPipelineConfig), ctypes.c_int, ctypes.c_void_p,
+                                                 ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
+        # Display-only preview tap (additive exports; an older DLL simply lacks them).
+        if hasattr(lib, "tg_preview_poll"):
+            lib.tg_preview_configure.argtypes = [ctypes.POINTER(TgPreviewConfig)]
+            lib.tg_preview_set_enabled.argtypes = [ctypes.c_int]
+            lib.tg_preview_set_enabled.restype = None
+            lib.tg_preview_poll.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(TgPreviewFrame)]
+            lib.tg_preview_get_stats.argtypes = [ctypes.POINTER(TgPreviewStats)]
+        abi = lib.tg_get_abi_version()
+        if abi != ABI_VERSION:
+            raise RuntimeError(f"Generic D3D11 ABI {abi}, expected {ABI_VERSION}")
+        _lib = lib
+        return lib
+
+
+def last_error(lib) -> str:
+    return (lib.tg_get_last_error() or b"").decode("utf-8", "replace")
+
+
+@dataclass
+class AdapterCaps:
+    index: int
+    name: str
+    vendor_id: int
+    vendor: str
+    device_id: int
+    luid: str
+    driver_version: str
+    feature_level: str
+    info: dict = field(default_factory=dict)
+
+    @property
+    def compositor_ok(self) -> bool:
+        i = self.info
+        return bool(i["d3d11_ok"] and i["p010_planar_views"] and i["nv12_planar_views"]
+                    and i["feature_level"] >= 0xA000)
+
+
+def _driver_str(v: int) -> str:
+    return ".".join(str((v >> s) & 0xFFFF) for s in (48, 32, 16, 0)) if v else "unknown"
+
+
+def enumerate_adapters() -> list[AdapterCaps]:
+    lib = load_generic_dll()
+    arr = (TgAdapterInfo * 16)()
+    arr[0].struct_size = ctypes.sizeof(TgAdapterInfo)
+    n = lib.tg_enumerate_adapters(arr, 16)
+    if n < 0:
+        raise RuntimeError(f"tg_enumerate_adapters failed: {n} {last_error(lib)}")
+    out = []
+    for i in range(n):
+        d = struct_to_dict(arr[i])
+        out.append(AdapterCaps(
+            index=d["index"], name=d["name"], vendor_id=d["vendor_id"],
+            vendor=VENDOR_NAMES.get(d["vendor_id"], f"0x{d['vendor_id']:04x}"), device_id=d["device_id"],
+            luid=f"{d['luid_high'] & 0xffffffff:08x}:{d['luid_low']:08x}",
+            driver_version=_driver_str(d["driver_version"]),
+            feature_level=f"{d['feature_level'] >> 12 & 0xf}_{d['feature_level'] >> 8 & 0xf}" if d["feature_level"] else "-",
+            info=d))
+    return out
+
+
+def probe_encoder(adapter_index: int, encoder: str, width: int, height: int, main10: bool,
+                  target_kbps: int) -> dict:
+    lib = load_generic_dll()
+    pr = TgEncoderProbe()
+    pr.struct_size = ctypes.sizeof(TgEncoderProbe)
+    lib.tg_probe_encoder(adapter_index, encoder.encode(), width, height, int(main10), target_kbps, ctypes.byref(pr))
+    d = struct_to_dict(pr)
+    d.update(encoder=encoder, adapter_index=adapter_index, width=width, height=height, main10=bool(main10),
+             ok=pr.status == 0)
+    return d
+
+
+PROBE_TIMEOUT_S = 25.0
+
+
+def probe_encoder_isolated(adapter: AdapterCaps, encoder: str, width: int, height: int, main10: bool,
+                           target_kbps: int, timeout_s: Optional[float] = None) -> dict:
+    """``probe_encoder`` in a child process with a timeout.
+
+    A driver or Media Foundation hang inside the probe cannot be cancelled in
+    process (the native call never returns); the child is killed instead and
+    the encoder counts as failed.  TELEM_GENERIC_PROBE_INPROC=1 probes in
+    process (diagnostics only).
+    """
+    import subprocess
+    import sys
+    import time
+    if os.environ.get("TELEM_GENERIC_PROBE_INPROC", "").strip() == "1":
+        res = probe_encoder(adapter.index, encoder, width, height, main10, target_kbps)
+        res["isolated"] = False
+        return res
+    timeout = timeout_s or float(os.environ.get("TELEM_GENERIC_PROBE_TIMEOUT_S", PROBE_TIMEOUT_S))
+    from src.runtime_paths import get_app_root
+    cmd = [sys.executable, "-m", "src.ffmpeg.generic_d3d11", "probe", "--adapter", str(adapter.index),
+           "--luid", adapter.luid, "--encoder", encoder, "--width", str(width), "--height", str(height),
+           "--main10", str(int(main10)), "--kbps", str(target_kbps)]
+    base = {"encoder": encoder, "adapter_index": adapter.index, "width": width, "height": height,
+            "main10": bool(main10), "ok": False, "isolated": True, "sps_profile_idc": 0, "sps_bit_depth_luma": 0,
+            "hw_frames_input": 0, "open_ms": 0.0, "amf_main10_gate_overridden": 0}
+    t0 = time.perf_counter()
+    try:
+        out = subprocess.run(cmd, cwd=str(get_app_root()), capture_output=True, text=True, timeout=timeout,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired:
+        base.update(status=-99, message=f"probe child timed out after {timeout:.0f} s (encoder hang); killed",
+                    probe_wall_ms=(time.perf_counter() - t0) * 1000.0)
+        return base
+    wall = (time.perf_counter() - t0) * 1000.0
+    for line in reversed(out.stdout.splitlines()):
+        if line.startswith("{"):
+            res = json.loads(line)
+            res.update(isolated=True, probe_wall_ms=wall)
+            return res
+    base.update(status=-98, probe_wall_ms=wall,
+                message=f"probe child rc={out.returncode} without result: {(out.stderr or '')[-200:]}")
+    return base
+
+
+def candidate_encoders(adapter: AdapterCaps) -> list[str]:
+    forced = os.environ.get("TELEM_GENERIC_ENCODER", "").strip().lower()
+    if forced:
+        return [] if forced in ("none", "cpu") else [forced]
+    return VENDOR_ENCODERS.get(adapter.vendor_id, []) + optional_encoders()
+
+
+def select_adapter(adapters: list[AdapterCaps], requested: Optional[str] = None) -> Optional[AdapterCaps]:
+    """``requested``: adapter index, LUID 'hhhhhhhh:llllllll', vendor name or name substring."""
+    req = (requested if requested is not None else os.environ.get("TELEM_GENERIC_ADAPTER", "")).strip()
+    hardware = [a for a in adapters if not a.info["is_software"]]
+    if not req:
+        return hardware[0] if hardware else None
+    if req.lower() == "warp":
+        return next((a for a in adapters if a.info["is_software"]), None)
+    if req.isdigit():
+        return next((a for a in adapters if a.index == int(req)), None)
+    if ":" in req:
+        return next((a for a in adapters if a.luid == req.lower()), None)
+    low = req.lower()
+    return next((a for a in hardware if a.vendor.lower() == low or low in a.name.lower()), None)
+
+
+@dataclass
+class GenericSelection:
+    adapter: Optional[AdapterCaps]
+    encoder: Optional[str]
+    probes: list
+    reason: str
+    fallback_cpu: bool
+
+    def summary(self) -> dict:
+        return {
+            "adapter": asdict(self.adapter) if self.adapter else None,
+            "encoder": self.encoder,
+            "probes": self.probes,
+            "reason": self.reason,
+            "fallback_cpu": self.fallback_cpu,
+        }
+
+
+def resolve_generic_selection(width: int, height: int, main10: bool, target_kbps: int,
+                              requested_adapter: Optional[str] = None) -> GenericSelection:
+    """Pick adapter + encoder before the export starts; CPU fallback when nothing passes."""
+    try:
+        adapters = enumerate_adapters()
+    except Exception as exc:
+        return GenericSelection(None, None, [], f"DLL/DXGI unavailable: {exc}", True)
+    adapter = select_adapter(adapters, requested_adapter)
+    if adapter is None:
+        return GenericSelection(None, None, [], "no matching D3D11 adapter", True)
+    if not adapter.compositor_ok:
+        return GenericSelection(adapter, None, [], "adapter lacks D3D11 FL10+ with P010/NV12 planar views", True)
+    probes = []
+    for enc in candidate_encoders(adapter):
+        res = probe_encoder_isolated(adapter, enc, width, height, main10, target_kbps)
+        probes.append(res)
+        diag = " DIAGNOSTIC_ONLY(amf_main10_gate_override)" if res.get("amf_main10_gate_overridden") else ""
+        print(f"[GENERIC D3D11 PROBE] adapter={adapter.index} '{adapter.name}' luid={adapter.luid} encoder={enc} "
+              f"ok={res['ok']} sps_profile={res['sps_profile_idc']} depth={res['sps_bit_depth_luma']} "
+              f"hw_input={res['hw_frames_input']} isolated={res.get('isolated')} "
+              f"wall_ms={res.get('probe_wall_ms', 0):.0f} msg={res.get('message', '')}{diag}", flush=True)
+        if res["ok"]:
+            return GenericSelection(adapter, enc, probes, "probe passed" + diag, False)
+    return GenericSelection(adapter, None, probes, "no hardware encoder passed the probe", True)
+
+
+def capability_matrix(width: int = 3840, height: int = 2160, target_kbps: int = 40000) -> dict:
+    """Full matrix for the report: every adapter, every candidate encoder, Main10 and 8-bit."""
+    lib = load_generic_dll()
+    adapters = enumerate_adapters()
+    rows = []
+    for a in adapters:
+        row = {"adapter": asdict(a), "compositor_ok": a.compositor_ok, "encoders": []}
+        if a.compositor_ok:
+            encs = VENDOR_ENCODERS.get(a.vendor_id, []) + optional_encoders()
+            for other in ("hevc_nvenc", "hevc_amf", "hevc_qsv"):
+                if other not in encs:
+                    encs.append(other)
+            for enc in encs:
+                for m10 in (True, False):
+                    row["encoders"].append(probe_encoder_isolated(a, enc, width, height, m10, target_kbps))
+        rows.append(row)
+    return {"abi": lib.tg_get_abi_version(), "libav": lib.tg_get_libav_version().decode(),
+            "libav_abi_check": verify_libav_abi(), "runtime_dir": str(runtime_dir()), "adapters": rows}
+
+
+def verify_libav_abi() -> str:
+    lib = load_generic_dll()
+    lib.tg_verify_libav_abi.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    buf = ctypes.create_string_buffer(1024)
+    lib.tg_verify_libav_abi(buf, len(buf))
+    return buf.value.decode("utf-8", "replace")
+
+def resolve_generic_dll_quality(profile: Any) -> str:
+    """Map a profile (EncoderProfile, str or GUI text) to DLL quality string."""
+    from src.ffmpeg.encoder_profile import resolve_encoder_profile, EncoderProfile
+    prof = resolve_encoder_profile(profile)
+    if prof == EncoderProfile.FAST:
+        return "speed"
+    if prof == EncoderProfile.QUALITY:
+        return "quality"
+    return "balanced"
+
+
+def resolve_generic_encoder_preset(encoder_name: str, profile: Any) -> str:
+    """Map a profile and encoder name to the actual encoder preset used."""
+    from src.ffmpeg.encoder_profile import resolve_encoder_profile, EncoderProfile
+    prof = resolve_encoder_profile(profile)
+    enc = str(encoder_name or "").lower()
+    if "qsv" in enc:
+        if prof == EncoderProfile.FAST:
+            return "veryfast"
+        if prof == EncoderProfile.QUALITY:
+            return "veryslow"
+        return "medium"
+    elif "nvenc" in enc:
+        if prof == EncoderProfile.FAST:
+            return "p2"
+        if prof == EncoderProfile.QUALITY:
+            return "p6"
+        return "p4"
+    elif "amf" in enc:
+        if prof == EncoderProfile.FAST:
+            return "speed"
+        if prof == EncoderProfile.QUALITY:
+            return "quality"
+        return "balanced"
+    elif "mf" in enc:
+        return "default"
+    else:
+        from src.ffmpeg.cpu_x265 import resolve_cpu_preset
+        return resolve_cpu_preset(prof)
+
+
+
+def _main(argv: Optional[list] = None) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(prog="python -m src.ffmpeg.generic_d3d11")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("probe", help="one encoder probe; prints one JSON line (used as an isolated child)")
+    p.add_argument("--adapter", type=int, required=True)
+    p.add_argument("--luid", default="")
+    p.add_argument("--encoder", required=True)
+    p.add_argument("--width", type=int, default=3840)
+    p.add_argument("--height", type=int, default=2160)
+    p.add_argument("--main10", type=int, default=1)
+    p.add_argument("--kbps", type=int, default=40000)
+    m = sub.add_parser("matrix", help="adapter/encoder capability matrix as JSON")
+    m.add_argument("--out")
+    args = ap.parse_args(argv)
+    if args.cmd == "probe":
+        adapters = {a.index: a for a in enumerate_adapters()}
+        a = adapters.get(args.adapter)
+        if a is None or (args.luid and a.luid != args.luid):
+            print(json.dumps({"ok": False, "status": -10, "encoder": args.encoder, "adapter_index": args.adapter,
+                              "message": f"adapter {args.adapter} / LUID {args.luid} not found in this process"}))
+            return 1
+        res = probe_encoder(a.index, args.encoder, args.width, args.height, bool(args.main10), args.kbps)
+        res["luid"] = a.luid
+        print(json.dumps(res, default=str), flush=True)
+        return 0
+    data = capability_matrix()
+    text = json.dumps(data, indent=2, default=str)
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+    print(text)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())

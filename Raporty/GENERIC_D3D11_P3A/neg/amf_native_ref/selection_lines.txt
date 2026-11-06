@@ -1,0 +1,24 @@
+[GENERIC D3D11 PROBE] adapter=0 'AMD Radeon (TM) Graphics' luid=00000000:0000b271 encoder=amf_native ok=True sps_profile=2 depth=10 hw_input=1 isolated=True wall_ms=1026 msg=OK
+[GENERIC D3D11 SELECTION] {"adapter": {"index": 0, "name": "AMD Radeon (TM) Graphics", "vendor_id": 4098, "vendor": "AMD", "device_id": 5607, "luid": "00000000:0000b271", "driver_version": "31.0.21925.1001", "feature_level": "11_1", "info": {"index": 0, "name": "AMD Radeon (TM) Graphics", "vendor_id": 4098, "device_id": 5607, "subsys_id": 372641794, "revision": 196, "luid_low": 45681, "luid_high":
+[GENERIC D3D11] path=GPU adapter='AMD Radeon (TM) Graphics' encoder=amf_native main10=True
+[GENERIC D3D11] the CPU FFmpeg command above is not started; decode/composite/encode run in telem_d3d11_generic.dll
+[GENERIC D3D11 HUD UPLOAD] mode=FULL_CANVAS rects=0 area=100.0% bytes/frame=8294400 audit=OFF
+[GENERIC D3D11 LIVE MUX] audio=copy cmd=C:\_DEV\SportCamHUD-generic\runtime\common\ffmpeg\ffmpeg.exe -y -nostats -v warning -progress pipe:1 -display_rotation:v:0 180 -r 30000/1001 -f hevc -bsf:v setts=ts=N*1001/30000/TB:duration=1001/30000/TB -i pipe:0 -i F:\GoPro\2026-10-28\GX010405.MP4 -map 0:v:0 -map 1:a:0? -c:v copy -c:a copy -shortest -t 2.002000 -color_primaries bt2020 -color_trc arib-std-b
+[GENERIC D3D11] O1 decode SRV on (amf_native default): composite from the decoder surface
+[GENERIC D3D11] adapter='AMD Radeon (TM) Graphics' vendor=0x1002 device=0x15e7 luid=00000000:0000b271 fl=0xb100
+[GENERIC D3D11] input 3840x2160 hevc 10-bit, decoder=D3D11VA (47.3 ms)
+[GENERIC D3D11] base scaler: LANCZOS3 (2-pass) (3840x2160 -> 1920x1080)
+[GENERIC D3D11] encoder amf_native opened: AMF runtime 1.4.31 (SDK headers 1.5.2) HEVC Main10 1920x1080 P010 preset=BALANCED rc=PEAK_CONSTRAINED_VBR target=40000 max=50000 vbv=80000 kbit gop=60 surfaces=8 query_timeout=driver profile=2 depth=10 input=D3D11 same device (11.5 ms)
+[GENERIC D3D11] pipeline open in 233.1 ms (device 22.2, decoder 47.3, encoder 11.5) vram=366.2 MB
+[GENERIC D3D11] renderer=GENERIC_D3D11_SHADER hud=CPU_PILLOW_RGBA adapter='AMD Radeon (TM) Graphics' vendor=0x1002 luid=00000000:0000b271 fl=0xb100 decoder=D3D11VA encoder=amf_native profile=Main10/HLG zero_copy_decode=1 zero_copy_encode=1 amf_gate_override=0 open_ms=268.3 vbr=40000/50000kbps vbv=80000kbit
+[GENERIC D3D11] HUD workers: 2 (HUD 1920x1080 below the 4K scaling threshold; TELEM_CPU_WORKERS overrides)
+[GENERIC D3D11] O1 decode SRV: decoder pool 21 x 3840x2176 with SHADER_RESOURCE
+[GENERIC D3D11] first frame encoded 1654.9 ms after pipeline creation
+[GENERIC D3D11] first packet SPS: profile_idc=2 bit_depth luma=10 chroma=10
+[GENERIC D3D11 PROGRESS] frames=30/60 steady_fps=64.25 step_ms_last=11.6
+[GENERIC D3D11 PROGRESS] frames=60/60 steady_fps=66.57 step_ms_last=15.7
+[GENERIC D3D11] AMF timing per frame: flush=10.23 create_surface=0.03 submit_input=0.57 query_output=0.182 wait=1.02 ms inflight_max=6 input_full=0 qp avg/min/max=9.4/7/14
+[GENERIC D3D11] frame timing p50/p95/max ms (frames 0..59): step=13.26/33.23/177.19 decode=0.78/1.31/159.76 base=0.00/0.00/0.03 hud_upload=1.56/3.66/20.28 composite=0.02/0.03/0.04 amf_wait=0.00/0.00/0.00 flush=9.76/22.38/31.48 create=0.02/0.03/0.06 submit=0.41/1.72/2.59 collect=0.48/1.00/18.01
+[GENERIC D3D11] O1 decode SRV: frames composited from the decoder surface=60, copied=0
+[GENERIC D3D11] finish: frames=60 packets=60 bytes=5331536 finish=4.1 ms rc=0
+[GENERIC D3D11 STATS] {"adapter_name": "AMD Radeon (TM) Graphics", "vendor_id": 4098, "device_id": 5607, "luid_low": 45681, "luid_high": 0, "feature_level": 45312, "encoder_name": "amf_native", "decoder_mode": "D3D11VA", "zero_copy_decode": 1, "zero_copy_encode": 1, "main10": 1, "frames_decoded": 60, "frames_encoded": 60, "packets_written": 60, "bytes_written": 5331536, "t_device_ms": 22.161200001

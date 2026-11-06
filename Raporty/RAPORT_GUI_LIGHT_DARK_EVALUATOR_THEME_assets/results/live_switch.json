@@ -1,0 +1,242 @@
+[
+  {
+    "check": "C0: starts Jasny",
+    "ok": true
+  },
+  {
+    "check": "idle LIGHT: lbl_stats",
+    "ok": true,
+    "ratio": 17.86
+  },
+  {
+    "check": "idle LIGHT: lbl_queue_status",
+    "ok": true,
+    "ratio": 4.93
+  },
+  {
+    "check": "C: Jasny -> Ciemny applied live",
+    "ok": true
+  },
+  {
+    "check": "idle DARK: lbl_stats",
+    "ok": true,
+    "ratio": 17.33
+  },
+  {
+    "check": "idle DARK: lbl_queue_status",
+    "ok": true,
+    "ratio": 6.96
+  },
+  {
+    "check": "audit switch_dark/load: labels/checkboxes/groups >= 4.5:1 (checked 47)",
+    "ok": true,
+    "enforced": true,
+    "below": [],
+    "count_below": 0,
+    "checked": 47
+  },
+  {
+    "check": "audit switch_dark/load: push buttons (informational, colour-coded buttons keep their colours)",
+    "ok": true,
+    "count_below": 0,
+    "below": []
+  },
+  {
+    "check": "audit switch_dark/project: labels/checkboxes/groups >= 4.5:1 (checked 50)",
+    "ok": true,
+    "enforced": true,
+    "below": [],
+    "count_below": 0,
+    "checked": 50
+  },
+  {
+    "check": "audit switch_dark/project: push buttons (informational, colour-coded buttons keep their colours)",
+    "ok": true,
+    "count_below": 29,
+    "below": [
+      {
+        "widget": "QPushButton:Nachylenie trasy (Grade)\nGPMF",
+        "ratio": 4.47
+      },
+      {
+        "widget": "QPushButton:Przechy\u0142 (Lean)\nGPMF",
+        "ratio": 4.37
+      },
+      {
+        "widget": "QPushButton:Wysoko\u015b\u0107\nGPMF",
+        "ratio": 4.48
+      },
+      {
+        "widget": "QPushButton:ISO\nGPMF",
+        "ratio": 4.27
+      },
+      {
+        "widget": "QPushButton:Czas na\u015bwietlania\nGPMF",
+        "ratio": 4.32
+      },
+      {
+        "widget": "QPushButton:Temperatura\nGPMF",
+        "ratio": 4.32
+      },
+      {
+        "widget": "QPushButton:Accelerometer X\nGPMF",
+        "ratio": 4.37
+      },
+      {
+        "widget": "QPushButton:Accelerometer Y\nGPMF",
+        "ratio": 4.37
+      }
+    ]
+  },
+  {
+    "check": "audit switch_dark/render: labels/checkboxes/groups >= 4.5:1 (checked 53)",
+    "ok": true,
+    "enforced": true,
+    "below": [],
+    "count_below": 0,
+    "checked": 53
+  },
+  {
+    "check": "audit switch_dark/render: push buttons (informational, colour-coded buttons keep their colours)",
+    "ok": true,
+    "count_below": 2,
+    "below": [
+      {
+        "widget": "QPushButton:\u23f9 STOP",
+        "ratio": 3.88
+      },
+      {
+        "widget": "QPushButton:EKSPORTUJ",
+        "ratio": 4.45
+      }
+    ]
+  },
+  {
+    "check": "audit switch_dark/settings: labels/checkboxes/groups >= 4.5:1 (checked 48)",
+    "ok": true,
+    "enforced": true,
+    "below": [],
+    "count_below": 0,
+    "checked": 48
+  },
+  {
+    "check": "audit switch_dark/settings: push buttons (informational, colour-coded buttons keep their colours)",
+    "ok": true,
+    "count_below": 0,
+    "below": []
+  },
+  {
+    "check": "D: Ciemny -> Jasny applied live",
+    "ok": true
+  },
+  {
+    "check": "export LIGHT: lbl_stats",
+    "ok": true,
+    "ratio": 18.42
+  },
+  {
+    "check": "export LIGHT: lbl_queue_status",
+    "ok": true,
+    "ratio": 4.93
+  },
+  {
+    "check": "export LIGHT: progress text over bar",
+    "ok": true,
+    "ratio": 17.93
+  },
+  {
+    "check": "export -> DARK (live): lbl_stats",
+    "ok": true,
+    "ratio": 17.32
+  },
+  {
+    "check": "export -> DARK (live): lbl_queue_status",
+    "ok": true,
+    "ratio": 6.96
+  },
+  {
+    "check": "export -> DARK (live): progress text over bar",
+    "ok": true,
+    "ratio": 11.93
+  },
+  {
+    "check": "G1: theme Ciemny live during export, worker alive, frames advance, same tab",
+    "ok": true,
+    "f0": 103,
+    "f1": 719
+  },
+  {
+    "check": "F1: simulated OS flip to Light does not change chosen Ciemny",
+    "ok": true,
+    "scheme": "ColorScheme.Dark"
+  },
+  {
+    "check": "export after OS flip (DARK kept): lbl_stats",
+    "ok": true,
+    "ratio": 17.32
+  },
+  {
+    "check": "export after OS flip (DARK kept): lbl_queue_status",
+    "ok": true,
+    "ratio": 6.96
+  },
+  {
+    "check": "export after OS flip (DARK kept): progress text over bar",
+    "ok": true,
+    "ratio": 11.81
+  },
+  {
+    "check": "F1: export keeps running during OS flip",
+    "ok": true,
+    "f2": 1324
+  },
+  {
+    "check": "G2: Ciemny -> Jasny live during export",
+    "ok": true
+  },
+  {
+    "check": "F2: simulated OS flip to Dark does not change chosen Jasny",
+    "ok": true,
+    "scheme": "ColorScheme.Light"
+  },
+  {
+    "check": "export LIGHT after OS flip: lbl_stats",
+    "ok": true,
+    "ratio": 18.41
+  },
+  {
+    "check": "export LIGHT after OS flip: lbl_queue_status",
+    "ok": true,
+    "ratio": 4.93
+  },
+  {
+    "check": "export LIGHT after OS flip: progress text over bar",
+    "ok": true,
+    "ratio": 17.89
+  },
+  {
+    "check": "G3: frames still advance after 4 switches + 2 OS flips",
+    "ok": true,
+    "f3": 2191
+  },
+  {
+    "check": "G4: no D3D11/NVENC/HUD re-initialisation logged during the switches",
+    "ok": true,
+    "before": 0,
+    "after": 0
+  },
+  {
+    "check": "G5: apply() cost (ms) < 1000",
+    "ok": true,
+    "apply_ms": [
+      219.0,
+      421.0,
+      343.0,
+      407.0
+    ]
+  },
+  {
+    "check": "G6: cancel completed normally after theme switches",
+    "ok": true
+  }
+]

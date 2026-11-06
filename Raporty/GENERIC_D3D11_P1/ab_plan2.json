@@ -1,0 +1,57 @@
+﻿{
+    "fit":  "F:\\GoPro\\2026-10-28\\2026-10-28_06-42-44.fit",
+    "video":  "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+    "runs":  [
+                 {
+                     "label":  "4k300_B_P1_r4",
+                     "encoder":  "generic",
+                     "resolution":  "source",
+                     "env":  {
+                                 "TELEM_GENERIC_AMF_MAIN10_GATE":  "override"
+                             },
+                     "tree":  "C:\\_DEV\\SportCamHUD-generic-test",
+                     "frames":  300
+                 },
+                 {
+                     "label":  "4k300_A_P0_r4",
+                     "encoder":  "generic",
+                     "resolution":  "source",
+                     "env":  {
+                                 "TELEM_GENERIC_AMF_MAIN10_GATE":  "override"
+                             },
+                     "tree":  "C:\\_DEV\\SportCamHUD-generic-test-p0",
+                     "frames":  300
+                 },
+                 {
+                     "label":  "4k300_B_P1_r5",
+                     "encoder":  "generic",
+                     "resolution":  "source",
+                     "env":  {
+                                 "TELEM_GENERIC_AMF_MAIN10_GATE":  "override"
+                             },
+                     "tree":  "C:\\_DEV\\SportCamHUD-generic-test",
+                     "frames":  300
+                 },
+                 {
+                     "label":  "4k300_A_P0_r5",
+                     "encoder":  "generic",
+                     "resolution":  "source",
+                     "env":  {
+                                 "TELEM_GENERIC_AMF_MAIN10_GATE":  "override"
+                             },
+                     "tree":  "C:\\_DEV\\SportCamHUD-generic-test-p0",
+                     "frames":  300
+                 },
+                 {
+                     "label":  "4k300_B_P1_quality",
+                     "encoder":  "generic",
+                     "resolution":  "source",
+                     "env":  {
+                                 "TELEM_GENERIC_AMF_MAIN10_GATE":  "override",
+                                 "TELEM_GENERIC_QUALITY":  "quality"
+                             },
+                     "tree":  "C:\\_DEV\\SportCamHUD-generic-test",
+                     "frames":  300
+                 }
+             ]
+}

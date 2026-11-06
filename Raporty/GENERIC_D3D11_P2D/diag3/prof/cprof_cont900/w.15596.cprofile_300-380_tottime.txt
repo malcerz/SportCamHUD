@@ -1,0 +1,49 @@
+frames 300-380, 20 frames profiled in this worker
+         295314 function calls (294774 primitive calls) in 1.704 seconds
+
+   Ordered by: internal time
+   List reduced from 359 to 40 due to restriction <40>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+      340    0.278    0.001    0.278    0.001 {method 'transpose' of 'ImagingCore' objects}
+      689    0.124    0.000    0.124    0.000 {method 'paste' of 'ImagingCore' objects}
+       20    0.119    0.006    1.696    0.085 C:\_DEV\SportCamHUD-generic\src\indicators\compositor.py:236(compose_overlay)
+      314    0.111    0.000    0.111    0.000 {built-in method PIL._imaging.alpha_composite}
+      104    0.091    0.001    0.091    0.001 {method 'copy' of 'ImagingCore' objects}
+      306    0.077    0.000    0.081    0.000 {method 'render' of 'Font' objects}
+      403    0.073    0.000    0.073    0.000 {method 'crop' of 'ImagingCore' objects}
+       20    0.033    0.002    0.033    0.002 {method 'transform' of 'ImagingCore' objects}
+      433    0.030    0.000    0.030    0.000 {method 'getbbox' of 'ImagingCore' objects}
+       81    0.029    0.000    0.068    0.001 {built-in method numpy.array}
+      731    0.028    0.000    0.028    0.000 {built-in method PIL._imaging.fill}
+      460    0.027    0.000    0.027    0.000 {method 'getsize' of 'Font' objects}
+       40    0.024    0.001    0.024    0.001 {warpAffine}
+       20    0.022    0.001    0.022    0.001 {built-in method PIL._imaging.merge}
+       20    0.021    0.001    0.206    0.010 C:\_DEV\SportCamHUD-generic\src\indicators\moving_map.py:651(_render_moving_map_indicator)
+      386    0.020    0.000    0.020    0.000 {method 'draw_bitmap' of 'ImagingDraw' objects}
+       63    0.019    0.000    0.019    0.000 {method 'join' of 'bytes' objects}
+    31137    0.019    0.000    0.019    0.000 {method 'get' of 'dict' objects}
+       20    0.016    0.001    0.016    0.001 {warpPerspective}
+      104    0.014    0.000    0.014    0.000 {method 'getband' of 'ImagingCore' objects}
+      320    0.014    0.000    0.734    0.002 C:\_DEV\SportCamHUD-generic\src\indicators\dispatcher.py:31(_render_value_indicator)
+       81    0.014    0.000    0.014    0.000 {method 'putband' of 'ImagingCore' objects}
+       20    0.013    0.001    0.013    0.001 {method 'split' of 'ImagingCore' objects}
+      531    0.013    0.000    0.013    0.000 {method 'encode' of 'ImagingEncoder' objects}
+      125    0.013    0.000    0.013    0.000 {LUT}
+      320    0.012    0.000    0.923    0.003 C:\_DEV\SportCamHUD-generic\src\indicators\dispatcher.py:181(_render_value_indicator_borrowed_uncached)
+     1991    0.012    0.000    0.018    0.000 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:678(_new)
+       86    0.011    0.000    0.011    0.000 {method 'reduce' of 'numpy.ufunc' objects}
+       60    0.011    0.000    0.174    0.003 C:\_DEV\SportCamHUD-generic\src\indicators\effects.py:121(apply_indicator_effects)
+       40    0.010    0.000    0.010    0.000 {method 'point' of 'ImagingCore' objects}
+       40    0.009    0.000    0.179    0.004 C:\_DEV\SportCamHUD-generic\src\indicators\gauge.py:923(_render_gauge_indicator)
+    22478    0.008    0.000    0.012    0.000 {built-in method builtins.isinstance}
+     1017    0.007    0.000    0.010    0.000 C:\_DEV\SportCamHUD-generic\src\indicators\helpers.py:328(load_font)
+     4603    0.007    0.000    0.016    0.000 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:968(load)
+      340    0.007    0.000    0.207    0.001 C:\_DEV\SportCamHUD-generic\src\indicators\rotated_paste.py:223(composite_final)
+       40    0.007    0.000    0.090    0.002 C:\_DEV\SportCamHUD-generic\src\indicators\chart.py:488(_render_chart_indicator)
+     5968    0.007    0.000    0.008    0.000 C:\_DEV\SportCamHUD-generic\src\indicators\bar.py:2171(<genexpr>)
+     4706    0.007    0.000    0.007    0.000 {built-in method builtins.getattr}
+    23774    0.007    0.000    0.007    0.000 {built-in method builtins.round}
+      340    0.007    0.000    0.502    0.001 C:\_DEV\SportCamHUD-generic\src\indicators\rotated_paste.py:373(rotated_paste)
+
+

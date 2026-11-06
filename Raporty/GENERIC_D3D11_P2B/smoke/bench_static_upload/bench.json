@@ -1,0 +1,37 @@
+{
+  "mode": "static_upload",
+  "frames_fed": 90,
+  "frames_encoded": 90,
+  "returncode": 0,
+  "plan_s": 1.238,
+  "open_s": 0.212,
+  "feed_s": 2.397,
+  "finish_s": 0.076,
+  "total_s": 3.923,
+  "wall_fps_feed": 37.547,
+  "wall_fps_total": 22.942,
+  "hud_rgba": "D:\\SCH_GENERIC_P2B\\hud_4k\\export_hud_f150.rgba",
+  "resolution": "source",
+  "out": [
+    3840,
+    2160
+  ],
+  "plan": {
+    "input_path": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+    "adapter_index": 0,
+    "adapter_name": "AMD Radeon (TM) Graphics",
+    "encoder": "amf_native",
+    "main10": true,
+    "full_range": true,
+    "out_w": 3840,
+    "out_h": 2160,
+    "fps_num": 30000,
+    "fps_den": 1001,
+    "target_kbps": 40000,
+    "max_kbps": 50000,
+    "buffer_kbits": 80000,
+    "rotation": 180,
+    "diagnostic_only": false
+  },
+  "mux_tail": "[in#0/hevc @ 000001a8a50ba0c0] Stream #0: not enough frames to estimate rate; consider increasing probesize\nframe=55\nfps=0.00\nstream_0_0_q=-1.0\nbitrate=33488.4kbits/s\ntotal_size=8126508\nout_time_us=1941333\nout_time_ms=1941333\nout_time=00:00:01.941333\ndup_frames=0\ndrop_frames=0\nspeed=3.77x\nprogress=continue\nframe=77\nfps=74.52\nstream_0_0_q=-1.0\nbitrate=35888.9kbits/s\ntotal_size=12058668\nout_time_us=2688000\nout_time_ms=2688000\nout_time=00:00:02.688000\ndup_frames=0\ndrop_frames=0\nspeed= 2.6x\nprogress=continue\nframe=90\nfps=72.48\nstream_0_0_q=-1.0\nbitrate=37494.7kbits/s\ntotal_size=14297987\nout_time_us=3050667\nout_time_ms=3050667\nout_time=00:00:03.050667\ndup_frames=0\ndrop_frames=0\nspeed=2.46x\nprogress=end\n"
+}

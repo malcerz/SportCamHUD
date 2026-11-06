@@ -1,0 +1,46 @@
+﻿{
+    "fit":  "x",
+    "video":  "x",
+    "runs":  [
+                 {
+                     "label":  "4k300_Apy_P1dll_r1",
+                     "encoder":  "generic",
+                     "resolution":  "source",
+                     "env":  {
+
+                             },
+                     "tree":  "C:\\_DEV\\SportCamHUD-generic-test-p0",
+                     "frames":  300
+                 },
+                 {
+                     "label":  "4k300_Apy_P0dll_r6",
+                     "encoder":  "generic",
+                     "resolution":  "source",
+                     "env":  {
+
+                             },
+                     "tree":  "C:\\_DEV\\SportCamHUD-generic-test-p0",
+                     "frames":  300
+                 },
+                 {
+                     "label":  "4k300_Apy_P1dll_r2",
+                     "encoder":  "generic",
+                     "resolution":  "source",
+                     "env":  {
+
+                             },
+                     "tree":  "C:\\_DEV\\SportCamHUD-generic-test-p0",
+                     "frames":  300
+                 },
+                 {
+                     "label":  "4k300_Apy_P0dll_r7",
+                     "encoder":  "generic",
+                     "resolution":  "source",
+                     "env":  {
+
+                             },
+                     "tree":  "C:\\_DEV\\SportCamHUD-generic-test-p0",
+                     "frames":  300
+                 }
+             ]
+}

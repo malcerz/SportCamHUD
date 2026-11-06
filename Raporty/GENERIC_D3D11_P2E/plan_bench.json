@@ -1,0 +1,296 @@
+{
+ "video": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+ "fit": "F:\\GoPro\\2026-10-28\\2026-10-28_06-42-44.fit",
+ "runs": [
+  {
+   "label": "S4k300from700_cpu_r1",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_TRACKUP_FAST": "0",
+    "TELEM_GENERIC_HUD_START_FRAME": "700"
+   },
+   "mode": "S4k300from700_cpu_r1",
+   "interval": 300
+  },
+  {
+   "label": "S4k300from700_fast_r1",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_TRACKUP_FAST": "1",
+    "TELEM_GENERIC_HUD_START_FRAME": "700"
+   },
+   "mode": "S4k300from700_fast_r1",
+   "interval": 300
+  },
+  {
+   "label": "S4k300from700_fast_r2",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_TRACKUP_FAST": "1",
+    "TELEM_GENERIC_HUD_START_FRAME": "700"
+   },
+   "mode": "S4k300from700_fast_r2",
+   "interval": 300
+  },
+  {
+   "label": "S4k300from700_cpu_r2",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_TRACKUP_FAST": "0",
+    "TELEM_GENERIC_HUD_START_FRAME": "700"
+   },
+   "mode": "S4k300from700_cpu_r2",
+   "interval": 300
+  },
+  {
+   "label": "S4k300from700_cpu_r3",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_TRACKUP_FAST": "0",
+    "TELEM_GENERIC_HUD_START_FRAME": "700"
+   },
+   "mode": "S4k300from700_cpu_r3",
+   "interval": 300
+  },
+  {
+   "label": "S4k300from700_fast_r3",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_TRACKUP_FAST": "1",
+    "TELEM_GENERIC_HUD_START_FRAME": "700"
+   },
+   "mode": "S4k300from700_fast_r3",
+   "interval": 300
+  },
+  {
+   "label": "B4k1800_cpu_r1",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_TRACKUP_FAST": "0"
+   },
+   "mode": "B4k1800_cpu_r1",
+   "interval": 300
+  },
+  {
+   "label": "B4k1800_fast_r1",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_TRACKUP_FAST": "1"
+   },
+   "mode": "B4k1800_fast_r1",
+   "interval": 300
+  },
+  {
+   "label": "B4k1800_fast_r2",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_TRACKUP_FAST": "1"
+   },
+   "mode": "B4k1800_fast_r2",
+   "interval": 300
+  },
+  {
+   "label": "B4k1800_cpu_r2",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_TRACKUP_FAST": "0"
+   },
+   "mode": "B4k1800_cpu_r2",
+   "interval": 300
+  },
+  {
+   "label": "B4k1800_cpu_r3",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_TRACKUP_FAST": "0"
+   },
+   "mode": "B4k1800_cpu_r3",
+   "interval": 300
+  },
+  {
+   "label": "B4k1800_fast_r3",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_TRACKUP_FAST": "1"
+   },
+   "mode": "B4k1800_fast_r3",
+   "interval": 300
+  },
+  {
+   "label": "D1080p300_cpu_r1",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "1080p",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_TRACKUP_FAST": "0"
+   },
+   "mode": "D1080p300_cpu_r1",
+   "interval": 300
+  },
+  {
+   "label": "D1080p300_fast_r1",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "1080p",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_TRACKUP_FAST": "1"
+   },
+   "mode": "D1080p300_fast_r1",
+   "interval": 300
+  },
+  {
+   "label": "Aud4k1800_fast_r1",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_TRACKUP_FAST": "1",
+    "TELEM_PIPELINE_AUDIT": "1"
+   },
+   "mode": "Aud4k1800_fast_r1",
+   "interval": 300
+  },
+  {
+   "label": "Aud4k1800_cpu_r1",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_TRACKUP_FAST": "0",
+    "TELEM_PIPELINE_AUDIT": "1"
+   },
+   "mode": "Aud4k1800_cpu_r1",
+   "interval": 300
+  },
+  {
+   "label": "W2_4k1800_cpu_r1",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_TRACKUP_FAST": "0",
+    "TELEM_CPU_WORKERS": "2"
+   },
+   "mode": "W2_4k1800_cpu_r1",
+   "interval": 300
+  },
+  {
+   "label": "W2_4k1800_fast_r1",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_TRACKUP_FAST": "1",
+    "TELEM_CPU_WORKERS": "2"
+   },
+   "mode": "W2_4k1800_fast_r1",
+   "interval": 300
+  },
+  {
+   "label": "C4k6000_cpu_r1",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 6000,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_TRACKUP_FAST": "0"
+   },
+   "mode": "C4k6000_cpu_r1",
+   "interval": 600
+  },
+  {
+   "label": "C4k6000_fast_r1",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 6000,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_TRACKUP_FAST": "1"
+   },
+   "mode": "C4k6000_fast_r1",
+   "interval": 600
+  }
+ ]
+}

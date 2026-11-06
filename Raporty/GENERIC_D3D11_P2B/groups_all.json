@@ -1,0 +1,3254 @@
+[
+  {
+    "group": "4k300_A",
+    "n": 3,
+    "labels": [
+      "4k300_A_r1",
+      "4k300_A_r2",
+      "4k300_A_r3"
+    ],
+    "kind": "app",
+    "mode": "full",
+    "exit_codes": [
+      0,
+      0,
+      0
+    ],
+    "v_frames": [
+      "300",
+      "300",
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333",
+      "10.005333",
+      "10.005333"
+    ],
+    "steady_fps_dll": {
+      "mean": 36.094,
+      "min": 35.815,
+      "max": 36.399
+    },
+    "steady_fps_gui": {
+      "mean": 36.329,
+      "min": 36.071,
+      "max": 36.592
+    },
+    "frame_period_p50": {
+      "mean": 27.464,
+      "min": 27.378,
+      "max": 27.516
+    },
+    "step_p50": {
+      "mean": 26.894,
+      "min": 26.826,
+      "max": 26.975
+    },
+    "step_p95": {
+      "mean": 32.067,
+      "min": 29.783,
+      "max": 34.235
+    },
+    "hud_upload_p50": {
+      "mean": 8.426,
+      "min": 8.381,
+      "max": 8.495
+    },
+    "flush_p50": {
+      "mean": 15.026,
+      "min": 14.96,
+      "max": 15.076
+    },
+    "flush_p95": {
+      "mean": 19.742,
+      "min": 18.566,
+      "max": 21.162
+    },
+    "collect_p50": {
+      "mean": 0.811,
+      "min": 0.796,
+      "max": 0.833
+    },
+    "collect_p95": {
+      "mean": 1.539,
+      "min": 1.466,
+      "max": 1.65
+    },
+    "submit_p50": {
+      "mean": 0.404,
+      "min": 0.393,
+      "max": 0.418
+    },
+    "decode_p50": {
+      "mean": 1.491,
+      "min": 1.423,
+      "max": 1.54
+    },
+    "gpu_base_p50": {
+      "mean": 8.548,
+      "min": 8.477,
+      "max": 8.664
+    },
+    "gpu_hud_p50": {
+      "mean": 5.737,
+      "min": 5.704,
+      "max": 5.794
+    },
+    "gpu_lanczos_p50": {
+      "mean": 0.007,
+      "min": 0.007,
+      "max": 0.007
+    },
+    "gpu_comp_p50": {
+      "mean": 8.174,
+      "min": 8.148,
+      "max": 8.202
+    },
+    "gpu_total_p50": {
+      "mean": 22.892,
+      "min": 22.717,
+      "max": 23.003
+    },
+    "gpu_total_p95": {
+      "mean": 28.248,
+      "min": 27.041,
+      "max": 29.78
+    },
+    "gpu_period_p50": {
+      "mean": 27.168,
+      "min": 27.142,
+      "max": 27.202
+    },
+    "gpu_3dqueue_busy_pct": {
+      "mean": 82.567,
+      "min": 82.3,
+      "max": 82.8
+    },
+    "inflight_p50": {
+      "mean": 6.0,
+      "min": 6,
+      "max": 6
+    },
+    "producer_gap_p50": {
+      "mean": 0.678,
+      "min": 0.662,
+      "max": 0.687
+    },
+    "producer_gap_p95": {
+      "mean": 1.214,
+      "min": 1.203,
+      "max": 1.22
+    },
+    "audit_worker_render_p50": {
+      "mean": 41.664,
+      "min": 40.208,
+      "max": 42.783
+    },
+    "audit_worker_render_p95": {
+      "mean": 58.032,
+      "min": 55.805,
+      "max": 60.89
+    },
+    "audit_worker_compute_p50": {
+      "mean": 45.655,
+      "min": 44.195,
+      "max": 46.799
+    },
+    "audit_ffmpeg_stdin_write_p50": {
+      "mean": 27.33,
+      "min": 27.242,
+      "max": 27.453
+    },
+    "audit_writer_ready_wait_p50": {
+      "mean": 0.205,
+      "min": 0.189,
+      "max": 0.229
+    },
+    "audit_wait_for_free_slot_p50": {
+      "mean": 27.007,
+      "min": 26.902,
+      "max": 27.122
+    },
+    "win_gpu_3d_avg": {
+      "mean": 75.8,
+      "min": 74.4,
+      "max": 76.6
+    },
+    "win_vcn_codec_avg": {
+      "mean": 85.1,
+      "min": 84.2,
+      "max": 85.8
+    },
+    "win_cpu_util_avg": {
+      "mean": 68.967,
+      "min": 67.3,
+      "max": 71.0
+    },
+    "win_cpu_mhz_avg": {
+      "mean": 3844.733,
+      "min": 3822.1,
+      "max": 3877.5
+    },
+    "adl_gfxclk_avg": {
+      "mean": 445.133,
+      "min": 419.0,
+      "max": 470.6
+    },
+    "adl_vcnclk_avg": {
+      "mean": 838.367,
+      "min": 817.6,
+      "max": 860.6
+    },
+    "adl_memclk_avg": {
+      "mean": 1330.233,
+      "min": 1324.7,
+      "max": 1333.0
+    },
+    "adl_socclk_avg": {
+      "mean": 766.067,
+      "min": 759.1,
+      "max": 780.0
+    },
+    "adl_gfx_activity_avg": {
+      "mean": 68.567,
+      "min": 66.4,
+      "max": 69.7
+    },
+    "adl_temp_edge_max": {
+      "mean": 66.667,
+      "min": 66,
+      "max": 67
+    },
+    "adl_temp_soc_max": {
+      "mean": 66.333,
+      "min": 64,
+      "max": 68
+    },
+    "adl_temp_cpu_max": {
+      "mean": 77.667,
+      "min": 77,
+      "max": 78
+    },
+    "adl_cpuclk_avg": {
+      "mean": 3777.4,
+      "min": 3750.2,
+      "max": 3800.7
+    },
+    "qp_avg": {
+      "mean": 17.82,
+      "min": 17.82,
+      "max": 17.82
+    },
+    "qp_min": {
+      "mean": 12.0,
+      "min": 12,
+      "max": 12
+    },
+    "qp_max": {
+      "mean": 25.0,
+      "min": 25,
+      "max": 25
+    },
+    "hud_mb_per_frame": {
+      "mean": 33.178,
+      "min": 33.178,
+      "max": 33.178
+    },
+    "vram_peak_mb": {
+      "mean": 940.933,
+      "min": 940.7,
+      "max": 941.3
+    },
+    "rss_max_mb": {
+      "mean": 1741.867,
+      "min": 1738.8,
+      "max": 1744.2
+    },
+    "ram_used_max_mb": {
+      "mean": 17818.667,
+      "min": 17789,
+      "max": 17877
+    },
+    "first_encoded_ms": {
+      "mean": 1863.4,
+      "min": 1849.0,
+      "max": 1888.6
+    }
+  },
+  {
+    "group": "4k300_B",
+    "n": 3,
+    "labels": [
+      "4k300_B_r1",
+      "4k300_B_r2",
+      "4k300_B_r3"
+    ],
+    "kind": "bench",
+    "mode": "none",
+    "exit_codes": [
+      0,
+      0,
+      0
+    ],
+    "v_frames": [
+      "300",
+      "300",
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333",
+      "10.005333",
+      "10.005333"
+    ],
+    "steady_fps_dll": {
+      "mean": 21.405,
+      "min": 20.736,
+      "max": 21.923
+    },
+    "frame_period_p50": {
+      "mean": 45.594,
+      "min": 45.449,
+      "max": 45.721
+    },
+    "step_p50": {
+      "mean": 45.577,
+      "min": 45.443,
+      "max": 45.721
+    },
+    "step_p95": {
+      "mean": 59.252,
+      "min": 51.601,
+      "max": 73.989
+    },
+    "hud_upload_p50": {
+      "mean": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "flush_p50": {
+      "mean": 0.117,
+      "min": 0.114,
+      "max": 0.119
+    },
+    "flush_p95": {
+      "mean": 0.158,
+      "min": 0.15,
+      "max": 0.164
+    },
+    "collect_p50": {
+      "mean": 44.636,
+      "min": 44.512,
+      "max": 44.787
+    },
+    "collect_p95": {
+      "mean": 58.234,
+      "min": 50.734,
+      "max": 72.809
+    },
+    "submit_p50": {
+      "mean": 0.18,
+      "min": 0.178,
+      "max": 0.182
+    },
+    "decode_p50": {
+      "mean": 0.605,
+      "min": 0.592,
+      "max": 0.614
+    },
+    "gpu_base_p50": {
+      "mean": 3.764,
+      "min": 3.684,
+      "max": 3.885
+    },
+    "gpu_hud_p50": {
+      "mean": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "gpu_lanczos_p50": {
+      "mean": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "gpu_comp_p50": {
+      "mean": 2.103,
+      "min": 2.071,
+      "max": 2.147
+    },
+    "gpu_total_p50": {
+      "mean": 5.852,
+      "min": 5.687,
+      "max": 6.175
+    },
+    "gpu_total_p95": {
+      "mean": 21.269,
+      "min": 13.483,
+      "max": 35.203
+    },
+    "gpu_period_p50": {
+      "mean": 45.532,
+      "min": 45.33,
+      "max": 45.845
+    },
+    "gpu_3dqueue_busy_pct": {
+      "mean": 16.567,
+      "min": 15.8,
+      "max": 17.7
+    },
+    "inflight_p50": {
+      "mean": 6.0,
+      "min": 6,
+      "max": 6
+    },
+    "producer_gap_p50": {
+      "mean": 0.015,
+      "min": 0.014,
+      "max": 0.015
+    },
+    "producer_gap_p95": {
+      "mean": 0.026,
+      "min": 0.026,
+      "max": 0.027
+    },
+    "win_gpu_3d_avg": {
+      "mean": 18.667,
+      "min": 17.7,
+      "max": 20.0
+    },
+    "win_vcn_codec_avg": {
+      "mean": 81.267,
+      "min": 80.3,
+      "max": 82.1
+    },
+    "win_cpu_util_avg": {
+      "mean": 16.7,
+      "min": 14.6,
+      "max": 18.7
+    },
+    "win_cpu_mhz_avg": {
+      "mean": 3591.433,
+      "min": 3550.6,
+      "max": 3621.6
+    },
+    "adl_gfxclk_avg": {
+      "mean": 459.7,
+      "min": 383.3,
+      "max": 501.6
+    },
+    "adl_vcnclk_avg": {
+      "mean": 519.4,
+      "min": 477.7,
+      "max": 566.9
+    },
+    "adl_memclk_avg": {
+      "mean": 1214.567,
+      "min": 1194.4,
+      "max": 1244.3
+    },
+    "adl_socclk_avg": {
+      "mean": 526.233,
+      "min": 511.5,
+      "max": 535.0
+    },
+    "adl_gfx_activity_avg": {
+      "mean": 18.433,
+      "min": 17.8,
+      "max": 19.3
+    },
+    "adl_temp_edge_max": {
+      "mean": 63.667,
+      "min": 61,
+      "max": 65
+    },
+    "adl_temp_soc_max": {
+      "mean": 60.667,
+      "min": 58,
+      "max": 64
+    },
+    "adl_temp_cpu_max": {
+      "mean": 72.333,
+      "min": 70,
+      "max": 75
+    },
+    "adl_cpuclk_avg": {
+      "mean": 3597.667,
+      "min": 3517.2,
+      "max": 3649.9
+    },
+    "qp_avg": {
+      "mean": 14.85,
+      "min": 14.85,
+      "max": 14.85
+    },
+    "qp_min": {
+      "mean": 9.0,
+      "min": 9,
+      "max": 9
+    },
+    "qp_max": {
+      "mean": 23.0,
+      "min": 23,
+      "max": 23
+    },
+    "hud_mb_per_frame": {
+      "mean": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "vram_peak_mb": {
+      "mean": 552.8,
+      "min": 552.8,
+      "max": 552.8
+    },
+    "rss_max_mb": {
+      "mean": 404.8,
+      "min": 404.2,
+      "max": 405.1
+    },
+    "ram_used_max_mb": {
+      "mean": 16674.667,
+      "min": 16606,
+      "max": 16736
+    },
+    "first_encoded_ms": {
+      "mean": 250.467,
+      "min": 245.5,
+      "max": 260.1
+    },
+    "bench_wall_fps_feed": {
+      "mean": 22.108,
+      "min": 21.332,
+      "max": 22.65
+    }
+  },
+  {
+    "group": "4k300_C",
+    "n": 3,
+    "labels": [
+      "4k300_C_r1",
+      "4k300_C_r2",
+      "4k300_C_r3"
+    ],
+    "kind": "bench",
+    "mode": "static",
+    "exit_codes": [
+      0,
+      0,
+      0
+    ],
+    "v_frames": [
+      "300",
+      "300",
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333",
+      "10.005333",
+      "10.005333"
+    ],
+    "steady_fps_dll": {
+      "mean": 20.263,
+      "min": 20.05,
+      "max": 20.507
+    },
+    "frame_period_p50": {
+      "mean": 47.413,
+      "min": 47.313,
+      "max": 47.474
+    },
+    "step_p50": {
+      "mean": 47.366,
+      "min": 47.271,
+      "max": 47.43
+    },
+    "step_p95": {
+      "mean": 67.213,
+      "min": 54.716,
+      "max": 76.17
+    },
+    "hud_upload_p50": {
+      "mean": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "flush_p50": {
+      "mean": 0.119,
+      "min": 0.116,
+      "max": 0.125
+    },
+    "flush_p95": {
+      "mean": 0.165,
+      "min": 0.16,
+      "max": 0.172
+    },
+    "collect_p50": {
+      "mean": 46.382,
+      "min": 46.287,
+      "max": 46.467
+    },
+    "collect_p95": {
+      "mean": 66.208,
+      "min": 53.83,
+      "max": 74.992
+    },
+    "submit_p50": {
+      "mean": 0.178,
+      "min": 0.175,
+      "max": 0.185
+    },
+    "decode_p50": {
+      "mean": 0.615,
+      "min": 0.6,
+      "max": 0.624
+    },
+    "gpu_base_p50": {
+      "mean": 3.551,
+      "min": 3.495,
+      "max": 3.649
+    },
+    "gpu_hud_p50": {
+      "mean": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "gpu_lanczos_p50": {
+      "mean": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "gpu_comp_p50": {
+      "mean": 4.281,
+      "min": 4.157,
+      "max": 4.355
+    },
+    "gpu_total_p50": {
+      "mean": 7.894,
+      "min": 7.876,
+      "max": 7.919
+    },
+    "gpu_total_p95": {
+      "mean": 27.522,
+      "min": 14.132,
+      "max": 37.391
+    },
+    "gpu_period_p50": {
+      "mean": 47.155,
+      "min": 47.054,
+      "max": 47.307
+    },
+    "gpu_3dqueue_busy_pct": {
+      "mean": 20.567,
+      "min": 19.3,
+      "max": 21.5
+    },
+    "inflight_p50": {
+      "mean": 6.0,
+      "min": 6,
+      "max": 6
+    },
+    "producer_gap_p50": {
+      "mean": 0.015,
+      "min": 0.014,
+      "max": 0.016
+    },
+    "producer_gap_p95": {
+      "mean": 0.027,
+      "min": 0.025,
+      "max": 0.031
+    },
+    "win_gpu_3d_avg": {
+      "mean": 22.6,
+      "min": 22.3,
+      "max": 23.0
+    },
+    "win_vcn_codec_avg": {
+      "mean": 77.167,
+      "min": 76.8,
+      "max": 77.4
+    },
+    "win_cpu_util_avg": {
+      "mean": 17.433,
+      "min": 16.5,
+      "max": 19.1
+    },
+    "win_cpu_mhz_avg": {
+      "mean": 3425.967,
+      "min": 3360.9,
+      "max": 3523.4
+    },
+    "adl_gfxclk_avg": {
+      "mean": 400.3,
+      "min": 369.2,
+      "max": 445.2
+    },
+    "adl_vcnclk_avg": {
+      "mean": 463.767,
+      "min": 435.8,
+      "max": 501.7
+    },
+    "adl_memclk_avg": {
+      "mean": 1179.4,
+      "min": 1117.9,
+      "max": 1256.3
+    },
+    "adl_socclk_avg": {
+      "mean": 474.133,
+      "min": 439.9,
+      "max": 515.5
+    },
+    "adl_gfx_activity_avg": {
+      "mean": 22.533,
+      "min": 22.1,
+      "max": 23.0
+    },
+    "adl_temp_edge_max": {
+      "mean": 64.667,
+      "min": 62,
+      "max": 67
+    },
+    "adl_temp_soc_max": {
+      "mean": 62.667,
+      "min": 59,
+      "max": 66
+    },
+    "adl_temp_cpu_max": {
+      "mean": 74.0,
+      "min": 71,
+      "max": 77
+    },
+    "adl_cpuclk_avg": {
+      "mean": 3639.467,
+      "min": 3613.4,
+      "max": 3668.5
+    },
+    "qp_avg": {
+      "mean": 17.26,
+      "min": 17.26,
+      "max": 17.26
+    },
+    "qp_min": {
+      "mean": 11.0,
+      "min": 11,
+      "max": 11
+    },
+    "qp_max": {
+      "mean": 25.0,
+      "min": 25,
+      "max": 25
+    },
+    "hud_mb_per_frame": {
+      "mean": 0.111,
+      "min": 0.111,
+      "max": 0.111
+    },
+    "vram_peak_mb": {
+      "mean": 568.8,
+      "min": 568.8,
+      "max": 568.8
+    },
+    "rss_max_mb": {
+      "mean": 453.033,
+      "min": 452.9,
+      "max": 453.3
+    },
+    "ram_used_max_mb": {
+      "mean": 16756.667,
+      "min": 16673,
+      "max": 16851
+    },
+    "first_encoded_ms": {
+      "mean": 325.467,
+      "min": 313.8,
+      "max": 333.8
+    },
+    "bench_wall_fps_feed": {
+      "mean": 20.945,
+      "min": 20.824,
+      "max": 21.066
+    }
+  },
+  {
+    "group": "4k300_D",
+    "n": 3,
+    "labels": [
+      "4k300_D_r1",
+      "4k300_D_r2",
+      "4k300_D_r3"
+    ],
+    "kind": "bench",
+    "mode": "static_upload",
+    "exit_codes": [
+      0,
+      0,
+      0
+    ],
+    "v_frames": [
+      "300",
+      "300",
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333",
+      "10.005333",
+      "10.005333"
+    ],
+    "steady_fps_dll": {
+      "mean": 40.422,
+      "min": 40.215,
+      "max": 40.799
+    },
+    "frame_period_p50": {
+      "mean": 24.455,
+      "min": 24.268,
+      "max": 24.762
+    },
+    "step_p50": {
+      "mean": 24.275,
+      "min": 24.062,
+      "max": 24.584
+    },
+    "step_p95": {
+      "mean": 28.422,
+      "min": 27.072,
+      "max": 29.703
+    },
+    "hud_upload_p50": {
+      "mean": 5.333,
+      "min": 4.617,
+      "max": 6.106
+    },
+    "flush_p50": {
+      "mean": 15.453,
+      "min": 15.141,
+      "max": 15.734
+    },
+    "flush_p95": {
+      "mean": 18.698,
+      "min": 17.831,
+      "max": 19.189
+    },
+    "collect_p50": {
+      "mean": 0.888,
+      "min": 0.857,
+      "max": 0.915
+    },
+    "collect_p95": {
+      "mean": 1.588,
+      "min": 1.557,
+      "max": 1.63
+    },
+    "submit_p50": {
+      "mean": 0.435,
+      "min": 0.421,
+      "max": 0.459
+    },
+    "decode_p50": {
+      "mean": 1.722,
+      "min": 1.616,
+      "max": 1.909
+    },
+    "gpu_base_p50": {
+      "mean": 4.11,
+      "min": 3.895,
+      "max": 4.373
+    },
+    "gpu_hud_p50": {
+      "mean": 5.41,
+      "min": 5.282,
+      "max": 5.563
+    },
+    "gpu_lanczos_p50": {
+      "mean": 0.007,
+      "min": 0.007,
+      "max": 0.007
+    },
+    "gpu_comp_p50": {
+      "mean": 6.332,
+      "min": 6.165,
+      "max": 6.65
+    },
+    "gpu_total_p50": {
+      "mean": 16.018,
+      "min": 15.293,
+      "max": 17.285
+    },
+    "gpu_total_p95": {
+      "mean": 25.483,
+      "min": 24.357,
+      "max": 26.522
+    },
+    "gpu_period_p50": {
+      "mean": 24.084,
+      "min": 23.957,
+      "max": 24.242
+    },
+    "gpu_3dqueue_busy_pct": {
+      "mean": 72.0,
+      "min": 69.1,
+      "max": 75.3
+    },
+    "inflight_p50": {
+      "mean": 6.0,
+      "min": 6,
+      "max": 6
+    },
+    "producer_gap_p50": {
+      "mean": 0.037,
+      "min": 0.034,
+      "max": 0.039
+    },
+    "producer_gap_p95": {
+      "mean": 0.068,
+      "min": 0.059,
+      "max": 0.074
+    },
+    "win_gpu_3d_avg": {
+      "mean": 65.033,
+      "min": 62.3,
+      "max": 68.4
+    },
+    "win_vcn_codec_avg": {
+      "mean": 96.9,
+      "min": 96.3,
+      "max": 97.8
+    },
+    "win_cpu_util_avg": {
+      "mean": 39.0,
+      "min": 34.8,
+      "max": 43.7
+    },
+    "win_cpu_mhz_avg": {
+      "mean": 3891.133,
+      "min": 3833.3,
+      "max": 3948.8
+    },
+    "adl_gfxclk_avg": {
+      "mean": 721.967,
+      "min": 635.7,
+      "max": 889.4
+    },
+    "adl_vcnclk_avg": {
+      "mean": 866.0,
+      "min": 866.0,
+      "max": 866.0
+    },
+    "adl_memclk_avg": {
+      "mean": 1333.0,
+      "min": 1333.0,
+      "max": 1333.0
+    },
+    "adl_socclk_avg": {
+      "mean": 780.0,
+      "min": 780.0,
+      "max": 780.0
+    },
+    "adl_gfx_activity_avg": {
+      "mean": 59.0,
+      "min": 56.2,
+      "max": 61.9
+    },
+    "adl_temp_edge_max": {
+      "mean": 63.333,
+      "min": 62,
+      "max": 64
+    },
+    "adl_temp_soc_max": {
+      "mean": 63.333,
+      "min": 62,
+      "max": 65
+    },
+    "adl_temp_cpu_max": {
+      "mean": 72.333,
+      "min": 69,
+      "max": 74
+    },
+    "adl_cpuclk_avg": {
+      "mean": 3697.667,
+      "min": 3622.3,
+      "max": 3761.2
+    },
+    "qp_avg": {
+      "mean": 17.26,
+      "min": 17.26,
+      "max": 17.26
+    },
+    "qp_min": {
+      "mean": 11.0,
+      "min": 11,
+      "max": 11
+    },
+    "qp_max": {
+      "mean": 25.0,
+      "min": 25,
+      "max": 25
+    },
+    "hud_mb_per_frame": {
+      "mean": 33.178,
+      "min": 33.178,
+      "max": 33.178
+    },
+    "vram_peak_mb": {
+      "mean": 564.0,
+      "min": 564.0,
+      "max": 564.0
+    },
+    "rss_max_mb": {
+      "mean": 542.333,
+      "min": 542.2,
+      "max": 542.5
+    },
+    "ram_used_max_mb": {
+      "mean": 16844.333,
+      "min": 16819,
+      "max": 16863
+    },
+    "first_encoded_ms": {
+      "mean": 419.8,
+      "min": 414.4,
+      "max": 429.6
+    },
+    "bench_wall_fps_feed": {
+      "mean": 39.437,
+      "min": 39.205,
+      "max": 39.816
+    }
+  },
+  {
+    "group": "4k300_Bapp",
+    "n": 2,
+    "labels": [
+      "4k300_Bapp_r1",
+      "4k300_Bapp_r2"
+    ],
+    "kind": "app",
+    "mode": "none",
+    "exit_codes": [
+      0,
+      0
+    ],
+    "v_frames": [
+      "300",
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333",
+      "10.005333"
+    ],
+    "steady_fps_dll": {
+      "mean": 19.894,
+      "min": 19.86,
+      "max": 19.928
+    },
+    "steady_fps_gui": {
+      "mean": 19.921,
+      "min": 19.885,
+      "max": 19.956
+    },
+    "frame_period_p50": {
+      "mean": 47.814,
+      "min": 47.641,
+      "max": 47.987
+    },
+    "step_p50": {
+      "mean": 47.511,
+      "min": 47.252,
+      "max": 47.771
+    },
+    "step_p95": {
+      "mean": 62.043,
+      "min": 61.796,
+      "max": 62.289
+    },
+    "hud_upload_p50": {
+      "mean": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "flush_p50": {
+      "mean": 0.26,
+      "min": 0.258,
+      "max": 0.261
+    },
+    "flush_p95": {
+      "mean": 0.401,
+      "min": 0.386,
+      "max": 0.417
+    },
+    "collect_p50": {
+      "mean": 45.941,
+      "min": 45.712,
+      "max": 46.17
+    },
+    "collect_p95": {
+      "mean": 60.667,
+      "min": 60.589,
+      "max": 60.745
+    },
+    "submit_p50": {
+      "mean": 0.557,
+      "min": 0.541,
+      "max": 0.573
+    },
+    "decode_p50": {
+      "mean": 0.657,
+      "min": 0.652,
+      "max": 0.663
+    },
+    "gpu_base_p50": {
+      "mean": 4.439,
+      "min": 4.387,
+      "max": 4.492
+    },
+    "gpu_hud_p50": {
+      "mean": 0.001,
+      "min": 0.0,
+      "max": 0.001
+    },
+    "gpu_lanczos_p50": {
+      "mean": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "gpu_comp_p50": {
+      "mean": 2.485,
+      "min": 2.458,
+      "max": 2.511
+    },
+    "gpu_total_p50": {
+      "mean": 7.023,
+      "min": 6.941,
+      "max": 7.105
+    },
+    "gpu_total_p95": {
+      "mean": 18.874,
+      "min": 18.755,
+      "max": 18.994
+    },
+    "gpu_period_p50": {
+      "mean": 47.468,
+      "min": 47.37,
+      "max": 47.566
+    },
+    "gpu_3dqueue_busy_pct": {
+      "mean": 18.85,
+      "min": 18.7,
+      "max": 19.0
+    },
+    "inflight_p50": {
+      "mean": 6.0,
+      "min": 6,
+      "max": 6
+    },
+    "producer_gap_p50": {
+      "mean": 0.085,
+      "min": 0.082,
+      "max": 0.087
+    },
+    "producer_gap_p95": {
+      "mean": 0.778,
+      "min": 0.762,
+      "max": 0.795
+    },
+    "audit_worker_render_p50": {
+      "mean": 22.313,
+      "min": 22.16,
+      "max": 22.467
+    },
+    "audit_worker_render_p95": {
+      "mean": 29.102,
+      "min": 28.807,
+      "max": 29.397
+    },
+    "audit_worker_compute_p50": {
+      "mean": 23.599,
+      "min": 23.474,
+      "max": 23.725
+    },
+    "audit_ffmpeg_stdin_write_p50": {
+      "mean": 47.664,
+      "min": 47.599,
+      "max": 47.73
+    },
+    "audit_writer_ready_wait_p50": {
+      "mean": 46.965,
+      "min": 46.355,
+      "max": 47.575
+    },
+    "audit_wait_for_free_slot_p50": {
+      "mean": 47.358,
+      "min": 47.288,
+      "max": 47.428
+    },
+    "win_gpu_3d_avg": {
+      "mean": 21.95,
+      "min": 21.9,
+      "max": 22.0
+    },
+    "win_vcn_codec_avg": {
+      "mean": 77.8,
+      "min": 77.8,
+      "max": 77.8
+    },
+    "win_cpu_util_avg": {
+      "mean": 26.5,
+      "min": 26.4,
+      "max": 26.6
+    },
+    "win_cpu_mhz_avg": {
+      "mean": 3847.7,
+      "min": 3847.5,
+      "max": 3847.9
+    },
+    "adl_gfxclk_avg": {
+      "mean": 400.5,
+      "min": 400.1,
+      "max": 400.9
+    },
+    "adl_vcnclk_avg": {
+      "mean": 506.6,
+      "min": 480.1,
+      "max": 533.1
+    },
+    "adl_memclk_avg": {
+      "mean": 1226.05,
+      "min": 1223.7,
+      "max": 1228.4
+    },
+    "adl_socclk_avg": {
+      "mean": 508.75,
+      "min": 483.8,
+      "max": 533.7
+    },
+    "adl_gfx_activity_avg": {
+      "mean": 22.1,
+      "min": 22.0,
+      "max": 22.2
+    },
+    "adl_temp_edge_max": {
+      "mean": 65.0,
+      "min": 63,
+      "max": 67
+    },
+    "adl_temp_soc_max": {
+      "mean": 62.5,
+      "min": 61,
+      "max": 64
+    },
+    "adl_temp_cpu_max": {
+      "mean": 74.0,
+      "min": 72,
+      "max": 76
+    },
+    "adl_cpuclk_avg": {
+      "mean": 3716.55,
+      "min": 3671.6,
+      "max": 3761.5
+    },
+    "qp_avg": {
+      "mean": 14.85,
+      "min": 14.85,
+      "max": 14.85
+    },
+    "qp_min": {
+      "mean": 9.0,
+      "min": 9,
+      "max": 9
+    },
+    "qp_max": {
+      "mean": 23.0,
+      "min": 23,
+      "max": 23
+    },
+    "hud_mb_per_frame": {
+      "mean": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "vram_peak_mb": {
+      "mean": 930.1,
+      "min": 930.1,
+      "max": 930.1
+    },
+    "rss_max_mb": {
+      "mean": 1604.55,
+      "min": 1594.2,
+      "max": 1614.9
+    },
+    "ram_used_max_mb": {
+      "mean": 17795.5,
+      "min": 17732,
+      "max": 17859
+    },
+    "first_encoded_ms": {
+      "mean": 1633.35,
+      "min": 1631.6,
+      "max": 1635.1
+    }
+  },
+  {
+    "group": "4k300_Dapp",
+    "n": 2,
+    "labels": [
+      "4k300_Dapp_r1",
+      "4k300_Dapp_r2"
+    ],
+    "kind": "app",
+    "mode": "static_upload",
+    "exit_codes": [
+      0,
+      0
+    ],
+    "v_frames": [
+      "300",
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333",
+      "10.005333"
+    ],
+    "steady_fps_dll": {
+      "mean": 35.237,
+      "min": 34.639,
+      "max": 35.834
+    },
+    "steady_fps_gui": {
+      "mean": 35.352,
+      "min": 34.617,
+      "max": 36.087
+    },
+    "frame_period_p50": {
+      "mean": 27.968,
+      "min": 27.652,
+      "max": 28.284
+    },
+    "step_p50": {
+      "mean": 27.355,
+      "min": 26.993,
+      "max": 27.717
+    },
+    "step_p95": {
+      "mean": 34.386,
+      "min": 33.043,
+      "max": 35.728
+    },
+    "hud_upload_p50": {
+      "mean": 8.348,
+      "min": 8.252,
+      "max": 8.444
+    },
+    "flush_p50": {
+      "mean": 15.543,
+      "min": 15.347,
+      "max": 15.738
+    },
+    "flush_p95": {
+      "mean": 21.21,
+      "min": 20.906,
+      "max": 21.515
+    },
+    "collect_p50": {
+      "mean": 0.833,
+      "min": 0.824,
+      "max": 0.841
+    },
+    "collect_p95": {
+      "mean": 1.556,
+      "min": 1.547,
+      "max": 1.566
+    },
+    "submit_p50": {
+      "mean": 0.421,
+      "min": 0.405,
+      "max": 0.437
+    },
+    "decode_p50": {
+      "mean": 1.651,
+      "min": 1.597,
+      "max": 1.706
+    },
+    "gpu_base_p50": {
+      "mean": 8.991,
+      "min": 8.756,
+      "max": 9.225
+    },
+    "gpu_hud_p50": {
+      "mean": 5.778,
+      "min": 5.77,
+      "max": 5.786
+    },
+    "gpu_lanczos_p50": {
+      "mean": 0.007,
+      "min": 0.007,
+      "max": 0.007
+    },
+    "gpu_comp_p50": {
+      "mean": 8.157,
+      "min": 8.112,
+      "max": 8.202
+    },
+    "gpu_total_p50": {
+      "mean": 23.038,
+      "min": 22.826,
+      "max": 23.251
+    },
+    "gpu_total_p95": {
+      "mean": 29.221,
+      "min": 28.041,
+      "max": 30.401
+    },
+    "gpu_period_p50": {
+      "mean": 27.805,
+      "min": 27.364,
+      "max": 28.245
+    },
+    "gpu_3dqueue_busy_pct": {
+      "mean": 82.3,
+      "min": 82.1,
+      "max": 82.5
+    },
+    "inflight_p50": {
+      "mean": 6.0,
+      "min": 6,
+      "max": 6
+    },
+    "producer_gap_p50": {
+      "mean": 0.628,
+      "min": 0.562,
+      "max": 0.695
+    },
+    "producer_gap_p95": {
+      "mean": 1.232,
+      "min": 1.212,
+      "max": 1.251
+    },
+    "audit_worker_render_p50": {
+      "mean": 40.737,
+      "min": 40.611,
+      "max": 40.863
+    },
+    "audit_worker_render_p95": {
+      "mean": 54.353,
+      "min": 53.077,
+      "max": 55.629
+    },
+    "audit_worker_compute_p50": {
+      "mean": 44.816,
+      "min": 44.8,
+      "max": 44.831
+    },
+    "audit_ffmpeg_stdin_write_p50": {
+      "mean": 27.606,
+      "min": 27.401,
+      "max": 27.811
+    },
+    "audit_writer_ready_wait_p50": {
+      "mean": 0.254,
+      "min": 0.211,
+      "max": 0.297
+    },
+    "audit_wait_for_free_slot_p50": {
+      "mean": 27.201,
+      "min": 27.029,
+      "max": 27.374
+    },
+    "win_gpu_3d_avg": {
+      "mean": 75.4,
+      "min": 75.0,
+      "max": 75.8
+    },
+    "win_vcn_codec_avg": {
+      "mean": 84.0,
+      "min": 83.4,
+      "max": 84.6
+    },
+    "win_cpu_util_avg": {
+      "mean": 69.65,
+      "min": 68.6,
+      "max": 70.7
+    },
+    "win_cpu_mhz_avg": {
+      "mean": 3837.75,
+      "min": 3832.1,
+      "max": 3843.4
+    },
+    "adl_gfxclk_avg": {
+      "mean": 442.45,
+      "min": 425.0,
+      "max": 459.9
+    },
+    "adl_vcnclk_avg": {
+      "mean": 866.0,
+      "min": 866.0,
+      "max": 866.0
+    },
+    "adl_memclk_avg": {
+      "mean": 1333.0,
+      "min": 1333.0,
+      "max": 1333.0
+    },
+    "adl_socclk_avg": {
+      "mean": 780.0,
+      "min": 780.0,
+      "max": 780.0
+    },
+    "adl_gfx_activity_avg": {
+      "mean": 68.4,
+      "min": 67.6,
+      "max": 69.2
+    },
+    "adl_temp_edge_max": {
+      "mean": 66.5,
+      "min": 66,
+      "max": 67
+    },
+    "adl_temp_soc_max": {
+      "mean": 66.5,
+      "min": 65,
+      "max": 68
+    },
+    "adl_temp_cpu_max": {
+      "mean": 76.5,
+      "min": 75,
+      "max": 78
+    },
+    "adl_cpuclk_avg": {
+      "mean": 3736.8,
+      "min": 3735.5,
+      "max": 3738.1
+    },
+    "qp_avg": {
+      "mean": 17.29,
+      "min": 17.29,
+      "max": 17.29
+    },
+    "qp_min": {
+      "mean": 11.0,
+      "min": 11,
+      "max": 11
+    },
+    "qp_max": {
+      "mean": 25.0,
+      "min": 25,
+      "max": 25
+    },
+    "hud_mb_per_frame": {
+      "mean": 33.178,
+      "min": 33.178,
+      "max": 33.178
+    },
+    "vram_peak_mb": {
+      "mean": 940.75,
+      "min": 940.7,
+      "max": 940.8
+    },
+    "rss_max_mb": {
+      "mean": 1710.1,
+      "min": 1678.3,
+      "max": 1741.9
+    },
+    "ram_used_max_mb": {
+      "mean": 17864.5,
+      "min": 17783,
+      "max": 17946
+    },
+    "first_encoded_ms": {
+      "mean": 1829.1,
+      "min": 1828.0,
+      "max": 1830.2
+    }
+  },
+  {
+    "group": "4k300_A0_noinstr",
+    "n": 1,
+    "labels": [
+      "4k300_A0_noinstr"
+    ],
+    "kind": "app",
+    "mode": "full",
+    "exit_codes": [
+      0
+    ],
+    "v_frames": [
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333"
+    ],
+    "steady_fps_dll": 33.332,
+    "steady_fps_gui": 33.294,
+    "frame_period_p50": 29.223,
+    "step_p50": 28.866,
+    "step_p95": 37.452,
+    "hud_upload_p50": 9.395,
+    "flush_p50": 16.279,
+    "flush_p95": 21.977,
+    "collect_p50": 0.833,
+    "collect_p95": 1.451,
+    "submit_p50": 0.419,
+    "decode_p50": 1.793,
+    "inflight_p50": 6,
+    "producer_gap_p50": 0.24,
+    "producer_gap_p95": 0.904,
+    "win_gpu_3d_avg": 77.8,
+    "win_vcn_codec_avg": 82.4,
+    "win_cpu_util_avg": 82.8,
+    "win_cpu_mhz_avg": 3802.1,
+    "adl_gfxclk_avg": 432.8,
+    "adl_vcnclk_avg": 866.0,
+    "adl_memclk_avg": 1333.0,
+    "adl_socclk_avg": 780.0,
+    "adl_gfx_activity_avg": 71.5,
+    "adl_temp_edge_max": 67,
+    "adl_temp_soc_max": 68,
+    "adl_temp_cpu_max": 79,
+    "adl_cpuclk_avg": 3741.3,
+    "qp_avg": 17.82,
+    "qp_min": 12,
+    "qp_max": 25,
+    "hud_mb_per_frame": 33.178,
+    "vram_peak_mb": 940.5,
+    "rss_max_mb": 1802.5,
+    "ram_used_max_mb": 17891,
+    "first_encoded_ms": 1882.8
+  },
+  {
+    "group": "4k300_AMDnative",
+    "n": 1,
+    "labels": [
+      "4k300_AMDnative"
+    ],
+    "kind": "app",
+    "mode": "amd_native",
+    "exit_codes": [
+      0
+    ],
+    "v_frames": [
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333"
+    ],
+    "steady_fps_gui": 37.874,
+    "win_gpu_3d_avg": 10.3,
+    "win_vcn_codec_avg": 23.0,
+    "win_cpu_util_avg": 26.6,
+    "win_cpu_mhz_avg": 3764.2,
+    "adl_gfxclk_avg": 401.6,
+    "adl_vcnclk_avg": 543.9,
+    "adl_memclk_avg": 1194.0,
+    "adl_socclk_avg": 517.4,
+    "adl_gfx_activity_avg": 10.2,
+    "adl_temp_edge_max": 67,
+    "adl_temp_soc_max": 66,
+    "adl_temp_cpu_max": 78,
+    "adl_cpuclk_avg": 3685.7,
+    "rss_max_mb": 1744.6,
+    "ram_used_max_mb": 17821
+  },
+  {
+    "group": "4k300_A0_noinstr_ov1",
+    "n": 1,
+    "labels": [
+      "4k300_A0_noinstr_ov1"
+    ],
+    "kind": "app",
+    "mode": "full",
+    "exit_codes": [
+      0
+    ],
+    "v_frames": [
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333"
+    ],
+    "steady_fps_dll": 36.659,
+    "steady_fps_gui": 36.863,
+    "frame_period_p50": 27.219,
+    "step_p50": 26.736,
+    "step_p95": 30.711,
+    "hud_upload_p50": 8.269,
+    "flush_p50": 14.957,
+    "flush_p95": 18.679,
+    "collect_p50": 0.845,
+    "collect_p95": 1.517,
+    "submit_p50": 0.412,
+    "decode_p50": 1.788,
+    "inflight_p50": 6,
+    "producer_gap_p50": 0.471,
+    "producer_gap_p95": 0.895,
+    "win_gpu_3d_avg": 75.6,
+    "win_vcn_codec_avg": 88.2,
+    "win_cpu_util_avg": 64.9,
+    "win_cpu_mhz_avg": 3853.7,
+    "adl_gfxclk_avg": 596.7,
+    "adl_vcnclk_avg": 866.0,
+    "adl_memclk_avg": 1333.0,
+    "adl_socclk_avg": 780.0,
+    "adl_gfx_activity_avg": 69.4,
+    "adl_temp_edge_max": 64,
+    "adl_temp_soc_max": 62,
+    "adl_temp_cpu_max": 74,
+    "adl_cpuclk_avg": 3779.6,
+    "qp_avg": 17.82,
+    "qp_min": 12,
+    "qp_max": 25,
+    "hud_mb_per_frame": 33.178,
+    "vram_peak_mb": 940.6,
+    "rss_max_mb": 1743.1,
+    "ram_used_max_mb": 17746,
+    "first_encoded_ms": 2169.8
+  },
+  {
+    "group": "4k300_A_ov2",
+    "n": 1,
+    "labels": [
+      "4k300_A_ov2"
+    ],
+    "kind": "app",
+    "mode": "full",
+    "exit_codes": [
+      0
+    ],
+    "v_frames": [
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333"
+    ],
+    "steady_fps_dll": 34.13,
+    "steady_fps_gui": 34.13,
+    "frame_period_p50": 28.516,
+    "step_p50": 27.774,
+    "step_p95": 34.92,
+    "hud_upload_p50": 9.139,
+    "flush_p50": 15.914,
+    "flush_p95": 21.302,
+    "collect_p50": 0.79,
+    "collect_p95": 1.397,
+    "submit_p50": 0.406,
+    "decode_p50": 1.515,
+    "gpu_base_p50": 9.948,
+    "gpu_hud_p50": 5.669,
+    "gpu_lanczos_p50": 0.007,
+    "gpu_comp_p50": 8.675,
+    "gpu_total_p50": 24.307,
+    "gpu_total_p95": 30.326,
+    "gpu_period_p50": 28.5,
+    "gpu_3dqueue_busy_pct": 83.5,
+    "inflight_p50": 6,
+    "producer_gap_p50": 0.675,
+    "producer_gap_p95": 1.186,
+    "audit_worker_render_p50": 42.268,
+    "audit_worker_render_p95": 56.827,
+    "audit_worker_compute_p50": 46.374,
+    "audit_ffmpeg_stdin_write_p50": 27.829,
+    "audit_writer_ready_wait_p50": 0.231,
+    "audit_wait_for_free_slot_p50": 27.424,
+    "win_gpu_3d_avg": 77.5,
+    "win_vcn_codec_avg": 84.0,
+    "win_cpu_util_avg": 76.4,
+    "win_cpu_mhz_avg": 3789.9,
+    "adl_gfxclk_avg": 522.4,
+    "adl_vcnclk_avg": 866.0,
+    "adl_memclk_avg": 1333.0,
+    "adl_socclk_avg": 780.0,
+    "adl_gfx_activity_avg": 71.3,
+    "adl_temp_edge_max": 66,
+    "adl_temp_soc_max": 65,
+    "adl_temp_cpu_max": 78,
+    "adl_cpuclk_avg": 3657.8,
+    "qp_avg": 17.82,
+    "qp_min": 12,
+    "qp_max": 25,
+    "hud_mb_per_frame": 33.178,
+    "vram_peak_mb": 941.3,
+    "rss_max_mb": 1803.7,
+    "ram_used_max_mb": 17814,
+    "first_encoded_ms": 1881.9
+  },
+  {
+    "group": "4k300_A_ov3",
+    "n": 1,
+    "labels": [
+      "4k300_A_ov3"
+    ],
+    "kind": "app",
+    "mode": "full",
+    "exit_codes": [
+      0
+    ],
+    "v_frames": [
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333"
+    ],
+    "steady_fps_dll": 34.515,
+    "steady_fps_gui": 34.794,
+    "frame_period_p50": 28.11,
+    "step_p50": 27.566,
+    "step_p95": 35.822,
+    "hud_upload_p50": 8.802,
+    "flush_p50": 15.614,
+    "flush_p95": 22.085,
+    "collect_p50": 0.814,
+    "collect_p95": 1.533,
+    "submit_p50": 0.404,
+    "decode_p50": 1.436,
+    "gpu_base_p50": 9.198,
+    "gpu_hud_p50": 5.784,
+    "gpu_lanczos_p50": 0.007,
+    "gpu_comp_p50": 8.361,
+    "gpu_total_p50": 23.294,
+    "gpu_total_p95": 30.227,
+    "gpu_period_p50": 28.059,
+    "gpu_3dqueue_busy_pct": 83.7,
+    "inflight_p50": 6,
+    "producer_gap_p50": 0.699,
+    "producer_gap_p95": 1.231,
+    "audit_worker_render_p50": 41.151,
+    "audit_worker_render_p95": 54.344,
+    "audit_worker_compute_p50": 45.238,
+    "audit_ffmpeg_stdin_write_p50": 27.749,
+    "audit_writer_ready_wait_p50": 0.187,
+    "audit_wait_for_free_slot_p50": 27.425,
+    "win_gpu_3d_avg": 76.5,
+    "win_vcn_codec_avg": 83.3,
+    "win_cpu_util_avg": 74.0,
+    "win_cpu_mhz_avg": 3820.8,
+    "adl_gfxclk_avg": 497.9,
+    "adl_vcnclk_avg": 866.0,
+    "adl_memclk_avg": 1333.0,
+    "adl_socclk_avg": 759.1,
+    "adl_gfx_activity_avg": 69.9,
+    "adl_temp_edge_max": 68,
+    "adl_temp_soc_max": 67,
+    "adl_temp_cpu_max": 79,
+    "adl_cpuclk_avg": 3763.2,
+    "qp_avg": 17.82,
+    "qp_min": 12,
+    "qp_max": 25,
+    "hud_mb_per_frame": 33.178,
+    "vram_peak_mb": 940.8,
+    "rss_max_mb": 1807.6,
+    "ram_used_max_mb": 17795,
+    "first_encoded_ms": 1962.5
+  },
+  {
+    "group": "4k300_A0_noinstr_ov4",
+    "n": 1,
+    "labels": [
+      "4k300_A0_noinstr_ov4"
+    ],
+    "kind": "app",
+    "mode": "full",
+    "exit_codes": [
+      0
+    ],
+    "v_frames": [
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333"
+    ],
+    "steady_fps_dll": 35.975,
+    "steady_fps_gui": 36.172,
+    "frame_period_p50": 27.789,
+    "step_p50": 27.29,
+    "step_p95": 30.711,
+    "hud_upload_p50": 8.717,
+    "flush_p50": 15.104,
+    "flush_p95": 18.876,
+    "collect_p50": 0.833,
+    "collect_p95": 1.408,
+    "submit_p50": 0.406,
+    "decode_p50": 1.571,
+    "inflight_p50": 6,
+    "producer_gap_p50": 0.477,
+    "producer_gap_p95": 0.918,
+    "win_gpu_3d_avg": 76.2,
+    "win_vcn_codec_avg": 85.2,
+    "win_cpu_util_avg": 68.7,
+    "win_cpu_mhz_avg": 3826.0,
+    "adl_gfxclk_avg": 501.6,
+    "adl_vcnclk_avg": 866.0,
+    "adl_memclk_avg": 1333.0,
+    "adl_socclk_avg": 780.0,
+    "adl_gfx_activity_avg": 69.8,
+    "adl_temp_edge_max": 68,
+    "adl_temp_soc_max": 68,
+    "adl_temp_cpu_max": 78,
+    "adl_cpuclk_avg": 3721.0,
+    "qp_avg": 17.82,
+    "qp_min": 12,
+    "qp_max": 25,
+    "hud_mb_per_frame": 33.178,
+    "vram_peak_mb": 940.5,
+    "rss_max_mb": 1744.9,
+    "ram_used_max_mb": 17672,
+    "first_encoded_ms": 1866.6
+  },
+  {
+    "group": "4k300_A0_noinstr_ov5",
+    "n": 1,
+    "labels": [
+      "4k300_A0_noinstr_ov5"
+    ],
+    "kind": "app",
+    "mode": "full",
+    "exit_codes": [
+      0
+    ],
+    "v_frames": [
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333"
+    ],
+    "steady_fps_dll": 34.343,
+    "steady_fps_gui": 34.485,
+    "frame_period_p50": 28.523,
+    "step_p50": 28.122,
+    "step_p95": 33.785,
+    "hud_upload_p50": 9.297,
+    "flush_p50": 16.002,
+    "flush_p95": 21.419,
+    "collect_p50": 0.786,
+    "collect_p95": 1.237,
+    "submit_p50": 0.394,
+    "decode_p50": 1.513,
+    "inflight_p50": 6,
+    "producer_gap_p50": 0.447,
+    "producer_gap_p95": 0.814,
+    "win_gpu_3d_avg": 78.8,
+    "win_vcn_codec_avg": 82.6,
+    "win_cpu_util_avg": 75.0,
+    "win_cpu_mhz_avg": 3767.9,
+    "adl_gfxclk_avg": 526.4,
+    "adl_vcnclk_avg": 866.0,
+    "adl_memclk_avg": 1333.0,
+    "adl_socclk_avg": 780.0,
+    "adl_gfx_activity_avg": 71.5,
+    "adl_temp_edge_max": 69,
+    "adl_temp_soc_max": 68,
+    "adl_temp_cpu_max": 79,
+    "adl_cpuclk_avg": 3677.1,
+    "qp_avg": 17.82,
+    "qp_min": 12,
+    "qp_max": 25,
+    "hud_mb_per_frame": 33.178,
+    "vram_peak_mb": 940.5,
+    "rss_max_mb": 1739.6,
+    "ram_used_max_mb": 17871,
+    "first_encoded_ms": 1837.5
+  },
+  {
+    "group": "4k300_A_ov6",
+    "n": 1,
+    "labels": [
+      "4k300_A_ov6"
+    ],
+    "kind": "app",
+    "mode": "full",
+    "exit_codes": [
+      0
+    ],
+    "v_frames": [
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333"
+    ],
+    "steady_fps_dll": 35.722,
+    "steady_fps_gui": 35.778,
+    "frame_period_p50": 27.843,
+    "step_p50": 27.275,
+    "step_p95": 31.092,
+    "hud_upload_p50": 8.275,
+    "flush_p50": 15.444,
+    "flush_p95": 19.575,
+    "collect_p50": 0.816,
+    "collect_p95": 1.433,
+    "submit_p50": 0.4,
+    "decode_p50": 1.637,
+    "gpu_base_p50": 9.122,
+    "gpu_hud_p50": 5.662,
+    "gpu_lanczos_p50": 0.007,
+    "gpu_comp_p50": 8.158,
+    "gpu_total_p50": 23.091,
+    "gpu_total_p95": 27.236,
+    "gpu_period_p50": 27.654,
+    "gpu_3dqueue_busy_pct": 82.2,
+    "inflight_p50": 6,
+    "producer_gap_p50": 0.686,
+    "producer_gap_p95": 1.194,
+    "audit_worker_render_p50": 40.241,
+    "audit_worker_render_p95": 51.448,
+    "audit_worker_compute_p50": 44.515,
+    "audit_ffmpeg_stdin_write_p50": 27.378,
+    "audit_writer_ready_wait_p50": 0.227,
+    "audit_wait_for_free_slot_p50": 26.988,
+    "win_gpu_3d_avg": 75.3,
+    "win_vcn_codec_avg": 85.3,
+    "win_cpu_util_avg": 67.4,
+    "win_cpu_mhz_avg": 3821.8,
+    "adl_gfxclk_avg": 450.0,
+    "adl_vcnclk_avg": 866.0,
+    "adl_memclk_avg": 1333.0,
+    "adl_socclk_avg": 780.0,
+    "adl_gfx_activity_avg": 68.6,
+    "adl_temp_edge_max": 70,
+    "adl_temp_soc_max": 69,
+    "adl_temp_cpu_max": 81,
+    "adl_cpuclk_avg": 3666.8,
+    "qp_avg": 17.82,
+    "qp_min": 12,
+    "qp_max": 25,
+    "hud_mb_per_frame": 33.178,
+    "vram_peak_mb": 941.1,
+    "rss_max_mb": 1742.7,
+    "ram_used_max_mb": 17814,
+    "first_encoded_ms": 1935.7
+  },
+  {
+    "group": "4k1800_A",
+    "n": 1,
+    "labels": [
+      "4k1800_A"
+    ],
+    "kind": "app",
+    "mode": "full",
+    "exit_codes": [
+      0
+    ],
+    "v_frames": [
+      "1800"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "60.053333"
+    ],
+    "steady_fps_dll": 28.283,
+    "steady_fps_gui": 28.29,
+    "frame_period_p50": 35.127,
+    "step_p50": 27.221,
+    "step_p95": 44.194,
+    "hud_upload_p50": 5.255,
+    "flush_p50": 18.561,
+    "flush_p95": 36.242,
+    "collect_p50": 0.965,
+    "collect_p95": 1.829,
+    "submit_p50": 0.495,
+    "decode_p50": 1.158,
+    "gpu_base_p50": 5.349,
+    "gpu_hud_p50": 6.202,
+    "gpu_lanczos_p50": 0.007,
+    "gpu_comp_p50": 7.082,
+    "gpu_total_p50": 20.424,
+    "gpu_total_p95": 36.634,
+    "gpu_period_p50": 33.321,
+    "gpu_3dqueue_busy_pct": 62.6,
+    "inflight_p50": 6,
+    "producer_gap_p50": 1.185,
+    "producer_gap_p95": 16.563,
+    "audit_worker_render_p50": 68.968,
+    "audit_worker_render_p95": 84.818,
+    "audit_worker_compute_p50": 70.484,
+    "audit_ffmpeg_stdin_write_p50": 27.579,
+    "audit_writer_ready_wait_p50": 0.214,
+    "audit_wait_for_free_slot_p50": 27.282,
+    "win_gpu_3d_avg": 57.9,
+    "win_vcn_codec_avg": 76.0,
+    "win_cpu_util_avg": 56.9,
+    "win_cpu_mhz_avg": 3808.0,
+    "adl_gfxclk_avg": 515.7,
+    "adl_vcnclk_avg": 711.8,
+    "adl_memclk_avg": 1325.4,
+    "adl_socclk_avg": 683.3,
+    "adl_gfx_activity_avg": 56.1,
+    "adl_temp_edge_max": 79,
+    "adl_temp_soc_max": 72,
+    "adl_temp_cpu_max": 84,
+    "adl_cpuclk_avg": 3678.1,
+    "qp_avg": 25.75,
+    "qp_min": 12,
+    "qp_max": 34,
+    "hud_mb_per_frame": 33.178,
+    "vram_peak_mb": 940.7,
+    "rss_max_mb": 2211.2,
+    "ram_used_max_mb": 18293,
+    "first_encoded_ms": 1880.8
+  },
+  {
+    "group": "4k1800_B",
+    "n": 1,
+    "labels": [
+      "4k1800_B"
+    ],
+    "kind": "bench",
+    "mode": "none",
+    "exit_codes": [
+      0
+    ],
+    "v_frames": [
+      "1800"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "60.053333"
+    ],
+    "steady_fps_dll": 22.219,
+    "frame_period_p50": 44.147,
+    "step_p50": 44.097,
+    "step_p95": 50.626,
+    "hud_upload_p50": 0.0,
+    "flush_p50": 0.112,
+    "flush_p95": 0.159,
+    "collect_p50": 43.13,
+    "collect_p95": 49.467,
+    "submit_p50": 0.168,
+    "decode_p50": 0.643,
+    "gpu_base_p50": 3.32,
+    "gpu_hud_p50": 0.0,
+    "gpu_lanczos_p50": 0.0,
+    "gpu_comp_p50": 1.951,
+    "gpu_total_p50": 5.295,
+    "gpu_total_p95": 11.262,
+    "gpu_period_p50": 44.008,
+    "gpu_3dqueue_busy_pct": 15.0,
+    "inflight_p50": 6,
+    "producer_gap_p50": 0.016,
+    "producer_gap_p95": 0.029,
+    "win_gpu_3d_avg": 17.0,
+    "win_vcn_codec_avg": 82.8,
+    "win_cpu_util_avg": 12.3,
+    "win_cpu_mhz_avg": 3344.9,
+    "adl_gfxclk_avg": 521.4,
+    "adl_vcnclk_avg": 489.0,
+    "adl_memclk_avg": 1143.6,
+    "adl_socclk_avg": 503.1,
+    "adl_gfx_activity_avg": 17.5,
+    "adl_temp_edge_max": 69,
+    "adl_temp_soc_max": 66,
+    "adl_temp_cpu_max": 76,
+    "adl_cpuclk_avg": 3505.7,
+    "qp_avg": 23.03,
+    "qp_min": 9,
+    "qp_max": 29,
+    "hud_mb_per_frame": 0.0,
+    "vram_peak_mb": 552.8,
+    "rss_max_mb": 406.8,
+    "ram_used_max_mb": 16750,
+    "first_encoded_ms": 252.8,
+    "bench_wall_fps_feed": 22.511
+  },
+  {
+    "group": "4k1800_C",
+    "n": 1,
+    "labels": [
+      "4k1800_C"
+    ],
+    "kind": "bench",
+    "mode": "static",
+    "exit_codes": [
+      0
+    ],
+    "v_frames": [
+      "1800"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "60.053333"
+    ],
+    "steady_fps_dll": 21.478,
+    "frame_period_p50": 46.249,
+    "step_p50": 46.205,
+    "step_p95": 48.736,
+    "hud_upload_p50": 0.0,
+    "flush_p50": 0.11,
+    "flush_p95": 0.152,
+    "collect_p50": 45.265,
+    "collect_p95": 47.65,
+    "submit_p50": 0.164,
+    "decode_p50": 0.637,
+    "gpu_base_p50": 3.312,
+    "gpu_hud_p50": 0.0,
+    "gpu_lanczos_p50": 0.0,
+    "gpu_comp_p50": 4.191,
+    "gpu_total_p50": 7.644,
+    "gpu_total_p95": 10.107,
+    "gpu_period_p50": 46.064,
+    "gpu_3dqueue_busy_pct": 17.5,
+    "inflight_p50": 6,
+    "producer_gap_p50": 0.016,
+    "producer_gap_p95": 0.029,
+    "win_gpu_3d_avg": 19.6,
+    "win_vcn_codec_avg": 80.2,
+    "win_cpu_util_avg": 9.6,
+    "win_cpu_mhz_avg": 3216.6,
+    "adl_gfxclk_avg": 613.1,
+    "adl_vcnclk_avg": 480.6,
+    "adl_memclk_avg": 1153.0,
+    "adl_socclk_avg": 501.1,
+    "adl_gfx_activity_avg": 20.0,
+    "adl_temp_edge_max": 62,
+    "adl_temp_soc_max": 60,
+    "adl_temp_cpu_max": 72,
+    "adl_cpuclk_avg": 3546.4,
+    "qp_avg": 25.08,
+    "qp_min": 11,
+    "qp_max": 30,
+    "hud_mb_per_frame": 0.018,
+    "vram_peak_mb": 568.8,
+    "rss_max_mb": 455.1,
+    "ram_used_max_mb": 16740,
+    "first_encoded_ms": 318.2,
+    "bench_wall_fps_feed": 21.452
+  },
+  {
+    "group": "4k1800_D",
+    "n": 1,
+    "labels": [
+      "4k1800_D"
+    ],
+    "kind": "bench",
+    "mode": "static_upload",
+    "exit_codes": [
+      0
+    ],
+    "v_frames": [
+      "1800"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "60.053333"
+    ],
+    "steady_fps_dll": 42.873,
+    "frame_period_p50": 23.202,
+    "step_p50": 23.072,
+    "step_p95": 25.89,
+    "hud_upload_p50": 4.104,
+    "flush_p50": 15.256,
+    "flush_p95": 16.485,
+    "collect_p50": 0.971,
+    "collect_p95": 1.421,
+    "submit_p50": 0.355,
+    "decode_p50": 2.207,
+    "gpu_base_p50": 3.555,
+    "gpu_hud_p50": 5.173,
+    "gpu_lanczos_p50": 0.007,
+    "gpu_comp_p50": 5.891,
+    "gpu_total_p50": 14.6,
+    "gpu_total_p95": 16.316,
+    "gpu_period_p50": 23.209,
+    "gpu_3dqueue_busy_pct": 63.7,
+    "inflight_p50": 6,
+    "producer_gap_p50": 0.03,
+    "producer_gap_p95": 0.065,
+    "win_gpu_3d_avg": 58.8,
+    "win_vcn_codec_avg": 99.1,
+    "win_cpu_util_avg": 21.1,
+    "win_cpu_mhz_avg": 3691.5,
+    "adl_gfxclk_avg": 1105.0,
+    "adl_vcnclk_avg": 866.0,
+    "adl_memclk_avg": 1333.0,
+    "adl_socclk_avg": 780.0,
+    "adl_gfx_activity_avg": 56.5,
+    "adl_temp_edge_max": 61,
+    "adl_temp_soc_max": 64,
+    "adl_temp_cpu_max": 74,
+    "adl_cpuclk_avg": 3556.1,
+    "qp_avg": 25.08,
+    "qp_min": 11,
+    "qp_max": 30,
+    "hud_mb_per_frame": 33.178,
+    "vram_peak_mb": 564.0,
+    "rss_max_mb": 544.8,
+    "ram_used_max_mb": 16832,
+    "first_encoded_ms": 497.6,
+    "bench_wall_fps_feed": 42.154
+  },
+  {
+    "group": "4k1800_Dapp",
+    "n": 1,
+    "labels": [
+      "4k1800_Dapp"
+    ],
+    "kind": "app",
+    "mode": "static_upload",
+    "exit_codes": [
+      0
+    ],
+    "v_frames": [
+      "1800"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "60.053333"
+    ],
+    "steady_fps_dll": 28.639,
+    "steady_fps_gui": 28.616,
+    "frame_period_p50": 34.04,
+    "step_p50": 27.25,
+    "step_p95": 45.661,
+    "hud_upload_p50": 5.176,
+    "flush_p50": 18.469,
+    "flush_p95": 38.556,
+    "collect_p50": 1.03,
+    "collect_p95": 1.97,
+    "submit_p50": 0.509,
+    "decode_p50": 1.198,
+    "gpu_base_p50": 6.003,
+    "gpu_hud_p50": 6.129,
+    "gpu_lanczos_p50": 0.006,
+    "gpu_comp_p50": 7.213,
+    "gpu_total_p50": 21.079,
+    "gpu_total_p95": 39.872,
+    "gpu_period_p50": 33.279,
+    "gpu_3dqueue_busy_pct": 65.4,
+    "inflight_p50": 6,
+    "producer_gap_p50": 1.15,
+    "producer_gap_p95": 16.697,
+    "audit_worker_render_p50": 68.751,
+    "audit_worker_render_p95": 86.083,
+    "audit_worker_compute_p50": 70.268,
+    "audit_ffmpeg_stdin_write_p50": 27.512,
+    "audit_writer_ready_wait_p50": 0.198,
+    "audit_wait_for_free_slot_p50": 27.232,
+    "win_gpu_3d_avg": 60.3,
+    "win_vcn_codec_avg": 76.2,
+    "win_cpu_util_avg": 56.0,
+    "win_cpu_mhz_avg": 3846.1,
+    "adl_gfxclk_avg": 428.0,
+    "adl_vcnclk_avg": 745.4,
+    "adl_memclk_avg": 1319.8,
+    "adl_socclk_avg": 704.9,
+    "adl_gfx_activity_avg": 58.7,
+    "adl_temp_edge_max": 78,
+    "adl_temp_soc_max": 70,
+    "adl_temp_cpu_max": 82,
+    "adl_cpuclk_avg": 3654.6,
+    "qp_avg": 25.09,
+    "qp_min": 11,
+    "qp_max": 32,
+    "hud_mb_per_frame": 33.178,
+    "vram_peak_mb": 941.4,
+    "rss_max_mb": 2149.6,
+    "ram_used_max_mb": 18265,
+    "first_encoded_ms": 1934.3
+  },
+  {
+    "group": "4k1800_AMDnative",
+    "n": 1,
+    "labels": [
+      "4k1800_AMDnative"
+    ],
+    "kind": "app",
+    "mode": "amd_native",
+    "exit_codes": [
+      0
+    ],
+    "v_frames": [
+      "1800"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "60.053333"
+    ],
+    "steady_fps_gui": 38.425,
+    "win_gpu_3d_avg": 28.0,
+    "win_vcn_codec_avg": 65.2,
+    "win_cpu_util_avg": 31.8,
+    "win_cpu_mhz_avg": 3844.4,
+    "adl_gfxclk_avg": 442.9,
+    "adl_vcnclk_avg": 726.2,
+    "adl_memclk_avg": 1281.7,
+    "adl_socclk_avg": 666.0,
+    "adl_gfx_activity_avg": 27.5,
+    "adl_temp_edge_max": 68,
+    "adl_temp_soc_max": 68,
+    "adl_temp_cpu_max": 79,
+    "adl_cpuclk_avg": 3783.6,
+    "rss_max_mb": 1987.1,
+    "ram_used_max_mb": 18164
+  },
+  {
+    "group": "1080p_A",
+    "n": 2,
+    "labels": [
+      "1080p_A_r1",
+      "1080p_A_r2"
+    ],
+    "kind": "app",
+    "mode": "full",
+    "exit_codes": [
+      0,
+      0
+    ],
+    "v_frames": [
+      "300",
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333",
+      "10.005333"
+    ],
+    "steady_fps_dll": {
+      "mean": 73.026,
+      "min": 73.008,
+      "max": 73.044
+    },
+    "steady_fps_gui": {
+      "mean": 72.545,
+      "min": 72.348,
+      "max": 72.742
+    },
+    "frame_period_p50": {
+      "mean": 13.249,
+      "min": 13.172,
+      "max": 13.326
+    },
+    "step_p50": {
+      "mean": 12.643,
+      "min": 12.622,
+      "max": 12.664
+    },
+    "step_p95": {
+      "mean": 20.635,
+      "min": 20.466,
+      "max": 20.803
+    },
+    "hud_upload_p50": {
+      "mean": 1.821,
+      "min": 1.799,
+      "max": 1.842
+    },
+    "flush_p50": {
+      "mean": 8.799,
+      "min": 8.715,
+      "max": 8.882
+    },
+    "flush_p95": {
+      "mean": 16.105,
+      "min": 15.929,
+      "max": 16.28
+    },
+    "collect_p50": {
+      "mean": 0.7,
+      "min": 0.7,
+      "max": 0.701
+    },
+    "collect_p95": {
+      "mean": 1.189,
+      "min": 1.163,
+      "max": 1.215
+    },
+    "submit_p50": {
+      "mean": 0.389,
+      "min": 0.382,
+      "max": 0.395
+    },
+    "decode_p50": {
+      "mean": 0.85,
+      "min": 0.84,
+      "max": 0.86
+    },
+    "gpu_base_p50": {
+      "mean": 4.251,
+      "min": 4.226,
+      "max": 4.276
+    },
+    "gpu_hud_p50": {
+      "mean": 0.839,
+      "min": 0.821,
+      "max": 0.856
+    },
+    "gpu_lanczos_p50": {
+      "mean": 4.187,
+      "min": 4.168,
+      "max": 4.205
+    },
+    "gpu_comp_p50": {
+      "mean": 2.413,
+      "min": 2.402,
+      "max": 2.423
+    },
+    "gpu_total_p50": {
+      "mean": 11.761,
+      "min": 11.715,
+      "max": 11.806
+    },
+    "gpu_total_p95": {
+      "mean": 13.466,
+      "min": 13.374,
+      "max": 13.559
+    },
+    "gpu_period_p50": {
+      "mean": 13.067,
+      "min": 13.055,
+      "max": 13.079
+    },
+    "gpu_3dqueue_busy_pct": {
+      "mean": 86.35,
+      "min": 86.1,
+      "max": 86.6
+    },
+    "inflight_p50": {
+      "mean": 6.0,
+      "min": 6,
+      "max": 6
+    },
+    "producer_gap_p50": {
+      "mean": 0.338,
+      "min": 0.151,
+      "max": 0.525
+    },
+    "producer_gap_p95": {
+      "mean": 1.286,
+      "min": 1.138,
+      "max": 1.434
+    },
+    "audit_worker_render_p50": {
+      "mean": 12.284,
+      "min": 12.276,
+      "max": 12.292
+    },
+    "audit_worker_render_p95": {
+      "mean": 22.05,
+      "min": 19.478,
+      "max": 24.622
+    },
+    "audit_worker_compute_p50": {
+      "mean": 13.213,
+      "min": 13.199,
+      "max": 13.226
+    },
+    "audit_ffmpeg_stdin_write_p50": {
+      "mean": 12.79,
+      "min": 12.788,
+      "max": 12.792
+    },
+    "audit_writer_ready_wait_p50": {
+      "mean": 3.373,
+      "min": 0.539,
+      "max": 6.208
+    },
+    "audit_wait_for_free_slot_p50": {
+      "mean": 12.505,
+      "min": 12.501,
+      "max": 12.51
+    },
+    "win_gpu_3d_avg": {
+      "mean": 87.65,
+      "min": 87.3,
+      "max": 88.0
+    },
+    "win_vcn_codec_avg": {
+      "mean": 95.15,
+      "min": 95.0,
+      "max": 95.3
+    },
+    "win_cpu_util_avg": {
+      "mean": 54.55,
+      "min": 53.7,
+      "max": 55.4
+    },
+    "win_cpu_mhz_avg": {
+      "mean": 3253.1,
+      "min": 3253.1,
+      "max": 3253.1
+    },
+    "adl_gfxclk_avg": {
+      "mean": 1274.4,
+      "min": 1237.4,
+      "max": 1311.4
+    },
+    "adl_vcnclk_avg": {
+      "mean": 866.0,
+      "min": 866.0,
+      "max": 866.0
+    },
+    "adl_memclk_avg": {
+      "mean": 1333.0,
+      "min": 1333.0,
+      "max": 1333.0
+    },
+    "adl_socclk_avg": {
+      "mean": 780.0,
+      "min": 780.0,
+      "max": 780.0
+    },
+    "adl_gfx_activity_avg": {
+      "mean": 70.55,
+      "min": 69.7,
+      "max": 71.4
+    },
+    "adl_temp_edge_max": {
+      "mean": 65.0,
+      "min": 64,
+      "max": 66
+    },
+    "adl_temp_soc_max": {
+      "mean": 64.5,
+      "min": 64,
+      "max": 65
+    },
+    "adl_temp_cpu_max": {
+      "mean": 72.5,
+      "min": 72,
+      "max": 73
+    },
+    "adl_cpuclk_avg": {
+      "mean": 3221.1,
+      "min": 3095.6,
+      "max": 3346.6
+    },
+    "qp_avg": {
+      "mean": 8.63,
+      "min": 8.63,
+      "max": 8.63
+    },
+    "qp_min": {
+      "mean": 3.0,
+      "min": 3,
+      "max": 3
+    },
+    "qp_max": {
+      "mean": 17.0,
+      "min": 17,
+      "max": 17
+    },
+    "hud_mb_per_frame": {
+      "mean": 8.294,
+      "min": 8.294,
+      "max": 8.294
+    },
+    "vram_peak_mb": {
+      "mean": 662.15,
+      "min": 661.9,
+      "max": 662.4
+    },
+    "rss_max_mb": {
+      "mean": 761.25,
+      "min": 760.9,
+      "max": 761.6
+    },
+    "ram_used_max_mb": {
+      "mean": 17070.0,
+      "min": 17009,
+      "max": 17131
+    },
+    "first_encoded_ms": {
+      "mean": 1453.65,
+      "min": 1449.0,
+      "max": 1458.3
+    }
+  },
+  {
+    "group": "1080p_C",
+    "n": 2,
+    "labels": [
+      "1080p_C_r1",
+      "1080p_C_r2"
+    ],
+    "kind": "bench",
+    "mode": "static",
+    "exit_codes": [
+      0,
+      0
+    ],
+    "v_frames": [
+      "300",
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333",
+      "10.005333"
+    ],
+    "steady_fps_dll": {
+      "mean": 29.824,
+      "min": 29.062,
+      "max": 30.586
+    },
+    "frame_period_p50": {
+      "mean": 30.016,
+      "min": 29.184,
+      "max": 30.848
+    },
+    "step_p50": {
+      "mean": 29.971,
+      "min": 29.138,
+      "max": 30.805
+    },
+    "step_p95": {
+      "mean": 53.507,
+      "min": 41.702,
+      "max": 65.312
+    },
+    "hud_upload_p50": {
+      "mean": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "flush_p50": {
+      "mean": 0.123,
+      "min": 0.122,
+      "max": 0.125
+    },
+    "flush_p95": {
+      "mean": 0.172,
+      "min": 0.162,
+      "max": 0.183
+    },
+    "collect_p50": {
+      "mean": 29.078,
+      "min": 28.263,
+      "max": 29.892
+    },
+    "collect_p95": {
+      "mean": 52.403,
+      "min": 40.758,
+      "max": 64.047
+    },
+    "submit_p50": {
+      "mean": 0.171,
+      "min": 0.164,
+      "max": 0.178
+    },
+    "decode_p50": {
+      "mean": 0.588,
+      "min": 0.575,
+      "max": 0.601
+    },
+    "gpu_base_p50": {
+      "mean": 3.736,
+      "min": 3.667,
+      "max": 3.804
+    },
+    "gpu_hud_p50": {
+      "mean": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "gpu_lanczos_p50": {
+      "mean": 3.18,
+      "min": 3.01,
+      "max": 3.351
+    },
+    "gpu_comp_p50": {
+      "mean": 1.826,
+      "min": 1.702,
+      "max": 1.95
+    },
+    "gpu_total_p50": {
+      "mean": 8.771,
+      "min": 8.364,
+      "max": 9.179
+    },
+    "gpu_total_p95": {
+      "mean": 29.745,
+      "min": 19.557,
+      "max": 39.932
+    },
+    "gpu_period_p50": {
+      "mean": 29.457,
+      "min": 28.833,
+      "max": 30.082
+    },
+    "gpu_3dqueue_busy_pct": {
+      "mean": 36.95,
+      "min": 36.6,
+      "max": 37.3
+    },
+    "inflight_p50": {
+      "mean": 6.0,
+      "min": 6,
+      "max": 6
+    },
+    "producer_gap_p50": {
+      "mean": 0.014,
+      "min": 0.013,
+      "max": 0.015
+    },
+    "producer_gap_p95": {
+      "mean": 0.029,
+      "min": 0.028,
+      "max": 0.031
+    },
+    "win_gpu_3d_avg": {
+      "mean": 38.4,
+      "min": 37.4,
+      "max": 39.4
+    },
+    "win_vcn_codec_avg": {
+      "mean": 61.4,
+      "min": 60.4,
+      "max": 62.4
+    },
+    "win_cpu_util_avg": {
+      "mean": 20.2,
+      "min": 17.6,
+      "max": 22.8
+    },
+    "win_cpu_mhz_avg": {
+      "mean": 3421.4,
+      "min": 3333.1,
+      "max": 3509.7
+    },
+    "adl_gfxclk_avg": {
+      "mean": 461.6,
+      "min": 452.6,
+      "max": 470.6
+    },
+    "adl_vcnclk_avg": {
+      "mean": 563.05,
+      "min": 554.4,
+      "max": 571.7
+    },
+    "adl_memclk_avg": {
+      "mean": 1272.9,
+      "min": 1254.8,
+      "max": 1291.0
+    },
+    "adl_socclk_avg": {
+      "mean": 569.8,
+      "min": 556.1,
+      "max": 583.5
+    },
+    "adl_gfx_activity_avg": {
+      "mean": 37.3,
+      "min": 36.2,
+      "max": 38.4
+    },
+    "adl_temp_edge_max": {
+      "mean": 66.5,
+      "min": 66,
+      "max": 67
+    },
+    "adl_temp_soc_max": {
+      "mean": 65.5,
+      "min": 64,
+      "max": 67
+    },
+    "adl_temp_cpu_max": {
+      "mean": 77.5,
+      "min": 76,
+      "max": 79
+    },
+    "adl_cpuclk_avg": {
+      "mean": 3572.15,
+      "min": 3531.8,
+      "max": 3612.5
+    },
+    "qp_avg": {
+      "mean": 8.33,
+      "min": 8.33,
+      "max": 8.33
+    },
+    "qp_min": {
+      "mean": 3.0,
+      "min": 3,
+      "max": 3
+    },
+    "qp_max": {
+      "mean": 16.0,
+      "min": 16,
+      "max": 16
+    },
+    "hud_mb_per_frame": {
+      "mean": 0.028,
+      "min": 0.028,
+      "max": 0.028
+    },
+    "vram_peak_mb": {
+      "mean": 280.9,
+      "min": 280.9,
+      "max": 280.9
+    },
+    "rss_max_mb": {
+      "mean": 315.8,
+      "min": 315.7,
+      "max": 315.9
+    },
+    "ram_used_max_mb": {
+      "mean": 16684.5,
+      "min": 16668,
+      "max": 16701
+    },
+    "first_encoded_ms": {
+      "mean": 375.4,
+      "min": 333.7,
+      "max": 417.1
+    },
+    "bench_wall_fps_feed": {
+      "mean": 30.021,
+      "min": 28.795,
+      "max": 31.247
+    }
+  },
+  {
+    "group": "1080p_B",
+    "n": 1,
+    "labels": [
+      "1080p_B"
+    ],
+    "kind": "bench",
+    "mode": "none",
+    "exit_codes": [
+      0
+    ],
+    "v_frames": [
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333"
+    ],
+    "steady_fps_dll": 29.305,
+    "frame_period_p50": 28.896,
+    "step_p50": 28.866,
+    "step_p95": 69.507,
+    "hud_upload_p50": 0.0,
+    "flush_p50": 0.108,
+    "flush_p95": 0.159,
+    "collect_p50": 28.113,
+    "collect_p95": 68.396,
+    "submit_p50": 0.159,
+    "decode_p50": 0.573,
+    "gpu_base_p50": 3.705,
+    "gpu_hud_p50": 0.0,
+    "gpu_lanczos_p50": 2.981,
+    "gpu_comp_p50": 1.446,
+    "gpu_total_p50": 8.125,
+    "gpu_total_p95": 45.335,
+    "gpu_period_p50": 28.757,
+    "gpu_3dqueue_busy_pct": 36.4,
+    "inflight_p50": 6,
+    "producer_gap_p50": 0.014,
+    "producer_gap_p95": 0.024,
+    "win_gpu_3d_avg": 39.2,
+    "win_vcn_codec_avg": 60.5,
+    "win_cpu_util_avg": 20.4,
+    "win_cpu_mhz_avg": 3340.1,
+    "adl_gfxclk_avg": 610.5,
+    "adl_vcnclk_avg": 481.8,
+    "adl_memclk_avg": 1235.0,
+    "adl_socclk_avg": 525.6,
+    "adl_gfx_activity_avg": 36.7,
+    "adl_temp_edge_max": 68,
+    "adl_temp_soc_max": 65,
+    "adl_temp_cpu_max": 78,
+    "adl_cpuclk_avg": 3528.3,
+    "qp_avg": 7.06,
+    "qp_min": 2,
+    "qp_max": 14,
+    "hud_mb_per_frame": 0.0,
+    "vram_peak_mb": 272.9,
+    "rss_max_mb": 307.7,
+    "ram_used_max_mb": 16769,
+    "first_encoded_ms": 297.6,
+    "bench_wall_fps_feed": 29.572
+  },
+  {
+    "group": "1080p_D",
+    "n": 1,
+    "labels": [
+      "1080p_D"
+    ],
+    "kind": "bench",
+    "mode": "static_upload",
+    "exit_codes": [
+      0
+    ],
+    "v_frames": [
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333"
+    ],
+    "steady_fps_dll": 73.582,
+    "frame_period_p50": 13.055,
+    "step_p50": 12.96,
+    "step_p95": 22.142,
+    "hud_upload_p50": 0.896,
+    "flush_p50": 10.57,
+    "flush_p95": 18.463,
+    "collect_p50": 0.532,
+    "collect_p95": 1.062,
+    "submit_p50": 0.293,
+    "decode_p50": 0.623,
+    "gpu_base_p50": 3.724,
+    "gpu_hud_p50": 0.668,
+    "gpu_lanczos_p50": 3.796,
+    "gpu_comp_p50": 2.204,
+    "gpu_total_p50": 10.36,
+    "gpu_total_p95": 13.085,
+    "gpu_period_p50": 12.975,
+    "gpu_3dqueue_busy_pct": 79.9,
+    "inflight_p50": 6,
+    "producer_gap_p50": 0.018,
+    "producer_gap_p95": 0.046,
+    "win_gpu_3d_avg": 81.1,
+    "win_vcn_codec_avg": 97.2,
+    "win_cpu_util_avg": 33.8,
+    "win_cpu_mhz_avg": 3529.1,
+    "adl_gfxclk_avg": 1251.6,
+    "adl_vcnclk_avg": 866.0,
+    "adl_memclk_avg": 1333.0,
+    "adl_socclk_avg": 780.0,
+    "adl_gfx_activity_avg": 67.6,
+    "adl_temp_edge_max": 63,
+    "adl_temp_soc_max": 63,
+    "adl_temp_cpu_max": 71,
+    "adl_cpuclk_avg": 3448.7,
+    "qp_avg": 8.33,
+    "qp_min": 3,
+    "qp_max": 16,
+    "hud_mb_per_frame": 8.294,
+    "vram_peak_mb": 285.7,
+    "rss_max_mb": 346.3,
+    "ram_used_max_mb": 16701,
+    "first_encoded_ms": 472.3,
+    "bench_wall_fps_feed": 69.702
+  },
+  {
+    "group": "1080p_A_bilinear",
+    "n": 1,
+    "labels": [
+      "1080p_A_bilinear"
+    ],
+    "kind": "app",
+    "mode": "full",
+    "exit_codes": [
+      0
+    ],
+    "v_frames": [
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333"
+    ],
+    "steady_fps_dll": 74.624,
+    "steady_fps_gui": 74.26,
+    "frame_period_p50": 12.952,
+    "step_p50": 12.559,
+    "step_p95": 21.978,
+    "hud_upload_p50": 1.312,
+    "flush_p50": 9.614,
+    "flush_p95": 17.932,
+    "collect_p50": 0.515,
+    "collect_p95": 0.895,
+    "submit_p50": 0.314,
+    "decode_p50": 0.633,
+    "gpu_base_p50": 6.46,
+    "gpu_hud_p50": 0.768,
+    "gpu_lanczos_p50": 0.0,
+    "gpu_comp_p50": 2.138,
+    "gpu_total_p50": 9.43,
+    "gpu_total_p95": 10.941,
+    "gpu_period_p50": 12.939,
+    "gpu_3dqueue_busy_pct": 71.5,
+    "inflight_p50": 6,
+    "producer_gap_p50": 0.081,
+    "producer_gap_p95": 0.794,
+    "audit_worker_render_p50": 10.396,
+    "audit_worker_render_p95": 13.68,
+    "audit_worker_compute_p50": 11.078,
+    "audit_ffmpeg_stdin_write_p50": 12.625,
+    "audit_writer_ready_wait_p50": 11.781,
+    "audit_wait_for_free_slot_p50": 12.38,
+    "win_gpu_3d_avg": 73.3,
+    "win_vcn_codec_avg": 98.2,
+    "win_cpu_util_avg": 55.7,
+    "win_cpu_mhz_avg": 3683.7,
+    "adl_gfxclk_avg": 673.9,
+    "adl_vcnclk_avg": 866.0,
+    "adl_memclk_avg": 1333.0,
+    "adl_socclk_avg": 780.0,
+    "adl_gfx_activity_avg": 62.7,
+    "adl_temp_edge_max": 67,
+    "adl_temp_soc_max": 65,
+    "adl_temp_cpu_max": 76,
+    "adl_cpuclk_avg": 3707.0,
+    "qp_avg": 8.45,
+    "qp_min": 3,
+    "qp_max": 17,
+    "hud_mb_per_frame": 8.294,
+    "vram_peak_mb": 637.7,
+    "rss_max_mb": 760.8,
+    "ram_used_max_mb": 17058,
+    "first_encoded_ms": 1414.8
+  },
+  {
+    "group": "1080p_C_bilinear",
+    "n": 1,
+    "labels": [
+      "1080p_C_bilinear"
+    ],
+    "kind": "bench",
+    "mode": "static",
+    "exit_codes": [
+      0
+    ],
+    "v_frames": [
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333"
+    ],
+    "steady_fps_dll": 40.44,
+    "frame_period_p50": 23.973,
+    "step_p50": 23.937,
+    "step_p95": 46.009,
+    "hud_upload_p50": 0.0,
+    "flush_p50": 0.117,
+    "flush_p95": 0.158,
+    "collect_p50": 23.026,
+    "collect_p95": 44.821,
+    "submit_p50": 0.184,
+    "decode_p50": 0.57,
+    "gpu_base_p50": 4.147,
+    "gpu_hud_p50": 0.0,
+    "gpu_lanczos_p50": 0.0,
+    "gpu_comp_p50": 1.682,
+    "gpu_total_p50": 5.85,
+    "gpu_total_p95": 27.201,
+    "gpu_period_p50": 23.91,
+    "gpu_3dqueue_busy_pct": 32.2,
+    "inflight_p50": 6,
+    "producer_gap_p50": 0.013,
+    "producer_gap_p95": 0.024,
+    "win_gpu_3d_avg": 33.7,
+    "win_vcn_codec_avg": 66.3,
+    "win_cpu_util_avg": 25.4,
+    "win_cpu_mhz_avg": 3599.8,
+    "adl_gfxclk_avg": 475.0,
+    "adl_vcnclk_avg": 666.3,
+    "adl_memclk_avg": 1285.5,
+    "adl_socclk_avg": 679.9,
+    "adl_gfx_activity_avg": 30.1,
+    "adl_temp_edge_max": 67,
+    "adl_temp_soc_max": 64,
+    "adl_temp_cpu_max": 77,
+    "adl_cpuclk_avg": 3649.6,
+    "qp_avg": 8.09,
+    "qp_min": 3,
+    "qp_max": 16,
+    "hud_mb_per_frame": 0.028,
+    "vram_peak_mb": 256.1,
+    "rss_max_mb": 315.6,
+    "ram_used_max_mb": 16707,
+    "first_encoded_ms": 304.5,
+    "bench_wall_fps_feed": 40.851
+  },
+  {
+    "group": "1080p_D_bilinear",
+    "n": 1,
+    "labels": [
+      "1080p_D_bilinear"
+    ],
+    "kind": "bench",
+    "mode": "static_upload",
+    "exit_codes": [
+      0
+    ],
+    "v_frames": [
+      "300"
+    ],
+    "v_profile": "Main 10",
+    "trc": "arib-std-b67",
+    "a_dur": [
+      "10.005333"
+    ],
+    "steady_fps_dll": 74.403,
+    "frame_period_p50": 12.886,
+    "step_p50": 12.805,
+    "step_p95": 21.838,
+    "hud_upload_p50": 0.877,
+    "flush_p50": 10.681,
+    "flush_p95": 18.975,
+    "collect_p50": 0.461,
+    "collect_p95": 0.9,
+    "submit_p50": 0.279,
+    "decode_p50": 0.577,
+    "gpu_base_p50": 5.316,
+    "gpu_hud_p50": 0.734,
+    "gpu_lanczos_p50": 0.0,
+    "gpu_comp_p50": 2.119,
+    "gpu_total_p50": 8.078,
+    "gpu_total_p95": 12.155,
+    "gpu_period_p50": 12.902,
+    "gpu_3dqueue_busy_pct": 64.3,
+    "inflight_p50": 6,
+    "producer_gap_p50": 0.018,
+    "producer_gap_p95": 0.029,
+    "win_gpu_3d_avg": 65.2,
+    "win_vcn_codec_avg": 97.9,
+    "win_cpu_util_avg": 41.2,
+    "win_cpu_mhz_avg": 3983.6,
+    "adl_gfxclk_avg": 764.1,
+    "adl_vcnclk_avg": 866.0,
+    "adl_memclk_avg": 1333.0,
+    "adl_socclk_avg": 780.0,
+    "adl_gfx_activity_avg": 54.9,
+    "adl_temp_edge_max": 65,
+    "adl_temp_soc_max": 65,
+    "adl_temp_cpu_max": 74,
+    "adl_cpuclk_avg": 3705.7,
+    "qp_avg": 8.09,
+    "qp_min": 3,
+    "qp_max": 16,
+    "hud_mb_per_frame": 8.294,
+    "vram_peak_mb": 261.0,
+    "rss_max_mb": 345.5,
+    "ram_used_max_mb": 16789,
+    "first_encoded_ms": 341.9,
+    "bench_wall_fps_feed": 72.185
+  }
+]

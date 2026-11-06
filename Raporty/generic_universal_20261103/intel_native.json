@@ -1,0 +1,30 @@
+{
+  "backend": "intel",
+  "start_frame": 0,
+  "codec": "hevc",
+  "profile": "balanced",
+  "cpu_rate_mode": null,
+  "intel_path": "native",
+  "mode": "direct",
+  "video": "C:\\GoPro\\2026-11-02\\GX010418.MP4",
+  "fit": "C:\\GoPro\\2026-11-02\\2026-11-02_14-55-08.fit",
+  "output": "C:\\_DEV\\SportCamHUD-generic\\Raporty\\generic_universal_20261103\\intel_native.mp4",
+  "bitrate": "40M",
+  "max_frames": 60,
+  "success": false,
+  "error": "Eksport zako\u0144czy\u0142 si\u0119 b\u0142\u0119dem:\nProjekt nie jest gotowy do eksportu: trwa przygotowanie: Lean (lean_indicator). Eksport startuje dopiero na gotowych danych.\nLokalizacja: C:\\_DEV\\SportCamHUD-generic\\Raporty\\generic_universal_20261103\\intel_native.mp4\nLog: C:\\_DEV\\SportCamHUD-generic\\Raporty\\generic_universal_20261103\\intel_native.log",
+  "elapsed_s": 1.17,
+  "total_frames": 0,
+  "effective_fps": 0.0,
+  "ram_used_gb": 11.9,
+  "prepare_gui_heartbeat": {
+    "interval_ms": 20,
+    "samples": 55,
+    "max_gap_ms": 185.89710000378545,
+    "p95_gap_ms": 155.77879999182187,
+    "gaps_over_100ms": 9,
+    "stall_samples": []
+  },
+  "time_to_hud_ready_s": 2.703,
+  "ffmpeg_children_after_error": []
+}

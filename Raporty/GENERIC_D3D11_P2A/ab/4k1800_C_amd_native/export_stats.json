@@ -1,0 +1,2396 @@
+{
+  "readiness": "('ready', '')",
+  "load_s": 9.93,
+  "stats": {
+    "_queue_job_id": null,
+    "child_exitcode": 0,
+    "child_pid": 15724,
+    "effective_fps": 36.087126448518646,
+    "encoder_stats": {},
+    "generation_id": 0,
+    "output": "D:\\SCH_GENERIC_P2A\\ab\\4k1800_C_amd_native\\export.mp4",
+    "output_validation": {
+      "duration_s": 60.06,
+      "has_audio": true,
+      "size_bytes": 301574261,
+      "state": "valid"
+    },
+    "profile": {
+      "amf": {
+        "dropped_submissions": 0,
+        "ignored_submissions": 0,
+        "input_full_count": 0,
+        "retry_count": 0
+      },
+      "audio_present": true,
+      "audit_allocations": null,
+      "backend": "AMD_NATIVE_D3D11_GPU_HUD_GPU_HUD_D3D11VA",
+      "benchmark": {
+        "config": {
+          "above_batched": 0,
+          "above_dirty": "EXACT",
+          "above_fine_dirty": 0,
+          "above_multi_rect": 1,
+          "above_sparse": 0,
+          "above_upload": "DIRECT",
+          "active_env_overrides": {},
+          "amf_query": "REFERENCE",
+          "base_convert": "VP_REFERENCE",
+          "benchmark_mode": "DIRECT_RUNTIME",
+          "chart": "GPU_SPLIT",
+          "common_text_fast": 0,
+          "gauge": "GPU",
+          "hud": "GPU_HUD",
+          "hud_buffer": "REFERENCE",
+          "hud_upload": "DIRTY",
+          "ignored_env_overrides": {},
+          "lean": 1,
+          "map": "GPU",
+          "nv12": "FUSED",
+          "pipeline": "SYNC",
+          "queue_depth": 0,
+          "vp_cache_dest_rect": 0,
+          "vp_cache_frame_format": 0,
+          "vp_cache_source_rect": 0,
+          "vp_completion_probe": 0,
+          "vp_pool": "8",
+          "vp_processor_ring": 1,
+          "vp_setter_order": "FORMAT_SRC_DST",
+          "vp_state": "REFERENCE"
+        },
+        "config_fingerprint": "141c5a887e29329bcccf4fdee607310887a33be395ffd366b66a69534e68d9e6",
+        "fit": null,
+        "layout": null,
+        "layout_sha256": null,
+        "mode": "DIRECT_RUNTIME",
+        "output_drive": "D:",
+        "output_path": "D:\\SCH_GENERIC_P2A\\ab\\4k1800_C_amd_native\\export.mp4",
+        "single_pass_av_mux": true,
+        "stage_a": {
+          "file_growth_MBps": 0.0,
+          "mode": "N/A",
+          "path": null,
+          "scratch_drive": null,
+          "size_bytes": 0
+        },
+        "stage_c": {
+          "elapsed_ms": 0.0,
+          "local_input_size_bytes": 0,
+          "usb_growth_MBps": 0.0,
+          "usb_output_size_bytes": 0
+        },
+        "video": "F:\\GoPro\\2026-10-28\\GX010405.MP4"
+      },
+      "cache_diagnostics": null,
+      "diagnostics_enabled": false,
+      "dll": {
+        "abi_version": 9,
+        "build_id": "telem-amd-native/1.0.0+fafc7986b4a3.srcb6326040a87e",
+        "build_info": "version=1.0.0; build_id=telem-amd-native/1.0.0+fafc7986b4a3.srcb6326040a87e; build_timestamp=2026-10-17T10:44:30+02:00; git_commit=fafc7986b4a31062b9d96863a76d882d90222ff1; source_hash=b6326040a87ec5db53c3ebf11c39c8e639cd6370be0a5adf8ec66b6630a14a4a",
+        "build_timestamp": "2026-10-17T10:44:30+02:00",
+        "file_timestamp": "2026-10-31T21:45:42+01:00",
+        "path": "C:\\_DEV\\SportCamHUD-generic-p2\\runtime\\amd\\bin\\telem_amd_native.dll"
+      },
+      "etap1": {
+        "blend_calls": 0,
+        "gpu_profiled_frames": 0,
+        "production_gpu_wait_removed": true
+      },
+      "etap1a": {
+        "after_map_captures_performed": 3600,
+        "after_map_chart_capture_diag": false,
+        "after_map_chart_keys": [
+          "fit_cadence_text",
+          "fit_heart_rate_text"
+        ],
+        "before_map_chart_keys": [],
+        "gpu_chart_keys_after_map": [
+          "fit_cadence_text",
+          "fit_heart_rate_text"
+        ],
+        "gpu_chart_keys_before_map": [],
+        "native_after_map_blend_active": false
+      },
+      "etap2": {
+        "gpu_compositor": "DIRECT_NV12_COMPUTE_SHADER",
+        "gpu_hud_frames": 1800,
+        "hud_mode": "GPU_HUD",
+        "hud_texture_creates": 1,
+        "hud_texture_format": "DXGI_FORMAT_R8G8B8A8_UNORM",
+        "hud_texture_persistent": true,
+        "hud_texture_uploads": 1800,
+        "hud_upload_format": "RGBA",
+        "native_hud_mode": 1,
+        "python_hud_format": "RGBA straight alpha"
+      },
+      "etap2c_gauge_regions": {
+        "auto_regions_default_on": true,
+        "epoch_changes": 1,
+        "full_refresh_n": 120,
+        "last_epoch_mode": "AUTO_SAFE",
+        "missed_dynamic_pixels": 0,
+        "mode": "AUTO",
+        "oracle_changed_pixels": 0,
+        "oracle_covered_pixels": 0,
+        "oracle_enabled": false,
+        "oracle_frames": 0,
+        "oracle_full_frames": 0,
+        "oracle_region_frames": 0,
+        "violations": [],
+        "worst_frame_missed": 0
+      },
+      "etap3": {
+        "backing_buffer_address": "0x28cf179d040",
+        "dirty_max_rects": 8,
+        "fallback_reason": "Pillow RGBA frombuffer is readonly and detaches on first draw",
+        "full_pil_tobytes_calls": 0,
+        "hud_buffer_mode": "REFERENCE",
+        "image_and_backing_share_memory": false,
+        "native_full_memcpy": false,
+        "native_uploaded_bytes_total": 914399760,
+        "native_uploaded_rects_total": 1800,
+        "pillow_buffer_protocol_writable": false,
+        "pillow_intermediate_bytes_per_frame": {
+          "avg": 507999.86666666664,
+          "count": 1800,
+          "median": 489840.0,
+          "p95": 489840.0,
+          "p99": 489840.0
+        },
+        "pointer_sent_first": "0x28cf179d040",
+        "pointer_sent_last": "0x28cf179d040",
+        "pointer_stable": true,
+        "python_persistent_copy_bytes_per_frame": {
+          "avg": 507999.86666666664,
+          "count": 1800,
+          "median": 489840.0,
+          "p95": 489840.0,
+          "p99": 489840.0
+        },
+        "rects_per_frame": {
+          "avg": 1.0,
+          "count": 1800,
+          "median": 1.0,
+          "p95": 1.0,
+          "p99": 1.0
+        },
+        "requested_upload_bytes_per_frame": {
+          "avg": 507999.86666666664,
+          "count": 1800,
+          "median": 489840.0,
+          "p95": 489840.0,
+          "p99": 489840.0
+        },
+        "upload_mode": "DIRTY"
+      },
+      "etap4": {
+        "cpu_raw_base_bytes_per_frame": 0,
+        "cpu_to_gpu_base_bytes_per_frame": 0,
+        "decode_mode": "GPU_HUD_D3D11VA",
+        "decoder_gpu_copy_frames": 0,
+        "decoder_output_format": "DXGI_FORMAT_P010",
+        "direct_decoder_surface_to_vp_frames": 1800,
+        "ffmpeg_rawvideo_frames": 0,
+        "gpu_to_cpu_base_bytes_per_frame": 0,
+        "hardware_acceleration_confirmed": true,
+        "mf_d3d11_surfaces": 1800,
+        "mf_eos_events": 0,
+        "mf_format_changes": 1,
+        "mf_null_samples": 0,
+        "mf_read_sample_calls": 1800,
+        "mf_stream_ticks": 0,
+        "mf_video_samples": 1800,
+        "native_decode_mode": 1,
+        "rawvideo_pipe": false,
+        "selected_timestamps": {
+          "0": {
+            "clip_index": 0,
+            "cpu_reference_seconds": 0.0,
+            "decoder_source": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+            "delta_ms": 0.0,
+            "duration_100ns": 333666,
+            "dxgi_format": 104,
+            "frame_index": 0,
+            "mf_pts_100ns": 0,
+            "mf_pts_seconds": 0.0,
+            "output_pts_100ns": 0,
+            "output_pts_seconds": 0.0,
+            "subresource": 0,
+            "texture_pointer": "0x28cd7bf6760"
+          },
+          "1": {
+            "clip_index": 0,
+            "cpu_reference_seconds": 0.03336666666666667,
+            "decoder_source": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+            "delta_ms": -6.666666666627075e-05,
+            "duration_100ns": 333666,
+            "dxgi_format": 104,
+            "frame_index": 1,
+            "mf_pts_100ns": 333666,
+            "mf_pts_seconds": 0.0333666,
+            "output_pts_100ns": 333667,
+            "output_pts_seconds": 0.0333667,
+            "subresource": 1,
+            "texture_pointer": "0x28cd7bf6760"
+          },
+          "2": {
+            "clip_index": 0,
+            "cpu_reference_seconds": 0.06673333333333334,
+            "decoder_source": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+            "delta_ms": -3.3333333343543714e-05,
+            "duration_100ns": 333666,
+            "dxgi_format": 104,
+            "frame_index": 2,
+            "mf_pts_100ns": 667333,
+            "mf_pts_seconds": 0.0667333,
+            "output_pts_100ns": 667333,
+            "output_pts_seconds": 0.0667333,
+            "subresource": 2,
+            "texture_pointer": "0x28cd7bf6760"
+          },
+          "30": {
+            "clip_index": 0,
+            "cpu_reference_seconds": 1.0010000000000001,
+            "decoder_source": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+            "delta_ms": -2.220446049250313e-13,
+            "duration_100ns": 333666,
+            "dxgi_format": 104,
+            "frame_index": 30,
+            "mf_pts_100ns": 10010000,
+            "mf_pts_seconds": 1.001,
+            "output_pts_100ns": 10010000,
+            "output_pts_seconds": 1.001,
+            "subresource": 0,
+            "texture_pointer": "0x28cd7bf6760"
+          },
+          "300": {
+            "clip_index": 0,
+            "cpu_reference_seconds": 10.01,
+            "decoder_source": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+            "delta_ms": 0.0,
+            "duration_100ns": 333666,
+            "dxgi_format": 104,
+            "frame_index": 300,
+            "mf_pts_100ns": 100100000,
+            "mf_pts_seconds": 10.01,
+            "output_pts_100ns": 100100000,
+            "output_pts_seconds": 10.01,
+            "subresource": 0,
+            "texture_pointer": "0x28cd7bf6760"
+          },
+          "600": {
+            "clip_index": 0,
+            "cpu_reference_seconds": 20.02,
+            "decoder_source": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+            "delta_ms": 0.0,
+            "duration_100ns": 333666,
+            "dxgi_format": 104,
+            "frame_index": 600,
+            "mf_pts_100ns": 200200000,
+            "mf_pts_seconds": 20.02,
+            "output_pts_100ns": 200200000,
+            "output_pts_seconds": 20.02,
+            "subresource": 0,
+            "texture_pointer": "0x28cd7bf6760"
+          },
+          "900": {
+            "clip_index": 0,
+            "cpu_reference_seconds": 30.03,
+            "decoder_source": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+            "delta_ms": 0.0,
+            "duration_100ns": 333666,
+            "dxgi_format": 104,
+            "frame_index": 900,
+            "mf_pts_100ns": 300300000,
+            "mf_pts_seconds": 30.03,
+            "output_pts_100ns": 300300000,
+            "output_pts_seconds": 30.03,
+            "subresource": 0,
+            "texture_pointer": "0x28cd7bf6760"
+          }
+        },
+        "source_rotation_degrees": 180,
+        "staging_upload": false
+      },
+      "etap5a": {
+        "enabled": false
+      },
+      "etap5b": {
+        "active_fit_fields": [
+          "cadence",
+          "curVpower",
+          "distance",
+          "garmin_battery_percent",
+          "gopro_battery",
+          "heart_rate",
+          "solar",
+          "temperature"
+        ],
+        "active_fit_fields_missing_samples": [],
+        "active_standard_resolve_fields": [
+          "heading",
+          "temperature"
+        ],
+        "discovered_fit_fields": [
+          "alt",
+          "battery_pct",
+          "cadence",
+          "curVpower",
+          "distance",
+          "enhanced_altitude",
+          "enhanced_speed",
+          "fractional_cadence",
+          "garmin_battery_percent",
+          "garmin_battery_voltage",
+          "garmin_temperature",
+          "gopro_battery",
+          "heading",
+          "heart_rate",
+          "slope",
+          "solar",
+          "speed",
+          "temperature",
+          "track"
+        ],
+        "duplicate_field_lookups": null,
+        "inactive_fit_fields": [
+          "alt",
+          "battery_pct",
+          "enhanced_altitude",
+          "enhanced_speed",
+          "fractional_cadence",
+          "garmin_battery_voltage",
+          "garmin_temperature",
+          "heading",
+          "slope",
+          "speed",
+          "track"
+        ],
+        "resolve_cache_value_calls": null,
+        "resolve_cache_value_calls_per_frame": null,
+        "resolve_calls_per_field": {},
+        "unique_resolve_fields": [
+          "cadence",
+          "curVpower",
+          "distance",
+          "garmin_battery_percent",
+          "gopro_battery",
+          "heading",
+          "heart_rate",
+          "solar",
+          "temperature"
+        ]
+      },
+      "etap5g": {
+        "map_ab": null,
+        "map_ab_readback": false,
+        "map_above_update_frames": 1800,
+        "map_above_uploaded_bytes_total": 7947000100,
+        "map_above_visible_frames": 1800,
+        "map_cpu_pitch_bypassed": true,
+        "map_cpu_rotate_bypassed": true,
+        "map_filter": "LANCZOS",
+        "map_filter_index": 2,
+        "map_gpu_direct_used": false,
+        "map_gpu_frames": 1800,
+        "map_gpu_path": "DIRECT_AUTO",
+        "map_gpu_path_index": 0,
+        "map_gpu_pitch_degrees": 30.0,
+        "map_gpu_pitch_requested": true,
+        "map_gpu_pitch_used": true,
+        "map_order": "CPU_BELOW_MAP -> GPU_MAP -> CPU_ABOVE_MAP",
+        "map_path": "GPU",
+        "map_path_requested": "GPU",
+        "map_path_safe_reason": "single canonical track_map -> ordered CPU_BELOW_MAP/GPU_MAP/CPU_ABOVE_MAP",
+        "map_upload_bytes_total": 4782420000,
+        "map_upload_frames": 0,
+        "map_upload_mib_per_frame": 2.5338172912597656,
+        "map_upload_ms": null
+      },
+      "etap5j": {
+        "active_gpu_charts": [],
+        "chart_ab": null,
+        "chart_ab_readback": false,
+        "chart_gpu_frames_cadence": 0,
+        "chart_gpu_frames_hr": 0,
+        "chart_gpu_to_cpu_readback": 0,
+        "chart_path": "GPU_SPLIT",
+        "chart_path_requested": "GPU_SPLIT",
+        "chart_path_safe_reason": "all active charts are z-order disjoint -> GPU safe",
+        "chart_persistent_textures": 0,
+        "chart_upload_bytes_total": 0,
+        "chart_upload_mib_per_frame": 0.0
+      },
+      "etap5k": {
+        "dynamic_bytes_total": 0,
+        "dynamic_mib_per_frame": 0.0,
+        "dynamic_uploads": 0,
+        "full_tobytes_per_frame": 0.0,
+        "full_tobytes_total": 0,
+        "split": true,
+        "split_frames": 0,
+        "static_ab": null,
+        "static_bytes_total": 0,
+        "static_mib_total": 0.0,
+        "static_uploads": 0
+      },
+      "etap5l": {
+        "etap2b_dynamic_rects": false,
+        "etap2b_gauge_full_upload_frames": 15,
+        "etap2b_gauge_region_upload_frames": 1785,
+        "etap2b_gauge_upload_calls_total": 3585,
+        "gauge_ab": null,
+        "gauge_ab_readback": false,
+        "gauge_gpu_active": true,
+        "gauge_gpu_frames": 1800,
+        "gauge_gpu_to_cpu_readback": 0,
+        "gauge_path": "GPU",
+        "gauge_path_safe_reason": "gauge disjoint from after-map widgets -> GPU-AFTER-MAP safe",
+        "gauge_upload_bytes_total": 439450012,
+        "gauge_upload_mib_per_frame": 0.2328289943271213
+      },
+      "etap5n": {
+        "precomputed": {
+          "build_ms": 1312.1459999965737,
+          "frames": 39769,
+          "gpmf_lookups_per_frame": 0.0,
+          "interpolation_calls_per_frame": 0.0,
+          "memory_mib": 9.709228515625,
+          "resolver_calls_per_frame": 0.0,
+          "structure": "columnar-mmap-RenderTelemetryCache"
+        },
+        "telemetry_mode": "PRECOMPUTED"
+      },
+      "etap5o": {
+        "amf_diag_enabled": false,
+        "amf_mode": "ENCODE"
+      },
+      "etap5p": {
+        "above_compose_accounting": {
+          "children_sum": {
+            "avg_ms": 0.0,
+            "children_avg_ms": {
+              "other_compose_bookkeeping": 0.0
+            }
+          },
+          "error": {
+            "other_compose_bookkeeping_ms": 0.0,
+            "pct_of_parent": 0.0
+          },
+          "method": "actual compose_overlay(map_above_layout) total minus explicitly timed widget/custom buckets; residual is exclusive compositor clear/layout/finalization bucket",
+          "parent": {
+            "avg_ms": 0.0,
+            "calls": 0.0
+          }
+        },
+        "clock": "perf_counter; producer/consumer timestamps are wall-clock thread-local intervals; native CSV uses QueryPerformanceCounter; GPU CSV uses D3D11 timestamp frequency",
+        "consumer_exclusive_accounting": {
+          "enabled": false,
+          "frames": 0
+        },
+        "enabled": false,
+        "producer_exclusive_accounting": {
+          "children_sum": {
+            "avg_ms": 0.0,
+            "children_avg_ms": {
+              "PreparedFrame_construction": 0.0,
+              "above_map_compose_and_capture": 0.0,
+              "below_map_compose": 0.0,
+              "dirty_region_and_buffer_preparation": 0.0,
+              "map_cpu_preparation": 0.0,
+              "telemetry_resolve": 0.0
+            },
+            "median_ms": 0.0
+          },
+          "error": {
+            "avg_ms": -24.82758216658921,
+            "max_abs_ms": 443.8744999933988,
+            "median_ms": -24.5490500019514,
+            "pct_of_parent_avg": 100.0
+          },
+          "frames": 1800,
+          "parent": {
+            "avg_ms": 24.82758216658921,
+            "median_ms": 24.5490500019514
+          }
+        },
+        "production_widget_accounting": {
+          "enabled": false
+        }
+      },
+      "etap5q": {
+        "native_breakdown": {
+          "classification": "CPU API-call wall / CPU active / CPU wait; GPU execution is not inferred from CPU wall",
+          "instrumentation": "native QPC/steady_clock wall timings; no synchronized GPU readback",
+          "source": "<output>.frame_accounting.csv when AMD_NATIVE_FRAME_ACCOUNTING=1"
+        },
+        "queue_truth": {
+          "enabled": false,
+          "frames": 0
+        }
+      },
+      "etap5t": {
+        "enabled": false,
+        "sync_frame_active": {
+          "enabled": false,
+          "frames": 0
+        }
+      },
+      "etap8c": {
+        "above_upload_bytes_per_frame": 4415000.055555556,
+        "above_upload_bytes_total": 7947000100,
+        "architecture": "rendered indicator bboxes -> cluster regions -> local candidate crops -> local alpha scans -> compact multi-region uploads",
+        "candidate_bbox_count": 0,
+        "candidate_height": null,
+        "candidate_pixels": {
+          "avg": 1499596.825,
+          "count": 1800,
+          "median": 1499632.0,
+          "p95": 1499632.0,
+          "p99": 1499632.0
+        },
+        "candidate_width": null,
+        "final_bbox_count": 0,
+        "final_height": null,
+        "final_width": null,
+        "full_frame_alpha_pixels_scanned_per_frame": 0,
+        "full_frame_alpha_scan": false
+      },
+      "etap8n": {
+        "above_dirty_mode": "EXACT",
+        "above_exact_clusters": {
+          "avg": 8.0,
+          "count": 1800,
+          "median": 8.0,
+          "p95": 8.0,
+          "p99": 8.0
+        },
+        "above_exact_fallback_reason": {},
+        "above_scan_fallback_clusters": {
+          "avg": 0.0,
+          "count": 1800,
+          "median": 0.0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "above_upload_buffer_mode": "DIRECT",
+        "above_upload_bytes_total": 7947000100,
+        "candidate_pixels_per_frame": {
+          "avg": 1499596.825,
+          "count": 1800,
+          "median": 1499632.0,
+          "p95": 1499632.0,
+          "p99": 1499632.0
+        },
+        "full_frame_alpha_pixels_scanned_per_frame": 0,
+        "full_frame_alpha_scan": false,
+        "multi_region_enabled": true,
+        "regions_per_frame": {
+          "avg": 8.0,
+          "count": 1800,
+          "median": 8.0,
+          "p95": 8.0,
+          "p99": 8.0
+        },
+        "scanned_pixels_per_frame": {
+          "avg": 0.0,
+          "count": 1800,
+          "median": 0.0,
+          "p95": 0.0,
+          "p99": 0.0
+        },
+        "uploaded_bytes_per_frame": {
+          "avg": 4415000.055555556,
+          "count": 1800,
+          "median": 4407840.0,
+          "p95": 4441464.0,
+          "p99": 4442320.0
+        },
+        "uploaded_pixels_per_frame": {
+          "avg": 1103750.013888889,
+          "count": 1800,
+          "median": 1101960.0,
+          "p95": 1110366.0,
+          "p99": 1110580.0
+        }
+      },
+      "etap8o": {
+        "is_precomputed": true,
+        "precomputed_stats": {
+          "build_ms": 1312.1459999965737,
+          "frames": 39769,
+          "gpmf_lookups_per_frame": 0.0,
+          "interpolation_calls_per_frame": 0.0,
+          "memory_bytes": 10180864,
+          "memory_mib": 9.709228515625,
+          "resolver_calls_per_frame": 0.0,
+          "structure": "columnar-mmap-RenderTelemetryCache"
+        },
+        "telemetry_mode": "PRECOMPUTED"
+      },
+      "etap8p_a": {
+        "delay_export_to_first_frame_ms": 2055.5989000058617,
+        "effective_fps": 36.087126448518646,
+        "mux_wall_ms": 1.308500002778601,
+        "precompute_build_ms": 25.48229999956675,
+        "render_fps": 37.67971355078007,
+        "total_from_export_start_ms": 49879.283200003556,
+        "video_render_wall_ms": 47771.063799998956,
+        "wall_milestones_ms": {
+          "export_end": 49879.283200003556,
+          "export_start": 0.0,
+          "first_frame_begin": 1967.3512000008486,
+          "first_frame_encoded": 2055.5989000058617,
+          "mux_begin": 49842.069700003776,
+          "mux_end": 49843.378200006555,
+          "precompute_begin": 1496.326600004977,
+          "precompute_end": 1521.8089000045438,
+          "video_render_end": 49738.414999999804
+        }
+      },
+      "etap8q": {
+        "above_text_cache_enabled": true
+      },
+      "etap8s": {
+        "flush_mode": "BATCHED"
+      },
+      "etap8t_b": {
+        "pipeline_mode": "ASYNC",
+        "queue_max_depth": 2,
+        "timeline_trace": [
+          {
+            "cons_begin": 41643.5967807,
+            "cons_end": 41643.6850838,
+            "cons_ms": 88.30310000485042,
+            "frame_idx": 0,
+            "prod_begin": 41643.1520269,
+            "prod_end": 41643.5959014,
+            "prod_ms": 443.8744999933988
+          },
+          {
+            "cons_begin": 41643.6881177,
+            "cons_end": 41643.7004188,
+            "cons_ms": 12.30109999596607,
+            "frame_idx": 1,
+            "prod_begin": 41643.5965733,
+            "prod_end": 41643.6140327,
+            "prod_ms": 17.459400005463976
+          },
+          {
+            "cons_begin": 41644.5091118,
+            "cons_end": 41644.5391208,
+            "cons_ms": 30.00900000188267,
+            "frame_idx": 30,
+            "prod_begin": 41644.4043685,
+            "prod_end": 41644.4200316,
+            "prod_ms": 15.663099999073893
+          },
+          {
+            "cons_begin": 41646.3746325,
+            "cons_end": 41646.3987649,
+            "cons_ms": 24.1323999944143,
+            "frame_idx": 100,
+            "prod_begin": 41646.2687375,
+            "prod_end": 41646.2871224,
+            "prod_ms": 18.384899994998705
+          },
+          {
+            "cons_begin": 41651.6798754,
+            "cons_end": 41651.7094087,
+            "cons_ms": 29.533300003095064,
+            "frame_idx": 300,
+            "prod_begin": 41651.5715305,
+            "prod_end": 41651.5998558,
+            "prod_ms": 28.325300001597498
+          },
+          {
+            "cons_begin": 41656.9213539,
+            "cons_end": 41656.9284472,
+            "cons_ms": 7.093300002452452,
+            "frame_idx": 500,
+            "prod_begin": 41656.8958229,
+            "prod_end": 41656.9204,
+            "prod_ms": 24.57710000453517
+          },
+          {
+            "cons_begin": 41663.5221259,
+            "cons_end": 41663.5516119,
+            "cons_ms": 29.48599999945145,
+            "frame_idx": 750,
+            "prod_begin": 41663.4438716,
+            "prod_end": 41663.4703171,
+            "prod_ms": 26.445499999681488
+          },
+          {
+            "cons_begin": 41667.6371533,
+            "cons_end": 41667.6488079,
+            "cons_ms": 11.65459999901941,
+            "frame_idx": 900,
+            "prod_begin": 41667.6133717,
+            "prod_end": 41667.636105,
+            "prod_ms": 22.73330000025453
+          },
+          {
+            "cons_begin": 41673.6260181,
+            "cons_end": 41673.6562042,
+            "cons_ms": 30.186099997081328,
+            "frame_idx": 1130,
+            "prod_begin": 41673.5418388,
+            "prod_end": 41673.557339,
+            "prod_ms": 15.500199995585717
+          }
+        ]
+      },
+      "finalization": {},
+      "frame_accounting": {
+        "amf_output": 1800,
+        "amf_submitted": 1800,
+        "cadence_gpu": 0,
+        "decoded_frames": 1800,
+        "hr_gpu": 0,
+        "hud_frames": 1800,
+        "map_gpu": 1800,
+        "map_reused_frames": 0,
+        "map_uploaded_bytes": 4782420000,
+        "mf_d3d11_surfaces": 1800,
+        "mf_null_samples": 0,
+        "mf_read_sample_calls": 1800,
+        "mf_stream_ticks": 0,
+        "mf_video_samples": 1800,
+        "muxed_frames": 1800,
+        "native_hud_updates": 1800,
+        "native_processed": 1800,
+        "native_video_updates": 0,
+        "per_clip": [
+          {
+            "amf_query_output_ms_avg": 0.8725487777777761,
+            "amf_query_output_ms_p90": 1.3076400000000001,
+            "amf_submit_ms_avg": 0.4097206666666671,
+            "amf_submit_ms_p90": 0.4952,
+            "clip_index": 0,
+            "decoded_frames": 1800,
+            "elapsed_s": 39.75311080009851,
+            "encoded_frames": 1800,
+            "frames": 1800,
+            "gpu_completion_ms_avg": 0.0,
+            "gpu_completion_ms_p90": 0.0,
+            "packet_write_ms_avg": 0.07039372222222241,
+            "packet_write_ms_p90": 0.09601000000000001,
+            "path": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+            "pipeline_ms_avg": 22.085061555610285,
+            "pipeline_ms_total": 39753.11080009851,
+            "producer_ms_avg": 24.82758216658921,
+            "producer_ms_p90": 30.140710004343422,
+            "producer_ms_total": 44689.647899860574,
+            "render_fps": 45.27947533594124,
+            "requested_frames": 1800,
+            "seek_discarded_frames": 0,
+            "stage_a_file_growth_MBps": 0.0,
+            "submitted_frames": 1800
+          }
+        ],
+        "python_hud_updates": 1800,
+        "python_video_updates": 0,
+        "requested_frames": 1800,
+        "seek_discarded_frames": 0,
+        "source_frames": 39769,
+        "vp_processed": 1800
+      },
+      "hud_enabled": true,
+      "hud_pipeline_calls": {
+        "blend_rgba_to_nv12": 0,
+        "compose_overlay": 1800,
+        "tobytes": 0,
+        "update_hud": 1800
+      },
+      "input": {
+        "format": {
+          "duration": "1326.958967",
+          "size": "8101326186"
+        },
+        "programs": [],
+        "stream_groups": [
+          {
+            "streams": [
+              {
+                "avg_frame_rate": "30000/1001",
+                "codec_name": "hevc",
+                "codec_type": "video",
+                "color_primaries": "bt2020",
+                "color_range": "pc",
+                "color_space": "bt2020nc",
+                "color_transfer": "arib-std-b67",
+                "duration": "1326.958967",
+                "height": 2160,
+                "index": 0,
+                "nb_frames": "39769",
+                "pix_fmt": "yuv420p10le",
+                "profile": "Main 10",
+                "side_data_list": [
+                  {
+                    "rotation": -180
+                  }
+                ],
+                "width": 3840
+              },
+              {
+                "avg_frame_rate": "0/0",
+                "channels": 2,
+                "codec_name": "aac",
+                "codec_type": "audio",
+                "duration": "1326.933333",
+                "index": 1,
+                "nb_frames": "62200",
+                "profile": "LC",
+                "sample_rate": "48000"
+              },
+              {
+                "avg_frame_rate": "30000/1001",
+                "codec_type": "data",
+                "duration": "1326.958967",
+                "index": 2,
+                "nb_frames": "1"
+              }
+            ]
+          }
+        ],
+        "streams": [
+          {
+            "avg_frame_rate": "30000/1001",
+            "codec_name": "hevc",
+            "codec_type": "video",
+            "color_primaries": "bt2020",
+            "color_range": "pc",
+            "color_space": "bt2020nc",
+            "color_transfer": "arib-std-b67",
+            "duration": "1326.958967",
+            "height": 2160,
+            "index": 0,
+            "nb_frames": "39769",
+            "pix_fmt": "yuv420p10le",
+            "profile": "Main 10",
+            "side_data_list": [
+              {
+                "rotation": -180
+              }
+            ],
+            "width": 3840
+          },
+          {
+            "avg_frame_rate": "0/0",
+            "channels": 2,
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "duration": "1326.933333",
+            "index": 1,
+            "nb_frames": "62200",
+            "profile": "LC",
+            "sample_rate": "48000"
+          },
+          {
+            "avg_frame_rate": "30000/1001",
+            "codec_type": "data",
+            "duration": "1326.958967",
+            "index": 2,
+            "nb_frames": "1"
+          },
+          {
+            "avg_frame_rate": "0/0",
+            "codec_name": "bin_data",
+            "codec_type": "data",
+            "duration": "1326.959000",
+            "index": 3,
+            "nb_frames": "1326"
+          }
+        ]
+      },
+      "legacy_no_hud_benchmark": false,
+      "map_cache": {
+        "disk_hits": 0,
+        "frames_with_cache_miss": 0,
+        "map_assemble_ms": 1.74,
+        "map_cache_hits": 0,
+        "map_cache_misses": 0,
+        "memory_hits": 0,
+        "network_fetches": 0,
+        "network_misses": 0,
+        "network_requests": 0,
+        "p90_frame_time_with_miss_ms": 0.0,
+        "p90_frame_time_without_miss_ms": 1.7793000006349757,
+        "render_frames": 1801,
+        "render_unique_tiles": 0,
+        "tile_decode_ms": 0.0,
+        "tile_disk_read_ms": 0.0,
+        "tile_download_ms": 0.0,
+        "tile_lookup_ms": 0.0,
+        "tiles_requested": 0
+      },
+      "map_streaming": {
+        "background_pending": 0,
+        "cache_check_ms": 0.0,
+        "cached_tiles": 123,
+        "prefetcher_stats": null,
+        "required_tiles": 123,
+        "startup_downloaded": 0,
+        "startup_preload_ms": 0.0,
+        "tile_stats": {
+          "disk_hits": 0,
+          "frames_with_cache_miss": 0,
+          "map_assemble_ms": 1.74,
+          "map_cache_hits": 0,
+          "map_cache_misses": 0,
+          "memory_hits": 0,
+          "network_fetches": 0,
+          "network_misses": 0,
+          "network_requests": 0,
+          "p90_frame_time_with_miss_ms": 0.0,
+          "p90_frame_time_without_miss_ms": 1.7793000006349757,
+          "render_frames": 1801,
+          "render_unique_tiles": 0,
+          "tile_decode_ms": 0.0,
+          "tile_disk_read_ms": 0.0,
+          "tile_download_ms": 0.0,
+          "tile_lookup_ms": 0.0,
+          "tiles_requested": 0
+        }
+      },
+      "mux_pump": {
+        "bytes": 299619578,
+        "chunks": 3644,
+        "exit_reason": "pipe_closed_error_109",
+        "ffmpeg_stdin_bytes": 299619578,
+        "first_encoded_packet_epoch": 1793480524.8705976,
+        "first_encoded_packet_perf_counter": 41643.7399834,
+        "first_packet_logged": true,
+        "flush_batch": 0,
+        "flush_mode": "none",
+        "pipe_read_bytes": 299619578,
+        "throughput_mbps": 6.19086544389558
+      },
+      "output": {
+        "format": {
+          "duration": "60.060000",
+          "size": "301574261"
+        },
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "avg_frame_rate": "30000/1001",
+            "codec_name": "hevc",
+            "codec_type": "video",
+            "color_primaries": "bt2020",
+            "color_range": "pc",
+            "color_space": "bt2020nc",
+            "color_transfer": "arib-std-b67",
+            "duration": "60.060000",
+            "height": 2160,
+            "index": 0,
+            "nb_frames": "1800",
+            "pix_fmt": "yuv420p10le",
+            "profile": "Main 10",
+            "width": 3840
+          },
+          {
+            "avg_frame_rate": "0/0",
+            "channels": 2,
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "duration": "60.053333",
+            "index": 1,
+            "nb_frames": "2815",
+            "profile": "LC",
+            "sample_rate": "48000"
+          }
+        ]
+      },
+      "profiling_enabled": false,
+      "schema_version": 1,
+      "timings": {
+        "AMF QueryOutput": {
+          "avg_ms": 0.8725487777777778,
+          "count": 1800,
+          "median_ms": 0.5757,
+          "p95_ms": 1.6366999999999998,
+          "p99_ms": 7.956094999999998
+        },
+        "AMF submit/backpressure": {
+          "avg_ms": 0.4097206666666667,
+          "count": 1800,
+          "median_ms": 0.3767,
+          "p95_ms": 0.5403,
+          "p99_ms": 1.3497449999999995
+        },
+        "Audio mux": {
+          "avg_ms": 1.308500002778601,
+          "count": 1,
+          "median_ms": 1.308500002778601,
+          "p95_ms": 1.308500002778601,
+          "p99_ms": 1.308500002778601
+        },
+        "BlendRGBAToNV12": {
+          "avg_ms": 0.0,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "CopyResource submission": {
+          "avg_ms": 0.0,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "Decode/pipe wait": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "Decoder surface GPU copy": {
+          "avg_ms": 0.0,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "GPU chart blend submit": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "GPU gauge blend submit": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "GPU map resize+blend submit": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "GPU map upload (native)": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "GPU wait/synchronization": {
+          "avg_ms": 0.0,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "HUD dirty bbox": {
+          "avg_ms": 0.03504680377079056,
+          "count": 1799,
+          "median_ms": 0.03139999898849055,
+          "p95_ms": 0.06280999805312602,
+          "p99_ms": 0.09530399809591472
+        },
+        "HUD dirty extract": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "HUD texture upload": {
+          "avg_ms": 0.11693216666666667,
+          "count": 1800,
+          "median_ms": 0.0897,
+          "p95_ms": 0.22282999999999997,
+          "p99_ms": 0.29494499999999996
+        },
+        "MF ReadSample/decode availability": {
+          "avg_ms": 0.3565051111111111,
+          "count": 1800,
+          "median_ms": 0.304,
+          "p95_ms": 0.552095,
+          "p99_ms": 0.8886519999999999
+        },
+        "MF decoder surface acquisition": {
+          "avg_ms": 0.008994611111111111,
+          "count": 1800,
+          "median_ms": 0.0087,
+          "p95_ms": 0.0119,
+          "p99_ms": 0.0153
+        },
+        "NV12 staging memcpy": {
+          "avg_ms": 0.0,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "Native HUD CPU copy": {
+          "avg_ms": 0.0,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "PIL tobytes": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "PIL/buffer preparation": {
+          "avg_ms": 0.4142174446355461,
+          "count": 1800,
+          "median_ms": 0.3177999969921075,
+          "p95_ms": 0.834675001533469,
+          "p99_ms": 1.7786380025791004
+        },
+        "Packet write": {
+          "avg_ms": 0.07039372222222222,
+          "count": 1800,
+          "median_ms": 0.0632,
+          "p95_ms": 0.12440499999999999,
+          "p99_ms": 0.19465999999999994
+        },
+        "Python->native bridge": {
+          "avg_ms": 0.13373211108658922,
+          "count": 1800,
+          "median_ms": 0.05395000191950239,
+          "p95_ms": 0.4036350002306558,
+          "p99_ms": 0.8783580048763463
+        },
+        "Telemetry/frame_data": {
+          "avg_ms": 0.06831266669905744,
+          "count": 1800,
+          "median_ms": 0.06085000131861307,
+          "p95_ms": 0.1201999984914437,
+          "p99_ms": 0.14461800237768327
+        },
+        "VideoProcessor CPU submit": {
+          "avg_ms": 0.0697785,
+          "count": 1800,
+          "median_ms": 0.0636,
+          "p95_ms": 0.10450999999999999,
+          "p99_ms": 0.15582899999999997
+        },
+        "VideoProcessor GPU completion": {
+          "avg_ms": 0.0,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "above_bbox_crop": {
+          "avg_ms": 0.1892106110325484,
+          "count": 1800,
+          "median_ms": 0.16599999798927456,
+          "p95_ms": 0.2793000021483749,
+          "p99_ms": 0.32662100573361386
+        },
+        "above_bbox_tracking": {
+          "avg_ms": 0.1892106110325484,
+          "count": 1800,
+          "median_ms": 0.16599999798927456,
+          "p95_ms": 0.2793000021483749,
+          "p99_ms": 0.32662100573361386
+        },
+        "above_cache_hit": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "above_cache_lookup": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "above_cache_miss_render": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "above_cached_paste": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "above_candidate_crop": {
+          "avg_ms": 0.0,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "above_canvas_prepare": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "above_compose": {
+          "avg_ms": 15.118665388852403,
+          "count": 1800,
+          "median_ms": 14.817799998127157,
+          "p95_ms": 21.503539999685014,
+          "p99_ms": 27.41008099947066
+        },
+        "above_compose_total": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "above_exact_crop": {
+          "avg_ms": 1.7228916667550545,
+          "count": 1800,
+          "median_ms": 1.3778500142507255,
+          "p95_ms": 3.464135000103852,
+          "p99_ms": 4.603864997770869
+        },
+        "above_exact_union": {
+          "avg_ms": 0.0728921113962618,
+          "count": 1800,
+          "median_ms": 0.06769999890821055,
+          "p95_ms": 0.1085249903553631,
+          "p99_ms": 0.14361200206622016
+        },
+        "above_final_crop": {
+          "avg_ms": 0.0,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "above_local_alpha_scan": {
+          "avg_ms": 0.0,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "above_region_to_bytes": {
+          "avg_ms": 1.6178876115130454,
+          "count": 1800,
+          "median_ms": 1.3827500079059973,
+          "p95_ms": 2.938979990722146,
+          "p99_ms": 3.6502509987622034
+        },
+        "above_region_upload": {
+          "avg_ms": 2.2212429442960353,
+          "count": 1800,
+          "median_ms": 2.1442500001285225,
+          "p95_ms": 3.3561649805051275,
+          "p99_ms": 4.670803998669726
+        },
+        "above_tight_bbox_collect": {
+          "avg_ms": 0.16789944489978048,
+          "count": 1800,
+          "median_ms": 0.15545000132988207,
+          "p95_ms": 0.29890500591136515,
+          "p99_ms": 0.3958409871120238
+        },
+        "above_total": {
+          "avg_ms": 16.925763611397997,
+          "count": 1800,
+          "median_ms": 16.662599991832394,
+          "p95_ms": 23.679290013024,
+          "p99_ms": 29.143117024141247
+        },
+        "above_upload_buffer_prepare": {
+          "avg_ms": 0.0428410552962709,
+          "count": 1800,
+          "median_ms": 0.04030001218779944,
+          "p95_ms": 0.06769999199605081,
+          "p99_ms": 0.10060102358693257
+        },
+        "chart_cpu_tobytes": {
+          "avg_ms": 0.0,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "chart_dynamic_tobytes": {
+          "avg_ms": 0.0,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "chart_dynamic_upload": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "chart_gpu_submit": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "chart_native_submit": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "chart_other": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "chart_plan": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "chart_python_upload": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "chart_rgba_conversion": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "chart_upload_call": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "compose_overlay": {
+          "avg_ms": 0.6405131110255348,
+          "count": 1800,
+          "median_ms": 0.3846500003419351,
+          "p95_ms": 2.731919998404919,
+          "p99_ms": 3.737001999106724
+        },
+        "consumer_native_call": {
+          "avg_ms": 16.357700055511184,
+          "count": 1800,
+          "median_ms": 19.891100000677397,
+          "p95_ms": 26.654939997024485,
+          "p99_ms": 35.302100002882064
+        },
+        "consumer_packet": {
+          "avg_ms": 0.0,
+          "count": 0,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "consumer_queue_wait": {
+          "avg_ms": 4.624672388943306,
+          "count": 1800,
+          "median_ms": 0.5485000001499429,
+          "p95_ms": 21.442030000980587,
+          "p99_ms": 25.336391996170278
+        },
+        "consumer_upload": {
+          "avg_ms": 4.811977499973889,
+          "count": 1800,
+          "median_ms": 4.605699999956414,
+          "p95_ms": 6.829535001816112,
+          "p99_ms": 8.040522002629583
+        },
+        "gauge_bytes_per_frame": {
+          "avg_ms": 244138.89555555556,
+          "count": 1800,
+          "median_ms": 259644.0,
+          "p95_ms": 267300.0,
+          "p99_ms": 268268.12
+        },
+        "gauge_capture": {
+          "avg_ms": 0.7162883332825408,
+          "count": 1800,
+          "median_ms": 0.5895499998587184,
+          "p95_ms": 1.5345799991337115,
+          "p99_ms": 2.0481250028387876
+        },
+        "gauge_diff": {
+          "avg_ms": 0.0,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "gauge_tobytes": {
+          "avg_ms": 0.019136222144879866,
+          "count": 1800,
+          "median_ms": 0.01720000000204891,
+          "p95_ms": 0.02849999873433262,
+          "p99_ms": 0.04600200103595852
+        },
+        "gauge_upload": {
+          "avg_ms": 0.5565355555033117,
+          "count": 1800,
+          "median_ms": 0.4792000036104582,
+          "p95_ms": 1.1578899968299081,
+          "p99_ms": 1.6238410010555526
+        },
+        "gauge_upload_calls": {
+          "avg_ms": 1.9916666666666667,
+          "count": 1800,
+          "median_ms": 2.0,
+          "p95_ms": 2.0,
+          "p99_ms": 2.0
+        },
+        "map_cpu_upload": {
+          "avg_ms": 3.7035714999445997,
+          "count": 1800,
+          "median_ms": 3.388249999261461,
+          "p95_ms": 5.693690001862706,
+          "p99_ms": 6.672523998931865
+        },
+        "native_region_total": {
+          "avg_ms": 1.489218,
+          "count": 1800,
+          "median_ms": 1.4192,
+          "p95_ms": 2.3955149999999996,
+          "p99_ms": 2.820102999999999
+        },
+        "pipeline_total": {
+          "avg_ms": 22.085061555610285,
+          "count": 1800,
+          "median_ms": 25.787499998841668,
+          "p95_ms": 32.01031000025978,
+          "p99_ms": 42.6158079993911
+        },
+        "producer_prepare": {
+          "avg_ms": 24.82758216658921,
+          "count": 1800,
+          "median_ms": 24.5490500019514,
+          "p95_ms": 32.216155000787694,
+          "p99_ms": 37.746745000986266
+        },
+        "producer_queue_wait": {
+          "avg_ms": 1.4395289999892056,
+          "count": 1800,
+          "median_ms": 0.015099998563528061,
+          "p95_ms": 9.381950000533834,
+          "p99_ms": 11.814720994298112
+        },
+        "python_control_total": {
+          "avg_ms": 0.821951166589227,
+          "count": 1800,
+          "median_ms": 0.7743999977939762,
+          "p95_ms": 1.7894800006397533,
+          "p99_ms": 3.181782002801536
+        },
+        "region_pipeline_total": {
+          "avg_ms": 2.311169166589227,
+          "count": 1800,
+          "median_ms": 2.2442999979830347,
+          "p95_ms": 3.4483199982787482,
+          "p99_ms": 4.753836998352199
+        },
+        "telemetry_cache_lookup": {
+          "avg_ms": 0.06281711118289321,
+          "count": 1800,
+          "median_ms": 0.05535000309464522,
+          "p95_ms": 0.11159999849041924,
+          "p99_ms": 0.1342129959812155
+        },
+        "telemetry_frame_payload": {
+          "avg_ms": 0.03769026670973593,
+          "count": 1800,
+          "median_ms": 0.03321000185678713,
+          "p95_ms": 0.06695999909425154,
+          "p99_ms": 0.0805277975887293
+        },
+        "telemetry_other": {
+          "avg_ms": 0.00536894443131233,
+          "count": 1800,
+          "median_ms": 0.004599991370923817,
+          "p95_ms": 0.009199997293762863,
+          "p99_ms": 0.011800995271187276
+        },
+        "telemetry_shared_objects": {
+          "avg_ms": 0.025126844473157287,
+          "count": 1800,
+          "median_ms": 0.022140001237858087,
+          "p95_ms": 0.044639999396167696,
+          "p99_ms": 0.05368519839248619
+        },
+        "telemetry_target_dt": {
+          "avg_ms": 0.00012661108485190198,
+          "count": 1800,
+          "median_ms": 0.000100000761449337,
+          "p95_ms": 0.000300002284348011,
+          "p99_ms": 0.000500003807246685
+        },
+        "update_hud": {
+          "avg_ms": 0.2506642777532559,
+          "count": 1800,
+          "median_ms": 0.19009999959962443,
+          "p95_ms": 0.5110649984999327,
+          "p99_ms": 1.0238170008960876
+        },
+        "update_subresource_calls": {
+          "avg_ms": 8.0,
+          "count": 1800,
+          "median_ms": 8.0,
+          "p95_ms": 8.0,
+          "p99_ms": 8.0
+        },
+        "update_subresource_cpu": {
+          "avg_ms": 1.4625414444444444,
+          "count": 1800,
+          "median_ms": 1.39155,
+          "p95_ms": 2.363635,
+          "p99_ms": 2.766517
+        },
+        "widget.alt_text.base_render": {
+          "avg_ms": 0.8512752777777778,
+          "count": 1800,
+          "median_ms": 0.882,
+          "p95_ms": 1.7672499999999998,
+          "p99_ms": 2.358054
+        },
+        "widget.alt_text.paste": {
+          "avg_ms": 0.20638155555555557,
+          "count": 1800,
+          "median_ms": 0.17485,
+          "p95_ms": 0.45303,
+          "p99_ms": 0.605923
+        },
+        "widget.alt_text.render": {
+          "avg_ms": 0.8807367222222222,
+          "count": 1800,
+          "median_ms": 0.9057999999999999,
+          "p95_ms": 1.808245,
+          "p99_ms": 2.406008
+        },
+        "widget.alt_text.total": {
+          "avg_ms": 1.2071986666666668,
+          "count": 1800,
+          "median_ms": 1.1066,
+          "p95_ms": 2.2672299999999996,
+          "p99_ms": 2.909141
+        },
+        "widget.compass.base_render": {
+          "avg_ms": 3.1021346111111114,
+          "count": 1800,
+          "median_ms": 2.8572499999999996,
+          "p95_ms": 4.648374999999999,
+          "p99_ms": 5.656051
+        },
+        "widget.compass.paste": {
+          "avg_ms": 0.20920177777777776,
+          "count": 1800,
+          "median_ms": 0.15405,
+          "p95_ms": 0.426035,
+          "p99_ms": 1.0979959999999995
+        },
+        "widget.compass.render": {
+          "avg_ms": 3.1168074999999997,
+          "count": 1800,
+          "median_ms": 2.8716,
+          "p95_ms": 4.670184999999999,
+          "p99_ms": 5.681493
+        },
+        "widget.compass.total": {
+          "avg_ms": 3.390199611111111,
+          "count": 1800,
+          "median_ms": 3.1062000000000003,
+          "p95_ms": 5.209134999999999,
+          "p99_ms": 6.183641000000001
+        },
+        "widget.custom_texts.total": {
+          "avg_ms": 0.0022389444444444444,
+          "count": 1800,
+          "median_ms": 0.0021,
+          "p95_ms": 0.0035,
+          "p99_ms": 0.0052
+        },
+        "widget.exposure_text.base_render": {
+          "avg_ms": 0.19967949999999998,
+          "count": 1800,
+          "median_ms": 0.038650000000000004,
+          "p95_ms": 1.0848849999999999,
+          "p99_ms": 1.5031989999999997
+        },
+        "widget.exposure_text.paste": {
+          "avg_ms": 0.040667999999999996,
+          "count": 1800,
+          "median_ms": 0.0313,
+          "p95_ms": 0.09071,
+          "p99_ms": 0.146418
+        },
+        "widget.exposure_text.render": {
+          "avg_ms": 0.21499772222222222,
+          "count": 1800,
+          "median_ms": 0.05285,
+          "p95_ms": 1.105215,
+          "p99_ms": 1.5221459999999998
+        },
+        "widget.exposure_text.total": {
+          "avg_ms": 0.31323772222222224,
+          "count": 1800,
+          "median_ms": 0.1479,
+          "p95_ms": 1.217935,
+          "p99_ms": 1.7242929999999996
+        },
+        "widget.fit_cadence_text.base_render": {
+          "avg_ms": 0.3029922777777778,
+          "count": 1800,
+          "median_ms": 0.27154999999999996,
+          "p95_ms": 0.5098,
+          "p99_ms": 1.026568
+        },
+        "widget.fit_cadence_text.paste": {
+          "avg_ms": 0.0,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "widget.fit_cadence_text.render": {
+          "avg_ms": 0.3174957222222222,
+          "count": 1800,
+          "median_ms": 0.28554999999999997,
+          "p95_ms": 0.531925,
+          "p99_ms": 1.0467
+        },
+        "widget.fit_cadence_text.total": {
+          "avg_ms": 0.3534379444444445,
+          "count": 1800,
+          "median_ms": 0.32089999999999996,
+          "p95_ms": 0.579435,
+          "p99_ms": 1.0836399999999997
+        },
+        "widget.fit_curVpower_text.base_render": {
+          "avg_ms": 0.7591897222222223,
+          "count": 1800,
+          "median_ms": 0.73875,
+          "p95_ms": 1.59873,
+          "p99_ms": 2.0857369999999995
+        },
+        "widget.fit_curVpower_text.effects": {
+          "avg_ms": 1.637777388888889,
+          "count": 1800,
+          "median_ms": 1.768,
+          "p95_ms": 3.8522649999999996,
+          "p99_ms": 4.872711999999999
+        },
+        "widget.fit_curVpower_text.lookup": {
+          "avg_ms": 0.0014339444444444445,
+          "count": 1800,
+          "median_ms": 0.0014,
+          "p95_ms": 0.0039,
+          "p99_ms": 0.006200999999999999
+        },
+        "widget.fit_curVpower_text.outline": {
+          "avg_ms": 0.00026955555555555554,
+          "count": 1800,
+          "median_ms": 0.0003,
+          "p95_ms": 0.0007,
+          "p99_ms": 0.0011
+        },
+        "widget.fit_curVpower_text.paste": {
+          "avg_ms": 0.2955516111111111,
+          "count": 1800,
+          "median_ms": 0.21895,
+          "p95_ms": 0.6915299999999999,
+          "p99_ms": 0.9818419999999999
+        },
+        "widget.fit_curVpower_text.render": {
+          "avg_ms": 2.418620111111111,
+          "count": 1800,
+          "median_ms": 2.566,
+          "p95_ms": 5.258569999999999,
+          "p99_ms": 6.642319
+        },
+        "widget.fit_curVpower_text.shadow": {
+          "avg_ms": 0.6166473333333334,
+          "count": 1800,
+          "median_ms": 0.6844,
+          "p95_ms": 1.4234149999999999,
+          "p99_ms": 2.0317529999999997
+        },
+        "widget.fit_curVpower_text.total": {
+          "avg_ms": 2.7840835555555556,
+          "count": 1800,
+          "median_ms": 2.78335,
+          "p95_ms": 5.8068849999999985,
+          "p99_ms": 7.091098999999999
+        },
+        "widget.fit_distance_text.base_render": {
+          "avg_ms": 0.3115973333333333,
+          "count": 1800,
+          "median_ms": 0.239,
+          "p95_ms": 0.571915,
+          "p99_ms": 1.7985049999999991
+        },
+        "widget.fit_distance_text.effects": {
+          "avg_ms": 0.20156844444444444,
+          "count": 1800,
+          "median_ms": 0.0189,
+          "p95_ms": 0.042804999999999996,
+          "p99_ms": 6.841984999999998
+        },
+        "widget.fit_distance_text.lookup": {
+          "avg_ms": 5.638888888888888e-05,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.002001999999999998
+        },
+        "widget.fit_distance_text.outline": {
+          "avg_ms": 1.0777777777777778e-05,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0004
+        },
+        "widget.fit_distance_text.paste": {
+          "avg_ms": 0.5896352777777778,
+          "count": 1800,
+          "median_ms": 0.38544999999999996,
+          "p95_ms": 1.483415,
+          "p99_ms": 1.91316
+        },
+        "widget.fit_distance_text.render": {
+          "avg_ms": 0.5329144444444445,
+          "count": 1800,
+          "median_ms": 0.27454999999999996,
+          "p95_ms": 0.6474899999999998,
+          "p99_ms": 9.021424999999999
+        },
+        "widget.fit_distance_text.shadow": {
+          "avg_ms": 0.05759711111111111,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 2.225412
+        },
+        "widget.fit_distance_text.total": {
+          "avg_ms": 1.2082943888888888,
+          "count": 1800,
+          "median_ms": 0.7777,
+          "p95_ms": 2.2370449999999997,
+          "p99_ms": 9.520261
+        },
+        "widget.fit_garmin_battery_percent_text.base_render": {
+          "avg_ms": 0.08444605555555557,
+          "count": 1800,
+          "median_ms": 0.06365000000000001,
+          "p95_ms": 0.11971499999999999,
+          "p99_ms": 0.27377699999999977
+        },
+        "widget.fit_garmin_battery_percent_text.paste": {
+          "avg_ms": 0.10439338888888888,
+          "count": 1800,
+          "median_ms": 0.07485,
+          "p95_ms": 0.2351,
+          "p99_ms": 0.3656079999999998
+        },
+        "widget.fit_garmin_battery_percent_text.render": {
+          "avg_ms": 0.09940299999999999,
+          "count": 1800,
+          "median_ms": 0.077,
+          "p95_ms": 0.14794999999999997,
+          "p99_ms": 0.3643799999999994
+        },
+        "widget.fit_garmin_battery_percent_text.total": {
+          "avg_ms": 0.2638772222222222,
+          "count": 1800,
+          "median_ms": 0.2128,
+          "p95_ms": 0.49072499999999997,
+          "p99_ms": 1.3013909999999993
+        },
+        "widget.fit_gopro_battery_text.base_render": {
+          "avg_ms": 0.032398222222222224,
+          "count": 1800,
+          "median_ms": 0.02685,
+          "p95_ms": 0.04660999999999999,
+          "p99_ms": 0.07324399999999996
+        },
+        "widget.fit_gopro_battery_text.paste": {
+          "avg_ms": 0.02969038888888889,
+          "count": 1800,
+          "median_ms": 0.0243,
+          "p95_ms": 0.05241499999999999,
+          "p99_ms": 0.10601599999999999
+        },
+        "widget.fit_gopro_battery_text.render": {
+          "avg_ms": 0.04344038888888889,
+          "count": 1800,
+          "median_ms": 0.0368,
+          "p95_ms": 0.06300499999999999,
+          "p99_ms": 0.09820499999999999
+        },
+        "widget.fit_gopro_battery_text.total": {
+          "avg_ms": 0.1203288888888889,
+          "count": 1800,
+          "median_ms": 0.10494999999999999,
+          "p95_ms": 0.19162499999999996,
+          "p99_ms": 0.31253899999999984
+        },
+        "widget.fit_heart_rate_text.base_render": {
+          "avg_ms": 0.2554055,
+          "count": 1800,
+          "median_ms": 0.21715,
+          "p95_ms": 0.42490999999999995,
+          "p99_ms": 0.8165779999999997
+        },
+        "widget.fit_heart_rate_text.paste": {
+          "avg_ms": 0.0,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "widget.fit_heart_rate_text.render": {
+          "avg_ms": 0.2672615,
+          "count": 1800,
+          "median_ms": 0.22865,
+          "p95_ms": 0.43746499999999994,
+          "p99_ms": 0.8500059999999997
+        },
+        "widget.fit_heart_rate_text.total": {
+          "avg_ms": 0.29664327777777777,
+          "count": 1800,
+          "median_ms": 0.25665,
+          "p95_ms": 0.48868999999999985,
+          "p99_ms": 0.9172149999999998
+        },
+        "widget.fit_solar_text.base_render": {
+          "avg_ms": 0.07325405555555556,
+          "count": 1800,
+          "median_ms": 0.0535,
+          "p95_ms": 0.09681499999999998,
+          "p99_ms": 0.8069569999999999
+        },
+        "widget.fit_solar_text.paste": {
+          "avg_ms": 0.1454602222222222,
+          "count": 1800,
+          "median_ms": 0.1035,
+          "p95_ms": 0.33091000000000004,
+          "p99_ms": 0.557048
+        },
+        "widget.fit_solar_text.render": {
+          "avg_ms": 0.08493827777777778,
+          "count": 1800,
+          "median_ms": 0.06415,
+          "p95_ms": 0.11323499999999996,
+          "p99_ms": 0.8249059999999999
+        },
+        "widget.fit_solar_text.total": {
+          "avg_ms": 0.2820580555555556,
+          "count": 1800,
+          "median_ms": 0.22405,
+          "p95_ms": 0.5305599999999998,
+          "p99_ms": 1.1906960000000002
+        },
+        "widget.fit_temperature_text.base_render": {
+          "avg_ms": 0.499215,
+          "count": 1800,
+          "median_ms": 0.0606,
+          "p95_ms": 1.4110599999999998,
+          "p99_ms": 2.00302
+        },
+        "widget.fit_temperature_text.paste": {
+          "avg_ms": 0.18244033333333334,
+          "count": 1800,
+          "median_ms": 0.1409,
+          "p95_ms": 0.369915,
+          "p99_ms": 0.5744969999999999
+        },
+        "widget.fit_temperature_text.render": {
+          "avg_ms": 0.5111928888888889,
+          "count": 1800,
+          "median_ms": 0.07565,
+          "p95_ms": 1.431705,
+          "p99_ms": 2.0212220000000003
+        },
+        "widget.fit_temperature_text.total": {
+          "avg_ms": 0.7433715555555556,
+          "count": 1800,
+          "median_ms": 0.5327999999999999,
+          "p95_ms": 1.74628,
+          "p99_ms": 2.531767
+        },
+        "widget.indicator_bar_ms": {
+          "avg_ms": 4.428402444444444,
+          "count": 1800,
+          "median_ms": 4.3476,
+          "p95_ms": 8.605744999999999,
+          "p99_ms": 14.862557000000002
+        },
+        "widget.indicator_chart_ms": {
+          "avg_ms": 0.5847572222222223,
+          "count": 1800,
+          "median_ms": 0.5526,
+          "p95_ms": 0.8986699999999996,
+          "p99_ms": 1.4746099999999995
+        },
+        "widget.indicator_gauge_ms": {
+          "avg_ms": 3.902951888888889,
+          "count": 1800,
+          "median_ms": 3.63175,
+          "p95_ms": 5.86432,
+          "p99_ms": 7.017306999999999
+        },
+        "widget.indicator_lean_ms": {
+          "avg_ms": 0.9052807222222222,
+          "count": 1800,
+          "median_ms": 0.7619,
+          "p95_ms": 1.7340899999999995,
+          "p99_ms": 2.582878
+        },
+        "widget.indicator_segment_bar_ms": {
+          "avg_ms": 0.09940299999999999,
+          "count": 1800,
+          "median_ms": 0.077,
+          "p95_ms": 0.14794999999999997,
+          "p99_ms": 0.3643799999999994
+        },
+        "widget.indicator_text_ms": {
+          "avg_ms": 0.6705266666666667,
+          "count": 1800,
+          "median_ms": 0.22609999999999997,
+          "p95_ms": 1.9899149999999999,
+          "p99_ms": 2.8341329999999996
+        },
+        "widget.iso_text.base_render": {
+          "avg_ms": 0.3382604444444444,
+          "count": 1800,
+          "median_ms": 0.0321,
+          "p95_ms": 1.03798,
+          "p99_ms": 1.336319
+        },
+        "widget.iso_text.paste": {
+          "avg_ms": 0.030286,
+          "count": 1800,
+          "median_ms": 0.0253,
+          "p95_ms": 0.04850499999999999,
+          "p99_ms": 0.09764799999999996
+        },
+        "widget.iso_text.render": {
+          "avg_ms": 0.3507398888888889,
+          "count": 1800,
+          "median_ms": 0.04645,
+          "p95_ms": 1.0541049999999996,
+          "p99_ms": 1.351131
+        },
+        "widget.iso_text.total": {
+          "avg_ms": 0.4243763888888889,
+          "count": 1800,
+          "median_ms": 0.12985,
+          "p95_ms": 1.1612249999999997,
+          "p99_ms": 1.4701609999999998
+        },
+        "widget.lean_indicator.base_render": {
+          "avg_ms": 0.37618572222222224,
+          "count": 1800,
+          "median_ms": 0.28995,
+          "p95_ms": 0.825855,
+          "p99_ms": 1.1501069999999993
+        },
+        "widget.lean_indicator.effects": {
+          "avg_ms": 0.5120145555555555,
+          "count": 1800,
+          "median_ms": 0.44384999999999997,
+          "p95_ms": 0.9813399999999999,
+          "p99_ms": 1.713132
+        },
+        "widget.lean_indicator.lookup": {
+          "avg_ms": 0.005570111111111111,
+          "count": 1800,
+          "median_ms": 0.0051,
+          "p95_ms": 0.011,
+          "p99_ms": 0.0164
+        },
+        "widget.lean_indicator.outline": {
+          "avg_ms": 0.00012272222222222223,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.0005,
+          "p99_ms": 0.0009
+        },
+        "widget.lean_indicator.paste": {
+          "avg_ms": 0.0996046111111111,
+          "count": 1800,
+          "median_ms": 0.0793,
+          "p95_ms": 0.18251,
+          "p99_ms": 0.30974299999999994
+        },
+        "widget.lean_indicator.render": {
+          "avg_ms": 0.9052807222222222,
+          "count": 1800,
+          "median_ms": 0.7619,
+          "p95_ms": 1.7340899999999995,
+          "p99_ms": 2.582878
+        },
+        "widget.lean_indicator.shadow": {
+          "avg_ms": 0.04501561111111111,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.1711,
+          "p99_ms": 0.37083
+        },
+        "widget.lean_indicator.total": {
+          "avg_ms": 1.059054,
+          "count": 1800,
+          "median_ms": 0.90315,
+          "p95_ms": 1.9732149999999984,
+          "p99_ms": 2.948329
+        },
+        "widget.regional_clear_ms": {
+          "avg_ms": 1.547034463674906,
+          "count": 1799,
+          "median_ms": 1.223000006575603,
+          "p95_ms": 3.069320000213338,
+          "p99_ms": 3.4525080058665476
+        },
+        "widget.rotated_paste_ms": {
+          "avg_ms": 2.065587888888889,
+          "count": 1800,
+          "median_ms": 1.85305,
+          "p95_ms": 3.4582649999999995,
+          "p99_ms": 4.60651
+        },
+        "widget.speed_text.base_render": {
+          "avg_ms": 0.7619096666666667,
+          "count": 1800,
+          "median_ms": 0.6738,
+          "p95_ms": 1.6567,
+          "p99_ms": 2.377075
+        },
+        "widget.speed_text.paste": {
+          "avg_ms": 0.0,
+          "count": 1800,
+          "median_ms": 0.0,
+          "p95_ms": 0.0,
+          "p99_ms": 0.0
+        },
+        "widget.speed_text.render": {
+          "avg_ms": 0.7861443888888888,
+          "count": 1800,
+          "median_ms": 0.6923,
+          "p95_ms": 1.6823099999999998,
+          "p99_ms": 2.4435189999999998
+        },
+        "widget.speed_text.total": {
+          "avg_ms": 0.8251989999999999,
+          "count": 1800,
+          "median_ms": 0.7274499999999999,
+          "p95_ms": 1.732745,
+          "p99_ms": 2.517956
+        },
+        "widget.temp_text.base_render": {
+          "avg_ms": 0.04870972222222222,
+          "count": 1800,
+          "median_ms": 0.0239,
+          "p95_ms": 0.041419999999999985,
+          "p99_ms": 1.0658509999999997
+        },
+        "widget.temp_text.paste": {
+          "avg_ms": 0.0328805,
+          "count": 1800,
+          "median_ms": 0.0254,
+          "p95_ms": 0.055619999999999975,
+          "p99_ms": 0.14153499999999994
+        },
+        "widget.temp_text.render": {
+          "avg_ms": 0.06134866666666666,
+          "count": 1800,
+          "median_ms": 0.0351,
+          "p95_ms": 0.06200999999999999,
+          "p99_ms": 1.0829339999999996
+        },
+        "widget.temp_text.total": {
+          "avg_ms": 0.14581672222222222,
+          "count": 1800,
+          "median_ms": 0.1081,
+          "p95_ms": 0.21555499999999994,
+          "p99_ms": 1.2164779999999997
+        },
+        "widget.time_display.paste": {
+          "avg_ms": 0.09939422222222223,
+          "count": 1800,
+          "median_ms": 0.07245,
+          "p95_ms": 0.20108499999999993,
+          "p99_ms": 0.3180999999999998
+        },
+        "widget.time_display.render": {
+          "avg_ms": 0.31123727777777777,
+          "count": 1800,
+          "median_ms": 0.0533,
+          "p95_ms": 2.32469,
+          "p99_ms": 3.0460719999999997
+        },
+        "widget.time_display.total": {
+          "avg_ms": 0.41063150000000004,
+          "count": 1800,
+          "median_ms": 0.13529999999999998,
+          "p95_ms": 2.4630299999999994,
+          "p99_ms": 3.193455999999999
+        },
+        "widget.time_display_render_ms": {
+          "avg_ms": 0.31123727777777777,
+          "count": 1800,
+          "median_ms": 0.0533,
+          "p95_ms": 2.32469,
+          "p99_ms": 3.0460719999999997
+        },
+        "widget.widget_alt_text_ms": {
+          "avg_ms": 0.8807367222222222,
+          "count": 1800,
+          "median_ms": 0.9057999999999999,
+          "p95_ms": 1.808245,
+          "p99_ms": 2.406008
+        },
+        "widget.widget_alt_text_paste_ms": {
+          "avg_ms": 0.20638155555555557,
+          "count": 1800,
+          "median_ms": 0.17485,
+          "p95_ms": 0.45303,
+          "p99_ms": 0.605923
+        },
+        "widget.widget_compass_ms": {
+          "avg_ms": 3.1168074999999997,
+          "count": 1800,
+          "median_ms": 2.8716,
+          "p95_ms": 4.670184999999999,
+          "p99_ms": 5.681493
+        },
+        "widget.widget_compass_paste_ms": {
+          "avg_ms": 0.20920177777777776,
+          "count": 1800,
+          "median_ms": 0.15405,
+          "p95_ms": 0.426035,
+          "p99_ms": 1.0979959999999995
+        },
+        "widget.widget_exposure_text_ms": {
+          "avg_ms": 0.21499772222222222,
+          "count": 1800,
+          "median_ms": 0.05285,
+          "p95_ms": 1.105215,
+          "p99_ms": 1.5221459999999998
+        },
+        "widget.widget_exposure_text_paste_ms": {
+          "avg_ms": 0.040667999999999996,
+          "count": 1800,
+          "median_ms": 0.0313,
+          "p95_ms": 0.09071,
+          "p99_ms": 0.146418
+        },
+        "widget.widget_fit_cadence_text_ms": {
+          "avg_ms": 0.3174957222222222,
+          "count": 1800,
+          "median_ms": 0.28554999999999997,
+          "p95_ms": 0.531925,
+          "p99_ms": 1.0467
+        },
+        "widget.widget_fit_curVpower_text_ms": {
+          "avg_ms": 2.418620111111111,
+          "count": 1800,
+          "median_ms": 2.566,
+          "p95_ms": 5.258569999999999,
+          "p99_ms": 6.642319
+        },
+        "widget.widget_fit_curVpower_text_paste_ms": {
+          "avg_ms": 0.2955516111111111,
+          "count": 1800,
+          "median_ms": 0.21895,
+          "p95_ms": 0.6915299999999999,
+          "p99_ms": 0.9818419999999999
+        },
+        "widget.widget_fit_distance_text_ms": {
+          "avg_ms": 0.5329144444444445,
+          "count": 1800,
+          "median_ms": 0.27454999999999996,
+          "p95_ms": 0.6474899999999998,
+          "p99_ms": 9.021424999999999
+        },
+        "widget.widget_fit_distance_text_paste_ms": {
+          "avg_ms": 0.5896352777777778,
+          "count": 1800,
+          "median_ms": 0.38544999999999996,
+          "p95_ms": 1.483415,
+          "p99_ms": 1.91316
+        },
+        "widget.widget_fit_garmin_battery_percent_text_ms": {
+          "avg_ms": 0.09940299999999999,
+          "count": 1800,
+          "median_ms": 0.077,
+          "p95_ms": 0.14794999999999997,
+          "p99_ms": 0.3643799999999994
+        },
+        "widget.widget_fit_garmin_battery_percent_text_paste_ms": {
+          "avg_ms": 0.10439338888888888,
+          "count": 1800,
+          "median_ms": 0.07485,
+          "p95_ms": 0.2351,
+          "p99_ms": 0.3656079999999998
+        },
+        "widget.widget_fit_gopro_battery_text_ms": {
+          "avg_ms": 0.04344038888888889,
+          "count": 1800,
+          "median_ms": 0.0368,
+          "p95_ms": 0.06300499999999999,
+          "p99_ms": 0.09820499999999999
+        },
+        "widget.widget_fit_gopro_battery_text_paste_ms": {
+          "avg_ms": 0.02969038888888889,
+          "count": 1800,
+          "median_ms": 0.0243,
+          "p95_ms": 0.05241499999999999,
+          "p99_ms": 0.10601599999999999
+        },
+        "widget.widget_fit_heart_rate_text_ms": {
+          "avg_ms": 0.2672615,
+          "count": 1800,
+          "median_ms": 0.22865,
+          "p95_ms": 0.43746499999999994,
+          "p99_ms": 0.8500059999999997
+        },
+        "widget.widget_fit_solar_text_ms": {
+          "avg_ms": 0.08493827777777778,
+          "count": 1800,
+          "median_ms": 0.06415,
+          "p95_ms": 0.11323499999999996,
+          "p99_ms": 0.8249059999999999
+        },
+        "widget.widget_fit_solar_text_paste_ms": {
+          "avg_ms": 0.1454602222222222,
+          "count": 1800,
+          "median_ms": 0.1035,
+          "p95_ms": 0.33091000000000004,
+          "p99_ms": 0.557048
+        },
+        "widget.widget_fit_temperature_text_ms": {
+          "avg_ms": 0.5111928888888889,
+          "count": 1800,
+          "median_ms": 0.07565,
+          "p95_ms": 1.431705,
+          "p99_ms": 2.0212220000000003
+        },
+        "widget.widget_fit_temperature_text_paste_ms": {
+          "avg_ms": 0.18244033333333334,
+          "count": 1800,
+          "median_ms": 0.1409,
+          "p95_ms": 0.369915,
+          "p99_ms": 0.5744969999999999
+        },
+        "widget.widget_iso_text_ms": {
+          "avg_ms": 0.3507398888888889,
+          "count": 1800,
+          "median_ms": 0.04645,
+          "p95_ms": 1.0541049999999996,
+          "p99_ms": 1.351131
+        },
+        "widget.widget_iso_text_paste_ms": {
+          "avg_ms": 0.030286,
+          "count": 1800,
+          "median_ms": 0.0253,
+          "p95_ms": 0.04850499999999999,
+          "p99_ms": 0.09764799999999996
+        },
+        "widget.widget_lean_indicator_ms": {
+          "avg_ms": 0.9052807222222222,
+          "count": 1800,
+          "median_ms": 0.7619,
+          "p95_ms": 1.7340899999999995,
+          "p99_ms": 2.582878
+        },
+        "widget.widget_lean_indicator_paste_ms": {
+          "avg_ms": 0.0996046111111111,
+          "count": 1800,
+          "median_ms": 0.0793,
+          "p95_ms": 0.18251,
+          "p99_ms": 0.30974299999999994
+        },
+        "widget.widget_speed_text_ms": {
+          "avg_ms": 0.7861443888888888,
+          "count": 1800,
+          "median_ms": 0.6923,
+          "p95_ms": 1.6823099999999998,
+          "p99_ms": 2.4435189999999998
+        },
+        "widget.widget_temp_text_ms": {
+          "avg_ms": 0.06134866666666666,
+          "count": 1800,
+          "median_ms": 0.0351,
+          "p95_ms": 0.06200999999999999,
+          "p99_ms": 1.0829339999999996
+        },
+        "widget.widget_temp_text_paste_ms": {
+          "avg_ms": 0.0328805,
+          "count": 1800,
+          "median_ms": 0.0254,
+          "p95_ms": 0.055619999999999975,
+          "p99_ms": 0.14153499999999994
+        }
+      },
+      "total_wall_clock_s": 48.39704250000068,
+      "true_fps": 37.19235529732989
+    },
+    "real_export_fps": 37.19235529732989,
+    "render_fps": 37.19235529732989,
+    "true_fps": 37.19235529732989
+  },
+  "output": "D:\\SCH_GENERIC_P2A\\ab\\4k1800_C_amd_native\\export.mp4",
+  "render_worker_alive_at_end": false,
+  "wall_s": 54.32,
+  "boot_to_end_s": 67.09,
+  "options": {
+    "encoder": "amd",
+    "resolution": "source",
+    "rotation": "auto",
+    "update_rate": "Full",
+    "bitrate": "40M",
+    "output": "D:\\SCH_GENERIC_P2A\\ab\\4k1800_C_amd_native\\export.mp4",
+    "max_frames": 1800,
+    "_render_output_raw": "D:\\SCH_GENERIC_P2A\\ab\\4k1800_C_amd_native\\export.mp4",
+    "_resolved_output_path": "D:\\SCH_GENERIC_P2A\\ab\\4k1800_C_amd_native\\export.mp4",
+    "_export_log_path": "D:\\SCH_GENERIC_P2A\\ab\\4k1800_C_amd_native\\export.log",
+    "_amd_export_log_path": "D:\\SCH_GENERIC_P2A\\ab\\4k1800_C_amd_native\\export.log",
+    "export_logging_enabled": true,
+    "amd_export_logging_enabled": true,
+    "_storage_plan": {
+      "duration_s": 1326.9589666666666,
+      "required_bytes": 13529337323,
+      "finalization_reserve_bytes": 536870912,
+      "video_bitrate_bps": 40000000,
+      "budget_bitrate_bps": 60000000,
+      "audio_bitrate_bps": 253287
+    }
+  }
+}

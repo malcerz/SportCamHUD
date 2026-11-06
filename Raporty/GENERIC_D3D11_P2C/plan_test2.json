@@ -1,0 +1,96 @@
+{
+ "video": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+ "fit": "F:\\GoPro\\2026-10-28\\2026-10-28_06-42-44.fit",
+ "runs": [
+  {
+   "label": "4k1800_A2w_r1",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2c",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_DECODE_SRV": "1",
+    "TELEM_GENERIC_HUD_TILE_DIFF": "0",
+    "TELEM_CPU_WORKERS": "2"
+   },
+   "mode": "workers2"
+  },
+  {
+   "label": "4k1800_B3w_r1",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2c",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_DECODE_SRV": "1",
+    "TELEM_GENERIC_HUD_TILE_DIFF": "0",
+    "TELEM_CPU_WORKERS": "3"
+   },
+   "mode": "workers3"
+  },
+  {
+   "label": "4k1800_C4w_r1",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2c",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_DECODE_SRV": "1",
+    "TELEM_GENERIC_HUD_TILE_DIFF": "0",
+    "TELEM_CPU_WORKERS": "4"
+   },
+   "mode": "workers4"
+  },
+  {
+   "label": "4k1800_C4w_r2",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2c",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_DECODE_SRV": "1",
+    "TELEM_GENERIC_HUD_TILE_DIFF": "0",
+    "TELEM_CPU_WORKERS": "4"
+   },
+   "mode": "workers4"
+  },
+  {
+   "label": "4k1800_B3w_r2",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2c",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_DECODE_SRV": "1",
+    "TELEM_GENERIC_HUD_TILE_DIFF": "0",
+    "TELEM_CPU_WORKERS": "3"
+   },
+   "mode": "workers3"
+  },
+  {
+   "label": "4k1800_A2w_r2",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2c",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_DECODE_SRV": "1",
+    "TELEM_GENERIC_HUD_TILE_DIFF": "0",
+    "TELEM_CPU_WORKERS": "2"
+   },
+   "mode": "workers2"
+  }
+ ]
+}

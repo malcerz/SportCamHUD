@@ -1,0 +1,80 @@
+{
+ "video": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+ "fit": "F:\\GoPro\\2026-10-28\\2026-10-28_06-42-44.fit",
+ "runs": [
+  {
+   "label": "cont1800_prof",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 1800,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_HUD_PROFILE": "D:\\SCH_GENERIC_P2D\\diag1\\prof\\cont1800_prof\\w"
+   },
+   "mode": "cont1800_prof",
+   "interval": 300
+  },
+  {
+   "label": "seg0_prof",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_HUD_PROFILE": "D:\\SCH_GENERIC_P2D\\diag1\\prof\\seg0_prof\\w",
+    "TELEM_GENERIC_HUD_START_FRAME": "0"
+   },
+   "mode": "seg0_prof",
+   "interval": 300
+  },
+  {
+   "label": "seg600_prof",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_HUD_PROFILE": "D:\\SCH_GENERIC_P2D\\diag1\\prof\\seg600_prof\\w",
+    "TELEM_GENERIC_HUD_START_FRAME": "600"
+   },
+   "mode": "seg600_prof",
+   "interval": 300
+  },
+  {
+   "label": "seg1200_prof",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_HUD_PROFILE": "D:\\SCH_GENERIC_P2D\\diag1\\prof\\seg1200_prof\\w",
+    "TELEM_GENERIC_HUD_START_FRAME": "1200"
+   },
+   "mode": "seg1200_prof",
+   "interval": 300
+  },
+  {
+   "label": "seg3000_prof",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_HUD_PROFILE": "D:\\SCH_GENERIC_P2D\\diag1\\prof\\seg3000_prof\\w",
+    "TELEM_GENERIC_HUD_START_FRAME": "3000"
+   },
+   "mode": "seg3000_prof",
+   "interval": 300
+  }
+ ]
+}

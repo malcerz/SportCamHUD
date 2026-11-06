@@ -1,0 +1,49 @@
+frames 300-380, 20 frames profiled in this worker
+         294195 function calls (293655 primitive calls) in 1.707 seconds
+
+   Ordered by: cumulative time
+   List reduced from 346 to 40 due to restriction <40>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+       20    0.003    0.000    1.706    0.085 C:\_DEV\SportCamHUD-generic\src\ffmpeg\frame_renderer.py:55(render_overlay_frame)
+       20    0.107    0.005    1.699    0.085 C:\_DEV\SportCamHUD-generic\src\indicators\compositor.py:236(compose_overlay)
+      320    0.002    0.000    0.939    0.003 C:\_DEV\SportCamHUD-generic\src\indicators\dispatcher.py:230(render_value_indicator_borrowed)
+      320    0.012    0.000    0.937    0.003 C:\_DEV\SportCamHUD-generic\src\indicators\dispatcher.py:181(_render_value_indicator_borrowed_uncached)
+      320    0.013    0.000    0.743    0.002 C:\_DEV\SportCamHUD-generic\src\indicators\dispatcher.py:31(_render_value_indicator)
+      340    0.008    0.000    0.510    0.002 C:\_DEV\SportCamHUD-generic\src\indicators\rotated_paste.py:373(rotated_paste)
+      340    0.002    0.000    0.295    0.001 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:3097(transpose)
+      340    0.287    0.001    0.287    0.001 {method 'transpose' of 'ImagingCore' objects}
+       20    0.025    0.001    0.247    0.012 C:\_DEV\SportCamHUD-generic\src\indicators\moving_map.py:651(_render_moving_map_indicator)
+      340    0.006    0.000    0.206    0.001 C:\_DEV\SportCamHUD-generic\src\indicators\rotated_paste.py:223(composite_final)
+       60    0.010    0.000    0.180    0.003 C:\_DEV\SportCamHUD-generic\src\indicators\effects.py:121(apply_indicator_effects)
+       40    0.009    0.000    0.166    0.004 C:\_DEV\SportCamHUD-generic\src\indicators\gauge.py:923(_render_gauge_indicator)
+      292    0.004    0.000    0.150    0.001 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:1932(alpha_composite)
+      687    0.005    0.000    0.135    0.000 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:1840(paste)
+      687    0.124    0.000    0.124    0.000 {method 'paste' of 'ImagingCore' objects}
+      312    0.001    0.000    0.117    0.000 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:3722(alpha_composite)
+       20    0.005    0.000    0.114    0.006 C:\_DEV\SportCamHUD-generic\src\indicators\gauge.py:319(_render_compass_indicator)
+      162    0.004    0.000    0.113    0.001 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\ImageDraw.py:530(text)
+      312    0.111    0.000    0.111    0.000 {built-in method PIL._imaging.alpha_composite}
+      300    0.005    0.000    0.106    0.000 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\ImageDraw.py:583(draw_text)
+      100    0.006    0.000    0.096    0.001 C:\_DEV\SportCamHUD-generic\src\indicators\bar.py:2085(_render_bar_indicator_borrowed)
+      401    0.002    0.000    0.091    0.000 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:1369(crop)
+      117    0.005    0.000    0.089    0.001 C:\_DEV\SportCamHUD-generic\src\indicators\helpers.py:900(draw_text_with_graphic_degree)
+      103    0.001    0.000    0.089    0.001 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:1356(copy)
+       40    0.007    0.000    0.087    0.002 C:\_DEV\SportCamHUD-generic\src\indicators\chart.py:488(_render_chart_indicator)
+      103    0.087    0.001    0.087    0.001 {method 'copy' of 'ImagingCore' objects}
+      300    0.003    0.000    0.085    0.000 C:\_DEV\SportCamHUD-generic\src\indicators\font_fallback.py:229(getmask2)
+      401    0.003    0.000    0.085    0.000 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:1395(_crop)
+       20    0.001    0.000    0.084    0.004 C:\_DEV\SportCamHUD-generic\src\indicators\helpers.py:644(apply_map_pitch)
+      300    0.002    0.000    0.082    0.000 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\ImageFont.py:562(getmask2)
+      401    0.081    0.000    0.081    0.000 {method 'crop' of 'ImagingCore' objects}
+      300    0.077    0.000    0.080    0.000 {method 'render' of 'Font' objects}
+       81    0.031    0.000    0.077    0.001 {built-in method numpy.array}
+       20    0.004    0.000    0.073    0.004 C:\_DEV\SportCamHUD-generic\src\indicators\lean.py:305(_render_lean_indicator)
+       20    0.003    0.000    0.065    0.003 C:\_DEV\SportCamHUD-generic\src\indicators\time_display.py:109(render_time_display)
+       20    0.001    0.000    0.064    0.003 C:\_DEV\SportCamHUD-generic\src\indicators\helpers.py:500(apply_map_opacity)
+       80    0.003    0.000    0.052    0.001 C:\_DEV\SportCamHUD-generic\src\indicators\text.py:85(_render_text_indicator)
+       40    0.006    0.000    0.048    0.001 C:\_DEV\SportCamHUD-generic\src\indicators\bar.py:429(_render_ruler)
+       63    0.001    0.000    0.046    0.001 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:804(__array_interface__)
+       63    0.003    0.000    0.044    0.001 C:\Users\Malcerz\AppData\Local\Python\pythoncore-3.14-64\Lib\site-packages\PIL\Image.py:842(tobytes)
+
+

@@ -1,0 +1,102 @@
+[
+  {
+    "scenario": "baseline_light",
+    "exit_code": 0,
+    "main_returned": true,
+    "checks": 1,
+    "failed": [],
+    "traceback": false,
+    "min_ratio": null,
+    "ok": true
+  },
+  {
+    "scenario": "startup_light",
+    "exit_code": 0,
+    "main_returned": true,
+    "checks": 16,
+    "failed": [],
+    "traceback": false,
+    "min_ratio": 4.93,
+    "ok": true
+  },
+  {
+    "scenario": "startup_dark",
+    "exit_code": 0,
+    "main_returned": true,
+    "checks": 38,
+    "failed": [],
+    "traceback": false,
+    "min_ratio": 4.54,
+    "ok": true
+  },
+  {
+    "scenario": "live_switch",
+    "exit_code": 0,
+    "main_returned": true,
+    "checks": 36,
+    "failed": [],
+    "traceback": false,
+    "min_ratio": 4.93,
+    "ok": true
+  },
+  {
+    "scenario": "persist_save",
+    "exit_code": 0,
+    "main_returned": true,
+    "checks": 5,
+    "failed": [],
+    "traceback": false,
+    "min_ratio": null,
+    "ok": true
+  },
+  {
+    "scenario": "persist_restart",
+    "exit_code": 0,
+    "main_returned": true,
+    "checks": 1,
+    "failed": [],
+    "traceback": false,
+    "min_ratio": null,
+    "ok": true
+  },
+  {
+    "scenario": "default_new",
+    "exit_code": 0,
+    "main_returned": true,
+    "checks": 2,
+    "failed": [],
+    "traceback": false,
+    "min_ratio": null,
+    "ok": true
+  },
+  {
+    "scenario": "fps_baseline",
+    "exit_code": 0,
+    "main_returned": true,
+    "checks": 1,
+    "failed": [],
+    "traceback": false,
+    "min_ratio": null,
+    "ok": true
+  },
+  {
+    "scenario": "fps_light",
+    "exit_code": 0,
+    "main_returned": true,
+    "checks": 1,
+    "failed": [],
+    "traceback": false,
+    "min_ratio": null,
+    "ok": true
+  },
+  {
+    "scenario": "fps_dark",
+    "exit_code": 0,
+    "main_returned": true,
+    "checks": 1,
+    "failed": [],
+    "traceback": false,
+    "min_ratio": null,
+    "ok": true
+  }
+]

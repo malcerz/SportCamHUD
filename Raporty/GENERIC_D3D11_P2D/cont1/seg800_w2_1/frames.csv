@@ -1,0 +1,1 @@
+frame,t_start_ms,step_ms,decode_ms,base_ms,hud_upload_ms,composite_ms,amf_wait_ms,flush_ms,create_ms,submit_ms,collect_ms,inflight,hud_bytes,gpu_valid,gpu_t0_ms,gpu_base_ms,gpu_hud_ms,gpu_lanczos_ms,gpu_comp_ms,gpu_total_ms

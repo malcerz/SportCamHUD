@@ -1,0 +1,30 @@
+{
+  "frame_idx": 3596,
+  "fps": 29.97002997002997,
+  "total_frames": 5576,
+  "timestamp_s": 120.0,
+  "telemetry": {
+    "date_text": "2026-08-31",
+    "time_text": "15:05:35",
+    "speed_value": 9.838178477279985,
+    "distance_m": 357.46092768,
+    "max_distance_m": 7815.44,
+    "alt_value": 35.447192239999985,
+    "min_alt": null,
+    "max_alt": null,
+    "iso_value": 198.0,
+    "exposure_value": 386.0,
+    "temp_value": 36.447265625,
+    "max_speed_kmh": null,
+    "power_value": null,
+    "atemp_value": null,
+    "hr_value": null,
+    "cad_value": null,
+    "battery_value": null,
+    "current_position": 0.6450224215246637,
+    "map_heading": 160.13339004255494,
+    "heading_compass": 160.13339233398438,
+    "elapsed_seconds": 119.820194,
+    "avg_speed_kmh": 10.739920348050846
+  }
+}

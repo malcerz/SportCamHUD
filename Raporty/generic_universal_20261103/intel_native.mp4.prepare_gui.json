@@ -1,0 +1,8 @@
+{
+  "interval_ms": 20,
+  "samples": 55,
+  "max_gap_ms": 185.89710000378545,
+  "p95_gap_ms": 155.77879999182187,
+  "gaps_over_100ms": 9,
+  "stall_samples": []
+}

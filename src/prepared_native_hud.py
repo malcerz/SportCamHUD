@@ -1,0 +1,170 @@
+"""Native ABI adapter of the prepared HUD model; called only during loading."""
+from __future__ import annotations
+import ctypes
+import math
+from pathlib import Path
+import numpy as np
+from src.ffmpeg.nvidia_config import TelemFrameState
+
+# FIT ambient temperature fed to TelemFrameState.fit_temperature_c. Its per-frame column exists only
+# while the fit_temperature_text indicator is enabled (the only widget that reads it), so it is not
+# part of frame_data.NATIVE_STATE_EXTRA_KEYS (always-kept columns).
+_FIT_TEMPERATURE_KEY = "fit_temperature_text"
+
+
+def prepare_native_states(provider):
+    states = (TelemFrameState * provider.frames)()
+    gps = provider.cache.static.gps_track or []
+    def stamp(dt):
+        return dt.replace(tzinfo=None).timestamp()
+    times = np.array([stamp(p[0]) for p in gps])
+    lat = np.array([p[1] for p in gps])
+    lon = np.array([p[2] for p in gps])
+    for i, st in enumerate(states):
+        data = provider.frame(i)
+        extra = data.get("extra_indicators") or {}
+        def raw_value(field, *keys):
+            v = data.get(field)
+            if v is None:
+                for key in keys:
+                    item = extra.get(key)
+                    if item and item[0] is not None:
+                        v = item[0]
+                        break
+            if v is None:
+                return None
+            try:
+                fv = float(v)
+                return fv if math.isfinite(fv) else None
+            except (TypeError, ValueError):
+                return None
+
+        st.frame_index, st.timestamp_sec = i, i / provider.fps
+
+        val_speed = raw_value("speed_value")
+        val_hr = raw_value("hr_value", "fit_heart_rate_text")
+        val_cad = raw_value("cad_value", "fit_cadence_text")
+        val_power = raw_value("power_value", "fit_curVpower_text", "fit_power_text")
+        val_dist = raw_value("distance_m")
+        val_alt = raw_value("alt_value")
+        val_solar = raw_value("solar_value", "fit_solar_text", "fit_solar_pct_text")
+        val_garmin_bat = raw_value("battery_value", "fit_garmin_battery_percent_text", "fit_battery_pct_text")
+        val_gopro_bat = raw_value("gopro_battery", "fit_gopro_battery_text")
+        val_temp = raw_value("temp_value")
+        val_iso = raw_value("iso_value")
+        val_exp = raw_value("exposure_value")
+
+        st.speed_kmh = val_speed if val_speed is not None else 0.0
+        st.heart_rate_bpm = val_hr if val_hr is not None else 0.0
+        st.cadence_rpm = val_cad if val_cad is not None else 0.0
+        st.power_w = val_power if val_power is not None else 0.0
+        st.distance_km = (val_dist / 1000.0) if val_dist is not None else 0.0
+        st.altitude_m = val_alt if val_alt is not None else 0.0
+        st.solar_pct = val_solar if val_solar is not None else 0.0
+        st.garmin_battery_pct = val_garmin_bat if val_garmin_bat is not None else 0.0
+        st.gopro_battery_pct = val_gopro_bat if val_gopro_bat is not None else 0.0
+        st.temperature_c = val_temp if val_temp is not None else 0.0
+        st.iso = val_iso if val_iso is not None else 0.0
+        st.exposure_denom = val_exp if val_exp is not None else 0.0
+
+        val_avg_speed = raw_value("avg_speed_kmh")
+        val_elapsed = raw_value("elapsed_seconds")
+        st.avg_speed_kmh = val_avg_speed if val_avg_speed is not None else 0.0
+        st.elapsed_sec = val_elapsed if val_elapsed is not None else 0.0
+        val_cur_pos = raw_value("current_position")
+        st.activity_progress = val_cur_pos if val_cur_pos is not None else 0.0
+
+        st.time_display_date = data["date_text"].encode("utf-8")[:31]
+        st.time_display_time = data["time_text"].encode("utf-8")[:31]
+        minutes, seconds = divmod(int(st.elapsed_sec), 60)
+        st.time_display_elapsed = f"{minutes:02d}:{seconds:02d}".encode()
+        st.time_display_avg_speed = f"{st.avg_speed_kmh:.1f}".encode()
+
+        speed_str = f"{st.speed_kmh:.1f}" if val_speed is not None else "--"
+        hr_str = f"{st.heart_rate_bpm:.0f}" if val_hr is not None else "--"
+        cad_str = f"{st.cadence_rpm:.0f}" if val_cad is not None else "--"
+        power_str = f"{st.power_w:.0f}" if val_power is not None else "--"
+        distance_str = f"{st.distance_km:.2f}" if val_dist is not None else "--"
+        altitude_str = f"{st.altitude_m:.1f}" if val_alt is not None else "--"
+        solar_str = f"{st.solar_pct:.0f}" if val_solar is not None else "--"
+        garmin_battery_str = f"{st.garmin_battery_pct:.2f}" if val_garmin_bat is not None else "--"
+        gopro_battery_str = f"{st.gopro_battery_pct:.1f}%" if val_gopro_bat is not None else "--%"
+        temp_str = f"{st.temperature_c:.1f}°C" if val_temp is not None else "--°C"
+        iso_str = f"{st.iso:.0f}" if (val_iso is not None and val_iso > 0) else "--"
+        exposure_str = f"1/{int(round(st.exposure_denom))}" if (val_exp is not None and val_exp > 0) else ""
+
+        for name, text in {
+            "speed_str": speed_str, "hr_str": hr_str,
+            "cad_str": cad_str, "power_str": power_str,
+            "distance_str": distance_str, "altitude_str": altitude_str,
+            "solar_str": solar_str, "garmin_battery_str": garmin_battery_str,
+            "gopro_battery_str": gopro_battery_str, "temp_str": temp_str,
+            "iso_str": iso_str, "exposure_str": exposure_str,
+        }.items():
+            setattr(st, name, text.encode("utf-8")[:31])
+        if len(times):
+            ts = stamp(data["target_dt"])
+            st.map_latitude = float(np.interp(ts, times, lat))
+            st.map_longitude = float(np.interp(ts, times, lon))
+        heading = data.get("map_heading")
+        st.has_map_heading = int(heading is not None)
+        st.map_heading_deg = float(heading or 0)
+        val_lean = raw_value("lean_roll", "lean_indicator", "lean_roll_y", "lean_roll_x")
+        st.lean_roll_deg = val_lean if val_lean is not None else 0.0
+        st.lean_str = f"{st.lean_roll_deg:+.0f}°".encode("utf-8")[:31]
+        val_fit_temp = raw_value("fit_temperature", _FIT_TEMPERATURE_KEY)
+        st.has_fit_temperature = int(val_fit_temp is not None)
+        st.fit_temperature_c = val_fit_temp if val_fit_temp is not None else 0.0
+    path = Path(provider.prepare_snapshot()).with_name("nvidia_states.bin")
+    path.write_bytes(bytes(states))
+    provider.native_states_path = str(path)
+
+
+def native_states_ready(provider, required_frames: int | None = None) -> tuple[bool, str]:
+    """Check whether provider has a valid, complete nvidia_states.bin file on disk."""
+    if provider is None:
+        return False, "brak obiektu PreparedHUDFrameProvider (provider=None)"
+    path_str = getattr(provider, "native_states_path", None)
+    if not path_str:
+        return False, "brak ścieżki native_states_path w PreparedHUDFrameProvider"
+    p = Path(path_str)
+    if not p.is_file():
+        return False, f"plik snapshotu NVIDIA nie istnieje: {p}"
+    frames = int(getattr(provider, "frames", 0) or 0)
+    if frames <= 0:
+        return False, f"nieprawidłowa liczba klatek w providerze: {frames}"
+    rec_size = ctypes.sizeof(TelemFrameState)
+    expected_bytes = frames * rec_size
+    try:
+        actual_bytes = p.stat().st_size
+    except OSError as exc:
+        return False, f"błąd odczytu rozmiaru pliku {p}: {exc}"
+    if actual_bytes < expected_bytes:
+        return False, f"niekompletny plik snapshotu NVIDIA ({actual_bytes} B < {expected_bytes} B dla {frames} klatek)"
+    if required_frames is not None and int(required_frames) > frames:
+        return False, f"liczba klatek eksportu ({required_frames}) przekracza przygotowany snapshot ({frames})"
+    return True, ""
+
+
+def native_states(provider, start, count):
+    from src.prepared_hud_frames import HUDNotReady
+    if provider is None:
+        raise HUDNotReady("NOT READY: brak przygotowanego snapshotu NVIDIA (provider=None)")
+    path = getattr(provider, "native_states_path", None)
+    if not path or not Path(path).is_file():
+        raise HUDNotReady(f"NOT READY: brak przygotowanego snapshotu NVIDIA (native_states_path={path})")
+    if start < 0 or start + count > provider.frames:
+        raise HUDNotReady(
+            f"NOT READY: brak przygotowanego snapshotu NVIDIA "
+            f"(start={start}, count={count}, wymagane={start + count} > provider.frames={provider.frames}, path={path})"
+        )
+    size = ctypes.sizeof(TelemFrameState)
+    with Path(path).open("rb") as source:
+        source.seek(start * size)
+        data = source.read(count * size)
+    if len(data) < count * size:
+        raise HUDNotReady(
+            f"NOT READY: niekompletny snapshot NVIDIA "
+            f"(odczytano {len(data)} B < wymagane {count * size} B dla {count} klatek, path={path})"
+        )
+    return (TelemFrameState * count).from_buffer_copy(data)

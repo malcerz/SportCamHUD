@@ -1,0 +1,86 @@
+[
+  {
+    "frame": 0,
+    "hud_pixels": 937491,
+    "planes": {
+      "Y": {
+        "all": {
+          "samples": 8294400,
+          "max_diff": 2,
+          "mae": 0.00963,
+          "different_pixels": 79694,
+          "different_pct": 0.9608,
+          "diff_gt1": 166
+        },
+        "hud": {
+          "samples": 937491,
+          "max_diff": 2,
+          "mae": 0.08518,
+          "different_pixels": 79694,
+          "different_pct": 8.5008,
+          "diff_gt1": 166
+        },
+        "outside_hud": {
+          "samples": 7356909,
+          "max_diff": 0,
+          "mae": 0.0,
+          "different_pixels": 0,
+          "different_pct": 0.0,
+          "diff_gt1": 0
+        }
+      },
+      "U": {
+        "all": {
+          "samples": 2073600,
+          "max_diff": 4,
+          "mae": 0.03164,
+          "different_pixels": 65438,
+          "different_pct": 3.1558,
+          "diff_gt1": 139
+        },
+        "hud": {
+          "samples": 244610,
+          "max_diff": 4,
+          "mae": 0.26824,
+          "different_pixels": 65438,
+          "different_pct": 26.752,
+          "diff_gt1": 139
+        },
+        "outside_hud": {
+          "samples": 1828990,
+          "max_diff": 0,
+          "mae": 0.0,
+          "different_pixels": 0,
+          "different_pct": 0.0,
+          "diff_gt1": 0
+        }
+      },
+      "V": {
+        "all": {
+          "samples": 2073600,
+          "max_diff": 5,
+          "mae": 0.03287,
+          "different_pixels": 67235,
+          "different_pct": 3.2424,
+          "diff_gt1": 770
+        },
+        "hud": {
+          "samples": 244610,
+          "max_diff": 5,
+          "mae": 0.27861,
+          "different_pixels": 67235,
+          "different_pct": 27.4866,
+          "diff_gt1": 770
+        },
+        "outside_hud": {
+          "samples": 1828990,
+          "max_diff": 0,
+          "mae": 0.0,
+          "different_pixels": 0,
+          "different_pct": 0.0,
+          "diff_gt1": 0
+        }
+      }
+    }
+  }
+]

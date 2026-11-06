@@ -1,0 +1,1244 @@
+[
+  {
+    "cfg": "cuda",
+    "bitrate": "40M",
+    "rep": 1,
+    "start": 3000,
+    "frames": 900,
+    "rc": 0,
+    "cuda_pipeline_fps": "160.1",
+    "backend": "cuda",
+    "bitrate_opt": "40M",
+    "rotation": "auto",
+    "t_total_s": 16.927,
+    "t_first_progress_s": 10.065,
+    "steady_fps": 167.9,
+    "t_last_frame_s": 15.68,
+    "t_finalize_s": 1.246,
+    "encode_phase_fps": 160.27,
+    "error": null,
+    "output_validation": {
+      "duration_s": 30.03,
+      "has_audio": true,
+      "size_bytes": 152494632,
+      "state": "valid"
+    },
+    "mon": {
+      "rc": 0,
+      "wall_s": 37.7,
+      "samples": 0,
+      "engine_mean_max": {
+        "3D": [
+          1.5,
+          2.3
+        ],
+        "Copy": [
+          0.4,
+          4.0
+        ],
+        "VideoDecode": [
+          0.0,
+          0.0
+        ],
+        "VideoEncode": [
+          0.0,
+          0.0
+        ]
+      },
+      "cpu_total_mean_max": [
+        null,
+        null
+      ],
+      "smi_max": {
+        "gpu_util": 29.0,
+        "enc_util": 30.0,
+        "dec_util": 40.0,
+        "vram_mb": 5691.0,
+        "power_w": 68.0,
+        "sm_clock": 2647.0
+      },
+      "smi_mean_active": {
+        "gpu_util": 5.1,
+        "enc_util": 4.2,
+        "dec_util": 5.6,
+        "vram_mb": 4335.1,
+        "power_w": 29.7,
+        "sm_clock": 1312.3
+      }
+    },
+    "size_bytes": 152494632,
+    "actual_bitrate_mbps": 40.62
+  },
+  {
+    "cfg": "d3d11_old",
+    "bitrate": "40M",
+    "rep": 1,
+    "start": 3000,
+    "frames": 900,
+    "rc": 0,
+    "native_stats": "frames=900 wall=46.24s fps=19.5 decode_ms=0.15 telem_ms=0.00 hud_d2d_ms=50.69 vp_composite_ms=0.01 nvenc_submit_ms=0.34 bitstream_ms=0.08 vram_mb=1682.8",
+    "compression": "frames=900 mean_qp=19.53 median_qp=20.0 p90_qp=21.0 p95_qp=21.0 min_qp=16 max_qp=22 I_qp=18.25 (4) P_qp=19.53 (896) B_qp=0.00 (0) avg_bitrate=41.48 Mbps total_bytes=155718123",
+    "backend": "native_d3d11",
+    "bitrate_opt": "40M",
+    "rotation": "auto",
+    "t_total_s": 47.906,
+    "t_first_progress_s": 1.029,
+    "steady_fps": 19.48,
+    "error": null,
+    "output_validation": {
+      "duration_s": 30.037333,
+      "has_audio": true,
+      "size_bytes": 156695803,
+      "state": "valid"
+    },
+    "mon": {
+      "rc": 0,
+      "wall_s": 68.4,
+      "samples": 0,
+      "engine_mean_max": {
+        "3D": [
+          1.0,
+          2.2
+        ],
+        "Copy": [
+          0.3,
+          6.4
+        ],
+        "VideoDecode": [
+          0.0,
+          0.0
+        ],
+        "VideoEncode": [
+          0.0,
+          0.0
+        ]
+      },
+      "cpu_total_mean_max": [
+        null,
+        null
+      ],
+      "smi_max": {
+        "gpu_util": 32.0,
+        "enc_util": 12.0,
+        "dec_util": 11.0,
+        "vram_mb": 4994.0,
+        "power_w": 47.4,
+        "sm_clock": 2617.0
+      },
+      "smi_mean_active": {
+        "gpu_util": 11.2,
+        "enc_util": 4.0,
+        "dec_util": 4.2,
+        "vram_mb": 4668.6,
+        "power_w": 34.3,
+        "sm_clock": 1667.4
+      }
+    },
+    "size_bytes": 156695803,
+    "actual_bitrate_mbps": 41.74
+  },
+  {
+    "cfg": "d3d11_new",
+    "bitrate": "40M",
+    "rep": 1,
+    "start": 3000,
+    "frames": 900,
+    "rc": 0,
+    "native_stats": "frames=900 wall=4.18s fps=215.1 decode_ms=0.08 telem_ms=0.00 hud_d2d_ms=4.26 vp_composite_ms=0.00 nvenc_submit_ms=0.20 bitstream_ms=0.05 vram_mb=1682.8",
+    "compression": "frames=900 mean_qp=19.53 median_qp=20.0 p90_qp=21.0 p95_qp=21.0 min_qp=16 max_qp=22 I_qp=18.25 (4) P_qp=19.53 (896) B_qp=0.00 (0) avg_bitrate=41.48 Mbps total_bytes=155718123",
+    "backend": "native_d3d11",
+    "bitrate_opt": "40M",
+    "rotation": "auto",
+    "t_total_s": 6.645,
+    "t_first_progress_s": 1.042,
+    "steady_fps": 219.72,
+    "t_last_frame_s": 5.423,
+    "t_finalize_s": 1.222,
+    "encode_phase_fps": 205.4,
+    "error": null,
+    "output_validation": {
+      "duration_s": 30.037333,
+      "has_audio": true,
+      "size_bytes": 156695803,
+      "state": "valid"
+    },
+    "mon": {
+      "rc": 0,
+      "wall_s": 27.2,
+      "samples": 0,
+      "engine_mean_max": {
+        "3D": [
+          1.1,
+          2.6
+        ],
+        "Copy": [
+          0.8,
+          9.4
+        ],
+        "VideoDecode": [
+          0.0,
+          0.0
+        ],
+        "VideoEncode": [
+          0.0,
+          0.0
+        ]
+      },
+      "cpu_total_mean_max": [
+        null,
+        null
+      ],
+      "smi_max": {
+        "gpu_util": 20.0,
+        "enc_util": 49.0,
+        "dec_util": 57.0,
+        "vram_mb": 4994.0,
+        "power_w": 60.7,
+        "sm_clock": 2662.0
+      },
+      "smi_mean_active": {
+        "gpu_util": 3.9,
+        "enc_util": 7.4,
+        "dec_util": 8.6,
+        "vram_mb": 4163.2,
+        "power_w": 29.2,
+        "sm_clock": 1332.1
+      }
+    },
+    "size_bytes": 156695803,
+    "actual_bitrate_mbps": 41.74
+  },
+  {
+    "cfg": "cuda",
+    "bitrate": "5M",
+    "rep": 1,
+    "start": 3000,
+    "frames": 900,
+    "rc": 0,
+    "cuda_pipeline_fps": "164.1",
+    "backend": "cuda",
+    "bitrate_opt": "5M",
+    "rotation": "auto",
+    "t_total_s": 15.946,
+    "t_first_progress_s": 10.01,
+    "steady_fps": 172.14,
+    "t_last_frame_s": 15.493,
+    "t_finalize_s": 0.454,
+    "encode_phase_fps": 164.15,
+    "error": null,
+    "output_validation": {
+      "duration_s": 30.03,
+      "has_audio": true,
+      "size_bytes": 34718028,
+      "state": "valid"
+    },
+    "mon": {
+      "rc": 0,
+      "wall_s": 36.6,
+      "samples": 0,
+      "engine_mean_max": {
+        "3D": [
+          1.4,
+          2.3
+        ],
+        "Copy": [
+          0.3,
+          4.2
+        ],
+        "VideoDecode": [
+          0.0,
+          0.0
+        ],
+        "VideoEncode": [
+          0.0,
+          0.0
+        ]
+      },
+      "cpu_total_mean_max": [
+        null,
+        null
+      ],
+      "smi_max": {
+        "gpu_util": 31.0,
+        "enc_util": 30.0,
+        "dec_util": 41.0,
+        "vram_mb": 5692.0,
+        "power_w": 66.5,
+        "sm_clock": 2655.0
+      },
+      "smi_mean_active": {
+        "gpu_util": 5.1,
+        "enc_util": 4.2,
+        "dec_util": 5.8,
+        "vram_mb": 4297.4,
+        "power_w": 27.2,
+        "sm_clock": 1292.6
+      }
+    },
+    "size_bytes": 34718028,
+    "actual_bitrate_mbps": 9.25
+  },
+  {
+    "cfg": "d3d11_old",
+    "bitrate": "5M",
+    "rep": 1,
+    "start": 3000,
+    "frames": 900,
+    "rc": 0,
+    "native_stats": "frames=900 wall=44.36s fps=20.3 decode_ms=0.15 telem_ms=0.00 hud_d2d_ms=48.70 vp_composite_ms=0.01 nvenc_submit_ms=0.34 bitstream_ms=0.04 vram_mb=1682.8",
+    "compression": "frames=900 mean_qp=37.67 median_qp=38.0 p90_qp=39.0 p95_qp=39.0 min_qp=34 max_qp=40 I_qp=35.25 (4) P_qp=37.68 (896) B_qp=0.00 (0) avg_bitrate=5.40 Mbps total_bytes=20287153",
+    "backend": "native_d3d11",
+    "bitrate_opt": "5M",
+    "rotation": "auto",
+    "t_total_s": 45.968,
+    "t_first_progress_s": 1.044,
+    "steady_fps": 20.45,
+    "error": null,
+    "output_validation": {
+      "duration_s": 30.037333,
+      "has_audio": true,
+      "size_bytes": 21264833,
+      "state": "valid"
+    },
+    "mon": {
+      "rc": 0,
+      "wall_s": 66.7,
+      "samples": 0,
+      "engine_mean_max": {
+        "3D": [
+          1.1,
+          2.6
+        ],
+        "Copy": [
+          0.3,
+          5.9
+        ],
+        "VideoDecode": [
+          0.0,
+          0.0
+        ],
+        "VideoEncode": [
+          0.0,
+          0.0
+        ]
+      },
+      "cpu_total_mean_max": [
+        null,
+        null
+      ],
+      "smi_max": {
+        "gpu_util": 34.0,
+        "enc_util": 12.0,
+        "dec_util": 10.0,
+        "vram_mb": 4995.0,
+        "power_w": 47.0,
+        "sm_clock": 2632.0
+      },
+      "smi_mean_active": {
+        "gpu_util": 12.8,
+        "enc_util": 4.0,
+        "dec_util": 4.6,
+        "vram_mb": 4672.3,
+        "power_w": 34.1,
+        "sm_clock": 1671.2
+      }
+    },
+    "size_bytes": 21264833,
+    "actual_bitrate_mbps": 5.66
+  },
+  {
+    "cfg": "d3d11_new",
+    "bitrate": "5M",
+    "rep": 1,
+    "start": 3000,
+    "frames": 900,
+    "rc": 0,
+    "native_stats": "frames=900 wall=4.01s fps=224.6 decode_ms=0.08 telem_ms=0.00 hud_d2d_ms=4.10 vp_composite_ms=0.00 nvenc_submit_ms=0.20 bitstream_ms=0.02 vram_mb=1682.8",
+    "compression": "frames=900 mean_qp=37.67 median_qp=38.0 p90_qp=39.0 p95_qp=39.0 min_qp=34 max_qp=40 I_qp=35.25 (4) P_qp=37.68 (896) B_qp=0.00 (0) avg_bitrate=5.40 Mbps total_bytes=20287153",
+    "backend": "native_d3d11",
+    "bitrate_opt": "5M",
+    "rotation": "auto",
+    "t_total_s": 5.761,
+    "t_first_progress_s": 1.039,
+    "steady_fps": 230.79,
+    "error": null,
+    "output_validation": {
+      "duration_s": 30.037333,
+      "has_audio": true,
+      "size_bytes": 21264833,
+      "state": "valid"
+    },
+    "mon": {
+      "rc": 0,
+      "wall_s": 26.3,
+      "samples": 0,
+      "engine_mean_max": {
+        "3D": [
+          1.1,
+          3.1
+        ],
+        "Copy": [
+          0.6,
+          9.5
+        ],
+        "VideoDecode": [
+          0.0,
+          0.0
+        ],
+        "VideoEncode": [
+          0.0,
+          0.0
+        ]
+      },
+      "cpu_total_mean_max": [
+        null,
+        null
+      ],
+      "smi_max": {
+        "gpu_util": 21.0,
+        "enc_util": 46.0,
+        "dec_util": 54.0,
+        "vram_mb": 4995.0,
+        "power_w": 64.3,
+        "sm_clock": 2662.0
+      },
+      "smi_mean_active": {
+        "gpu_util": 3.9,
+        "enc_util": 5.9,
+        "dec_util": 7.7,
+        "vram_mb": 4162.5,
+        "power_w": 29.3,
+        "sm_clock": 1388.0
+      }
+    },
+    "size_bytes": 21264833,
+    "actual_bitrate_mbps": 5.66
+  },
+  {
+    "cfg": "cuda",
+    "bitrate": "40M",
+    "rep": 2,
+    "start": 3000,
+    "frames": 900,
+    "rc": 0,
+    "cuda_pipeline_fps": "165.5",
+    "backend": "cuda",
+    "bitrate_opt": "40M",
+    "rotation": "auto",
+    "t_total_s": 16.539,
+    "t_first_progress_s": 9.912,
+    "steady_fps": 174.64,
+    "t_last_frame_s": 15.339,
+    "t_finalize_s": 1.2,
+    "encode_phase_fps": 165.84,
+    "error": null,
+    "output_validation": {
+      "duration_s": 30.03,
+      "has_audio": true,
+      "size_bytes": 152419067,
+      "state": "valid"
+    },
+    "mon": {
+      "rc": 0,
+      "wall_s": 37.3,
+      "samples": 0,
+      "engine_mean_max": {
+        "3D": [
+          1.5,
+          2.5
+        ],
+        "Copy": [
+          0.3,
+          4.2
+        ],
+        "VideoDecode": [
+          0.0,
+          0.0
+        ],
+        "VideoEncode": [
+          0.0,
+          0.0
+        ]
+      },
+      "cpu_total_mean_max": [
+        null,
+        null
+      ],
+      "smi_max": {
+        "gpu_util": 33.0,
+        "enc_util": 30.0,
+        "dec_util": 42.0,
+        "vram_mb": 5703.0,
+        "power_w": 69.4,
+        "sm_clock": 2655.0
+      },
+      "smi_mean_active": {
+        "gpu_util": 4.3,
+        "enc_util": 3.7,
+        "dec_util": 4.9,
+        "vram_mb": 4272.3,
+        "power_w": 28.0,
+        "sm_clock": 1242.2
+      }
+    },
+    "size_bytes": 152419067,
+    "actual_bitrate_mbps": 40.6
+  },
+  {
+    "cfg": "d3d11_old",
+    "bitrate": "40M",
+    "rep": 2,
+    "start": 3000,
+    "frames": 900,
+    "rc": 0,
+    "native_stats": "frames=900 wall=45.36s fps=19.8 decode_ms=0.15 telem_ms=0.00 hud_d2d_ms=49.77 vp_composite_ms=0.01 nvenc_submit_ms=0.33 bitstream_ms=0.08 vram_mb=1682.8",
+    "compression": "frames=900 mean_qp=19.53 median_qp=20.0 p90_qp=21.0 p95_qp=21.0 min_qp=16 max_qp=22 I_qp=18.25 (4) P_qp=19.53 (896) B_qp=0.00 (0) avg_bitrate=41.48 Mbps total_bytes=155718123",
+    "backend": "native_d3d11",
+    "bitrate_opt": "40M",
+    "rotation": "auto",
+    "t_total_s": 47.01,
+    "t_first_progress_s": 1.022,
+    "steady_fps": 20.0,
+    "error": null,
+    "output_validation": {
+      "duration_s": 30.037333,
+      "has_audio": true,
+      "size_bytes": 156695803,
+      "state": "valid"
+    },
+    "mon": {
+      "rc": 0,
+      "wall_s": 67.7,
+      "samples": 0,
+      "engine_mean_max": {
+        "3D": [
+          1.1,
+          2.3
+        ],
+        "Copy": [
+          0.3,
+          6.0
+        ],
+        "VideoDecode": [
+          0.0,
+          0.0
+        ],
+        "VideoEncode": [
+          0.0,
+          0.0
+        ]
+      },
+      "cpu_total_mean_max": [
+        null,
+        null
+      ],
+      "smi_max": {
+        "gpu_util": 31.0,
+        "enc_util": 11.0,
+        "dec_util": 9.0,
+        "vram_mb": 5003.0,
+        "power_w": 49.3,
+        "sm_clock": 2632.0
+      },
+      "smi_mean_active": {
+        "gpu_util": 11.6,
+        "enc_util": 4.1,
+        "dec_util": 4.2,
+        "vram_mb": 4674.0,
+        "power_w": 35.9,
+        "sm_clock": 1686.0
+      }
+    },
+    "size_bytes": 156695803,
+    "actual_bitrate_mbps": 41.74
+  },
+  {
+    "cfg": "d3d11_new",
+    "bitrate": "40M",
+    "rep": 2,
+    "start": 3000,
+    "frames": 900,
+    "rc": 0,
+    "native_stats": "frames=900 wall=4.12s fps=218.6 decode_ms=0.08 telem_ms=0.00 hud_d2d_ms=4.20 vp_composite_ms=0.00 nvenc_submit_ms=0.20 bitstream_ms=0.05 vram_mb=1682.8",
+    "compression": "frames=900 mean_qp=19.53 median_qp=20.0 p90_qp=21.0 p95_qp=21.0 min_qp=16 max_qp=22 I_qp=18.25 (4) P_qp=19.53 (896) B_qp=0.00 (0) avg_bitrate=41.48 Mbps total_bytes=155718123",
+    "backend": "native_d3d11",
+    "bitrate_opt": "40M",
+    "rotation": "auto",
+    "t_total_s": 6.526,
+    "t_first_progress_s": 1.029,
+    "steady_fps": 223.63,
+    "error": null,
+    "output_validation": {
+      "duration_s": 30.037333,
+      "has_audio": true,
+      "size_bytes": 156695803,
+      "state": "valid"
+    },
+    "mon": {
+      "rc": 0,
+      "wall_s": 27.0,
+      "samples": 0,
+      "engine_mean_max": {
+        "3D": [
+          1.1,
+          2.1
+        ],
+        "Copy": [
+          0.8,
+          8.8
+        ],
+        "VideoDecode": [
+          0.0,
+          0.0
+        ],
+        "VideoEncode": [
+          0.0,
+          0.0
+        ]
+      },
+      "cpu_total_mean_max": [
+        null,
+        null
+      ],
+      "smi_max": {
+        "gpu_util": 21.0,
+        "enc_util": 52.0,
+        "dec_util": 53.0,
+        "vram_mb": 4992.0,
+        "power_w": 66.5,
+        "sm_clock": 2655.0
+      },
+      "smi_mean_active": {
+        "gpu_util": 3.8,
+        "enc_util": 6.5,
+        "dec_util": 7.4,
+        "vram_mb": 4161.4,
+        "power_w": 30.9,
+        "sm_clock": 1356.0
+      }
+    },
+    "size_bytes": 156695803,
+    "actual_bitrate_mbps": 41.74
+  },
+  {
+    "cfg": "cuda",
+    "bitrate": "5M",
+    "rep": 2,
+    "start": 3000,
+    "frames": 900,
+    "rc": 0,
+    "cuda_pipeline_fps": "162.2",
+    "backend": "cuda",
+    "bitrate_opt": "5M",
+    "rotation": "auto",
+    "t_total_s": 16.034,
+    "t_first_progress_s": 9.97,
+    "steady_fps": 170.76,
+    "t_last_frame_s": 15.519,
+    "t_finalize_s": 0.515,
+    "encode_phase_fps": 162.2,
+    "error": null,
+    "output_validation": {
+      "duration_s": 30.03,
+      "has_audio": true,
+      "size_bytes": 34755538,
+      "state": "valid"
+    },
+    "mon": {
+      "rc": 0,
+      "wall_s": 36.9,
+      "samples": 0,
+      "engine_mean_max": {
+        "3D": [
+          1.5,
+          2.7
+        ],
+        "Copy": [
+          0.3,
+          4.0
+        ],
+        "VideoDecode": [
+          0.0,
+          0.0
+        ],
+        "VideoEncode": [
+          0.0,
+          0.0
+        ]
+      },
+      "cpu_total_mean_max": [
+        null,
+        null
+      ],
+      "smi_max": {
+        "gpu_util": 30.0,
+        "enc_util": 30.0,
+        "dec_util": 42.0,
+        "vram_mb": 5687.0,
+        "power_w": 71.1,
+        "sm_clock": 2655.0
+      },
+      "smi_mean_active": {
+        "gpu_util": 5.1,
+        "enc_util": 4.4,
+        "dec_util": 5.7,
+        "vram_mb": 4280.8,
+        "power_w": 29.5,
+        "sm_clock": 1203.9
+      }
+    },
+    "size_bytes": 34755538,
+    "actual_bitrate_mbps": 9.26
+  },
+  {
+    "cfg": "d3d11_old",
+    "bitrate": "5M",
+    "rep": 2,
+    "start": 3000,
+    "frames": 900,
+    "rc": 0,
+    "native_stats": "frames=900 wall=42.96s fps=20.9 decode_ms=0.14 telem_ms=0.00 hud_d2d_ms=47.15 vp_composite_ms=0.01 nvenc_submit_ms=0.34 bitstream_ms=0.04 vram_mb=1682.8",
+    "compression": "frames=900 mean_qp=37.67 median_qp=38.0 p90_qp=39.0 p95_qp=39.0 min_qp=34 max_qp=40 I_qp=35.25 (4) P_qp=37.68 (896) B_qp=0.00 (0) avg_bitrate=5.40 Mbps total_bytes=20287153",
+    "backend": "native_d3d11",
+    "bitrate_opt": "5M",
+    "rotation": "auto",
+    "t_total_s": 44.63,
+    "t_first_progress_s": 1.071,
+    "steady_fps": 21.11,
+    "error": null,
+    "output_validation": {
+      "duration_s": 30.037333,
+      "has_audio": true,
+      "size_bytes": 21264833,
+      "state": "valid"
+    },
+    "mon": {
+      "rc": 0,
+      "wall_s": 65.0,
+      "samples": 0,
+      "engine_mean_max": {
+        "3D": [
+          1.0,
+          2.8
+        ],
+        "Copy": [
+          0.3,
+          6.4
+        ],
+        "VideoDecode": [
+          0.0,
+          0.1
+        ],
+        "VideoEncode": [
+          0.0,
+          0.0
+        ]
+      },
+      "cpu_total_mean_max": [
+        null,
+        null
+      ],
+      "smi_max": {
+        "gpu_util": 31.0,
+        "enc_util": 11.0,
+        "dec_util": 10.0,
+        "vram_mb": 5003.0,
+        "power_w": 54.7,
+        "sm_clock": 2707.0
+      },
+      "smi_mean_active": {
+        "gpu_util": 11.6,
+        "enc_util": 3.2,
+        "dec_util": 4.3,
+        "vram_mb": 4651.8,
+        "power_w": 37.7,
+        "sm_clock": 1720.2
+      }
+    },
+    "size_bytes": 21264833,
+    "actual_bitrate_mbps": 5.66
+  },
+  {
+    "cfg": "d3d11_new",
+    "bitrate": "5M",
+    "rep": 2,
+    "start": 3000,
+    "frames": 900,
+    "rc": 0,
+    "native_stats": "frames=900 wall=4.06s fps=221.9 decode_ms=0.08 telem_ms=0.00 hud_d2d_ms=4.15 vp_composite_ms=0.00 nvenc_submit_ms=0.20 bitstream_ms=0.03 vram_mb=1682.8",
+    "compression": "frames=900 mean_qp=37.67 median_qp=38.0 p90_qp=39.0 p95_qp=39.0 min_qp=34 max_qp=40 I_qp=35.25 (4) P_qp=37.68 (896) B_qp=0.00 (0) avg_bitrate=5.40 Mbps total_bytes=20287153",
+    "backend": "native_d3d11",
+    "bitrate_opt": "5M",
+    "rotation": "auto",
+    "t_total_s": 5.766,
+    "t_first_progress_s": 1.039,
+    "steady_fps": 226.78,
+    "error": null,
+    "output_validation": {
+      "duration_s": 30.037333,
+      "has_audio": true,
+      "size_bytes": 21264833,
+      "state": "valid"
+    },
+    "mon": {
+      "rc": 0,
+      "wall_s": 26.5,
+      "samples": 0,
+      "engine_mean_max": {
+        "3D": [
+          1.2,
+          3.0
+        ],
+        "Copy": [
+          0.6,
+          8.2
+        ],
+        "VideoDecode": [
+          0.0,
+          0.0
+        ],
+        "VideoEncode": [
+          0.0,
+          0.0
+        ]
+      },
+      "cpu_total_mean_max": [
+        null,
+        null
+      ],
+      "smi_max": {
+        "gpu_util": 22.0,
+        "enc_util": 47.0,
+        "dec_util": 56.0,
+        "vram_mb": 4990.0,
+        "power_w": 66.2,
+        "sm_clock": 2677.0
+      },
+      "smi_mean_active": {
+        "gpu_util": 3.1,
+        "enc_util": 4.8,
+        "dec_util": 5.8,
+        "vram_mb": 4190.8,
+        "power_w": 29.9,
+        "sm_clock": 1279.2
+      }
+    },
+    "size_bytes": 21264833,
+    "actual_bitrate_mbps": 5.66
+  },
+  {
+    "cfg": "cuda",
+    "bitrate": "40M",
+    "rep": 3,
+    "start": 3000,
+    "frames": 900,
+    "rc": 0,
+    "cuda_pipeline_fps": "165.3",
+    "backend": "cuda",
+    "bitrate_opt": "40M",
+    "rotation": "auto",
+    "t_total_s": 16.505,
+    "t_first_progress_s": 9.848,
+    "steady_fps": 174.6,
+    "t_last_frame_s": 15.299,
+    "t_finalize_s": 1.206,
+    "encode_phase_fps": 165.09,
+    "error": null,
+    "output_validation": {
+      "duration_s": 30.03,
+      "has_audio": true,
+      "size_bytes": 152486841,
+      "state": "valid"
+    },
+    "mon": {
+      "rc": 0,
+      "wall_s": 37.2,
+      "samples": 0,
+      "engine_mean_max": {
+        "3D": [
+          1.5,
+          2.4
+        ],
+        "Copy": [
+          0.3,
+          5.1
+        ],
+        "VideoDecode": [
+          0.0,
+          0.0
+        ],
+        "VideoEncode": [
+          0.0,
+          0.0
+        ]
+      },
+      "cpu_total_mean_max": [
+        null,
+        null
+      ],
+      "smi_max": {
+        "gpu_util": 31.0,
+        "enc_util": 33.0,
+        "dec_util": 41.0,
+        "vram_mb": 5701.0,
+        "power_w": 68.3,
+        "sm_clock": 2670.0
+      },
+      "smi_mean_active": {
+        "gpu_util": 4.0,
+        "enc_util": 3.6,
+        "dec_util": 4.4,
+        "vram_mb": 4270.4,
+        "power_w": 28.2,
+        "sm_clock": 1232.6
+      }
+    },
+    "size_bytes": 152486841,
+    "actual_bitrate_mbps": 40.62
+  },
+  {
+    "cfg": "d3d11_old",
+    "bitrate": "40M",
+    "rep": 3,
+    "start": 3000,
+    "frames": 900,
+    "rc": 0,
+    "native_stats": "frames=900 wall=46.57s fps=19.3 decode_ms=0.15 telem_ms=0.00 hud_d2d_ms=51.13 vp_composite_ms=0.01 nvenc_submit_ms=0.33 bitstream_ms=0.07 vram_mb=1682.8",
+    "compression": "frames=900 mean_qp=19.53 median_qp=20.0 p90_qp=21.0 p95_qp=21.0 min_qp=16 max_qp=22 I_qp=18.25 (4) P_qp=19.53 (896) B_qp=0.00 (0) avg_bitrate=41.48 Mbps total_bytes=155718123",
+    "backend": "native_d3d11",
+    "bitrate_opt": "40M",
+    "rotation": "auto",
+    "t_total_s": 48.159,
+    "t_first_progress_s": 1.023,
+    "steady_fps": 19.36,
+    "t_last_frame_s": 47.768,
+    "t_finalize_s": 0.391,
+    "encode_phase_fps": 19.25,
+    "error": null,
+    "output_validation": {
+      "duration_s": 30.037333,
+      "has_audio": true,
+      "size_bytes": 156695803,
+      "state": "valid"
+    },
+    "mon": {
+      "rc": 0,
+      "wall_s": 68.9,
+      "samples": 0,
+      "engine_mean_max": {
+        "3D": [
+          1.1,
+          2.6
+        ],
+        "Copy": [
+          0.2,
+          6.0
+        ],
+        "VideoDecode": [
+          0.0,
+          0.0
+        ],
+        "VideoEncode": [
+          0.0,
+          0.0
+        ]
+      },
+      "cpu_total_mean_max": [
+        null,
+        null
+      ],
+      "smi_max": {
+        "gpu_util": 32.0,
+        "enc_util": 11.0,
+        "dec_util": 11.0,
+        "vram_mb": 5002.0,
+        "power_w": 47.1,
+        "sm_clock": 2640.0
+      },
+      "smi_mean_active": {
+        "gpu_util": 12.6,
+        "enc_util": 4.4,
+        "dec_util": 4.5,
+        "vram_mb": 4677.3,
+        "power_w": 33.8,
+        "sm_clock": 1661.5
+      }
+    },
+    "size_bytes": 156695803,
+    "actual_bitrate_mbps": 41.74
+  },
+  {
+    "cfg": "d3d11_new",
+    "bitrate": "40M",
+    "rep": 3,
+    "start": 3000,
+    "frames": 900,
+    "rc": 0,
+    "native_stats": "frames=900 wall=4.21s fps=213.5 decode_ms=0.08 telem_ms=0.00 hud_d2d_ms=4.31 vp_composite_ms=0.00 nvenc_submit_ms=0.20 bitstream_ms=0.05 vram_mb=1682.8",
+    "compression": "frames=900 mean_qp=19.53 median_qp=20.0 p90_qp=21.0 p95_qp=21.0 min_qp=16 max_qp=22 I_qp=18.25 (4) P_qp=19.53 (896) B_qp=0.00 (0) avg_bitrate=41.48 Mbps total_bytes=155718123",
+    "backend": "native_d3d11",
+    "bitrate_opt": "40M",
+    "rotation": "auto",
+    "t_total_s": 6.651,
+    "t_first_progress_s": 1.041,
+    "steady_fps": 217.28,
+    "error": null,
+    "output_validation": {
+      "duration_s": 30.037333,
+      "has_audio": true,
+      "size_bytes": 156695803,
+      "state": "valid"
+    },
+    "mon": {
+      "rc": 0,
+      "wall_s": 27.2,
+      "samples": 0,
+      "engine_mean_max": {
+        "3D": [
+          1.2,
+          3.3
+        ],
+        "Copy": [
+          0.7,
+          8.9
+        ],
+        "VideoDecode": [
+          0.0,
+          0.0
+        ],
+        "VideoEncode": [
+          0.0,
+          0.0
+        ]
+      },
+      "cpu_total_mean_max": [
+        null,
+        null
+      ],
+      "smi_max": {
+        "gpu_util": 20.0,
+        "enc_util": 49.0,
+        "dec_util": 55.0,
+        "vram_mb": 5002.0,
+        "power_w": 63.2,
+        "sm_clock": 2677.0
+      },
+      "smi_mean_active": {
+        "gpu_util": 3.8,
+        "enc_util": 6.8,
+        "dec_util": 8.0,
+        "vram_mb": 4159.3,
+        "power_w": 28.7,
+        "sm_clock": 1344.0
+      }
+    },
+    "size_bytes": 156695803,
+    "actual_bitrate_mbps": 41.74
+  },
+  {
+    "cfg": "cuda",
+    "bitrate": "5M",
+    "rep": 3,
+    "start": 3000,
+    "frames": 900,
+    "rc": 0,
+    "cuda_pipeline_fps": "166.0",
+    "backend": "cuda",
+    "bitrate_opt": "5M",
+    "rotation": "auto",
+    "t_total_s": 15.894,
+    "t_first_progress_s": 10.056,
+    "steady_fps": 175.06,
+    "t_last_frame_s": 15.472,
+    "t_finalize_s": 0.422,
+    "encode_phase_fps": 166.2,
+    "error": null,
+    "output_validation": {
+      "duration_s": 30.03,
+      "has_audio": true,
+      "size_bytes": 34714928,
+      "state": "valid"
+    },
+    "mon": {
+      "rc": 0,
+      "wall_s": 36.7,
+      "samples": 0,
+      "engine_mean_max": {
+        "3D": [
+          1.5,
+          2.2
+        ],
+        "Copy": [
+          0.3,
+          4.0
+        ],
+        "VideoDecode": [
+          0.0,
+          0.0
+        ],
+        "VideoEncode": [
+          0.0,
+          0.0
+        ]
+      },
+      "cpu_total_mean_max": [
+        null,
+        null
+      ],
+      "smi_max": {
+        "gpu_util": 31.0,
+        "enc_util": 32.0,
+        "dec_util": 42.0,
+        "vram_mb": 5665.0,
+        "power_w": 67.4,
+        "sm_clock": 2662.0
+      },
+      "smi_mean_active": {
+        "gpu_util": 4.8,
+        "enc_util": 4.1,
+        "dec_util": 6.3,
+        "vram_mb": 4291.6,
+        "power_w": 26.9,
+        "sm_clock": 1249.2
+      }
+    },
+    "size_bytes": 34714928,
+    "actual_bitrate_mbps": 9.25
+  },
+  {
+    "cfg": "d3d11_old",
+    "bitrate": "5M",
+    "rep": 3,
+    "start": 3000,
+    "frames": 900,
+    "rc": 0,
+    "native_stats": "frames=900 wall=43.41s fps=20.7 decode_ms=0.15 telem_ms=0.00 hud_d2d_ms=47.66 vp_composite_ms=0.01 nvenc_submit_ms=0.32 bitstream_ms=0.04 vram_mb=1682.8",
+    "compression": "frames=900 mean_qp=37.67 median_qp=38.0 p90_qp=39.0 p95_qp=39.0 min_qp=34 max_qp=40 I_qp=35.25 (4) P_qp=37.68 (896) B_qp=0.00 (0) avg_bitrate=5.40 Mbps total_bytes=20287153",
+    "backend": "native_d3d11",
+    "bitrate_opt": "5M",
+    "rotation": "auto",
+    "t_total_s": 45.077,
+    "t_first_progress_s": 1.024,
+    "steady_fps": 20.82,
+    "error": null,
+    "output_validation": {
+      "duration_s": 30.037333,
+      "has_audio": true,
+      "size_bytes": 21264833,
+      "state": "valid"
+    },
+    "mon": {
+      "rc": 0,
+      "wall_s": 65.8,
+      "samples": 0,
+      "engine_mean_max": {
+        "3D": [
+          1.9,
+          3.1
+        ],
+        "Copy": [
+          0.3,
+          6.6
+        ],
+        "VideoDecode": [
+          0.0,
+          0.0
+        ],
+        "VideoEncode": [
+          0.0,
+          0.1
+        ]
+      },
+      "cpu_total_mean_max": [
+        null,
+        null
+      ],
+      "smi_max": {
+        "gpu_util": 36.0,
+        "enc_util": 21.0,
+        "dec_util": 17.0,
+        "vram_mb": 4992.0,
+        "power_w": 47.0,
+        "sm_clock": 2640.0
+      },
+      "smi_mean_active": {
+        "gpu_util": 19.3,
+        "enc_util": 8.2,
+        "dec_util": 6.6,
+        "vram_mb": 4664.5,
+        "power_w": 31.9,
+        "sm_clock": 1777.7
+      }
+    },
+    "size_bytes": 21264833,
+    "actual_bitrate_mbps": 5.66
+  },
+  {
+    "cfg": "d3d11_new",
+    "bitrate": "5M",
+    "rep": 3,
+    "start": 3000,
+    "frames": 900,
+    "rc": 0,
+    "native_stats": "frames=900 wall=4.00s fps=225.1 decode_ms=0.08 telem_ms=0.00 hud_d2d_ms=4.09 vp_composite_ms=0.00 nvenc_submit_ms=0.20 bitstream_ms=0.03 vram_mb=1682.8",
+    "compression": "frames=900 mean_qp=37.67 median_qp=38.0 p90_qp=39.0 p95_qp=39.0 min_qp=34 max_qp=40 I_qp=35.25 (4) P_qp=37.68 (896) B_qp=0.00 (0) avg_bitrate=5.40 Mbps total_bytes=20287153",
+    "backend": "native_d3d11",
+    "bitrate_opt": "5M",
+    "rotation": "auto",
+    "t_total_s": 5.582,
+    "t_first_progress_s": 1.025,
+    "steady_fps": 231.61,
+    "error": null,
+    "output_validation": {
+      "duration_s": 30.037333,
+      "has_audio": true,
+      "size_bytes": 21264833,
+      "state": "valid"
+    },
+    "mon": {
+      "rc": 0,
+      "wall_s": 26.1,
+      "samples": 0,
+      "engine_mean_max": {
+        "3D": [
+          1.1,
+          2.1
+        ],
+        "Copy": [
+          0.6,
+          9.5
+        ],
+        "VideoDecode": [
+          0.0,
+          0.0
+        ],
+        "VideoEncode": [
+          0.0,
+          0.0
+        ]
+      },
+      "cpu_total_mean_max": [
+        null,
+        null
+      ],
+      "smi_max": {
+        "gpu_util": 24.0,
+        "enc_util": 48.0,
+        "dec_util": 56.0,
+        "vram_mb": 4993.0,
+        "power_w": 65.0,
+        "sm_clock": 2662.0
+      },
+      "smi_mean_active": {
+        "gpu_util": 4.0,
+        "enc_util": 5.9,
+        "dec_util": 7.9,
+        "vram_mb": 4160.0,
+        "power_w": 30.0,
+        "sm_clock": 1289.2
+      }
+    },
+    "size_bytes": 21264833,
+    "actual_bitrate_mbps": 5.66
+  }
+]

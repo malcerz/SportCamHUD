@@ -1,0 +1,37 @@
+{
+  "mode": "static",
+  "frames_fed": 90,
+  "frames_encoded": 90,
+  "returncode": 0,
+  "plan_s": 1.128,
+  "open_s": 0.209,
+  "feed_s": 3.809,
+  "finish_s": 0.3,
+  "total_s": 5.446,
+  "wall_fps_feed": 23.629,
+  "wall_fps_total": 16.527,
+  "hud_rgba": "D:\\SCH_GENERIC_P2B\\hud_4k\\export_hud_f150.rgba",
+  "resolution": "source",
+  "out": [
+    3840,
+    2160
+  ],
+  "plan": {
+    "input_path": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+    "adapter_index": 0,
+    "adapter_name": "AMD Radeon (TM) Graphics",
+    "encoder": "amf_native",
+    "main10": true,
+    "full_range": true,
+    "out_w": 3840,
+    "out_h": 2160,
+    "fps_num": 30000,
+    "fps_den": 1001,
+    "target_kbps": 40000,
+    "max_kbps": 50000,
+    "buffer_kbits": 80000,
+    "rotation": 180,
+    "diagnostic_only": false
+  },
+  "mux_tail": "me=66\nfps=42.20\nstream_0_0_q=-1.0\nbitrate=35498.8kbits/s\ntotal_size=10223660\nout_time_us=2304000\nout_time_ms=2304000\nout_time=00:00:02.304000\ndup_frames=0\ndrop_frames=0\nspeed=1.47x\nprogress=continue\nframe=75\nfps=36.08\nstream_0_0_q=-1.0\nbitrate=36259.8kbits/s\ntotal_size=11796524\nout_time_us=2602667\nout_time_ms=2602667\nout_time=00:00:02.602667\ndup_frames=0\ndrop_frames=0\nspeed=1.25x\nprogress=continue\nframe=86\nfps=33.18\nstream_0_0_q=-1.0\nbitrate=35810.9kbits/s\ntotal_size=13369388\nout_time_us=2986667\nout_time_ms=2986667\nout_time=00:00:02.986667\ndup_frames=0\ndrop_frames=0\nspeed=1.15x\nprogress=continue\nframe=90\nfps=33.01\nstream_0_0_q=-1.0\nbitrate=37494.7kbits/s\ntotal_size=14297987\nout_time_us=3050667\nout_time_ms=3050667\nout_time=00:00:03.050667\ndup_frames=0\ndrop_frames=0\nspeed=1.12x\nprogress=end\n"
+}

@@ -1,0 +1,73 @@
+{
+ "video": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+ "fit": "F:\\GoPro\\2026-10-28\\2026-10-28_06-42-44.fit",
+ "runs": [
+  {
+   "label": "reg_cancel_restart",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2c",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 600,
+   "resolution": "source",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native"
+   },
+   "mode": "reg_cancel_restart",
+   "driver_args": [
+    "--cancel-at-frame",
+    "150",
+    "--restart-frames",
+    "150"
+   ]
+  },
+  {
+   "label": "reg_1080p_default",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2c",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "1080p",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native"
+   },
+   "mode": "reg_1080p_default"
+  },
+  {
+   "label": "reg_cpu_fallback",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2c",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 60,
+   "resolution": "1080p",
+   "env": {
+    "TELEM_GENERIC_FORCE_CPU": "1"
+   },
+   "mode": "reg_cpu_fallback"
+  },
+  {
+   "label": "reg_missing_amf",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2c",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 60,
+   "resolution": "1080p",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_GENERIC_AMF_DLL": "C:\\nonexistent\\amfrt64.dll"
+   },
+   "mode": "reg_missing_amf"
+  },
+  {
+   "label": "reg_amd_native",
+   "tree": "C:\\_DEV\\SportCamHUD-generic-p2c",
+   "kind": "app",
+   "encoder": "amd",
+   "frames": 300,
+   "resolution": "source",
+   "env": {
+    "TELEM_MAX_FRAMES": "300"
+   },
+   "mode": "reg_amd_native"
+  }
+ ]
+}

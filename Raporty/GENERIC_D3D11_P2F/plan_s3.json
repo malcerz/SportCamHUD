@@ -1,0 +1,47 @@
+{
+ "video": "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+ "fit": "F:\\GoPro\\2026-10-28\\2026-10-28_06-42-44.fit",
+ "runs": [
+  {
+   "label": "S3_1080p300_auto",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "1080p",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native"
+   },
+   "mode": "S3_1080p300_auto",
+   "interval": 300
+  },
+  {
+   "label": "S3_1080p300_w2",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "1080p",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_CPU_WORKERS": "2"
+   },
+   "mode": "S3_1080p300_w2",
+   "interval": 300
+  },
+  {
+   "label": "S3_1080p300_w4",
+   "tree": "C:\\_DEV\\SportCamHUD-generic",
+   "kind": "app",
+   "encoder": "generic",
+   "frames": 300,
+   "resolution": "1080p",
+   "env": {
+    "TELEM_GENERIC_ENCODER": "amf_native",
+    "TELEM_CPU_WORKERS": "4"
+   },
+   "mode": "S3_1080p300_w4",
+   "interval": 300
+  }
+ ]
+}

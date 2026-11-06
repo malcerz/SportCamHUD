@@ -1,0 +1,17 @@
+--- a/src/ffmpeg/nvidia_native_exporter.py   (C:\_DEV\SportCamHUD, working tree; block "# 6. Gauge: speed_text")
++++ b/src/ffmpeg/nvidia_native_exporter.py
+@@ build_canonical_indicators(), speed_text gauge
+         g_min = float(cfg.get("min_val", 0.0))
+         g_max = float(cfg.get("max_val", 30.0))
++        # Same range resolution as the preview/CPU compositor (compositor.py auto_ranges branch +
++        # gauge.py display_min): with auto_scale the dial range comes from the telemetry, not the static layout
++        # value (a 0..30 export dial clamped the needle at 36.8 km/h while the preview showed 0..50).
++        if (cfg.get("auto_scale") or cfg.get("auto_min") or cfg.get("auto_max")) and auto_ranges \
++                and "speed_text" in auto_ranges:
++            a_min, a_max = auto_ranges["speed_text"]
++            if cfg.get("auto_scale") or cfg.get("auto_min"):
++                g_min = float(a_min)
++            if cfg.get("auto_scale") or cfg.get("auto_max"):
++                g_max = max(g_min + 0.001, float(a_max))
++        g_min = float(math.floor(g_min / 10.0) * 10)
+         g_ticks = int(cfg.get("ticks", 20))

@@ -1,0 +1,296 @@
+{
+  "backend": "intel",
+  "start_frame": 0,
+  "codec": "hevc",
+  "profile": "balanced",
+  "cpu_rate_mode": null,
+  "intel_path": "native",
+  "mode": "direct",
+  "video": "C:\\GoPro\\2026-11-02\\GX010418.MP4",
+  "fit": "C:\\GoPro\\2026-11-02\\2026-11-02_14-55-08.fit",
+  "output": "C:\\_DEV\\SportCamHUD-generic\\Raporty\\generic_universal_20261103\\intel_native2.mp4",
+  "bitrate": "40M",
+  "max_frames": 60,
+  "success": true,
+  "error": "",
+  "elapsed_s": 5.25,
+  "total_frames": 60,
+  "effective_fps": 11.42,
+  "ram_used_gb": 12.12,
+  "_last_not_ready": "przygotowanie danych HUD (wykresy, telemetria klatek)",
+  "map_preparation": {
+    "generation": 2,
+    "state": "ready",
+    "error": "",
+    "required": 74,
+    "prepared": 74,
+    "downloaded": 0,
+    "elapsed_s": 2.775,
+    "per_consumer": {
+      "track_map": {
+        "preview": {
+          "zoom": 13,
+          "footprint_px": 408,
+          "tiles": 25
+        },
+        "export:intel": {
+          "zoom": 14,
+          "footprint_px": 544,
+          "tiles": 49
+        }
+      }
+    }
+  },
+  "prepare_gui_heartbeat": {
+    "interval_ms": 20,
+    "samples": 146,
+    "max_gap_ms": 2084.010100006708,
+    "p95_gap_ms": 97.23949999897741,
+    "gaps_over_100ms": 8,
+    "stall_samples": [
+      {
+        "gap_ms": 445.2752000070177,
+        "stack": "  File \"C:\\_DEV\\SportCamHUD-generic\\SportCamHUD.py\", line 53, in <module>\n    main()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1973, in main\n    rc = app.exec()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1780, in _poll_ready_bench\n    or _background_preparation_done())):\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1750, in _background_preparation_done\n    ready, reason = _controller.export_readiness()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1136, in export_readiness\n    state, reason = self.export_readiness_state()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1117, in export_readiness_state\n    export_ok, _, _ = map_export_gate(\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 727, in map_export_gate\n    missing = missing_tiles(reqs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 426, in missing_tiles\n    have = present_tiles(req)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 418, in present_tiles\n    return esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 198, in has_tiles\n    key = get_map_api_key(\"esri\")\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\credential_store.py\", line 364, in get_map_api_key\n    val = get_credential(_map_api_key_target(provider_id))\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\credential_store.py\", line 154, in get_credential\n    return _win_read_credential(target)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\credential_store.py\", line 115, in _win_read_credential\n    advapi32 = _credential_api()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\credential_store.py\", line 85, in _credential_api\n    api.CredFree.argtypes = [ctypes.c_void_p]\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\ctypes\\__init__.py\", line 475, in __getattr__\n    func = self.__getitem__(name)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\ctypes\\__init__.py\", line 480, in __getitem__\n    func = self._FuncPtr((name_or_ordinal, self))\n",
+        "hud_building": false,
+        "project_loading": false,
+        "workers": {
+          "ProjectMapPrepare-2": "  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1180, in _bootstrap\n    self._bootstrap_inner()\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1218, in _bootstrap_inner\n    self._context.run(self.run)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1160, in run\n    self._target(*self._args, **self._kwargs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 546, in run\n    ok, message = self._prepare(requirements, current, progress)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 571, in _prepare\n    return self._prepare_profiled(requirements, current, progress)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 592, in _prepare_profiled\n    ok, message, fetched = self._prepare_esri(req, current, progress, total_done)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 686, in _prepare_esri\n    have = esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 214, in has_tiles\n    meta = cache.get_tile_metadata(z, x, y, \"satellite\")\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\moving_map.py\", line 546, in get_tile_metadata\n    row = c.execute(\"SELECT cached_at,expires_at,etag,last_modified,data FROM tiles WHERE provider=? AND service=? AND version=? AND user_context=? AND style=? AND z=? AND x=? AND y=?\", key).fetchone()\n"
+        }
+      },
+      {
+        "gap_ms": 920.169300006819,
+        "stack": "  File \"C:\\_DEV\\SportCamHUD-generic\\SportCamHUD.py\", line 53, in <module>\n    main()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1973, in main\n    rc = app.exec()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1780, in _poll_ready_bench\n    or _background_preparation_done())):\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1750, in _background_preparation_done\n    ready, reason = _controller.export_readiness()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1136, in export_readiness\n    state, reason = self.export_readiness_state()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1117, in export_readiness_state\n    export_ok, _, _ = map_export_gate(\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 727, in map_export_gate\n    missing = missing_tiles(reqs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 426, in missing_tiles\n    have = present_tiles(req)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 418, in present_tiles\n    return esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 201, in has_tiles\n    with self._lock:\n",
+        "hud_building": false,
+        "project_loading": false,
+        "workers": {
+          "ProjectMapPrepare-2": "  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1180, in _bootstrap\n    self._bootstrap_inner()\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1218, in _bootstrap_inner\n    self._context.run(self.run)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1160, in run\n    self._target(*self._args, **self._kwargs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 546, in run\n    ok, message = self._prepare(requirements, current, progress)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 571, in _prepare\n    return self._prepare_profiled(requirements, current, progress)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 592, in _prepare_profiled\n    ok, message, fetched = self._prepare_esri(req, current, progress, total_done)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 686, in _prepare_esri\n    have = esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 214, in has_tiles\n    meta = cache.get_tile_metadata(z, x, y, \"satellite\")\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\moving_map.py\", line 546, in get_tile_metadata\n    row = c.execute(\"SELECT cached_at,expires_at,etag,last_modified,data FROM tiles WHERE provider=? AND service=? AND version=? AND user_context=? AND style=? AND z=? AND x=? AND y=?\", key).fetchone()\n"
+        }
+      },
+      {
+        "gap_ms": 1021.1502000020118,
+        "stack": "  File \"C:\\_DEV\\SportCamHUD-generic\\SportCamHUD.py\", line 53, in <module>\n    main()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1973, in main\n    rc = app.exec()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1780, in _poll_ready_bench\n    or _background_preparation_done())):\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1750, in _background_preparation_done\n    ready, reason = _controller.export_readiness()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1136, in export_readiness\n    state, reason = self.export_readiness_state()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1117, in export_readiness_state\n    export_ok, _, _ = map_export_gate(\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 727, in map_export_gate\n    missing = missing_tiles(reqs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 426, in missing_tiles\n    have = present_tiles(req)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 418, in present_tiles\n    return esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 201, in has_tiles\n    with self._lock:\n",
+        "hud_building": false,
+        "project_loading": false,
+        "workers": {
+          "ProjectMapPrepare-2": "  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1180, in _bootstrap\n    self._bootstrap_inner()\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1218, in _bootstrap_inner\n    self._context.run(self.run)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1160, in run\n    self._target(*self._args, **self._kwargs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 546, in run\n    ok, message = self._prepare(requirements, current, progress)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 571, in _prepare\n    return self._prepare_profiled(requirements, current, progress)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 592, in _prepare_profiled\n    ok, message, fetched = self._prepare_esri(req, current, progress, total_done)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 686, in _prepare_esri\n    have = esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 214, in has_tiles\n    meta = cache.get_tile_metadata(z, x, y, \"satellite\")\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\moving_map.py\", line 542, in get_tile_metadata\n    key = self._identity(z, x, y, style, provider, service, version, user_context)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\moving_map.py\", line 536, in _identity\n    user_context = get_esri_user_context()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 25, in get_esri_user_context\n    key = get_map_api_key(\"esri\")\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\credential_store.py\", line 364, in get_map_api_key\n    val = get_credential(_map_api_key_target(provider_id))\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\credential_store.py\", line 154, in get_credential\n    return _win_read_credential(target)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\credential_store.py\", line 115, in _win_read_credential\n    advapi32 = _credential_api()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\credential_store.py\", line 83, in _credential_api\n    api.CredDeleteW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD]\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\ctypes\\__init__.py\", line 475, in __getattr__\n    func = self.__getitem__(name)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\ctypes\\__init__.py\", line 480, in __getitem__\n    func = self._FuncPtr((name_or_ordinal, self))\n"
+        }
+      },
+      {
+        "gap_ms": 1123.062900005607,
+        "stack": "  File \"C:\\_DEV\\SportCamHUD-generic\\SportCamHUD.py\", line 53, in <module>\n    main()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1973, in main\n    rc = app.exec()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1780, in _poll_ready_bench\n    or _background_preparation_done())):\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1750, in _background_preparation_done\n    ready, reason = _controller.export_readiness()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1136, in export_readiness\n    state, reason = self.export_readiness_state()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1117, in export_readiness_state\n    export_ok, _, _ = map_export_gate(\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 727, in map_export_gate\n    missing = missing_tiles(reqs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 426, in missing_tiles\n    have = present_tiles(req)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 418, in present_tiles\n    return esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 214, in has_tiles\n    meta = cache.get_tile_metadata(z, x, y, \"satellite\")\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\moving_map.py\", line 545, in get_tile_metadata\n    c = sqlite3.connect(str(self._db), timeout=5.0)\n",
+        "hud_building": false,
+        "project_loading": false,
+        "workers": {
+          "ProjectMapPrepare-2": "  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1180, in _bootstrap\n    self._bootstrap_inner()\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1218, in _bootstrap_inner\n    self._context.run(self.run)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1160, in run\n    self._target(*self._args, **self._kwargs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 546, in run\n    ok, message = self._prepare(requirements, current, progress)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 571, in _prepare\n    return self._prepare_profiled(requirements, current, progress)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 603, in _prepare_profiled\n    missing = missing_tiles(requirements)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 426, in missing_tiles\n    have = present_tiles(req)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 418, in present_tiles\n    return esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 201, in has_tiles\n    with self._lock:\n"
+        }
+      },
+      {
+        "gap_ms": 1224.1485999984434,
+        "stack": "  File \"C:\\_DEV\\SportCamHUD-generic\\SportCamHUD.py\", line 53, in <module>\n    main()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1973, in main\n    rc = app.exec()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1780, in _poll_ready_bench\n    or _background_preparation_done())):\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1750, in _background_preparation_done\n    ready, reason = _controller.export_readiness()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1136, in export_readiness\n    state, reason = self.export_readiness_state()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1117, in export_readiness_state\n    export_ok, _, _ = map_export_gate(\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 727, in map_export_gate\n    missing = missing_tiles(reqs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 426, in missing_tiles\n    have = present_tiles(req)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 418, in present_tiles\n    return esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 214, in has_tiles\n    meta = cache.get_tile_metadata(z, x, y, \"satellite\")\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\moving_map.py\", line 542, in get_tile_metadata\n    key = self._identity(z, x, y, style, provider, service, version, user_context)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\moving_map.py\", line 536, in _identity\n    user_context = get_esri_user_context()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 25, in get_esri_user_context\n    key = get_map_api_key(\"esri\")\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\credential_store.py\", line 364, in get_map_api_key\n    val = get_credential(_map_api_key_target(provider_id))\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\credential_store.py\", line 154, in get_credential\n    return _win_read_credential(target)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\credential_store.py\", line 115, in _win_read_credential\n    advapi32 = _credential_api()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\credential_store.py\", line 77, in _credential_api\n    api = ctypes.WinDLL(\"advapi32\", use_last_error=True)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\ctypes\\__init__.py\", line 422, in __init__\n    self._handle = self._load_library(name, mode, handle, winmode)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\ctypes\\__init__.py\", line 440, in _load_library\n    return _LoadLibrary(self._name, winmode)\n",
+        "hud_building": false,
+        "project_loading": false,
+        "workers": {
+          "ProjectMapPrepare-2": "  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1180, in _bootstrap\n    self._bootstrap_inner()\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1218, in _bootstrap_inner\n    self._context.run(self.run)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1160, in run\n    self._target(*self._args, **self._kwargs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 546, in run\n    ok, message = self._prepare(requirements, current, progress)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 571, in _prepare\n    return self._prepare_profiled(requirements, current, progress)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 603, in _prepare_profiled\n    missing = missing_tiles(requirements)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 426, in missing_tiles\n    have = present_tiles(req)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 418, in present_tiles\n    return esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 201, in has_tiles\n    with self._lock:\n"
+        }
+      },
+      {
+        "gap_ms": 1339.7630999970715,
+        "stack": "  File \"C:\\_DEV\\SportCamHUD-generic\\SportCamHUD.py\", line 53, in <module>\n    main()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1973, in main\n    rc = app.exec()\n",
+        "hud_building": true,
+        "project_loading": false,
+        "workers": {
+          "ProjectMapPrepare-2": "  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1180, in _bootstrap\n    self._bootstrap_inner()\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1218, in _bootstrap_inner\n    self._context.run(self.run)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1160, in run\n    self._target(*self._args, **self._kwargs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 546, in run\n    ok, message = self._prepare(requirements, current, progress)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 571, in _prepare\n    return self._prepare_profiled(requirements, current, progress)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 603, in _prepare_profiled\n    missing = missing_tiles(requirements)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 426, in missing_tiles\n    have = present_tiles(req)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 418, in present_tiles\n    return esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 214, in has_tiles\n    meta = cache.get_tile_metadata(z, x, y, \"satellite\")\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\moving_map.py\", line 555, in get_tile_metadata\n    c.close()\n",
+          "ProjectHudDataPrepare": "  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1180, in _bootstrap\n    self._bootstrap_inner()\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1218, in _bootstrap_inner\n    self._context.run(self.run)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1160, in run\n    self._target(*self._args, **self._kwargs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 987, in work\n    data = prepare_in_process(ctx, progress_cb=progress,\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\prepared_hud_process.py\", line 127, in prepare_in_process\n    snapshot = InputSnapshot(ctx)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\prepared_hud_process.py\", line 43, in __init__\n    Writer(stream, protocol=5).dump(ctx)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\prepared_hud_process.py\", line 17, in persistent_id\n    def persistent_id(self, obj):\n"
+        }
+      },
+      {
+        "gap_ms": 1575.1124999951571,
+        "stack": "  File \"C:\\_DEV\\SportCamHUD-generic\\SportCamHUD.py\", line 53, in <module>\n    main()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1973, in main\n    rc = app.exec()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1780, in _poll_ready_bench\n    or _background_preparation_done())):\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1750, in _background_preparation_done\n    ready, reason = _controller.export_readiness()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1136, in export_readiness\n    state, reason = self.export_readiness_state()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1117, in export_readiness_state\n    export_ok, _, _ = map_export_gate(\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 727, in map_export_gate\n    missing = missing_tiles(reqs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 426, in missing_tiles\n    have = present_tiles(req)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 418, in present_tiles\n    return esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 201, in has_tiles\n    with self._lock:\n",
+        "hud_building": true,
+        "project_loading": false,
+        "workers": {
+          "ProjectMapPrepare-2": "  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1180, in _bootstrap\n    self._bootstrap_inner()\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1218, in _bootstrap_inner\n    self._context.run(self.run)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1160, in run\n    self._target(*self._args, **self._kwargs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 546, in run\n    ok, message = self._prepare(requirements, current, progress)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 571, in _prepare\n    return self._prepare_profiled(requirements, current, progress)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 603, in _prepare_profiled\n    missing = missing_tiles(requirements)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 426, in missing_tiles\n    have = present_tiles(req)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 418, in present_tiles\n    return esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 214, in has_tiles\n    meta = cache.get_tile_metadata(z, x, y, \"satellite\")\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\moving_map.py\", line 546, in get_tile_metadata\n    row = c.execute(\"SELECT cached_at,expires_at,etag,last_modified,data FROM tiles WHERE provider=? AND service=? AND version=? AND user_context=? AND style=? AND z=? AND x=? AND y=?\", key).fetchone()\n",
+          "ProjectHudDataPrepare": "  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1180, in _bootstrap\n    self._bootstrap_inner()\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1218, in _bootstrap_inner\n    self._context.run(self.run)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1160, in run\n    self._target(*self._args, **self._kwargs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 987, in work\n    data = prepare_in_process(ctx, progress_cb=progress,\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\prepared_hud_process.py\", line 127, in prepare_in_process\n    snapshot = InputSnapshot(ctx)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\prepared_hud_process.py\", line 43, in __init__\n    Writer(stream, protocol=5).dump(ctx)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\prepared_hud_process.py\", line 17, in persistent_id\n    def persistent_id(self, obj):\n"
+        }
+      },
+      {
+        "gap_ms": 1676.8653000035556,
+        "stack": "  File \"C:\\_DEV\\SportCamHUD-generic\\SportCamHUD.py\", line 53, in <module>\n    main()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1973, in main\n    rc = app.exec()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1780, in _poll_ready_bench\n    or _background_preparation_done())):\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1750, in _background_preparation_done\n    ready, reason = _controller.export_readiness()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1136, in export_readiness\n    state, reason = self.export_readiness_state()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1117, in export_readiness_state\n    export_ok, _, _ = map_export_gate(\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 727, in map_export_gate\n    missing = missing_tiles(reqs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 426, in missing_tiles\n    have = present_tiles(req)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 418, in present_tiles\n    return esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 201, in has_tiles\n    with self._lock:\n",
+        "hud_building": true,
+        "project_loading": false,
+        "workers": {
+          "ProjectMapPrepare-2": "  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1180, in _bootstrap\n    self._bootstrap_inner()\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1218, in _bootstrap_inner\n    self._context.run(self.run)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1160, in run\n    self._target(*self._args, **self._kwargs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 546, in run\n    ok, message = self._prepare(requirements, current, progress)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 571, in _prepare\n    return self._prepare_profiled(requirements, current, progress)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 603, in _prepare_profiled\n    missing = missing_tiles(requirements)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 426, in missing_tiles\n    have = present_tiles(req)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 418, in present_tiles\n    return esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 214, in has_tiles\n    meta = cache.get_tile_metadata(z, x, y, \"satellite\")\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\moving_map.py\", line 546, in get_tile_metadata\n    row = c.execute(\"SELECT cached_at,expires_at,etag,last_modified,data FROM tiles WHERE provider=? AND service=? AND version=? AND user_context=? AND style=? AND z=? AND x=? AND y=?\", key).fetchone()\n",
+          "ProjectHudDataPrepare": "  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1180, in _bootstrap\n    self._bootstrap_inner()\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1218, in _bootstrap_inner\n    self._context.run(self.run)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1160, in run\n    self._target(*self._args, **self._kwargs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 987, in work\n    data = prepare_in_process(ctx, progress_cb=progress,\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\prepared_hud_process.py\", line 136, in prepare_in_process\n    process.start()\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\multiprocessing\\process.py\", line 121, in start\n    self._popen = self._Popen(self)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\multiprocessing\\context.py\", line 346, in _Popen\n    return Popen(process_obj)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\multiprocessing\\popen_spawn_win32.py\", line 76, in __init__\n    hp, ht, pid, tid = _winapi.CreateProcess(\n"
+        }
+      },
+      {
+        "gap_ms": 1779.0251999977045,
+        "stack": "  File \"C:\\_DEV\\SportCamHUD-generic\\SportCamHUD.py\", line 53, in <module>\n    main()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1973, in main\n    rc = app.exec()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1780, in _poll_ready_bench\n    or _background_preparation_done())):\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1750, in _background_preparation_done\n    ready, reason = _controller.export_readiness()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1136, in export_readiness\n    state, reason = self.export_readiness_state()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1117, in export_readiness_state\n    export_ok, _, _ = map_export_gate(\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 727, in map_export_gate\n    missing = missing_tiles(reqs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 426, in missing_tiles\n    have = present_tiles(req)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 418, in present_tiles\n    return esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 201, in has_tiles\n    with self._lock:\n",
+        "hud_building": true,
+        "project_loading": false,
+        "workers": {
+          "ProjectMapPrepare-2": "  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1180, in _bootstrap\n    self._bootstrap_inner()\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1218, in _bootstrap_inner\n    self._context.run(self.run)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1160, in run\n    self._target(*self._args, **self._kwargs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 546, in run\n    ok, message = self._prepare(requirements, current, progress)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 571, in _prepare\n    return self._prepare_profiled(requirements, current, progress)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 603, in _prepare_profiled\n    missing = missing_tiles(requirements)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 426, in missing_tiles\n    have = present_tiles(req)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 418, in present_tiles\n    return esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 214, in has_tiles\n    meta = cache.get_tile_metadata(z, x, y, \"satellite\")\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\moving_map.py\", line 545, in get_tile_metadata\n    c = sqlite3.connect(str(self._db), timeout=5.0)\n",
+          "ProjectHudDataPrepare": "  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1180, in _bootstrap\n    self._bootstrap_inner()\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1218, in _bootstrap_inner\n    self._context.run(self.run)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1160, in run\n    self._target(*self._args, **self._kwargs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 987, in work\n    data = prepare_in_process(ctx, progress_cb=progress,\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\prepared_hud_process.py\", line 141, in prepare_in_process\n    if receiver.poll(.1):\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\multiprocessing\\connection.py\", line 267, in poll\n    return self._poll(timeout)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\multiprocessing\\connection.py\", line 366, in _poll\n    return bool(wait([self], timeout))\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\multiprocessing\\connection.py\", line 1145, in wait\n    ready_handles = _exhaustive_wait(waithandle_to_obj.keys(), timeout)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\multiprocessing\\connection.py\", line 1069, in _exhaustive_wait\n    res = _winapi.WaitForMultipleObjects(short_L, False, timeout)\n"
+        }
+      },
+      {
+        "gap_ms": 1880.5394000082742,
+        "stack": "  File \"C:\\_DEV\\SportCamHUD-generic\\SportCamHUD.py\", line 53, in <module>\n    main()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1973, in main\n    rc = app.exec()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1780, in _poll_ready_bench\n    or _background_preparation_done())):\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1750, in _background_preparation_done\n    ready, reason = _controller.export_readiness()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1136, in export_readiness\n    state, reason = self.export_readiness_state()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1117, in export_readiness_state\n    export_ok, _, _ = map_export_gate(\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 727, in map_export_gate\n    missing = missing_tiles(reqs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 426, in missing_tiles\n    have = present_tiles(req)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 418, in present_tiles\n    return esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 201, in has_tiles\n    with self._lock:\n",
+        "hud_building": true,
+        "project_loading": false,
+        "workers": {
+          "ProjectMapPrepare-2": "  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1180, in _bootstrap\n    self._bootstrap_inner()\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1218, in _bootstrap_inner\n    self._context.run(self.run)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1160, in run\n    self._target(*self._args, **self._kwargs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 546, in run\n    ok, message = self._prepare(requirements, current, progress)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 571, in _prepare\n    return self._prepare_profiled(requirements, current, progress)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 603, in _prepare_profiled\n    missing = missing_tiles(requirements)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 426, in missing_tiles\n    have = present_tiles(req)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 418, in present_tiles\n    return esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 214, in has_tiles\n    meta = cache.get_tile_metadata(z, x, y, \"satellite\")\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\moving_map.py\", line 546, in get_tile_metadata\n    row = c.execute(\"SELECT cached_at,expires_at,etag,last_modified,data FROM tiles WHERE provider=? AND service=? AND version=? AND user_context=? AND style=? AND z=? AND x=? AND y=?\", key).fetchone()\n",
+          "ProjectHudDataPrepare": "  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1180, in _bootstrap\n    self._bootstrap_inner()\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1218, in _bootstrap_inner\n    self._context.run(self.run)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1160, in run\n    self._target(*self._args, **self._kwargs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 987, in work\n    data = prepare_in_process(ctx, progress_cb=progress,\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\prepared_hud_process.py\", line 141, in prepare_in_process\n    if receiver.poll(.1):\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\multiprocessing\\connection.py\", line 267, in poll\n    return self._poll(timeout)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\multiprocessing\\connection.py\", line 366, in _poll\n    return bool(wait([self], timeout))\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\multiprocessing\\connection.py\", line 1145, in wait\n    ready_handles = _exhaustive_wait(waithandle_to_obj.keys(), timeout)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\multiprocessing\\connection.py\", line 1069, in _exhaustive_wait\n    res = _winapi.WaitForMultipleObjects(short_L, False, timeout)\n"
+        }
+      },
+      {
+        "gap_ms": 1981.871099997079,
+        "stack": "  File \"C:\\_DEV\\SportCamHUD-generic\\SportCamHUD.py\", line 53, in <module>\n    main()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1973, in main\n    rc = app.exec()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1780, in _poll_ready_bench\n    or _background_preparation_done())):\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1750, in _background_preparation_done\n    ready, reason = _controller.export_readiness()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1136, in export_readiness\n    state, reason = self.export_readiness_state()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1117, in export_readiness_state\n    export_ok, _, _ = map_export_gate(\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 727, in map_export_gate\n    missing = missing_tiles(reqs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 426, in missing_tiles\n    have = present_tiles(req)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 418, in present_tiles\n    return esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 214, in has_tiles\n    meta = cache.get_tile_metadata(z, x, y, \"satellite\")\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\moving_map.py\", line 546, in get_tile_metadata\n    row = c.execute(\"SELECT cached_at,expires_at,etag,last_modified,data FROM tiles WHERE provider=? AND service=? AND version=? AND user_context=? AND style=? AND z=? AND x=? AND y=?\", key).fetchone()\n",
+        "hud_building": true,
+        "project_loading": false,
+        "workers": {
+          "ProjectHudDataPrepare": "  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1180, in _bootstrap\n    self._bootstrap_inner()\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1218, in _bootstrap_inner\n    self._context.run(self.run)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1160, in run\n    self._target(*self._args, **self._kwargs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 987, in work\n    data = prepare_in_process(ctx, progress_cb=progress,\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\prepared_hud_process.py\", line 141, in prepare_in_process\n    if receiver.poll(.1):\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\multiprocessing\\connection.py\", line 267, in poll\n    return self._poll(timeout)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\multiprocessing\\connection.py\", line 366, in _poll\n    return bool(wait([self], timeout))\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\multiprocessing\\connection.py\", line 1145, in wait\n    ready_handles = _exhaustive_wait(waithandle_to_obj.keys(), timeout)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\multiprocessing\\connection.py\", line 1069, in _exhaustive_wait\n    res = _winapi.WaitForMultipleObjects(short_L, False, timeout)\n"
+        }
+      },
+      {
+        "gap_ms": 2082.845400000224,
+        "stack": "  File \"C:\\_DEV\\SportCamHUD-generic\\SportCamHUD.py\", line 53, in <module>\n    main()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1973, in main\n    rc = app.exec()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1780, in _poll_ready_bench\n    or _background_preparation_done())):\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\application.py\", line 1750, in _background_preparation_done\n    ready, reason = _controller.export_readiness()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1136, in export_readiness\n    state, reason = self.export_readiness_state()\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 1117, in export_readiness_state\n    export_ok, _, _ = map_export_gate(\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 727, in map_export_gate\n    missing = missing_tiles(reqs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 426, in missing_tiles\n    have = present_tiles(req)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\project_preparation.py\", line 418, in present_tiles\n    return esri_client.has_tiles(req.tiles)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\integrations\\esri.py\", line 214, in has_tiles\n    meta = cache.get_tile_metadata(z, x, y, \"satellite\")\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\moving_map.py\", line 555, in get_tile_metadata\n    c.close()\n",
+        "hud_building": true,
+        "project_loading": false,
+        "workers": {
+          "ProjectHudDataPrepare": "  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1180, in _bootstrap\n    self._bootstrap_inner()\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1218, in _bootstrap_inner\n    self._context.run(self.run)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\threading.py\", line 1160, in run\n    self._target(*self._args, **self._kwargs)\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\gui\\qt\\_mixins\\project_mixin.py\", line 987, in work\n    data = prepare_in_process(ctx, progress_cb=progress,\n  File \"C:\\_DEV\\SportCamHUD-generic\\src\\prepared_hud_process.py\", line 141, in prepare_in_process\n    if receiver.poll(.1):\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\multiprocessing\\connection.py\", line 267, in poll\n    return self._poll(timeout)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\multiprocessing\\connection.py\", line 366, in _poll\n    return bool(wait([self], timeout))\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\multiprocessing\\connection.py\", line 1145, in wait\n    ready_handles = _exhaustive_wait(waithandle_to_obj.keys(), timeout)\n  File \"C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\Lib\\multiprocessing\\connection.py\", line 1069, in _exhaustive_wait\n    res = _winapi.WaitForMultipleObjects(short_L, False, timeout)\n"
+        }
+      }
+    ]
+  },
+  "time_to_hud_ready_s": 6.597,
+  "pipe_forwarders_after_export": [],
+  "validation": {
+    "valid": true,
+    "probe": {
+      "programs": [],
+      "stream_groups": [],
+      "streams": [
+        {
+          "index": 0,
+          "codec_name": "hevc",
+          "codec_type": "video",
+          "width": 3840,
+          "height": 2160,
+          "avg_frame_rate": "30000/1001",
+          "duration": "2.002000",
+          "nb_frames": "60",
+          "side_data_list": [
+            {}
+          ]
+        },
+        {
+          "index": 1,
+          "codec_name": "aac",
+          "codec_type": "audio",
+          "avg_frame_rate": "0/0",
+          "duration": "1.984000",
+          "nb_frames": "93"
+        }
+      ],
+      "format": {
+        "duration": "2.002000",
+        "size": "11407590"
+      }
+    },
+    "actual_video_frames": 60
+  },
+  "window_fps_100": [
+    {
+      "start_frame": 0,
+      "end_frame": 60,
+      "frames": 60,
+      "elapsed_s": 3.058,
+      "window_s": 3.947,
+      "window_fps": 15.2,
+      "cumulative_fps": 19.62
+    }
+  ],
+  "output_size_bytes": 11407590,
+  "stats": {
+    "audio_live_mux": true,
+    "avg_hud_wait_ms": 19.55,
+    "avg_native_step_ms": 26.969,
+    "bitstream_write_ms_per_frame": 1.636,
+    "cancelled": false,
+    "codec": "hevc",
+    "decode_ms_per_frame": 7.109,
+    "decode_to_vp_cpu_copies": 0,
+    "decode_to_vp_gpu_copies": 0,
+    "demux_ms_per_frame": 0.242,
+    "dma_copy_ms_per_frame": 0.302,
+    "encode_submit_ms_per_frame": 0.148,
+    "encode_sync_ms_per_frame": 30.141,
+    "encoder_accepted": {
+      "buffer_kb": 10000,
+      "get_status": 0,
+      "init_status": 0,
+      "initial_delay_kb": 5000,
+      "max_kbps": 50000,
+      "multiplier": 1,
+      "rate_control": 2,
+      "target_kbps": 40000,
+      "target_usage": 4,
+      "valid": 1
+    },
+    "encoder_drain_seconds": 0.30791770000359975,
+    "encoder_flush_ms": 80.291,
+    "encoder_slot_wait_ms_per_frame": 18.867,
+    "encoder_surface_acquire_ms_per_frame": 0.106,
+    "final_mp4_full_remux_count": 0,
+    "finalization_seconds": 0.3637053999991622,
+    "first_frame_latency_s": 1.2283,
+    "frame_render_seconds": 3.210782800000743,
+    "generation_id": 1,
+    "gpmf_live_mux": false,
+    "hevc_hw_decode_active": true,
+    "hud_upload_ms_per_frame": 4.869,
+    "is_cqp": false,
+    "max_pending_surfaces": 8,
+    "mux_process_count": 1,
+    "mux_seconds": 0.0,
+    "output_validation": {
+      "duration_s": 2.002,
+      "has_audio": true,
+      "size_bytes": 11407590,
+      "state": "valid"
+    },
+    "p010_ms_per_frame": 0.0,
+    "png_duration": 0,
+    "post_render_full_mux_seconds": 0.0,
+    "power_monitoring": {
+      "avg_w": 19.27,
+      "current_w": 18.09,
+      "energy_wh": 0.0246,
+      "max_w": 25.6,
+      "partial": false,
+      "samples": 9,
+      "source": "Intel Level Zero Package (SoC/RAPL)"
+    },
+    "rate_control": "VBR",
+    "real_export_fps": 18.68703171076727,
+    "render_fps": 18.68703171076727,
+    "temp_ivf_bytes": 0,
+    "temp_ivf_path": null,
+    "total_overlay_frames": 0,
+    "total_wall_seconds": 4.403885399995488,
+    "user_effective_fps": 13.624332731288028,
+    "verify_seconds": 0.05440280000038911,
+    "video_encode_pass_count": 1,
+    "vp_blt_ms_per_frame": 2.018,
+    "vp_to_encoder_cpu_copies": 0,
+    "vp_to_encoder_gpu_copies": 60
+  },
+  "prepare_contract": {
+    "label": "intel",
+    "active": false,
+    "violations": 0,
+    "network_attempts": 0,
+    "kinds": {}
+  }
+}

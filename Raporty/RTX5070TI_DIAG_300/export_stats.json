@@ -1,0 +1,30 @@
+{
+  "readiness": "('ready', '')",
+  "load_s": 19.81,
+  "error": "Za ma\u0142o miejsca na dysku C:.\n\nSzacowany rozmiar pliku: 23.42 GB\nWymagane z zapasem: 31.62 GB\nDost\u0119pne: 30.00 GB\nBrakuje: 1.62 GB\n\nZwolnij miejsce na dysku lub wybierz inny folder docelowy.\nLokalizacja: C:\\_DEV\\SportCamHUD-generic\\Raporty\\RTX5070TI_DIAG_300\\export.mp4\nLog: C:\\_DEV\\SportCamHUD-generic\\Raporty\\RTX5070TI_DIAG_300\\export.log",
+  "gui_error_dialogs": [
+    {
+      "kind": "critical",
+      "title": "B\u0142\u0105d",
+      "text": "Za ma\u0142o miejsca na dysku C:.\n\nSzacowany rozmiar pliku: 23.42 GB\nWymagane z zapasem: 31.62 GB\nDost\u0119pne: 30.00 GB\nBrakuje: 1.62 GB\n\nZwolnij miejsce na dysku lub wybierz inny folder docelowy.\nLokalizacja: C:\\_DEV\\SportCamHUD-generic\\Raporty\\RTX5070TI_DIAG_300\\export.mp4\nLog: C:\\_DEV\\SportCamHUD-generic\\Raporty\\RTX5070TI_DIAG_300\\export.log"
+    }
+  ],
+  "render_worker_alive_at_end": false,
+  "wall_s": 0.21,
+  "boot_to_end_s": 25.02,
+  "options": {
+    "encoder": "generic",
+    "resolution": "source",
+    "rotation": "auto",
+    "update_rate": "Full",
+    "bitrate": "60M",
+    "output": "C:\\_DEV\\SportCamHUD-generic\\Raporty\\RTX5070TI_DIAG_300\\export.mp4",
+    "max_frames": 300,
+    "_render_output_raw": "C:\\_DEV\\SportCamHUD-generic\\Raporty\\RTX5070TI_DIAG_300\\export.mp4",
+    "_resolved_output_path": "C:\\_DEV\\SportCamHUD-generic\\Raporty\\RTX5070TI_DIAG_300\\export.mp4",
+    "_export_log_path": "C:\\_DEV\\SportCamHUD-generic\\Raporty\\RTX5070TI_DIAG_300\\export.log",
+    "_amd_export_log_path": "C:\\_DEV\\SportCamHUD-generic\\Raporty\\RTX5070TI_DIAG_300\\export.log",
+    "export_logging_enabled": true,
+    "amd_export_logging_enabled": true
+  }
+}

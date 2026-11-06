@@ -1,0 +1,130 @@
+{
+  "cmd": [
+    "C:\\Users\\Malcerz\\AppData\\Local\\Python\\pythoncore-3.14-64\\python.exe",
+    "tools/generic_d3d11_real_export.py",
+    "D:\\SCH_GENERIC_P1E\\fresh\\F1_generic_4k60_default",
+    "--video",
+    "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+    "--fit",
+    "F:\\GoPro\\2026-10-28\\2026-10-28_06-42-44.fit",
+    "--frames",
+    "60",
+    "--encoder",
+    "generic",
+    "--resolution",
+    "source"
+  ],
+  "pid": 12048,
+  "exit_code": 0,
+  "wall_s": 25.9,
+  "samples": [
+    {
+      "t": 5.0,
+      "alive": true,
+      "progress": "",
+      "mp4_mb": 0.0,
+      "tree_cpu_pct": 0.0,
+      "tree_rss_mb": 654.4,
+      "tree_procs": 1,
+      "system_cpu_pct": 15.0,
+      "system_ram_used_mb": 15541,
+      "gpu_3d_pct": 0.1,
+      "gpu_video_codec_pct": 0,
+      "gpu_decode_pct": 0,
+      "gpu_encode_pct": 0,
+      "gpu_compute_pct": 0,
+      "gpu_copy_pct": 0,
+      "cpu_effective_mhz": 3960,
+      "thermal_k": null,
+      "gpu_dedicated_mb": 1877.4,
+      "gpu_shared_mb": 613.8
+    },
+    {
+      "t": 13.6,
+      "alive": true,
+      "progress": "",
+      "mp4_mb": 0.0,
+      "tree_cpu_pct": 61.8,
+      "tree_rss_mb": 803.0,
+      "tree_procs": 1,
+      "system_cpu_pct": 16.6,
+      "system_ram_used_mb": 15672,
+      "gpu_3d_pct": 0,
+      "gpu_video_codec_pct": 0,
+      "gpu_decode_pct": 0,
+      "gpu_encode_pct": 0,
+      "gpu_compute_pct": 0,
+      "gpu_copy_pct": 0,
+      "cpu_effective_mhz": 3720,
+      "thermal_k": null,
+      "gpu_dedicated_mb": 1877.4,
+      "gpu_shared_mb": 613.8
+    },
+    {
+      "t": 22.1,
+      "alive": true,
+      "progress": "[REAL EXPORT PROGRESS] t=7.0s (0, 0, 5.66834568977356, 0.0)",
+      "mp4_mb": 0.8,
+      "tree_cpu_pct": 21.4,
+      "tree_rss_mb": 4455.1,
+      "tree_procs": 2,
+      "system_cpu_pct": 64.7,
+      "system_ram_used_mb": 19031,
+      "gpu_3d_pct": 0.2,
+      "gpu_video_codec_pct": 0,
+      "gpu_decode_pct": 0,
+      "gpu_encode_pct": 0,
+      "gpu_compute_pct": 0,
+      "gpu_copy_pct": 0,
+      "cpu_effective_mhz": 2180,
+      "thermal_k": null,
+      "gpu_dedicated_mb": 1644.0,
+      "gpu_shared_mb": 442.7
+    }
+  ],
+  "ffprobe": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+      {
+        "index": 0,
+        "codec_name": "hevc",
+        "profile": "Main 10",
+        "codec_type": "video",
+        "width": 3840,
+        "height": 2160,
+        "pix_fmt": "yuv420p10le",
+        "color_range": "pc",
+        "color_space": "bt2020nc",
+        "color_transfer": "arib-std-b67",
+        "color_primaries": "bt2020",
+        "r_frame_rate": "30000/1001",
+        "duration": "2.002000",
+        "nb_frames": "60",
+        "side_data_list": [
+          {
+            "rotation": -180
+          }
+        ]
+      },
+      {
+        "index": 1,
+        "codec_name": "aac",
+        "profile": "LC",
+        "codec_type": "audio",
+        "sample_rate": "48000",
+        "channels": 2,
+        "r_frame_rate": "0/0",
+        "duration": "1.984000",
+        "nb_frames": "93"
+      }
+    ],
+    "format": {
+      "duration": "2.002000",
+      "size": "1203536",
+      "bit_rate": "4809334"
+    },
+    "ffprobe_rc": 0,
+    "ffprobe_stderr": ""
+  }
+}

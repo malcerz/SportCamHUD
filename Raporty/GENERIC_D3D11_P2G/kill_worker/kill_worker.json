@@ -1,0 +1,29 @@
+{
+  "cmd": [
+    "C:\\Users\\Malcerz\\AppData\\Local\\Python\\pythoncore-3.14-64\\python.exe",
+    "tools/generic_d3d11_real_export.py",
+    "D:\\SCH_GENERIC_P2G\\kill1\\k",
+    "--video",
+    "F:\\GoPro\\2026-10-28\\GX010405.MP4",
+    "--fit",
+    "F:\\GoPro\\2026-10-28\\2026-10-28_06-42-44.fit",
+    "--frames",
+    "900",
+    "--encoder",
+    "generic",
+    "--resolution",
+    "source"
+  ],
+  "exit_code": 1,
+  "timed_out": false,
+  "killed_worker": {
+    "pid": 30232,
+    "at_frame": 150,
+    "at_s": 23.5
+  },
+  "render_thread_exit_s_after_kill": null,
+  "wall_s": 27.5,
+  "leftover_processes": [],
+  "mp4_exists": true,
+  "mp4_bytes": 28311596
+}

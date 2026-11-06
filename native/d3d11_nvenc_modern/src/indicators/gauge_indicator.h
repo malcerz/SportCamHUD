@@ -1,0 +1,62 @@
+#ifndef GAUGE_INDICATOR_H
+#define GAUGE_INDICATOR_H
+
+#include "indicator_base.h"
+#include "font_cache.h"
+#include <d2d1effects.h>
+
+class GaugeIndicator : public IndicatorBase {
+public:
+    GaugeIndicator(const TelemIndicatorDesc& desc, FontCache* pFontCache);
+    virtual ~GaugeIndicator();
+
+    virtual bool CreateDeviceResources(ID2D1DeviceContext* pD2D, IDWriteFactory* pDWrite) override;
+    virtual void DiscardDeviceResources() override;
+    virtual void Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) override;
+
+    virtual const std::string& GetKey() const override { return m_key; }
+    virtual TelemIndicatorType GetType() const override { return TELEM_IND_GAUGE; }
+    virtual int32_t GetZOrder() const override { return m_z_order; }
+
+    void RenderCompass(ID2D1DeviceContext* pD2D, const TelemFrameState& state);
+    void RenderCompassRef(ID2D1DeviceContext* pD2D, const TelemFrameState& state);
+    void RenderSpeedRef(ID2D1DeviceContext* pD2D, const TelemFrameState& state);
+
+private:
+    std::string             m_key;
+    TelemGaugeStyle         m_style;
+    float                   m_cx;
+    float                   m_cy;
+    float                   m_width;
+    float                   m_height;
+    float                   m_rotation;
+    float                   m_alpha;
+    int32_t                 m_z_order;
+
+    FontCache*              m_pFontCache;
+
+    ID2D1SolidColorBrush*   m_pDialBrush;
+    ID2D1SolidColorBrush*   m_pShadowBrush;
+    ID2D1SolidColorBrush*   m_pTickBrush;
+    ID2D1SolidColorBrush*   m_pTextBrush;
+    ID2D1SolidColorBrush*   m_pNeedleBrush;
+    ID2D1SolidColorBrush*   m_pOutlineBrush;
+
+    IDWriteTextFormat*      m_pFmtGauge;
+    IDWriteTextFormat*      m_pFmtValue;
+    IDWriteTextFormat*      m_pFmtUnit;
+
+    // Reference (gauge.py) compass resources
+    ID2D1SolidColorBrush*   m_pRingBrush;
+    ID2D1SolidColorBrush*   m_pDialTickBrush;
+    ID2D1SolidColorBrush*   m_pHeadingBrush;
+    ID2D1SolidColorBrush*   m_pRefShadowBrush;
+    ID2D1CommandList*       m_pDialList;     // unrotated dial raster, recorded once
+    ID2D1Effect*            m_pDialRotate;   // 2D affine, cubic (cv2.warpAffine INTER_CUBIC)
+    ID2D1Effect*            m_pDialShadow;   // blurred alpha * opacity
+    bool                    m_ext_shadow;    // pipeline draws the reference shadow trail
+    ID2D1Bitmap1*           m_pSpeedDial;    // reference speed dial (ticks, numbers, dial shadow), built once
+    ID2D1SolidColorBrush*   m_pSpeedShadowBrush;
+};
+
+#endif // GAUGE_INDICATOR_H

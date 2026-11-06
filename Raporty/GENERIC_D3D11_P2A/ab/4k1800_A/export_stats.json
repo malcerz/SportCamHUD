@@ -1,0 +1,43 @@
+{
+  "readiness": "('ready', '')",
+  "load_s": 10.26,
+  "stats": {
+    "_queue_job_id": null,
+    "generation_id": 1,
+    "output_validation": {
+      "duration_s": 60.06,
+      "has_audio": true,
+      "size_bytes": 301501851,
+      "state": "valid"
+    },
+    "png_duration": 0,
+    "total_overlay_frames": 0
+  },
+  "output": "D:\\SCH_GENERIC_P2A\\ab\\4k1800_A\\export.mp4",
+  "render_worker_alive_at_end": false,
+  "wall_s": 78.12,
+  "boot_to_end_s": 91.36,
+  "options": {
+    "encoder": "generic",
+    "resolution": "source",
+    "rotation": "auto",
+    "update_rate": "Full",
+    "bitrate": "40M",
+    "output": "D:\\SCH_GENERIC_P2A\\ab\\4k1800_A\\export.mp4",
+    "max_frames": 1800,
+    "_render_output_raw": "D:\\SCH_GENERIC_P2A\\ab\\4k1800_A\\export.mp4",
+    "_resolved_output_path": "D:\\SCH_GENERIC_P2A\\ab\\4k1800_A\\export.mp4",
+    "_export_log_path": "D:\\SCH_GENERIC_P2A\\ab\\4k1800_A\\export.log",
+    "_amd_export_log_path": "D:\\SCH_GENERIC_P2A\\ab\\4k1800_A\\export.log",
+    "export_logging_enabled": true,
+    "amd_export_logging_enabled": true,
+    "_storage_plan": {
+      "duration_s": 1326.9589666666666,
+      "required_bytes": 13529337323,
+      "finalization_reserve_bytes": 536870912,
+      "video_bitrate_bps": 40000000,
+      "budget_bitrate_bps": 60000000,
+      "audio_bitrate_bps": 253287
+    }
+  }
+}

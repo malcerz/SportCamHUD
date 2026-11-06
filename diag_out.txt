@@ -1,0 +1,11 @@
+Starting test...
+d3d11_dev: 0, ptr=0x29c488123c0
+qsv_dev: 0, ptr=0x29c4b0ee000
+enc_frames allocated: 0x29c579d75c0
+BindFlags set to 0x228
+d3d11 frames init: 0
+derived qsv frames: 0, ptr: 0x29c579d6f40
+derived qsv frames init: 0
+codec: 0x7ffde2097940
+codec context: 0x29c57ddc440
+Test finished successfully!
