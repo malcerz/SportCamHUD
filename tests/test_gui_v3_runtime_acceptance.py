@@ -17,6 +17,18 @@ from pathlib import Path
 from unittest.mock import MagicMock
 from PIL import Image, ImageChops
 
+# AppController/MainWindow persist the working layout and export settings into
+# %LOCALAPPDATA%\SportCamHUD\session\active_layout.json and preferences into %APPDATA%: this module must never
+# reach the user's real files. tests/conftest.py isolates them for every pytest run; the fallback below also
+# covers imports of this module without that conftest, and the check fails the module instead of writing.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from user_data_isolation import isolate_user_dirs, assert_isolated  # noqa: E402
+
+if not os.environ.get("TELEM_REAL_LOCALAPPDATA"):
+    import tempfile
+    isolate_user_dirs(tempfile.mkdtemp(prefix="telem_gui_v3_userdata_"))
+assert_isolated()
+
 # Offscreen Qt
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 from PySide6.QtWidgets import QApplication

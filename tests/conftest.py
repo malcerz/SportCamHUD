@@ -6,7 +6,23 @@ GUI zostało przepisane na PySide6; tamte moduły już nie istnieją.
 Pliki testów zachowane jako archiwum (wraz z .bak).
 """
 import os
+import shutil
+import sys
+import tempfile
 from pathlib import Path
+
+# User-data isolation (before any application module is imported by test collection): every test and every
+# subprocess it starts sees isolated APPDATA / LOCALAPPDATA, so preferences, the export queue and the session
+# layout (%LOCALAPPDATA%\SportCamHUD\session\active_layout.json) of the real user are never written.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from user_data_isolation import isolate_user_dirs  # noqa: E402
+
+_USER_DATA_ROOT = Path(tempfile.mkdtemp(prefix="telem_tests_userdata_"))
+isolate_user_dirs(_USER_DATA_ROOT)
+
+
+def pytest_unconfigure(config):
+    shutil.rmtree(_USER_DATA_ROOT, ignore_errors=True)
 
 ff_bin = Path(r"C:\_Dev\SportCamHUD-intel\third_party\ffmpeg-9.0.1-full_build-shared\bin")
 if ff_bin.exists():

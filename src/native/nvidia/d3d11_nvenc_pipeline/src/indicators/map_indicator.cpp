@@ -1,6 +1,26 @@
 #include "hud_profile_counters.h"
 #include "map_indicator.h"
 #include "diag_skip.h"
+#include "map_timing.h"
+#include <cstring>
+#include <d2d1_2.h>
+
+// Experiments, diagnostics only (unset = production path): TELEM_NV_MAP_EXP=<letters>
+//   C record the pitched source on a separate device context (no SetTarget switch on the HUD context)
+//   U reuse the previous command list while the map state is bit-identical
+//   K like U and additionally set D2D1_PROPERTY_CACHED on the pitch effect
+//   G draw the route through an ID2D1GeometryRealization of the whole route (built once)
+static bool MapExp(char c) {
+    static char buf[16] = {};
+    static const bool init = (GetEnvironmentVariableA("TELEM_NV_MAP_EXP", buf, sizeof(buf)), true);
+    (void)init;
+    return buf[0] && std::strchr(buf, c) != nullptr;
+}
+
+#ifdef TELEM_NVENC_ENABLE_ROUTE_CULL
+// Route window used when TELEM_NV_MAP_ROUTE_CULL is unset.
+static constexpr char kRouteCullDefault = '1';
+#endif
 #include <iostream>
 
 MapIndicator::MapIndicator(const TelemIndicatorDesc& desc)
@@ -163,6 +183,10 @@ bool MapIndicator::CreateDeviceResources(ID2D1DeviceContext* pD2D, IDWriteFactor
 }
 
 void MapIndicator::DiscardDeviceResources() {
+    MapT().Report();
+    if (m_pRecDC) { m_pRecDC->Release(); m_pRecDC = nullptr; }
+    if (m_pLastList) { m_pLastList->Release(); m_pLastList = nullptr; }
+    if (m_pRouteRealization) { m_pRouteRealization->Release(); m_pRouteRealization = nullptr; }
     if (m_pPitchFx) { m_pPitchFx->Release(); m_pPitchFx = nullptr; }
     if (m_pTrackBrush) { m_pTrackBrush->Release(); m_pTrackBrush = nullptr; }
     if (m_pMarkerBrush) { m_pMarkerBrush->Release(); m_pMarkerBrush = nullptr; }
@@ -260,6 +284,7 @@ bool MapIndicator::DecodeTileToBitmap(int32_t z, int32_t x, int32_t y, const voi
             it->second->Release();
         }
         m_tile_bitmaps[key] = pBitmap;
+        if (m_pLastList) { m_pLastList->Release(); m_pLastList = nullptr; }
         uint64_t current_vram = (uint64_t)m_tile_bitmaps.size() * 256 * 256 * 4;
         if (current_vram > m_peak_vram_bytes) {
             m_peak_vram_bytes = current_vram;
@@ -270,6 +295,8 @@ bool MapIndicator::DecodeTileToBitmap(int32_t z, int32_t x, int32_t y, const voi
 }
 
 void MapIndicator::BuildRouteGeometry(ID2D1Factory* pFactory) {
+    if (m_pLastList) { m_pLastList->Release(); m_pLastList = nullptr; }
+    if (m_pRouteRealization) { m_pRouteRealization->Release(); m_pRouteRealization = nullptr; }
     if (!pFactory || m_route_lat_lon.size() < 2) return;
     if (m_pRouteGeometry) {
         m_pRouteGeometry->Release();
@@ -430,7 +457,156 @@ void MapIndicator::UpdateRouteCullGeometry(ID2D1Factory* pFactory, double cpx, d
     sink->Release();
     if (FAILED(hr)) { geom->Release(); return; }
     m_pRouteCullGeom = geom;
+    m_cull_kept = kept;
+    m_cull_kind = '1';
+    if (MapT().mode) ++MapT().cull_rebuilds;
     m_cull_cx = cpx; m_cull_cy = cpy; m_cull_r = R;
+}
+
+bool MapIndicator::PitchSourceQuad(float cx, float cy, float w, float h, D2D1_POINT_2F out[4]) const {
+    const float* m = m_desc.style.map.pitch_h;
+    const double a = m[0], b = m[1], c = m[2], d = m[3], e = m[4], f = m[5], g = m[6], hh = m[7], i = m[8];
+    const double A = e * i - f * hh, B = c * hh - b * i, C = b * f - c * e;
+    const double D = f * g - d * i, E = a * i - c * g, F = c * d - a * f;
+    const double G = d * hh - e * g, H = b * g - a * hh, I = a * e - b * d;
+    const double det = a * A + b * D + c * G;
+    if (!(std::fabs(det) > 1e-12)) return false;
+    const double left = (double)cx - (double)w * 0.5, top = (double)cy - (double)h * 0.5;
+    const double xs[4] = {0.0, (double)w, (double)w, 0.0};
+    const double ys[4] = {0.0, 0.0, (double)h, (double)h};
+    for (int k = 0; k < 4; ++k) {
+        const double X = A * xs[k] + B * ys[k] + C;
+        const double Y = D * xs[k] + E * ys[k] + F;
+        const double Z = G * xs[k] + H * ys[k] + I;
+        if (!(std::fabs(Z) > 1e-9) || (Z * det) < 0.0) return false;
+        out[k] = D2D1::Point2F((float)(X / Z + left), (float)(Y / Z + top));
+    }
+    return true;
+}
+
+template <class Keep>
+ID2D1PathGeometry* MapIndicator::BuildRouteSubset(ID2D1Factory* pFactory, Keep&& keep, size_t& kept) const {
+    kept = 0;
+    if (!pFactory || m_route_pts.size() < 2) return nullptr;
+    ID2D1PathGeometry* geom = nullptr;
+    if (FAILED(ProfileHudResource([&]() { return pFactory->CreatePathGeometry(&geom); })) || !geom) return nullptr;
+    ID2D1GeometrySink* sink = nullptr;
+    if (FAILED(geom->Open(&sink)) || !sink) { geom->Release(); return nullptr; }
+    sink->SetFillMode(D2D1_FILL_MODE_WINDING);
+    // Same figure structure as UpdateRouteCullGeometry: consecutive kept segments share one open figure.
+    std::vector<D2D1_POINT_2F> run;
+    bool in_figure = false;
+    auto flush = [&]() {
+        if (!in_figure) return;
+        if (!run.empty()) sink->AddLines(run.data(), (UINT32)run.size());
+        sink->EndFigure(D2D1_FIGURE_END_OPEN);
+        run.clear();
+        in_figure = false;
+    };
+    const bool has_hull_mask = (m_route_hull_mask.size() == m_route_pts.size());
+    for (size_t i = 0; i + 1 < m_route_pts.size(); ++i) {
+        const D2D1_POINT_2F& p = m_route_pts[i];
+        const D2D1_POINT_2F& q = m_route_pts[i + 1];
+        const bool on_hull_seg = has_hull_mask && ((m_route_hull_mask[i] != 0) || (m_route_hull_mask[i + 1] != 0));
+        if (!on_hull_seg && !keep(p, q)) { flush(); continue; }
+        if (!in_figure) { sink->BeginFigure(p, D2D1_FIGURE_BEGIN_HOLLOW); in_figure = true; }
+        run.push_back(q);
+        ++kept;
+    }
+    flush();
+    const HRESULT hr = sink->Close();
+    sink->Release();
+    if (FAILED(hr)) { geom->Release(); return nullptr; }
+    return geom;
+}
+
+namespace {
+double PointSegDist2(double px, double py, double ax, double ay, double bx, double by) {
+    const double dx = bx - ax, dy = by - ay;
+    const double l2 = dx * dx + dy * dy;
+    double t = l2 > 0.0 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0.0;
+    t = std::max(0.0, std::min(1.0, t));
+    const double ex = ax + t * dx - px, ey = ay + t * dy - py;
+    return ex * ex + ey * ey;
+}
+double Cross3(double ax, double ay, double bx, double by, double cx, double cy) {
+    return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+}
+bool SegmentsIntersect(double ax, double ay, double bx, double by, double cx, double cy, double dx, double dy) {
+    const double d1 = Cross3(cx, cy, dx, dy, ax, ay), d2 = Cross3(cx, cy, dx, dy, bx, by);
+    const double d3 = Cross3(ax, ay, bx, by, cx, cy), d4 = Cross3(ax, ay, bx, by, dx, dy);
+    return ((d1 > 0) != (d2 > 0)) && ((d3 > 0) != (d4 > 0));
+}
+// Conservative: true when segment pq comes within `margin` of the convex quad (any winding).
+bool SegmentNearQuad(const D2D1_POINT_2F& p, const D2D1_POINT_2F& q, const D2D1_POINT_2F quad[4], double margin,
+                     const double bb[4]) {
+    const double px = p.x, py = p.y, qx = q.x, qy = q.y;
+    if (std::max(px, qx) < bb[0] || std::min(px, qx) > bb[2] || std::max(py, qy) < bb[1] || std::min(py, qy) > bb[3])
+        return false;
+    auto inside = [&](double x, double y) {
+        int pos = 0, neg = 0;
+        for (int k = 0; k < 4; ++k) {
+            const D2D1_POINT_2F& a = quad[k];
+            const D2D1_POINT_2F& b = quad[(k + 1) & 3];
+            const double c = Cross3(a.x, a.y, b.x, b.y, x, y);
+            pos += c > 0; neg += c < 0;
+        }
+        return pos == 0 || neg == 0;
+    };
+    if (inside(px, py) || inside(qx, qy)) return true;
+    const double m2 = margin * margin;
+    for (int k = 0; k < 4; ++k) {
+        const D2D1_POINT_2F& a = quad[k];
+        const D2D1_POINT_2F& b = quad[(k + 1) & 3];
+        if (SegmentsIntersect(px, py, qx, qy, a.x, a.y, b.x, b.y)) return true;
+        if (PointSegDist2(px, py, a.x, a.y, b.x, b.y) <= m2 || PointSegDist2(qx, qy, a.x, a.y, b.x, b.y) <= m2 ||
+            PointSegDist2(a.x, a.y, px, py, qx, qy) <= m2 || PointSegDist2(b.x, b.y, px, py, qx, qy) <= m2)
+            return true;
+    }
+    return false;
+}
+}  // namespace
+
+void MapIndicator::UpdateRouteCullDisc(ID2D1Factory* pFactory, double cpx, double cpy, double need_r) {
+    const double slack = 32.0;
+    if (m_pRouteCullGeom && m_cull_kind == 'D' && m_cull_r >= need_r &&
+        std::hypot(cpx - m_cull_cx, cpy - m_cull_cy) + need_r <= m_cull_r) {
+        return;
+    }
+    if (m_pRouteCullGeom) { m_pRouteCullGeom->Release(); m_pRouteCullGeom = nullptr; }
+    m_cull_r = -1.0; m_cull_kind = 0;
+    const double R = need_r + slack, R2 = R * R;
+    size_t kept = 0;
+    ID2D1PathGeometry* geom = BuildRouteSubset(pFactory, [&](const D2D1_POINT_2F& p, const D2D1_POINT_2F& q) {
+        return PointSegDist2(cpx, cpy, p.x, p.y, q.x, q.y) <= R2;
+    }, kept);
+    if (!geom) return;
+    m_pRouteCullGeom = geom; m_cull_kept = kept; m_cull_kind = 'D';
+    if (MapT().mode) ++MapT().cull_rebuilds;
+    m_cull_cx = cpx; m_cull_cy = cpy; m_cull_r = R;
+}
+
+void MapIndicator::UpdateRouteCullQuad(ID2D1Factory* pFactory, const D2D1_POINT_2F quad[4], double margin) {
+    if (m_pRouteCullGeom && m_cull_kind == 'Q' && m_cull_margin == margin &&
+        std::memcmp(quad, m_cull_quad, sizeof(m_cull_quad)) == 0) {
+        return;
+    }
+    if (m_pRouteCullGeom) { m_pRouteCullGeom->Release(); m_pRouteCullGeom = nullptr; }
+    m_cull_r = -1.0; m_cull_kind = 0;
+    double bb[4] = {1e300, 1e300, -1e300, -1e300};
+    for (int k = 0; k < 4; ++k) {
+        bb[0] = std::min(bb[0], (double)quad[k].x); bb[1] = std::min(bb[1], (double)quad[k].y);
+        bb[2] = std::max(bb[2], (double)quad[k].x); bb[3] = std::max(bb[3], (double)quad[k].y);
+    }
+    bb[0] -= margin; bb[1] -= margin; bb[2] += margin; bb[3] += margin;
+    size_t kept = 0;
+    ID2D1PathGeometry* geom = BuildRouteSubset(pFactory, [&](const D2D1_POINT_2F& p, const D2D1_POINT_2F& q) {
+        return SegmentNearQuad(p, q, quad, margin, bb);
+    }, kept);
+    if (!geom) return;
+    m_pRouteCullGeom = geom; m_cull_kept = kept; m_cull_kind = 'Q';
+    std::memcpy(m_cull_quad, quad, sizeof(m_cull_quad)); m_cull_margin = margin;
+    if (MapT().mode) ++MapT().cull_rebuilds;
 }
 #endif
 
@@ -442,6 +618,7 @@ void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameStat
     pD2D->GetFactory(&pFactory);
 
     // 1. Background fill (moving_map.py pads missing tiles with (30, 30, 30))
+    MapSections sec(MT_REC_BG);
     if (m_pBgBrush && !DiagSkip('T')) {
         pD2D->SetTransform(base);
         float ox = overscan ? w : 0.0f, oy = overscan ? h : 0.0f;
@@ -450,6 +627,7 @@ void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameStat
     }
 
     // 2. World position & transform
+    sec.Next(MT_REC_TILES);
     int zoom = m_desc.style.map.zoom;
     MercatorPoint curPos = LatLonToWorldPixels(state.map_latitude, state.map_longitude, zoom);
     double cpx = curPos.x;
@@ -502,6 +680,7 @@ void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameStat
                 D2D1_RECT_F tileRect = D2D1::RectF((float)(tx * 256.0), (float)(ty * 256.0),
                                                    (float)((tx + 1) * 256.0), (float)((ty + 1) * 256.0));
                 pD2D->DrawBitmap(it->second, &tileRect);
+                if (MapT().mode) ++MapT().tiles_drawn;
             } else {
                 m_cache_misses++;
             }
@@ -510,8 +689,10 @@ void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameStat
 
     // 4. Track vector route
 #ifdef TELEM_NVENC_ENABLE_ROUTE_CULL
+    // TELEM_NV_MAP_ROUTE_CULL: 0 = whole route, 1 = legacy square window, D = disc window, Q = per-frame preimage quad.
     const char* cull_env = getenv("TELEM_NV_MAP_ROUTE_CULL");
-    const bool s_route_cull = !(cull_env && cull_env[0] == '0');
+    const char cull_kind = (cull_env && cull_env[0]) ? cull_env[0] : kRouteCullDefault;
+    const bool s_route_cull = cull_kind != '0';
     ID2D1PathGeometry* routeToDraw = m_pRouteGeometry;
     if (s_route_cull && pFactory && m_route_pts.size() >= 2) {
         const float span2 = overscan ? 3.0f : 1.0f;
@@ -521,11 +702,34 @@ void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameStat
             if (pr > 0.0) geo_r = pr + 24.0;   // exact visible source region (+24 px: bilinear taps, AA, stroke overhang)
         }
         const double need_r = geo_r + (double)m_desc.style.map.track_width + 4.0;
-        UpdateRouteCullGeometry(pFactory, cpx, cpy, need_r);
+        sec.Next(MT_REC_CULL_UPDATE);
+        D2D1_POINT_2F quad[4];
+        D2D1_MATRIX_3X2_F inv = mapTransform;
+        if (cull_kind == 'Q' && overscan && m_desc.style.map.has_pitch && PitchSourceQuad(cx, cy, w, h, quad) &&
+            D2D1InvertMatrix(&inv)) {
+            // canvas -> world (mapTransform maps world pixels to canvas coordinates; rotation keeps distances)
+            for (auto& pt : quad) pt = D2D1::Point2F(pt.x * inv.m11 + pt.y * inv.m21 + inv.dx, pt.x * inv.m12 + pt.y * inv.m22 + inv.dy);
+            UpdateRouteCullQuad(pFactory, quad, 24.0 + (double)m_desc.style.map.track_width + 4.0);
+        } else if (cull_kind == 'D' || cull_kind == 'Q') {
+            UpdateRouteCullDisc(pFactory, cpx, cpy, need_r);
+        } else {
+            UpdateRouteCullGeometry(pFactory, cpx, cpy, need_r);
+        }
         if (m_pRouteCullGeom) routeToDraw = m_pRouteCullGeom;
     }
-    if (routeToDraw && m_pTrackBrush && !DiagSkip('R')) {
+    sec.Next(MT_REC_ROUTE);
+    ID2D1DeviceContext1* dc1 = nullptr;
+    if (MapExp('G') && m_pRouteGeometry && m_pTrackBrush && !DiagSkip('R') &&
+        SUCCEEDED(pD2D->QueryInterface(__uuidof(ID2D1DeviceContext1), (void**)&dc1)) && dc1) {
+        if (!m_pRouteRealization) {
+            dc1->CreateStrokedGeometryRealization(m_pRouteGeometry, D2D1_DEFAULT_FLATTENING_TOLERANCE,
+                                                  m_desc.style.map.track_width, m_pTrackStrokeStyle, &m_pRouteRealization);
+        }
+        if (m_pRouteRealization) dc1->DrawGeometryRealization(m_pRouteRealization, m_pTrackBrush);
+        dc1->Release();
+    } else if (routeToDraw && m_pTrackBrush && !DiagSkip('R')) {
         pD2D->DrawGeometry(routeToDraw, m_pTrackBrush, m_desc.style.map.track_width, m_pTrackStrokeStyle);
+        if (MapT().mode) MapT().route_segments += routeToDraw == m_pRouteCullGeom ? m_cull_kept : m_route_lat_lon.size();
     }
 #else
     if (m_pRouteGeometry && m_pTrackBrush) {
@@ -534,6 +738,7 @@ void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameStat
 #endif
 
     // 5. Current position marker at widget centre (screen space)
+    sec.Next(MT_REC_MARKER);
     pD2D->SetTransform(base);
     if (DiagSkip('M')) {
     } else if (m_desc.style.map.marker_style == 1) { // Directional
@@ -570,6 +775,16 @@ void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameStat
 
 void MapIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
     if (!pD2D || !m_pLayer) return;
+    if (MapT().mode >= 2) { MapTimer t(MT_FLUSH_PRE); pD2D->Flush(); }
+    if (MapT().mode) ++MapT().frames;
+    {
+        MapTimer total(MT_RENDER_TOTAL);
+        RenderMap(pD2D, state);
+    }
+    if (MapT().mode >= 2) { MapTimer t(MT_FLUSH_MAP); pD2D->Flush(); }
+}
+
+void MapIndicator::RenderMap(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
 
     float cx = m_desc.style.map.canvas_x;
     float cy = m_desc.style.map.canvas_y;
@@ -590,16 +805,70 @@ void MapIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state
     // Pitched map: record the flat map (box-local coordinates, with overscan) before any
     // layer is pushed, then warp it with the reference homography.
     ID2D1CommandList* pPitchSource = nullptr;
-    if (m_desc.style.map.has_pitch && m_pPitchFx && !DiagSkip('P') && SUCCEEDED(ProfileHudResource([&]() { return pD2D->CreateCommandList(&pPitchSource); }))) {
+    HRESULT hr_list = E_FAIL;
+    const bool reuse = MapExp('U') || MapExp('K');
+    const double key[4] = {state.map_latitude, state.map_longitude, (double)state.has_map_heading, (double)state.map_heading_deg};
+    if (m_desc.style.map.has_pitch && m_pPitchFx && !DiagSkip('P') && reuse && m_pLastList &&
+        std::memcmp(key, m_last_key, sizeof(key)) == 0) {
+        pPitchSource = m_pLastList;
+        pPitchSource->AddRef();
+        if (MapExp('K')) {
+            static bool cached_set = false;
+            if (!cached_set) { m_pPitchFx->SetValue(D2D1_PROPERTY_CACHED, TRUE); cached_set = true; }
+        }
+        ID2D1Image* cur = nullptr;
+        m_pPitchFx->GetInput(0, &cur);
+        if (cur != pPitchSource) m_pPitchFx->SetInput(0, pPitchSource);
+        if (cur) cur->Release();
+    } else if (m_desc.style.map.has_pitch && m_pPitchFx && !DiagSkip('P')) {
+        MapTimer t(MT_CREATE_LIST);
+        hr_list = ProfileHudResource([&]() { return pD2D->CreateCommandList(&pPitchSource); });
+    }
+    if (SUCCEEDED(hr_list) && pPitchSource) {
+        ID2D1DeviceContext* rec = pD2D;
+        if (MapExp('C')) {
+            if (!m_pRecDC) {
+                ID2D1Device* dev = nullptr;
+                pD2D->GetDevice(&dev);
+                if (dev) { dev->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &m_pRecDC); dev->Release(); }
+            }
+            if (m_pRecDC) {
+                float dx = 96.0f, dy = 96.0f;
+                pD2D->GetDpi(&dx, &dy);
+                m_pRecDC->SetDpi(dx, dy);
+                m_pRecDC->SetUnitMode(pD2D->GetUnitMode());
+                m_pRecDC->SetAntialiasMode(pD2D->GetAntialiasMode());
+                m_pRecDC->SetTextAntialiasMode(pD2D->GetTextAntialiasMode());
+                m_pRecDC->SetPrimitiveBlend(pD2D->GetPrimitiveBlend());
+                rec = m_pRecDC;
+            }
+        }
         ID2D1Image* pOldTarget = nullptr;
-        pD2D->GetTarget(&pOldTarget);
-        pD2D->SetTarget(pPitchSource);
-        DrawMapContent(pD2D, state, D2D1::Matrix3x2F::Translation(-left, -top), cx, cy, w, h, true);
-        pD2D->SetTarget(pOldTarget);
-        if (pOldTarget) pOldTarget->Release();
+        if (rec == pD2D) {
+            pD2D->GetTarget(&pOldTarget);
+            pD2D->SetTarget(pPitchSource);
+        } else {
+            rec->SetTarget(pPitchSource);
+            rec->BeginDraw();
+        }
+        DrawMapContent(rec, state, D2D1::Matrix3x2F::Translation(-left, -top), cx, cy, w, h, true);
+        if (rec == pD2D) {
+            pD2D->SetTarget(pOldTarget);
+            if (pOldTarget) pOldTarget->Release();
+        } else {
+            rec->EndDraw();
+            rec->SetTarget(nullptr);
+        }
         pD2D->SetTransform(priorTransform);
+        MapTimer t(MT_LIST_CLOSE);
         if (SUCCEEDED(pPitchSource->Close())) {
             m_pPitchFx->SetInput(0, pPitchSource);
+            if (reuse) {
+                if (m_pLastList) m_pLastList->Release();
+                m_pLastList = pPitchSource;
+                m_pLastList->AddRef();
+                std::memcpy(m_last_key, key, sizeof(key));
+            }
         } else {
             pPitchSource->Release();
             pPitchSource = nullptr;
@@ -608,7 +877,10 @@ void MapIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state
 
     D2D1_ROUNDED_RECT roundedRect = D2D1::RoundedRect(dstRect, radius, radius);
     ID2D1RoundedRectangleGeometry* pRoundedGeom = nullptr;
-    ProfileHudResource([&]() { return pFactory->CreateRoundedRectangleGeometry(&roundedRect, &pRoundedGeom); });
+    {
+        MapTimer t(MT_ROUNDED_GEOM);
+        ProfileHudResource([&]() { return pFactory->CreateRoundedRectangleGeometry(&roundedRect, &pRoundedGeom); });
+    }
 
     float alpha = m_desc.style.map.alpha;
     if (alpha > 1.0f) alpha /= 255.0f;
@@ -626,12 +898,13 @@ void MapIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state
 
     // The production HUD target uses premultiplied alpha; keep the layer opacity.
     const bool diag_layer = !DiagSkip('L');
-    if (diag_layer) pD2D->PushLayer(&layerParams, m_pLayer);
+    if (diag_layer) { MapTimer t(MT_PUSH_LAYER); pD2D->PushLayer(&layerParams, m_pLayer); }
 
+    MapSections sec(MT_DRAW_FX);
     if (pPitchSource) {
         pD2D->SetTransform(priorTransform);
         pD2D->DrawImage(m_pPitchFx, D2D1::Point2F(left, top));
-        m_pPitchFx->SetInput(0, nullptr);
+        if (!reuse) m_pPitchFx->SetInput(0, nullptr);
         pPitchSource->Release();
     } else {
         DrawMapContent(pD2D, state, priorTransform, cx, cy, w, h, false);
@@ -639,6 +912,7 @@ void MapIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state
     pD2D->SetTransform(priorTransform);
 
     // Provider attribution: exact CPU overlay when uploaded, otherwise the native pill.
+    sec.Next(MT_ATTRIBUTION);
     auto overlay = m_tile_bitmaps.find(std::make_tuple((int32_t)TELEM_MAP_OVERLAY_Z, 0, 0));
     if (DiagSkip('A')) {
     } else if (overlay != m_tile_bitmaps.end() && overlay->second) {
@@ -680,7 +954,9 @@ void MapIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state
     }
 
     // Pop layer
+    sec.Next(MT_POP_LAYER);
     if (diag_layer) pD2D->PopLayer();
+    sec.Next(MT_BORDER);
 
     if (pRoundedGeom) pRoundedGeom->Release();
     pFactory->Release();

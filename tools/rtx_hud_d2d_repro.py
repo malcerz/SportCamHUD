@@ -342,17 +342,13 @@ def main():
     ap.add_argument("--no-sampler", action="store_true", help="no sampling threads at all (perturbation check)")
     args = ap.parse_args()
     work = args.work.resolve(); work.mkdir(parents=True, exist_ok=True)
+    # The GUI controller (prepare) and the exporter persist session layout, preferences, queue, logs and caches
+    # below APPDATA/LOCALAPPDATA: redirect them into WORK so the user's real files are never written.
+    from user_data_isolation import isolate_user_dirs
+    isolate_user_dirs(work / "userdata")
     out = args.out; out.mkdir(parents=True, exist_ok=True)
     if args.prepare:
-        # The GUI controller persists its working layout/export settings into the user's session file:
-        # keep the user's file untouched by restoring it after preparation.
-        session = Path(os.path.expandvars(r"%LOCALAPPDATA%\SportCamHUD\sessionctive_layout.json"))
-        saved = session.read_bytes() if session.exists() else None
-        try:
-            prepare(work)
-        finally:
-            if saved is not None:
-                session.write_bytes(saved)
+        prepare(work)
         return 0
     providers = {n: pickle.loads((work / f"provider_{n}.pickle").read_bytes()) for n in ("hyb", "nohyb")}
     variants = json.loads((work / "variants.json").read_text(encoding="utf-8"))

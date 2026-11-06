@@ -4,6 +4,7 @@
 #include "indicator_base.h"
 #include <wincodec.h>
 #include <d2d1effects.h>
+#include <d2d1_2.h>
 #include <vector>
 #include <map>
 #include <tuple>
@@ -68,7 +69,18 @@ private:
     // Radius (canvas px, around the map centre) of the source region the pitch homography can sample for the
     // visible box: inverse homography of the box corners. Returns a negative value when it is unbounded.
     double PitchSourceRadius(float cx, float cy, float w, float h) const;
+    // Canvas coordinates of the source points the homography maps to the 4 box corners (same maths as
+    // PitchSourceRadius). Returns false when the preimage is unbounded.
+    bool PitchSourceQuad(float cx, float cy, float w, float h, D2D1_POINT_2F out[4]) const;
+    // Tight route windows (TELEM_NV_MAP_ROUTE_CULL = D / Q). Both keep every segment incident to a convex-hull
+    // vertex (identical geometry bounds) and every segment that can reach the sampled source region:
+    //   D: disc |p - c| <= need_r + slack around a cached centre c (rebuilt when the position moved > slack);
+    //   Q: the world-space preimage quad of the box, inflated by `margin`, rebuilt for every new quad.
+    void UpdateRouteCullDisc(ID2D1Factory* pFactory, double cpx, double cpy, double need_r);
+    void UpdateRouteCullQuad(ID2D1Factory* pFactory, const D2D1_POINT_2F quad[4], double margin);
+    template <class Keep> ID2D1PathGeometry* BuildRouteSubset(ID2D1Factory* pFactory, Keep&& keep, size_t& kept) const;
 #endif
+    void RenderMap(ID2D1DeviceContext* pD2D, const TelemFrameState& state);
     void DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameState& state, const D2D1_MATRIX_3X2_F& base,
                         float cx, float cy, float w, float h, bool overscan);
 
@@ -93,6 +105,16 @@ private:
     std::vector<D2D1_POINT_2F>      m_route_pts;          // world-pixel route, the exact floats of m_pRouteGeometry
     std::vector<uint8_t>            m_route_hull_mask;    // 1 for vertices on the 2D convex hull of m_route_pts
     double                          m_cull_cx = 0.0, m_cull_cy = 0.0, m_cull_r = -1.0;
+    size_t                          m_cull_kept = 0;
+    // Experiments (TELEM_NV_MAP_EXP, diagnostics only): separate recording context, command-list reuse,
+    // route geometry realization.
+    ID2D1DeviceContext*             m_pRecDC = nullptr;
+    ID2D1CommandList*               m_pLastList = nullptr;
+    double                          m_last_key[4] = {};
+    ID2D1GeometryRealization*       m_pRouteRealization = nullptr;
+    char                            m_cull_kind = 0;        // window held by m_pRouteCullGeom: '1', 'D', 'Q'
+    D2D1_POINT_2F                   m_cull_quad[4] = {};
+    double                          m_cull_margin = -1.0;
 #endif
     IDWriteFactory*                 m_pDWriteFactory;
     IDWriteTextFormat*              m_pAttributionFormat;

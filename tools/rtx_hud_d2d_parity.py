@@ -4,7 +4,7 @@ render:  python tools/rtx_hud_d2d_parity.py render --dll X.dll --work WORK --out
          Uploads the whole prepared telemetry table (as the export does), HUD rotation 180 (as GX010427) and renders
          consecutive frames of several windows with ONE renderer per variant (cache history as in an export).
          Variants are derived from WORK/variants.json["A"] (the user's preset):
-           A full HUD, B compass only, C Garmin segment bar only, D compass + segment bar, E empty HUD,
+           A full HUD, M map only, B compass only, C Garmin segment bar only, D compass + segment bar, E empty HUD,
            H sequence on one handle: layout A -> changed compass/segment style + size -> HUD rotation 0 -> rotation 180
              -> renderer closed and re-created (new D3D11/D2D device) -> layout A again.
          Every premultiplied BGRA surface is stored zlib-compressed.
@@ -30,7 +30,7 @@ def derive(work):
         v = copy.deepcopy(A)
         v["indicators"] = {k: copy.deepcopy(A["indicators"][k]) for k in keys}
         return v
-    out = {"A": A, "B": only("compass"), "C": only("fit_garmin_battery_percent_text"),
+    out = {"A": A, "M": only("track_map"), "B": only("compass"), "C": only("fit_garmin_battery_percent_text"),
            "D": only("compass", "fit_garmin_battery_percent_text"), "E": dict(copy.deepcopy(A), indicators={})}
     h = copy.deepcopy(A)
     c = h["indicators"]["compass"]; c["size"] = round(float(c["size"]) * 1.25, 3); c["compass_ring_color"] = "#FFC040"
@@ -40,7 +40,17 @@ def derive(work):
     return out
 
 
+def frame_list(n, stride=0):
+    """Ascending frames of WINDOWS; with --stride S also every S-th frame of the whole clip and its last frames."""
+    frames = {f for start, count in WINDOWS for f in range(start, min(n, start + count))}
+    if stride:
+        frames |= set(range(0, n, stride)) | set(range(max(0, n - 8), n))
+    return sorted(frames)
+
+
 def render(args):
+    from user_data_isolation import isolate_user_dirs
+    isolate_user_dirs(Path(args.out) / "userdata")
     os.environ["TELEM_NVENC_DLL_OVERRIDE"] = str(Path(args.dll).resolve())
     os.environ.pop("TELEM_NVIDIA_DIAG_SKIP", None)
     os.environ.pop("TELEM_NVIDIA_HUD_TIMING", None)
@@ -101,9 +111,8 @@ def render(args):
             continue
         r = open_renderer(layouts[v], args.rot)
         try:
-            for start, count in WINDOWS:
-                for f in range(start, min(n, start + count)):
-                    grab(r, v, f)
+            for f in frame_list(n, args.stride):
+                grab(r, v, f)
         finally:
             r.close()
         print("RENDERED", v, len(meta["frames"][v]), flush=True)
@@ -154,6 +163,7 @@ if __name__ == "__main__":
     sub = ap.add_subparsers(dest="cmd")
     r = sub.add_parser("render"); r.add_argument("--dll", required=True); r.add_argument("--work", required=True)
     r.add_argument("--out", required=True); r.add_argument("--variants", default="A,B,C,D,E,H")
+    r.add_argument("--stride", type=int, default=0, help="add every N-th frame of the clip (0 = windows only)")
     r.add_argument("--rot", type=int, default=1, help="HUD rotation 180 (1, GX010427) or 0 for variants A-E")
     c = sub.add_parser("compare"); c.add_argument("a"); c.add_argument("b"); c.add_argument("--json")
     a = ap.parse_args()

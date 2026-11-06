@@ -7,8 +7,8 @@ Usage:
 
 `enqueue` adds a job (full snapshot: sources, layout, options) and exits WITHOUT loading anything into
 the session of the next process; `run` is a fresh process: nothing loaded in the Wczytywanie tab, the
-persisted queue is restored from disk and started. APPDATA is redirected to WORK_DIR so the user's real
-queue is never touched; all outputs/logs stay in WORK_DIR (outside the repository).
+persisted queue is restored from disk and started. APPDATA and LOCALAPPDATA are redirected to WORK_DIR so the user's real
+queue, preferences and session layout are never touched; all outputs/logs stay in WORK_DIR (outside the repository).
 """
 from __future__ import annotations
 
@@ -25,7 +25,10 @@ sys.path.insert(0, str(ROOT))
 
 
 def _boot(work: Path):
-    os.environ["APPDATA"] = str(work / "appdata")
+    # APPDATA (queue, preferences) AND LOCALAPPDATA (session layout, logs, caches) -> WORK_DIR.
+    sys.path.insert(0, str(ROOT / "tools"))
+    from user_data_isolation import isolate_user_dirs
+    isolate_user_dirs(work / "userdata")
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication
     from src.gui.qt.controller import AppController
