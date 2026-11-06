@@ -52,6 +52,7 @@ private:
     ID2D1SolidColorBrush*   m_pHeadingBrush;
     ID2D1SolidColorBrush*   m_pRefShadowBrush;
     ID2D1CommandList*       m_pDialList;     // unrotated dial raster, recorded once
+    ID2D1Bitmap1*           m_pDialBitmap = nullptr;  // m_pDialList rasterised once (effect input instead of the list)
     ID2D1Effect*            m_pDialRotate;   // 2D affine, cubic (cv2.warpAffine INTER_CUBIC)
     ID2D1Effect*            m_pDialShadow;   // blurred alpha * opacity
     bool                    m_ext_shadow;    // pipeline draws the reference shadow trail

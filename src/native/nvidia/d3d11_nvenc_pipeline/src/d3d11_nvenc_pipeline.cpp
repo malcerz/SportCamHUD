@@ -157,6 +157,13 @@ bool D3D11NvencPipeline::Configure(const TelemNvencConfig& config) {
     m_config = config;
     char profile[8] = {};
     m_hud_profile_enabled = GetEnvironmentVariableA("TELEM_NVIDIA_HUD_PROFILE", profile, 8) > 0 && profile[0] == '1';
+    {
+        char timing[512] = {};
+        m_hud_timing_path.clear();
+        if (GetEnvironmentVariableA("TELEM_NVIDIA_HUD_TIMING", timing, sizeof(timing)) > 0 && timing[0]) m_hud_timing_path = timing;
+        char per[8] = {};
+        m_hud_timing_per_ind = GetEnvironmentVariableA("TELEM_NVIDIA_HUD_TIMING_PER_IND", per, 8) > 0 && per[0] == '1';
+    }
 
     // Synchronize bit depth from encoder_config if specified
     if (m_config.encoder_config.bit_depth != 0) {
@@ -1302,9 +1309,105 @@ bool D3D11NvencPipeline::RenderHudFrameToBuffer(uint32_t frame_index, void* out_
     return true;
 }
 
+void D3D11NvencPipeline::HudTimingCollect(GpuTsSet& set) {
+    if (!set.pending || !m_pContext) return;
+    set.pending = false;
+    D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj{};
+    for (int spin = 0; spin < 200000; ++spin) {
+        HRESULT hr = m_pContext->GetData(set.disjoint, &dj, sizeof(dj), 0);
+        if (hr == S_OK) break;
+        if (FAILED(hr)) return;
+    }
+    if (dj.Disjoint || dj.Frequency == 0) return;
+    std::vector<UINT64> v(set.ts.size(), 0);
+    for (size_t k = 0; k < set.ts.size(); ++k) {
+        if (!set.ts[k]) return;
+        for (int spin = 0; spin < 200000; ++spin) {
+            HRESULT hr = m_pContext->GetData(set.ts[k], &v[k], sizeof(UINT64), 0);
+            if (hr == S_OK) break;
+            if (FAILED(hr)) return;
+        }
+    }
+    const double f = 1000.0 / (double)dj.Frequency;
+    if (set.row >= 0 && set.row < (int)m_hud_timing.size()) {
+        size_t last = m_hud_timing_per_ind ? std::min(set.ts.size() - 1, m_indicators.size() + 1) : 1;
+        m_hud_timing[set.row].gpu_ms = (double)(v[last] - v[0]) * f;
+        if (m_hud_timing_per_ind) {
+            for (size_t k = 0; k < m_indicators.size() && k + 1 < set.ts.size(); ++k) {
+                auto& g = m_gpu_ind_ms[m_indicators[k]->GetKey()];
+                g.first += (double)(v[k + 1] - v[k]) * f;
+                g.second++;
+            }
+        }
+    }
+}
+
+void D3D11NvencPipeline::HudTimingWrite() {
+    if (m_hud_timing_path.empty()) return;
+    for (auto& s : m_gpu_ts) HudTimingCollect(s);
+    FILE* f = fopen(m_hud_timing_path.c_str(), "w");
+    if (f) {
+        fprintf(f, "frame,cpu0,cpu1,cycles,ind_ms,flush_ms,enddraw_ms,ctxflush_ms,hud_ms,gpu_hud_ms,decode_ms,vp_ms,enc_ms,frame_ms\n");
+        for (const auto& r : m_hud_timing)
+            fprintf(f, "%u,%u,%u,%llu,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f\n", r.frame, r.cpu0, r.cpu1,
+                    (unsigned long long)r.cycles, r.ind_ms, r.flush_ms, r.enddraw_ms, r.ctxflush_ms, r.hud_ms, r.gpu_ms,
+                    r.decode_ms, r.vp_ms, r.enc_ms, r.frame_ms);
+        fclose(f);
+    }
+    std::string ind_path = m_hud_timing_path + ".ind.csv";
+    FILE* g = fopen(ind_path.c_str(), "w");
+    if (g) {
+        fprintf(g, "key,cpu_ms_mean,cpu_n,gpu_ms_mean,gpu_n\n");
+        for (const auto& ind : m_indicators) {
+            const auto& c = m_cpu_ind_ms[ind->GetKey()];
+            const auto& q = m_gpu_ind_ms[ind->GetKey()];
+            fprintf(g, "%s,%.6f,%llu,%.6f,%llu\n", ind->GetKey().c_str(), c.second ? c.first / c.second : 0.0,
+                    (unsigned long long)c.second, q.second ? q.first / q.second : -1.0, (unsigned long long)q.second);
+        }
+        fclose(g);
+    }
+    m_hud_timing.clear();
+    m_cpu_ind_ms.clear();
+    m_gpu_ind_ms.clear();
+    for (auto& s : m_gpu_ts) {
+        if (s.disjoint) s.disjoint->Release();
+        for (auto* q : s.ts) if (q) q->Release();
+    }
+    m_gpu_ts.clear();
+}
+
 HRESULT D3D11NvencPipeline::RenderHud(const TelemFrameState& state, int slot) {
     if (!m_pD2DContext || slot < 0 || slot >= (int)m_ring_d2d_bitmap_targets.size()) return E_FAIL;
 
+    const bool timing = !m_hud_timing_path.empty() && m_pDevice && m_pContext;
+    HudTimingRow trow{};
+    GpuTsSet* tset = nullptr;
+    size_t tsi = 0;
+    double tq0 = 0, tq_ind_end = 0;
+    ULONG64 cyc0 = 0;
+    if (timing) {
+        if (m_gpu_ts.empty()) m_gpu_ts.resize(16);
+        tset = &m_gpu_ts[state.frame_index % m_gpu_ts.size()];
+        if (tset->pending) HudTimingCollect(*tset);
+        const size_t need = 2 + (m_hud_timing_per_ind ? m_indicators.size() : 0);
+        if (!tset->disjoint) {
+            D3D11_QUERY_DESC qd{D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
+            m_pDevice->CreateQuery(&qd, &tset->disjoint);
+        }
+        while (tset->ts.size() < need) {
+            ID3D11Query* q = nullptr;
+            D3D11_QUERY_DESC qd{D3D11_QUERY_TIMESTAMP, 0};
+            m_pDevice->CreateQuery(&qd, &q);
+            tset->ts.push_back(q);
+        }
+        trow.frame = state.frame_index;
+        trow.cpu0 = GetCurrentProcessorNumber();
+        QueryThreadCycleTime(GetCurrentThread(), &cyc0);
+        tq0 = GetQpcTimeSec();
+        if (tset->disjoint) m_pContext->Begin(tset->disjoint);
+        if (tset->ts[0]) m_pContext->End(tset->ts[0]);
+        tsi = 1;
+    }
     m_pD2DContext->SetTarget(m_ring_d2d_bitmap_targets[slot]);
     if (m_hud_rotate_180) {
         m_pD2DContext->SetTransform(
@@ -1345,10 +1448,20 @@ HRESULT D3D11NvencPipeline::RenderHud(const TelemFrameState& state, int slot) {
             auto& profile = m_hud_profile[ind->GetKey()];
             SetHudProfileCounters(&profile.resources, &profile.static_rebuilds);
         }
-        double started = m_hud_profile_enabled ? GetQpcTimeSec() : 0;
+        double started = (m_hud_profile_enabled || timing) ? GetQpcTimeSec() : 0;
         bool fx = m_widget_fx.count(ind->GetKey()) != 0;
         if (fx) RenderIndicatorWithFx(ind.get(), local);
         else ind->Render(m_pD2DContext, local);
+        if (timing) {
+            if (m_hud_timing_per_ind) {
+                m_pD2DContext->Flush();
+                if (tsi < tset->ts.size() && tset->ts[tsi]) m_pContext->End(tset->ts[tsi]);
+                ++tsi;
+            }
+            auto& c = m_cpu_ind_ms[ind->GetKey()];
+            c.first += (GetQpcTimeSec() - started) * 1000.0;
+            c.second++;
+        }
         if (m_hud_profile_enabled) {
             auto& p = m_hud_profile[ind->GetKey()];
             ++p.calls;
@@ -1358,8 +1471,10 @@ HRESULT D3D11NvencPipeline::RenderHud(const TelemFrameState& state, int slot) {
         SetHudProfileCounters(nullptr, nullptr);
     }
 
+    if (timing) tq_ind_end = GetQpcTimeSec();
     D2D1_TAG tag_flush1 = 0, tag_flush2 = 0;
     HRESULT hr_flush = m_pD2DContext->Flush(&tag_flush1, &tag_flush2);
+    double tq_flush_end = timing ? GetQpcTimeSec() : 0;
     if (FAILED(hr_flush)) {
         printf("[D2D ERROR] Flush before EndDraw failed at slot=%d: 0x%08X tag1=%llu tag2=%llu\n", slot, (unsigned int)hr_flush, (unsigned long long)tag_flush1, (unsigned long long)tag_flush2);
         fflush(stdout);
@@ -1372,6 +1487,7 @@ HRESULT D3D11NvencPipeline::RenderHud(const TelemFrameState& state, int slot) {
         fflush(stdout);
     }
 
+    double tq_end_end = timing ? GetQpcTimeSec() : 0;
     m_last_end_draw_hr = hr_d2d;
     m_last_d2d_flush_hr = hr_flush;
     m_last_d2d_tag1 = tag1;
@@ -1383,7 +1499,27 @@ HRESULT D3D11NvencPipeline::RenderHud(const TelemFrameState& state, int slot) {
     // be recorded BEFORE D2D's actual GPU work arrives in the command stream, so the fence
     // would complete before the HUD texture is rendered — causing VideoProcessorBlt to sample
     // an empty/stale HUD texture.
+    if (timing) {
+        size_t last = std::min(tsi, tset->ts.size() - 1);
+        if (tset->ts[last]) m_pContext->End(tset->ts[last]);
+        if (tset->disjoint) m_pContext->End(tset->disjoint);
+    }
     m_pContext->Flush();
+    if (timing) {
+        double tq1 = GetQpcTimeSec();
+        ULONG64 cyc1 = 0;
+        QueryThreadCycleTime(GetCurrentThread(), &cyc1);
+        trow.cycles = cyc1 - cyc0;
+        trow.cpu1 = GetCurrentProcessorNumber();
+        trow.ind_ms = (tq_ind_end - tq0) * 1000.0;
+        trow.flush_ms = (tq_flush_end - tq_ind_end) * 1000.0;
+        trow.enddraw_ms = (tq_end_end - tq_flush_end) * 1000.0;
+        trow.ctxflush_ms = (tq1 - tq_end_end) * 1000.0;
+        trow.hud_ms = (tq1 - tq0) * 1000.0;
+        m_hud_timing.push_back(trow);
+        tset->row = (int)m_hud_timing.size() - 1;
+        tset->pending = true;
+    }
 
     if ((state.frame_index >= 146 && state.frame_index <= 155) || (state.frame_index >= 1255 && state.frame_index <= 1265)) {
         printf("[FRAME %u ENDDRAW] hr_d2d=0x%08X tag1=%llu tag2=%llu hr_flush=0x%08X\n",
@@ -2457,6 +2593,13 @@ void D3D11NvencPipeline::FrameLoopThread(std::wstring output_path, uint32_t star
 
         double frame_t1 = GetQpcTimeSec();
         latencies.push_back((frame_t1 - frame_t0) * 1000.0);
+        if (!m_hud_timing_path.empty() && include_hud && !m_hud_timing.empty() && m_hud_timing.back().frame == cur_state.frame_index) {
+            auto& tr = m_hud_timing.back();
+            tr.decode_ms = (tdec1 - tdec0) * 1000.0;
+            tr.vp_ms = (tvp1 - tvp0) * 1000.0;
+            tr.enc_ms = (submit_sec + bs_sec) * 1000.0;
+            tr.frame_ms = (frame_t1 - frame_t0) * 1000.0;
+        }
         completed++;
 
         // Periodic throttled progress update (~10 Hz)
@@ -2506,6 +2649,7 @@ void D3D11NvencPipeline::FrameLoopThread(std::wstring output_path, uint32_t star
     DrainNvenc(hOutputFile);
     double t_drain1 = GetQpcTimeSec();
     t_bs_total += (t_drain1 - t_drain0);
+    HudTimingWrite();
     if (hOutputFile != INVALID_HANDLE_VALUE) {
         FlushFileBuffers(hOutputFile);
         CloseHandle(hOutputFile);

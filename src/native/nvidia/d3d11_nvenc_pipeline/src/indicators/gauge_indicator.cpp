@@ -1,5 +1,6 @@
 #include "hud_profile_counters.h"
 #include "gauge_indicator.h"
+#include "diag_skip.h"
 #include <algorithm>
 #include <cmath>
 
@@ -101,6 +102,7 @@ void GaugeIndicator::DiscardDeviceResources() {
     if (m_pRefShadowBrush) { m_pRefShadowBrush->Release(); m_pRefShadowBrush = nullptr; }
     if (m_pDialShadow) { m_pDialShadow->Release(); m_pDialShadow = nullptr; }
     if (m_pDialRotate) { m_pDialRotate->Release(); m_pDialRotate = nullptr; }
+    if (m_pDialBitmap) { m_pDialBitmap->Release(); m_pDialBitmap = nullptr; }
     if (m_pDialList) { m_pDialList->Release(); m_pDialList = nullptr; }
     if (m_pSpeedDial) { m_pSpeedDial->Release(); m_pSpeedDial = nullptr; }
     if (m_pSpeedShadowBrush) { m_pSpeedShadowBrush->Release(); m_pSpeedShadowBrush = nullptr; }
@@ -500,21 +502,57 @@ void GaugeIndicator::RenderCompassRef(ID2D1DeviceContext* pD2D, const TelemFrame
         }
     }
 
+    // 1b. The dial list is static, but as an effect input it is played back (glyph outlines re-tessellated) for the
+    // shadow AND the dial every frame. Rasterise it once into an out x out bitmap at the same pixel grid (the list
+    // is recorded in raster coordinates 0..out) and feed the bitmap to the rotation effect instead.
+    // OPT-IN ONLY (TELEM_NVIDIA_COMPASS_DIAL_BITMAP=1): measured -0.2..0.3 ms CPU/frame, but NOT pixel-exact versus
+    // the command-list input (max_diff 3 on dial edges, Raporty/RAPORT_NVIDIA_HUD_D2D_REPRODUCIBILITY_AND_OPTIMIZATION.md).
+    if (m_pDialList && m_pDialRotate && !m_pDialBitmap) {
+        static char dial_mode[4] = {};
+        static const bool dial_read = (GetEnvironmentVariableA("TELEM_NVIDIA_COMPASS_DIAL_BITMAP", dial_mode, 4), true);
+        (void)dial_read;
+        ID2D1Image* pOldTarget = nullptr;
+        pD2D->GetTarget(&pOldTarget);
+        ID2D1Bitmap* pTargetBitmap = nullptr;
+        const bool bitmap_target = pOldTarget && SUCCEEDED(pOldTarget->QueryInterface(__uuidof(ID2D1Bitmap), (void**)&pTargetBitmap)) && pTargetBitmap;
+        if (pTargetBitmap) pTargetBitmap->Release();
+        const UINT32 n = (UINT32)out;
+        if (dial_mode[0] == '1' && bitmap_target && n > 0) {
+            D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,
+                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+            ID2D1Bitmap1* pBmp = nullptr;
+            if (SUCCEEDED(ProfileHudResource([&]() { return pD2D->CreateBitmap(D2D1::SizeU(n, n), nullptr, 0, &bp, &pBmp); })) && pBmp) {
+                NoteHudStaticRebuild();
+                D2D1_ANTIALIAS_MODE oldAa = pD2D->GetAntialiasMode();
+                pD2D->SetTarget(pBmp);
+                pD2D->SetTransform(D2D1::Matrix3x2F::Identity());
+                pD2D->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
+                pD2D->DrawImage(m_pDialList);
+                pD2D->SetAntialiasMode(oldAa);
+                pD2D->SetTarget(pOldTarget);
+                pD2D->SetTransform(prior);
+                m_pDialBitmap = pBmp;
+                m_pDialRotate->SetInput(0, m_pDialBitmap);
+            }
+        }
+        if (pOldTarget) pOldTarget->Release();
+    }
+
     // 2. Rotated dial (+ blurred drop shadow), rotation about ((out-1)/2, (out-1)/2) pixel centre.
     const float dial_deg = m_style.rose_mode ? heading : 0.0f;
-    if (m_pDialList && m_pDialRotate) {
+    if (m_pDialList && m_pDialRotate && !DiagSkip('D')) {
         const float pc = (out - 1.0f) * 0.5f + 0.5f;
         // cv2.getRotationMatrix2D(+angle) turns counter-clockwise on screen.
         D2D1_MATRIX_3X2_F rot = D2D1::Matrix3x2F::Rotation(-dial_deg, D2D1::Point2F(pc, pc));
         m_pDialRotate->SetValue(D2D1_2DAFFINETRANSFORM_PROP_TRANSFORM_MATRIX, rot);
-        if (m_style.shadow_opacity > 0.0f && m_pDialShadow) {
+        if (m_style.shadow_opacity > 0.0f && m_pDialShadow && !DiagSkip('S')) {
             pD2D->DrawImage(m_pDialShadow, D2D1::Point2F(paste_x + m_style.shadow_dx, paste_y + m_style.shadow_dy));
         }
         pD2D->DrawImage(m_pDialRotate, D2D1::Point2F(paste_x, paste_y));
     }
 
     // 3. Needle: fixed at 12 o'clock in rose mode, rotating in needle mode.
-    if (has_heading || m_style.rose_mode) {
+    if ((has_heading || m_style.rose_mode) && !DiagSkip('N')) {
         const float needle_deg = m_style.rose_mode ? 0.0f : heading;
         const double a = (needle_deg - 90.0) * M_PI / 180.0;
         const float ca = (float)std::cos(a), sa = (float)std::sin(a);
@@ -566,7 +604,7 @@ void GaugeIndicator::RenderCompassRef(ID2D1DeviceContext* pD2D, const TelemFrame
     }
 
     // 4. Heading text below the centre: shadow copy, then stroked text (anchor "mm").
-    if (m_style.show_heading && m_pFmtUnit) {
+    if (m_style.show_heading && m_pFmtUnit && !DiagSkip('H')) {
         wchar_t wHeading[32];
         if (has_heading) swprintf_s(wHeading, L"%03d\x00B0", (int)std::lround(heading) % 360);
         else wcscpy_s(wHeading, L"--\x00B0");

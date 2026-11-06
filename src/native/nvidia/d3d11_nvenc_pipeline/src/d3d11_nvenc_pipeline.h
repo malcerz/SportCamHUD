@@ -296,6 +296,22 @@ private:
     };
     bool m_hud_profile_enabled = false;
     std::map<std::string, HudProfile> m_hud_profile;
+    // Diagnostics only (TELEM_NVIDIA_HUD_TIMING=<csv path>): per-frame CPU split of RenderHud, render-thread
+    // cycles / CPU index and D3D11 GPU timestamps around the D2D work. Unset = no queries, no extra work.
+    struct HudTimingRow {
+        uint32_t frame = 0; uint32_t cpu0 = 0, cpu1 = 0; uint64_t cycles = 0;
+        double ind_ms = 0, flush_ms = 0, enddraw_ms = 0, ctxflush_ms = 0, hud_ms = 0, gpu_ms = -1;
+        double decode_ms = 0, vp_ms = 0, enc_ms = 0, frame_ms = 0;
+    };
+    struct GpuTsSet { ID3D11Query* disjoint = nullptr; std::vector<ID3D11Query*> ts; int row = -1; bool pending = false; };
+    std::string m_hud_timing_path;
+    bool m_hud_timing_per_ind = false;
+    std::vector<HudTimingRow> m_hud_timing;
+    std::vector<GpuTsSet> m_gpu_ts;
+    std::map<std::string, std::pair<double, uint64_t>> m_gpu_ind_ms;
+    std::map<std::string, std::pair<double, uint64_t>> m_cpu_ind_ms;
+    void HudTimingCollect(GpuTsSet& set);
+    void HudTimingWrite();
     std::map<std::string, uint32_t> m_indicator_value_fields;
     struct WidgetShadowFx {
         float opacity = 0.0f;

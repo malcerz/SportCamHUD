@@ -1,5 +1,6 @@
 #include "hud_profile_counters.h"
 #include "map_indicator.h"
+#include "diag_skip.h"
 #include <iostream>
 
 MapIndicator::MapIndicator(const TelemIndicatorDesc& desc)
@@ -441,7 +442,7 @@ void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameStat
     pD2D->GetFactory(&pFactory);
 
     // 1. Background fill (moving_map.py pads missing tiles with (30, 30, 30))
-    if (m_pBgBrush) {
+    if (m_pBgBrush && !DiagSkip('T')) {
         pD2D->SetTransform(base);
         float ox = overscan ? w : 0.0f, oy = overscan ? h : 0.0f;
         D2D1_RECT_F bg = D2D1::RectF(cx - w * 0.5f - ox, cy - h * 0.5f - oy, cx + w * 0.5f + ox, cy + h * 0.5f + oy);
@@ -474,10 +475,29 @@ void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameStat
     int center_tile_y = (int)std::floor(cpy / 256.0);
     int half_w = (int)std::ceil(render_w / 2.0f / 256.0f) + 1;
     int half_h = (int)std::ceil(render_h / 2.0f / 256.0f) + 1;
+    // Pitched map: the homography samples only the preimage of the box, which lies inside the disc of radius
+    // PitchSourceRadius() around the current position (rotation/translation keep world-pixel distances). Tiles
+    // completely outside that disc (+32 px: linear taps, AA) are never sampled; the overscan background above still
+    // defines the recorded extent. TELEM_NV_MAP_TILE_CULL=0 draws every overscan tile (A/B diagnostics).
+    double tile_cull_r = -1.0;
+#ifdef TELEM_NVENC_ENABLE_ROUTE_CULL
+    if (overscan && m_desc.style.map.has_pitch) {
+        const char* tc_env = getenv("TELEM_NV_MAP_TILE_CULL");
+        if (!(tc_env && tc_env[0] == '0')) {
+            const double pr = PitchSourceRadius(cx, cy, w, h);
+            if (pr > 0.0) tile_cull_r = pr + 32.0;
+        }
+    }
+#endif
     for (int ty = center_tile_y - half_h; ty < center_tile_y + half_h + 1; ++ty) {
         for (int tx = center_tile_x - half_w; tx < center_tile_x + half_w + 1; ++tx) {
+            if (tile_cull_r > 0.0) {
+                const double ddx = std::max({(double)tx * 256.0 - cpx, 0.0, cpx - (double)(tx + 1) * 256.0});
+                const double ddy = std::max({(double)ty * 256.0 - cpy, 0.0, cpy - (double)(ty + 1) * 256.0});
+                if (ddx * ddx + ddy * ddy > tile_cull_r * tile_cull_r) continue;
+            }
             auto it = m_tile_bitmaps.find(std::make_tuple(zoom, tx, ty));
-            if (it != m_tile_bitmaps.end() && it->second != nullptr) {
+            if (it != m_tile_bitmaps.end() && it->second != nullptr && !DiagSkip('T')) {
                 m_cache_hits++;
                 D2D1_RECT_F tileRect = D2D1::RectF((float)(tx * 256.0), (float)(ty * 256.0),
                                                    (float)((tx + 1) * 256.0), (float)((ty + 1) * 256.0));
@@ -504,7 +524,7 @@ void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameStat
         UpdateRouteCullGeometry(pFactory, cpx, cpy, need_r);
         if (m_pRouteCullGeom) routeToDraw = m_pRouteCullGeom;
     }
-    if (routeToDraw && m_pTrackBrush) {
+    if (routeToDraw && m_pTrackBrush && !DiagSkip('R')) {
         pD2D->DrawGeometry(routeToDraw, m_pTrackBrush, m_desc.style.map.track_width, m_pTrackStrokeStyle);
     }
 #else
@@ -515,7 +535,8 @@ void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameStat
 
     // 5. Current position marker at widget centre (screen space)
     pD2D->SetTransform(base);
-    if (m_desc.style.map.marker_style == 1) { // Directional
+    if (DiagSkip('M')) {
+    } else if (m_desc.style.map.marker_style == 1) { // Directional
         float r = m_desc.style.map.marker_radius;
         D2D1_POINT_2F tip = D2D1::Point2F(cx, cy - r * 1.8f);
         D2D1_POINT_2F pLeft = D2D1::Point2F(cx - r * 0.65f, cy + r * 0.75f);
@@ -569,7 +590,7 @@ void MapIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state
     // Pitched map: record the flat map (box-local coordinates, with overscan) before any
     // layer is pushed, then warp it with the reference homography.
     ID2D1CommandList* pPitchSource = nullptr;
-    if (m_desc.style.map.has_pitch && m_pPitchFx && SUCCEEDED(ProfileHudResource([&]() { return pD2D->CreateCommandList(&pPitchSource); }))) {
+    if (m_desc.style.map.has_pitch && m_pPitchFx && !DiagSkip('P') && SUCCEEDED(ProfileHudResource([&]() { return pD2D->CreateCommandList(&pPitchSource); }))) {
         ID2D1Image* pOldTarget = nullptr;
         pD2D->GetTarget(&pOldTarget);
         pD2D->SetTarget(pPitchSource);
@@ -604,7 +625,8 @@ void MapIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state
     );
 
     // The production HUD target uses premultiplied alpha; keep the layer opacity.
-    pD2D->PushLayer(&layerParams, m_pLayer);
+    const bool diag_layer = !DiagSkip('L');
+    if (diag_layer) pD2D->PushLayer(&layerParams, m_pLayer);
 
     if (pPitchSource) {
         pD2D->SetTransform(priorTransform);
@@ -618,7 +640,8 @@ void MapIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state
 
     // Provider attribution: exact CPU overlay when uploaded, otherwise the native pill.
     auto overlay = m_tile_bitmaps.find(std::make_tuple((int32_t)TELEM_MAP_OVERLAY_Z, 0, 0));
-    if (overlay != m_tile_bitmaps.end() && overlay->second) {
+    if (DiagSkip('A')) {
+    } else if (overlay != m_tile_bitmaps.end() && overlay->second) {
         D2D1_SIZE_F os = overlay->second->GetSize();
         D2D1_RECT_F r = D2D1::RectF(left, top, left + os.width, top + os.height);
         pD2D->DrawBitmap(overlay->second, &r, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
@@ -657,13 +680,13 @@ void MapIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state
     }
 
     // Pop layer
-    pD2D->PopLayer();
+    if (diag_layer) pD2D->PopLayer();
 
     if (pRoundedGeom) pRoundedGeom->Release();
     pFactory->Release();
 
     // 7. Outer border
-    if (m_desc.style.map.border_width > 0.0f && m_pBorderBrush) {
+    if (m_desc.style.map.border_width > 0.0f && m_pBorderBrush && !DiagSkip('B')) {
         pD2D->DrawRoundedRectangle(&roundedRect, m_pBorderBrush, m_desc.style.map.border_width);
     }
 }

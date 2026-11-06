@@ -1,5 +1,6 @@
 #include "hud_profile_counters.h"
 #include "segment_bar_indicator.h"
+#include "diag_skip.h"
 #include <algorithm>
 #include <cmath>
 
@@ -100,6 +101,7 @@ void SegmentBarIndicator::DiscardDeviceResources() {
     m_pFmtLabel = nullptr;
     m_pFmtValue = nullptr;
     m_pFmtRange = nullptr;
+    m_refLayer.Reset();
 }
 
 void SegmentBarIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
@@ -213,6 +215,26 @@ void SegmentBarIndicator::RenderRef(ID2D1DeviceContext* pD2D, const TelemFrameSt
     const bool has_val = state.garmin_battery_str[0] && strcmp(state.garmin_battery_str, "--") != 0;
     const float frac = std::max(0.0f, std::min(1.0f, (state.garmin_battery_pct - m_style.min_val) / span));
     const int active = has_val ? ((frac <= 0.0f) ? 0 : std::min(n, (int)std::ceil(frac * n - 1e-12f))) : 0;
+    // Everything drawn below depends only on the style, `active` and the displayed value text (48 changes in a
+    // 4558-frame clip): render it once into a device-space bitmap and copy it in between (static_layer_cache.h).
+    wchar_t wVal[64];
+    if (has_val) swprintf_s(wVal, L"%.*f%s", std::max(0, (int)m_style.value_decimals), state.garmin_battery_pct, m_style.value_suffix);
+    else wcscpy_s(wVal, L"--");
+    uint64_t sig = 1469598103934665603ull;
+    auto mix = [&](uint64_t v) { sig ^= v; sig *= 1099511628211ull; };
+    mix((uint64_t)active); mix(has_val ? 1u : 0u);
+    for (const wchar_t* p = wVal; *p; ++p) mix((uint64_t)*p);
+    // OPT-IN ONLY (TELEM_NVIDIA_SEGBAR_CACHE=1): the bar itself is pixel-exact, but the changed draw history shifts
+    // single anti-aliased pixels (max 1/255) of later rotated widgets (lean) -> not bit-exact for the whole HUD.
+    static char seg_mode[4] = {};
+    static const bool seg_read = (GetEnvironmentVariableA("TELEM_NVIDIA_SEGBAR_CACHE", seg_mode, 4), true);
+    (void)seg_read;
+    if (seg_mode[0] != '1' || !DrawCachedStatic(pD2D, m_refLayer, sig, 'S', [&]() { RenderRefBody(pD2D, state, active, has_val); }))
+        RenderRefBody(pD2D, state, active, has_val);
+}
+
+void SegmentBarIndicator::RenderRefBody(ID2D1DeviceContext* pD2D, const TelemFrameState& state, int active, bool has_val) {
+    const int n = std::max(2, (int)m_style.segments);
 
     const uint32_t c0 = m_style.active_color_start, c1 = m_style.active_color_end;
     auto ch = [](uint32_t c, int sh) { return (float)((c >> sh) & 0xFF); };
@@ -232,14 +254,15 @@ void SegmentBarIndicator::RenderRef(ID2D1DeviceContext* pD2D, const TelemFrameSt
         const float y2 = m_style.seg_bottom, y1 = y2 - sh;
         return D2D1::RoundedRect(D2D1::RectF(x1 + off, y1 + off, x2 + 1.0f + off, y2 + 1.0f + off), r, r);
     };
-    for (int i = 0; i < n; ++i) {
+    const bool diag_seg = !DiagSkip('G');
+    for (int i = 0; i < n && diag_seg; ++i) {
         D2D1_ROUNDED_RECT sh = segRect(i, m_style.shadow_off);
         pBrush->SetColor(D2D1::ColorF(0, 0, 0, 75.0f / 255.0f));
         pD2D->FillRoundedRectangle(&sh, pBrush);
         D2D1_ROUNDED_RECT rr = segRect(i, 0.0f);
         pD2D->FillRoundedRectangle(&rr, m_pInactiveBrush);
     }
-    for (int i = 0; i < active; ++i) {
+    for (int i = 0; i < active && diag_seg; ++i) {
         const float p = (float)i / (float)std::max(1, n - 1);
         auto lerp = [&](int shf) { return std::round(ch(c0, shf) + (ch(c1, shf) - ch(c0, shf)) * p) / 255.0f; };
         pBrush->SetColor(D2D1::ColorF(lerp(16), lerp(8), lerp(0), 1.0f));
@@ -249,6 +272,7 @@ void SegmentBarIndicator::RenderRef(ID2D1DeviceContext* pD2D, const TelemFrameSt
     pD2D->SetAntialiasMode(oldAa);
     pBrush->Release();
 
+    if (DiagSkip('X')) return;
     const D2D1_RECT_F raster = D2D1::RectF(m_style.raster_x0, m_style.raster_y0, m_style.raster_x1, m_style.raster_y1);
     IDWriteTextFormat* pFmtR = m_pFmtRange ? m_pFmtRange : m_pFmtLabel;
     if (pFmtR && m_style.show_min && m_style.min_text[0])

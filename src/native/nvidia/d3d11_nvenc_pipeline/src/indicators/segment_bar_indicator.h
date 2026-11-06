@@ -3,6 +3,7 @@
 
 #include "indicator_base.h"
 #include "font_cache.h"
+#include "static_layer_cache.h"
 
 class SegmentBarIndicator : public IndicatorBase {
 public:
@@ -13,6 +14,7 @@ public:
     virtual void DiscardDeviceResources() override;
     void Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) override;
     void RenderRef(ID2D1DeviceContext* pD2D, const TelemFrameState& state);
+    void RenderRefBody(ID2D1DeviceContext* pD2D, const TelemFrameState& state, int active, bool has_val);
 
     virtual const std::string& GetKey() const override { return m_key; }
     virtual TelemIndicatorType GetType() const override { return TELEM_IND_BAR_SEGMENTS; }
@@ -42,6 +44,7 @@ private:
     IDWriteTextFormat*      m_pFmtLabel;
     IDWriteTextFormat*      m_pFmtValue;
     IDWriteTextFormat*      m_pFmtRange;
+    StaticLayer             m_refLayer;   // whole reference widget, rebuilt when the active count or value text changes
 };
 
 #endif // SEGMENT_BAR_INDICATOR_H
