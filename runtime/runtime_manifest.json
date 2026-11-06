@@ -135,8 +135,8 @@
   "nvidia": [
     {
       "path": "nvidia/bin/telem_nvenc_native.dll",
-      "sha256": "d9d2e7c913b9568315a2292ea9f8d834635b42107fa1b41b51673ae090da33c1",
-      "size": 3955304,
+      "sha256": "b7dedb9a8d19cd777483e70414fdd931d4419790032023fe364011f03ed1e919",
+      "size": 3973199,
       "purpose": "NVIDIA Native D3D11 + NVENC pipeline for GPUs newer than Pascal (Turing/Ampere/Ada/Blackwell); selected by GPU compute capability. Source: src/native/nvidia/d3d11_nvenc_pipeline (656-byte TelemFrameState, built by tools/build_nvidia_native.py)",
       "required": false,
       "origin": "src/native/nvidia/d3d11_nvenc_pipeline (clang++ / WinLibs, tools/build_nvidia_native.py, see Raporty/RAPORT_RTX_HUD_REGRESSION_STABILIZATION_FINAL.md)",

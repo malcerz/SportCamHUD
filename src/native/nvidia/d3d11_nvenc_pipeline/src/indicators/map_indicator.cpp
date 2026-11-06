@@ -18,8 +18,9 @@ static bool MapExp(char c) {
 }
 
 #ifdef TELEM_NVENC_ENABLE_ROUTE_CULL
-// Route window used when TELEM_NV_MAP_ROUTE_CULL is unset.
-static constexpr char kRouteCullDefault = '1';
+// Route window used when TELEM_NV_MAP_ROUTE_CULL is unset: Q (per-frame preimage quad, production since 2026-11-06,
+// user-approved track-edge AA differences <= 9/255). TELEM_NV_MAP_ROUTE_CULL=1 restores the legacy square window.
+static constexpr char kRouteCullDefault = 'Q';
 #endif
 #include <iostream>
 
