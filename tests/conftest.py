@@ -25,16 +25,118 @@ def pytest_unconfigure(config):
     shutil.rmtree(_USER_DATA_ROOT, ignore_errors=True)
 
 
-# The repository def_layout.json is the user's working layout: no test may change it. Some tests
-# drive AppController/settings code whose base_dir defaults to the repository; an order-dependent
-# combination once rewrote it (2026-11-06, the "integrations" key vanished). Every test is checked:
-# a change is reverted at once and the test that made it fails with its name.
 import pytest  # noqa: E402
 
 _REPO_DEF_LAYOUT = Path(__file__).resolve().parents[1] / "def_layout.json"
 _REPO_DEF_LAYOUT_BYTES = _REPO_DEF_LAYOUT.read_bytes() if _REPO_DEF_LAYOUT.is_file() else None
+_SESSION_FONTS = Path(os.environ["LOCALAPPDATA"]) / "Microsoft" / "Windows" / "Fonts"
+
+# ── Per-test configuration directory ────────────────────────────────────────────────────────────────
+# Every read/write of the project layout goes through src.config_paths.default_layout_path(base_dir).
+# AppController's default base_dir is the repository (it also locates ffmpeg/ffprobe/Video there), so a
+# test that does not set its own base_dir used to read AND WRITE the repository def_layout.json. This
+# wrapper (installed before any application module imports the function) redirects exactly that path -
+# the repository default - to the current test's private copy. Explicit base_dirs and TELEM_CONFIG_DIR
+# keep their normal behaviour. Production code is unchanged.
+import src.config_paths as _config_paths  # noqa: E402
+
+_ORIG_DEFAULT_LAYOUT_PATH = _config_paths.default_layout_path
+_TEST_CONFIG = {"dir": None}
 
 
+def _test_default_layout_path(base_dir=None):
+    path = _ORIG_DEFAULT_LAYOUT_PATH(base_dir)
+    cfg = _TEST_CONFIG["dir"]
+    if cfg is not None:
+        try:
+            if Path(path).resolve() == _REPO_DEF_LAYOUT.resolve():
+                return cfg / "def_layout.json"
+        except OSError:
+            pass
+    return path
+
+
+_config_paths.default_layout_path = _test_default_layout_path
+
+
+def _reset_signal_singleton(request) -> None:
+    """Fresh global AppSignals for every test.
+
+    get_signals() is a process-wide singleton and every AppController/tab connects to it. A controller
+    created by an earlier test (e.g. test_nvidia_qp_stats, test_nvidia_p400_native_integration: default
+    base_dir = repository) stayed alive through those connections and answered the next test's
+    sig_save_global_settings by saving ITS layout into the repository def_layout.json. Objects of earlier
+    tests keep the old instance and no longer receive this test's signals. A controller shared through a
+    module/session-scoped fixture keeps its instance for the tests of that module.
+    """
+    mod = sys.modules.get("src.gui.qt.signals")
+    if mod is None:
+        return
+    shared = None
+    infos = getattr(getattr(request.node, "_fixtureinfo", None), "name2fixturedefs", {}) or {}
+    for defs in infos.values():
+        fd = defs[-1]
+        if fd.scope == "function":
+            continue
+        cached = getattr(fd, "cached_result", None)
+        value = cached[0] if cached else None
+        sig = getattr(value, "signals", None)
+        if isinstance(sig, mod.AppSignals):
+            shared = sig
+            break
+    mod._signals = shared
+
+
+@pytest.fixture(autouse=True)
+def _per_test_isolation(request):
+    """Independent APPDATA / LOCALAPPDATA / project-layout directory and fresh global state per test.
+
+    Environment variables are restored after the test (tests that write os.environ directly - e.g.
+    isolate_harness_config() setting TELEM_CONFIG_DIR - no longer leak into later tests). Subprocesses
+    inherit the per-test variables. Isolation violations FAIL the test.
+    """
+    from user_data_isolation import assert_isolated
+    env_before = dict(os.environ)
+    root = Path(tempfile.mkdtemp(prefix="t_", dir=_USER_DATA_ROOT))
+    appdata, local, cfg = root / "appdata", root / "localappdata", root / "config"
+    for d in (appdata, local, cfg):
+        d.mkdir()
+    junction = local / "Microsoft" / "Windows" / "Fonts"
+    if _SESSION_FONTS.is_dir():
+        junction.parent.mkdir(parents=True)
+        try:
+            import _winapi
+            _winapi.CreateJunction(str(_SESSION_FONTS), str(junction))
+        except Exception:
+            shutil.copytree(_SESSION_FONTS, junction)
+    os.environ["APPDATA"] = str(appdata)
+    os.environ["LOCALAPPDATA"] = str(local)
+    os.environ.pop("TELEM_CONFIG_DIR", None)
+    if _REPO_DEF_LAYOUT_BYTES is not None:
+        (cfg / "def_layout.json").write_bytes(_REPO_DEF_LAYOUT_BYTES)
+    _TEST_CONFIG["dir"] = cfg
+    _reset_signal_singleton(request)
+    yield
+    try:
+        assert_isolated()
+        violation = None
+    except RuntimeError as exc:
+        violation = str(exc)
+    _TEST_CONFIG["dir"] = None
+    os.environ.clear()
+    os.environ.update(env_before)
+    try:
+        if junction.exists():
+            os.rmdir(junction)   # removes the junction itself, never the fonts it points to
+    except OSError:
+        pass
+    shutil.rmtree(root, ignore_errors=True)
+    if violation:
+        pytest.fail(f"{request.node.nodeid}: {violation}", pytrace=False)
+
+
+# Last line of defence (not the fix): a byte change of the repository def_layout.json by any route that
+# bypasses default_layout_path is reverted at once and fails the test that made it.
 @pytest.fixture(autouse=True)
 def _guard_repository_def_layout(request):
     yield
