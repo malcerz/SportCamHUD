@@ -245,19 +245,22 @@ class TestLoadTabQP:
         # brak sztucznych zer
         assert "0\n" not in tab.lbl_qp_result.text() or "Min:" not in tab.lbl_qp_result.text()
 
-    def test_stale_result_discarded(self, qapp, monkeypatch, tmp_path):
+    def test_stale_result_discarded(self, qapp, monkeypatch, tmp_path, qt_cleanup):
+        import threading
         import src.gui.qt.tabs.load_tab as lt
-        tab = self._make_tab(qapp)
+        tab = qt_cleanup(self._make_tab(qapp))
         tab.show()
 
         file_a = tmp_path / "A.MP4"; file_a.write_bytes(b"a")
         file_b = tmp_path / "B.MP4"; file_b.write_bytes(b"b")
         calls = {"n": 0}
+        slow_done = threading.Event()
 
         def fake(path, **kw):
             calls["n"] += 1
             if calls["n"] == 1:
                 time.sleep(0.15)  # pierwsza analiza — wolna
+                slow_done.set()
             return self._fake_result(True)
 
         monkeypatch.setattr("src.qp_analyzer.analyze_qp", fake)
@@ -270,6 +273,13 @@ class TestLoadTabQP:
         ok = _wait_until(qapp, lambda: "Przeanalizowano: 120 klatek" in tab.lbl_qp_result.text())
         assert ok
         # wynik gen 1 nie może nadpisać wyniku gen 2 (generacja sprawdzana w handlerze)
+        # The slow gen-1 worker thread must finish (and its queued signal be handled) INSIDE this test:
+        # it holds the tab in its closure, and releasing the last reference to a shown QWidget from that
+        # worker thread after the test ended left Qt in a state that blocked the next test's
+        # QApplication.closeAllWindows() (pair: this test -> test_gui_recovery_states first test).
+        assert _wait_until(qapp, slow_done.is_set)
+        _wait_until(qapp, lambda: False, timeout_ms=100)       # deliver gen-1's queued sig_qp_done
+        assert "Przeanalizowano: 120 klatek" in tab.lbl_qp_result.text()
 
     def test_clear_resets_qp(self, qapp):
         tab = self._make_tab(qapp)

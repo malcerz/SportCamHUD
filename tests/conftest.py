@@ -190,3 +190,137 @@ def _isolate_production_tile_cache(tmp_path, monkeypatch):
     monkeypatch.setattr(moving_map.TileCache, "_mem_uctx", {})
     monkeypatch.setattr(moving_map.TileCache, "_mem_order", [])
     yield
+
+# ── Opt-in Qt helpers (NOT autouse: no test gets mocked dialogs unless it asks for them) ─────────────
+class ModalSpy:
+    """Stands in for the static QMessageBox dialogs of ONE test.
+
+    Modal dialogs block forever under QT_QPA_PLATFORM=offscreen (no user to close them), which hung
+    whole pytest runs. Every call is recorded as (kind, title, text). A dialog the test did not declare
+    with expect() raises AssertionError at once - the test fails instead of blocking.
+    """
+
+    KINDS = ("warning", "information", "critical", "question")
+
+    def __init__(self):
+        self.calls = []
+        self._expected = []
+        self.answer = None
+
+    def expect(self, kind, text_contains=""):
+        self._expected.append((kind, text_contains))
+        return self
+
+    def _handler(self, kind):
+        def show(parent=None, title="", text="", *args, **kwargs):
+            title, text = str(title), str(text)
+            self.calls.append((kind, title, text))
+            if not any(k == kind and needle in text for k, needle in self._expected):
+                raise AssertionError(f"unexpected modal QMessageBox.{kind}: {title!r}: {text!r}")
+            from PySide6.QtWidgets import QMessageBox
+            if self.answer is not None:
+                return self.answer
+            return QMessageBox.Yes if kind == "question" else QMessageBox.Ok
+        return staticmethod(show)
+
+
+@pytest.fixture
+def modal_spy(monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    spy = ModalSpy()
+    for kind in ModalSpy.KINDS:
+        monkeypatch.setattr(QMessageBox, kind, spy._handler(kind))
+    return spy
+
+
+@pytest.fixture
+def render_ready_controller(tmp_path):
+    """Minimal controller a RenderTab needs to pass the production export guards.
+
+    RenderTab._on_render refuses to start without a loaded, existing source video and opens a modal
+    warning (render_tab.py); export output resolves into default_export_dir. Values only, no telemetry.
+    """
+    import types
+    video = tmp_path / "source_clip.mp4"
+    video.write_bytes(b"")
+    out_dir = tmp_path / "export"
+    out_dir.mkdir()
+    return types.SimpleNamespace(
+        video_paths=[str(video)], video_path=str(video), default_export_dir=str(out_dir),
+        _preview_telemetry_loading=False, export_readiness_state=lambda: ("ready", ""),
+        video_duration_s=10.0, _cut_regions=[], layout={"width": 1920, "height": 1080}, telemetry=None,
+    )
+
+
+def dispose_qt(*objects):
+    """Deterministic teardown of widgets created by a test (close + delete + flush deferred deletes)."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QApplication
+    for obj in objects:
+        try:
+            if hasattr(obj, "close"):
+                obj.close()
+            obj.deleteLater()
+        except RuntimeError:          # C++ object already gone
+            pass
+    app = QApplication.instance()
+    if app is not None:
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        app.processEvents()
+
+@pytest.fixture
+def qt_cleanup():
+    """qt_cleanup(obj) registers Qt objects of the test; they are closed and deleted after it."""
+    objs = []
+
+    def register(*items):
+        objs.extend(items)
+        return items[0] if len(items) == 1 else items
+
+    yield register
+    dispose_qt(*reversed(objs))
+
+# ── Deterministic teardown of PropertyEditor widgets ─────────────────────────────────────────────────
+# Reproduced 0xC0000005 (tests/test_qt_teardown_regression.py): closing the properties panel
+# (on_properties_ready("", [], {}) -> PropertyEditor._clear_layout) queues deleteLater() for the field
+# widgets and nested layouts. A test that then drops its parentless editor makes PySide destroy it
+# synchronously while those deferred deletions are still queued; the next event-loop pass - in whatever
+# test runs next (e.g. QTest.qWait in test_gui_recovery_states) - touches freed objects and the whole
+# pytest process dies. Every PropertyEditor created by a test is kept alive until that test's teardown
+# and then destroyed the Qt way (close, deleteLater, deferred deletes flushed). Production keeps its
+# editor for the lifetime of the window and is not affected.
+_LIVE_PROPERTY_EDITORS = []
+
+
+def _track_property_editors() -> None:
+    mod = sys.modules.get("src.gui.qt.widgets.property_editor")
+    if mod is None:
+        try:
+            import src.gui.qt.widgets.property_editor as mod  # noqa: F811
+        except Exception:
+            return
+    cls = mod.PropertyEditor
+    if getattr(cls, "_telem_teardown_tracked", False):
+        return
+    original_init = cls.__init__
+
+    def tracked_init(self, *args, **kwargs):
+        original_init(self, *args, **kwargs)
+        _LIVE_PROPERTY_EDITORS.append(self)
+
+    cls.__init__ = tracked_init
+    cls._telem_teardown_tracked = True
+
+
+def pytest_collection_finish(session):
+    _track_property_editors()
+
+
+@pytest.fixture(autouse=True)
+def _dispose_property_editors():
+    _track_property_editors()
+    yield
+    if _LIVE_PROPERTY_EDITORS:
+        editors = list(_LIVE_PROPERTY_EDITORS)
+        _LIVE_PROPERTY_EDITORS.clear()
+        dispose_qt(*editors)

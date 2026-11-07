@@ -234,10 +234,16 @@ def test_priority_resolution_contract():
     assert resolve_mode("GPU", "cpu") == "GPU"
 
 
-def test_render_tab_amd_decode_switch(qapp):
-    """Weryfikacja przełącznika Dekodowanie AMD w zakładce Renderingu (RenderTab)."""
+def test_render_tab_amd_decode_switch(qapp, modal_spy, render_ready_controller, qt_cleanup):
+    """Weryfikacja przełącznika Dekodowanie AMD w zakładce Renderingu (RenderTab).
+
+    _on_render needs a loaded, existing source video (production guard, render_tab.py); without it the tab
+    opens a modal 'Brak wczytanego pliku wideo' that blocked offscreen pytest forever. The stub controller
+    provides exactly that; modal_spy fails the test if any dialog would appear.
+    """
     signals = get_signals()
-    render_tab = RenderTab()
+    render_tab = qt_cleanup(RenderTab())
+    render_tab.set_controller(render_ready_controller)
 
     # Domyślna wartość w RenderTab to GPU
     assert render_tab.cmb_amd_decode.currentData() == "gpu"
@@ -259,6 +265,7 @@ def test_render_tab_amd_decode_switch(qapp):
     captured_options = []
     signals.sig_render_requested.connect(lambda opts: captured_options.append(opts))
     render_tab._on_render()
+    assert modal_spy.calls == []
     assert len(captured_options) == 1
     assert captured_options[0]["amd_decode_mode"] == "cpu"
 

@@ -21,10 +21,13 @@ from src.render_progress import (
 from src.gui.qt._mixins.render_mixin import RenderMixin
 
 
-def test_stale_cancelled_generation_cannot_replace_active_export_status():
+def test_stale_cancelled_generation_cannot_replace_active_export_status(modal_spy, render_ready_controller, qt_cleanup):
     app = QApplication.instance() or QApplication(sys.argv)
-    tab = RenderTab(preview=VideoPreview())
+    preview = qt_cleanup(VideoPreview())
+    tab = qt_cleanup(RenderTab(preview=preview))
+    tab.set_controller(render_ready_controller)   # export guard: loaded source video (no modal warning)
     tab._on_render()
+    assert modal_spy.calls == []
     current_generation = tab._render_generation_id
 
     tab._on_render_state(RenderProgressState(
@@ -148,10 +151,13 @@ def test_new_render_has_fresh_cancel_event():
     assert harness._render_cancel_reason is RenderCancelReason.NONE
 
 
-def test_preview_stop_does_not_cancel_render():
+def test_preview_stop_does_not_cancel_render(modal_spy, render_ready_controller, qt_cleanup):
     app = QApplication.instance() or QApplication(sys.argv)
-    tab = RenderTab(preview=VideoPreview())
+    preview = qt_cleanup(VideoPreview())
+    tab = qt_cleanup(RenderTab(preview=preview))
+    tab.set_controller(render_ready_controller)   # export guard: loaded source video (no modal warning)
     tab._on_render()
+    assert modal_spy.calls == []
     requests = []
     tab.signals.sig_render_cancel_requested.connect(requests.append)
 
@@ -211,10 +217,13 @@ def test_user_cancel_sets_user_reason():
     assert harness._render_cancel_source == "GUI_BUTTON"
 
 
-def test_render_tab_indeterminate_progress_mode_lifecycle():
+def test_render_tab_indeterminate_progress_mode_lifecycle(modal_spy, render_ready_controller, qt_cleanup):
     app = QApplication.instance() or QApplication(sys.argv)
-    tab = RenderTab(preview=VideoPreview())
+    preview = qt_cleanup(VideoPreview())
+    tab = qt_cleanup(RenderTab(preview=preview))
+    tab.set_controller(render_ready_controller)   # export guard: loaded source video (no modal warning)
     tab._on_render()
+    assert modal_spy.calls == []
     gen_id = tab._render_generation_id
 
     # 1. During render: determinate mode (0..100)
@@ -284,3 +293,17 @@ def test_render_tab_indeterminate_progress_mode_lifecycle():
     assert tab.progress.maximum() == 100
     assert tab._rendering is False
     app.processEvents()
+
+
+def test_render_without_loaded_video_warns_and_does_not_start(modal_spy, qt_cleanup):
+    """The production guard itself: no source video -> one 'Eksport' warning, no render request."""
+    app = QApplication.instance() or QApplication(sys.argv)
+    tab = qt_cleanup(RenderTab(preview=qt_cleanup(VideoPreview())))
+    modal_spy.expect("warning", "Brak wczytanego pliku wideo")
+    requests = []
+    tab.signals.sig_render_requested.connect(requests.append)
+    tab._on_render()
+    assert [(k, t) for k, t, _ in modal_spy.calls] == [("warning", "Eksport")]
+    assert "Brak wczytanego pliku wideo" in modal_spy.calls[0][2]
+    assert requests == []
+    assert tab._rendering is False

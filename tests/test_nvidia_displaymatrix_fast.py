@@ -201,6 +201,37 @@ def test_only_exact_36_bytes_are_modified(tmp_path):
 # ─────────────────────────────────────────────────────────────────────────────
 # 5: 64-bit atom size handling (>4 GB MP4)
 # ─────────────────────────────────────────────────────────────────────────────
+def _make_sparse(f) -> None:
+    """Mark an open file sparse (FSCTL_SET_SPARSE). POSIX files are sparse already."""
+    if os.name != "nt":
+        return
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+                                    wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+    k32.DeviceIoControl.restype = wintypes.BOOL
+    returned = wintypes.DWORD(0)
+    if not k32.DeviceIoControl(msvcrt.get_osfhandle(f.fileno()), 0x000900C4, None, 0, None, 0,
+                               ctypes.byref(returned), None):
+        pytest.skip(f"temp file system cannot create sparse files (WinError {ctypes.get_last_error()})")
+
+
+def _allocated_bytes(path) -> int:
+    """Bytes physically allocated on disk (GetCompressedFileSizeW: sparse-aware on Windows)."""
+    if os.name != "nt":
+        return os.stat(path).st_blocks * 512
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.GetCompressedFileSizeW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.DWORD)]
+    k32.GetCompressedFileSizeW.restype = wintypes.DWORD
+    high = wintypes.DWORD(0)
+    low = k32.GetCompressedFileSizeW(str(path), ctypes.byref(high))
+    return (high.value << 32) | low
+
+
 def test_64bit_large_box_handling(tmp_path):
     p = tmp_path / "large_64bit.mp4"
 
@@ -231,14 +262,18 @@ def test_64bit_large_box_handling(tmp_path):
     moov = box("moov", trak)
 
     with open(p, "wb") as f:
+        # A plain NTFS file is NOT sparse: seeking 5 GiB past EOF and writing made Windows write 5 GiB of
+        # zeros (minutes of disk I/O, an apparent hang, and 5 GiB left in the pytest temp dir per run).
+        _make_sparse(f)
         f.write(ftyp)
         f.write(mdat_hdr)
-        # Seek past the 5 GB simulated mdat
+        # Seek past the 5 GB simulated mdat (sparse: no physical allocation)
         f.seek(len(ftyp) + total_mdat_len)
         f.write(moov)
 
     file_size = os.path.getsize(p)
     assert file_size > 5 * 1024 * 1024 * 1024
+    assert _allocated_bytes(p) < 64 * 1024 * 1024, "test file must stay sparse"
 
     # The in-place finalizer must seek directly to the 64-bit moov without reading 5 GB
     ok = write_rotation_180_displaymatrix(p, 3840, 2160)

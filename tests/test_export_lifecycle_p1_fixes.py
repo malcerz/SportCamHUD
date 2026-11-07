@@ -38,10 +38,14 @@ class MockController:
 # TEST 1 — CANCEL THEN IMMEDIATE RENDER (P1-B FIX)
 # ===========================================================================
 
-def test_cancel_then_immediate_render_blocked_until_stopped(qapp):
+def test_cancel_then_immediate_render_blocked_until_stopped(qapp, modal_spy, render_ready_controller, qt_cleanup):
     signals = get_signals()
     ctrl = MockController()
-    tab = RenderTab()
+    # Production guard: a render needs an existing source video and an export directory (otherwise a modal
+    # 'Brak wczytanego pliku wideo' blocked offscreen pytest forever).
+    ctrl.video_paths = render_ready_controller.video_paths
+    ctrl.default_export_dir = render_ready_controller.default_export_dir
+    tab = qt_cleanup(RenderTab())
     tab.set_controller(ctrl)
 
     requested_events = []
@@ -52,6 +56,7 @@ def test_cancel_then_immediate_render_blocked_until_stopped(qapp):
 
     # 1. Start Render A
     tab._on_render()
+    assert modal_spy.calls == []
     assert tab._rendering is True
     assert tab._cancelling is False
     assert tab.btn_render.isEnabled() is False
