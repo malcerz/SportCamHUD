@@ -1,0 +1,181 @@
+"""Verify the runtime/ tree of an assembled portable distribution.
+
+Checks, against runtime/runtime_manifest.json and
+runtime/generic/ffmpeg_runtime_manifest.json:
+
+  * every manifest file present in the distribution has the pinned SHA-256/size;
+  * every required file is present (or, for an entry with ``provided_by``, the
+    identical file is present at that path);
+  * telem_intel_native.dll is the pinned build and each of its FFmpeg imports
+    (recursively) resolves inside the vendor DLL directories the loader adds;
+  * no superseded binary (build_portable_release.FORBIDDEN_SHA256);
+  * no dead backups such as ``*.dll.bak_*``, ``*.dll.prev`` or
+    ``*.dll.before-preview-*`` anywhere in the distribution.
+
+Usage:
+    python tools/runtime_dist_check.py DIST_DIR [--load-intel] [--json OUT]
+--load-intel loads the staged Intel DLL in a child process with only the
+loader's DLL directories and checks the exports used by the exporter.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+INTEL_DLL = "intel/bin/telem_intel_native.dll"
+# Directories activate_vendor_dll_directory("intel") adds (src/runtime_paths.py).
+INTEL_DLL_DIRS = ("intel/bin", "generic/bin", "common/ffmpeg")
+INTEL_REQUIRED_EXPORTS = ("intel_native_pipeline_init_multi_ex", "intel_native_set_output_size")
+# x.dll.<anything> except legitimate companions (import library, type library, manifest, config, MUI)
+_BACKUP_RE = re.compile(r"\.(dll|exe|pyd)\.(?!(a|tlb|manifest|config|mui)$)", re.IGNORECASE)
+
+
+def is_dead_backup(name: str) -> bool:
+    """A copy of a binary kept next to it (``x.dll.bak_..``, ``x.dll.prev``, ``x.dll.before-..``)."""
+    n = name.lower()
+    return bool(_BACKUP_RE.search(n)) or ".bak_" in n or ".prev_" in n or n.endswith((".bak", ".prev"))
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _imports(path: Path) -> list[str]:
+    import pefile
+    pe = pefile.PE(str(path), fast_load=True)
+    pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]])
+    return [e.dll.decode() for e in getattr(pe, "DIRECTORY_ENTRY_IMPORT", [])]
+
+
+def verify_dist(dist: Path) -> dict:
+    runtime = dist / "runtime"
+    problems: list[str] = []
+    notes: list[str] = []
+    checked = 0
+    manifest = json.loads((REPO / "runtime" / "runtime_manifest.json").read_text(encoding="utf-8"))
+    for vendor in ("common", "amd", "intel", "nvidia"):
+        for e in manifest.get(vendor, []):
+            p = runtime / e["path"]
+            if not p.is_file() and e.get("provided_by"):
+                p = runtime / e["provided_by"]
+            if not p.is_file():
+                (problems if e.get("required", True) else notes).append(f"missing {e['path']}")
+                continue
+            checked += 1
+            if sha256(p) != e["sha256"] or (e.get("size") and p.stat().st_size != e["size"]):
+                # required entries are release pins (hard failure); optional ones are reported
+                (problems if e.get("required", True) else notes).append(
+                    f"SHA-256/size mismatch {p.relative_to(dist).as_posix()} (manifest {e['sha256'][:12]}"
+                    f"{'' if e.get('required', True) else ', optional entry'})")
+    generic_bin = runtime / "generic" / "bin"
+    if generic_bin.is_dir():
+        generic = json.loads((REPO / "runtime" / "generic" / "ffmpeg_runtime_manifest.json").read_text(encoding="utf-8"))
+        for name, e in generic["files"].items():
+            p = generic_bin / name
+            if not p.is_file():
+                problems.append(f"missing generic/bin/{name}")
+                continue
+            checked += 1
+            if sha256(p) != e["sha256"] or p.stat().st_size != e["size"]:
+                problems.append(f"SHA-256/size mismatch generic/bin/{name}")
+
+    intel = runtime / INTEL_DLL
+    intel_info = {"present": intel.is_file()}
+    if intel.is_file():
+        intel_info["sha256"] = sha256(intel)
+        resolved, missing, stack, seen = {}, [], [intel], set()
+        try:
+            while stack:
+                for dep in _imports(stack.pop()):
+                    if not dep.lower().startswith(("av", "sw", "post")) or dep.lower() in seen:
+                        continue
+                    seen.add(dep.lower())
+                    hit = next((runtime / d / dep for d in INTEL_DLL_DIRS if (runtime / d / dep).is_file()), None)
+                    if hit is None:
+                        missing.append(dep)
+                    else:
+                        resolved[dep] = hit.relative_to(dist).as_posix()
+                        stack.append(hit)
+            intel_info.update(ffmpeg_imports=resolved)
+            problems += [f"Intel Native import {d} not found in {INTEL_DLL_DIRS}" for d in missing]
+        except ImportError:
+            notes.append("pefile not installed: Intel import resolution not checked")
+        except Exception as exc:
+            problems.append(f"cannot read the imports of {INTEL_DLL}: {exc}")
+
+    try:
+        from build_portable_release import FORBIDDEN_SHA256
+    except Exception:                                  # pragma: no cover - packager not importable
+        FORBIDDEN_SHA256 = set()
+    backups, forbidden = [], []
+    for p in sorted(dist.rglob("*")):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(dist).as_posix()
+        if is_dead_backup(p.name):
+            backups.append(rel)
+        if p.suffix.lower() in (".dll", ".exe", ".pyd") and rel.startswith("runtime/") and sha256(p) in FORBIDDEN_SHA256:
+            forbidden.append(rel)
+    problems += [f"dead backup in distribution: {b}" for b in backups]
+    problems += [f"superseded binary in distribution: {f}" for f in forbidden]
+    return {"dist": str(dist), "ok": not problems, "manifest_files_checked": checked, "intel": intel_info,
+            "problems": problems, "notes": notes}
+
+
+_LOAD_CHILD = r"""
+import ctypes, json, os, sys
+rt = sys.argv[1]
+handles = [os.add_dll_directory(os.path.join(rt, d)) for d in sys.argv[3].split(";") if os.path.isdir(os.path.join(rt, d))]
+lib = ctypes.CDLL(os.path.join(rt, sys.argv[2]))
+print(json.dumps({"loaded": True, "missing_exports": [n for n in sys.argv[4].split(";") if not hasattr(lib, n)]}))
+"""
+
+
+def load_intel(dist: Path) -> dict:
+    """Load the staged Intel DLL in an isolated child (no PATH, only the loader's directories)."""
+    env = {k: v for k, v in __import__("os").environ.items() if k.upper() not in ("PATH", "PYTHONPATH")}
+    env["PATH"] = r"C:\Windows\System32;C:\Windows"
+    r = subprocess.run([sys.executable, "-I", "-c", _LOAD_CHILD, str(dist / "runtime"), INTEL_DLL,
+                        ";".join(INTEL_DLL_DIRS), ";".join(INTEL_REQUIRED_EXPORTS)],
+                       capture_output=True, text=True, env=env, cwd=str(dist))
+    try:
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception:
+        return {"loaded": False, "error": (r.stderr or r.stdout).strip()[-500:]}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Verify the runtime tree of a portable distribution")
+    ap.add_argument("dist")
+    ap.add_argument("--load-intel", action="store_true")
+    ap.add_argument("--json", default="")
+    args = ap.parse_args()
+    dist = Path(args.dist).resolve()
+    result = verify_dist(dist)
+    if args.load_intel:
+        result["intel_load"] = load_intel(dist)
+        if not result["intel_load"].get("loaded") or result["intel_load"].get("missing_exports"):
+            result["problems"].append(f"Intel DLL load check failed: {result['intel_load']}")
+            result["ok"] = False
+    text = json.dumps(result, indent=2)
+    print(text)
+    if args.json:
+        Path(args.json).write_text(text, encoding="utf-8")
+    print(f"runtime_dist_check: {'OK' if result['ok'] else str(len(result['problems'])) + ' problem(s)'}")
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

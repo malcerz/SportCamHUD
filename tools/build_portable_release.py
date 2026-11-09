@@ -72,9 +72,11 @@ WORKTREE_FILES = [
     ("runtime/common/ffmpeg/ffprobe.exe", "runtime/common/ffmpeg/ffprobe.exe"),
     ("runtime/amd/bin/telem_amd_native.dll", "runtime/amd/bin/telem_amd_native.dll"),
     ("runtime/intel/bin/telem_intel_native.dll", "runtime/intel/bin/telem_intel_native.dll"),
+    # FFmpeg 9.0.1 imported by telem_intel_native.dll (avformat/avcodec/avutil, avcodec -> swresample) plus swscale;
+    # in the working tree they are the identical files in runtime/generic/bin (manifest "provided_by").
+    # avdevice/avfilter are not imported by the Intel chain and are not shipped.
     *[(f"runtime/intel/bin/{n}", f"runtime/intel/bin/{n}") for n in (
-        "avcodec-63.dll", "avdevice-63.dll", "avfilter-12.dll", "avformat-63.dll",
-        "avutil-61.dll", "swresample-7.dll", "swscale-10.dll")],
+        "avcodec-63.dll", "avformat-63.dll", "avutil-61.dll", "swresample-7.dll", "swscale-10.dll")],
     *[(f"runtime/telemetry_parser/{n}", f"runtime/common/telemetry/telemetry_parser/{n}") for n in (
         "LICENSE-APACHE", "LICENSE-MIT", "README.md",
         "telemetry_parser/__init__.py", "telemetry_parser/telemetry_parser.cp314-win_amd64.pyd")],
@@ -92,7 +94,7 @@ PY_EXCLUDE_DIRS = {"__pycache__", "test", "tests", "idlelib", "tkinter", "turtle
                    "tcl", "Doc", "include", "libs", "Scripts", "site-packages"}
 
 DENYLIST_EXTENSIONS = {".pdb", ".obj", ".exp", ".lib", ".ilk", ".map", ".log", ".tmp", ".bak", ".7z", ".rar"}
-DENYLIST_PATTERNS = (".bak_", ".pre_quant_candidate", ".golden-", ".fresh-backup")
+DENYLIST_PATTERNS = (".bak_", ".pre_quant_candidate", ".golden-", ".fresh-backup", ".dll.", ".exe.", ".pyd.")
 
 
 def sha256(path: Path) -> str:
@@ -125,14 +127,34 @@ def export_commit(commit: str, target: Path) -> str:
     return full
 
 
+def _runtime_manifest() -> tuple[dict[str, str], dict[str, str]]:
+    """runtime/runtime_manifest.json as {repo path: sha256} and {repo path: provided_by repo path}."""
+    data = json.loads((REPO / "runtime" / "runtime_manifest.json").read_text(encoding="utf-8"))
+    pinned, provided = {}, {}
+    for vendor in ("common", "amd", "intel", "nvidia"):
+        for e in data.get(vendor, []):
+            pinned["runtime/" + e["path"]] = e["sha256"]
+            if e.get("provided_by"):
+                provided["runtime/" + e["path"]] = "runtime/" + e["provided_by"]
+    return pinned, provided
+
+
+RUNTIME_MANIFEST_SHA256, RUNTIME_PROVIDED_BY = _runtime_manifest()
+
+
 def copy_checked(src_rel: str, dst_rel: str, target: Path) -> None:
     src = REPO / src_rel
+    if not src.is_file() and src_rel in RUNTIME_PROVIDED_BY:
+        src = REPO / RUNTIME_PROVIDED_BY[src_rel]
     if not src.is_file():
         raise RuntimeError(f"Missing required runtime file: {src}")
     digest = sha256(src)
     expected = EXPECTED_SHA256.get(src_rel)
     if expected and digest != expected:
         raise RuntimeError(f"SHA-256 mismatch for {src_rel}: {digest} (expected {expected})")
+    pinned = RUNTIME_MANIFEST_SHA256.get(src_rel)
+    if pinned and digest != pinned:
+        raise RuntimeError(f"SHA-256 mismatch for {src_rel}: {digest} (runtime_manifest.json {pinned})")
     if digest in FORBIDDEN_SHA256:
         raise RuntimeError(f"Refusing superseded binary {src_rel} ({digest})")
     dst = target / dst_rel

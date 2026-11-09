@@ -1,12 +1,16 @@
 """Provision the non-git runtime binaries of a checkout, SHA-256 verified.
 
-Git holds sources, the vendor DLLs that are force-added, and two manifests:
+Git holds sources and two manifests (no DLL is tracked; *.dll is ignored):
   runtime/runtime_manifest.json                   common + vendor runtime (size/SHA-256)
   runtime/generic/ffmpeg_runtime_manifest.json    FFmpeg 9.0.1 DLLs of Generic D3D11
 plus PINNED_EXTRA below (repo-root files).  This script copies every listed
 file that is missing from --from SOURCE (another installation or an unpacked
 release with the same layout) and refuses any file whose size or SHA-256
-differs.  Files already present are verified, never overwritten.
+differs.  Files already present are verified, never overwritten.  An entry
+with ``provided_by`` is satisfied by the identical file at that runtime path
+(the Intel FFmpeg DLLs live in runtime/generic/bin in the working tree).
+The Intel Native DLL can also be rebuilt bit-identically from source:
+    python tools/build_intel_native.py --fetch --verify --install
 
 Usage:
     python tools/provision_runtime.py --from C:\\path\\to\\SportCamHUD [--vendors common,amd,generic,app] [--check]
@@ -45,7 +49,8 @@ def entries() -> list[dict]:
     for vendor in ("common", "amd", "intel", "nvidia"):
         for e in manifest.get(vendor, []):
             out.append({"path": "runtime/" + e["path"], "vendor": vendor, "size": e.get("size"),
-                        "sha256": e["sha256"], "required": e.get("required", True)})
+                        "sha256": e["sha256"], "required": e.get("required", True),
+                        "provided_by": "runtime/" + e["provided_by"] if e.get("provided_by") else None})
     generic = json.loads((ROOT / "runtime" / "generic" / "ffmpeg_runtime_manifest.json").read_text(encoding="utf-8"))
     for name, e in generic["files"].items():
         out.append({"path": "runtime/generic/bin/" + name, "vendor": "generic", "size": e["size"],
@@ -69,6 +74,8 @@ def main() -> int:
             continue
         dst = ROOT / e["path"]
         state = "ok"
+        if not dst.exists() and e.get("provided_by") and (ROOT / e["provided_by"]).exists():
+            dst = ROOT / e["provided_by"]                     # same file at the shared location
         if not dst.exists():
             if args.check or source is None:
                 state = "MISSING"

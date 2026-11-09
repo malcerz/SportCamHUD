@@ -1075,6 +1075,9 @@ def main() -> None:
                             help="Harness-only: press the GUI Cancel action after N rendered frames")
         parser.add_argument("--wait-prepared", action="store_true",
                             help="Harness-only: click Start after the project's background preparation finished")
+        parser.add_argument("--expect-reject", action="store_true",
+                            help="Harness-only negative test: PASS (exit 0) only if the GUI refuses to start the export "
+                                 "(codec/resolution validation); a started export or an export error is a FAIL")
         parser.add_argument("--preview-checks", default="",
                             help="Harness-only: directory; seek the Preview to start/middle/end before Start and record map tile misses + screenshots")
         parser.add_argument("--offline-after-ready", action="store_true",
@@ -1166,6 +1169,14 @@ def main() -> None:
                 if "Plik już istnieje" in txt or "nadpisać" in txt or "zastąpić" in txt:
                     print(f"[BENCH DIALOG AUTO-YES] {txt}", flush=True)
                     dialog.accept()
+                elif txt and txt == getattr(window._render_tab, "_render_start_rejection", ""):
+                    # The error dialog of a refused start (MainWindow._on_error) is modal and
+                    # runs inside _start_render; dismiss it so the refusal is reported now.
+                    start_state["dialog"] = txt
+                    if "Intel: wybrany kodek" in txt:
+                        bench_result["codec_error_dialog"] = txt
+                    print(f"[BENCH DIALOG START REJECTED] {txt}", flush=True)
+                    dialog.reject()
                 elif "Intel: wybrany kodek" in txt or "HARNESS_EXECUTOR_INIT_FAILURE" in txt:
                     bench_result["codec_error_dialog"] = txt
                     print(f"[BENCH DIALOG] {txt}", flush=True)
@@ -1174,6 +1185,44 @@ def main() -> None:
                     dialog.reject()
         dialog_timer.timeout.connect(_inspect_intel_error_dialog)
         dialog_timer.start(100)
+
+        # Start refusals (codec / resolution-route validation in RenderTab._start_render)
+        # are reported as soon as _start_render returns False instead of waiting for the
+        # watchdog: no encoder was started, so there are no frames to wait for.
+        start_state = {"rejected": False, "dialog": ""}
+
+        def _finish_start_rejection(reason):
+            if start_state["rejected"]:
+                return
+            start_state["rejected"] = True
+            faulthandler.cancel_dump_traceback_later()
+            expected = bool(test_args.expect_reject)
+            after_s = round(time.perf_counter() - t_start[0], 3) if t_start[0] else None
+            bench_result.update(success=expected, start_rejected=True, expected_reject=expected,
+                                rejection_reason=reason, rejection_dialog=start_state["dialog"],
+                                rejection_detected_after_s=after_s, output_exists=out_path.exists(),
+                                error="" if expected else f"export start rejected: {reason}")
+            print(f"\n[BENCH RESULT] mode={test_args.mode} start_rejected=True expected={expected} "
+                  f"success={expected} after={after_s}s reason={reason}", flush=True)
+            if test_args.result_json:
+                Path(test_args.result_json).write_text(json.dumps(bench_result, indent=2, default=str), encoding="utf-8")
+            def _close_rejected_bench():
+                window.close()
+                app.exit(0 if expected else 1)
+            QTimer.singleShot(500, _close_rejected_bench)
+
+        def _install_start_observer(rt):
+            if getattr(rt, "_bench_start_observed", False):
+                return
+            inner_start_render = rt._start_render
+            def _observed_start_render(options, *args, **kwargs):
+                started = inner_start_render(options, *args, **kwargs)
+                if not started:
+                    _finish_start_rejection(getattr(rt, "_render_start_rejection", "")
+                                            or "start refused without a reason (render busy)")
+                return started
+            rt._start_render = _observed_start_render
+            rt._bench_start_observed = True
 
         def _on_render_finished_bench(stats, final_path):
             t_finish[0] = time.perf_counter()
@@ -1230,6 +1279,18 @@ def main() -> None:
             bench_result["success"] = valid
             if not valid:
                 bench_result["error"] = "MP4 validation failed: missing streams, frame count or A/V duration mismatch"
+            if test_args.expect_reject:
+                faulthandler.cancel_dump_traceback_later()
+                bench_result.update(success=False, expected_reject=True, start_rejected=False,
+                                    error="expected a start rejection, but the export ran to completion")
+                print(f"\n[BENCH RESULT] mode={test_args.mode} success=False error={bench_result['error']}", flush=True)
+                if test_args.result_json:
+                    Path(test_args.result_json).write_text(json.dumps(bench_result, indent=2, default=str), encoding="utf-8")
+                def _close_unexpected_export():
+                    window.close()
+                    app.exit(1)
+                QTimer.singleShot(500, _close_unexpected_export)
+                return
             faulthandler.cancel_dump_traceback_later()
             bench_result["elapsed_s"] = round(elapsed, 2)
             bench_result["total_frames"] = frames_done
@@ -1286,7 +1347,13 @@ def main() -> None:
             QTimer.singleShot(500, window.close)
 
         def _on_render_error_bench(msg):
+            if start_state["rejected"] or (msg and str(msg) == getattr(window._render_tab, "_render_start_rejection", "")):
+                return      # refusal emitted inside _start_render: reported by _finish_start_rejection
             faulthandler.cancel_dump_traceback_later()
+            if test_args.expect_reject:
+                bench_result["expected_reject"] = True
+                bench_result["start_rejected"] = False
+                msg = f"expected a start rejection, but the export started and failed: {msg}"
             if os.environ.get("TELEM_INTEL_NULL_BENCHMARK") == "1":
                 from src.ffmpeg.intel_native_exporter import get_last_intel_export_stats
                 native = get_last_intel_export_stats()
@@ -1490,6 +1557,7 @@ def main() -> None:
                     return original_start_render(options, *args, **kwargs)
                 rt._start_render = _bench_start_render
                 rt._bench_harness_wrapped = True
+            _install_start_observer(rt)
 
         export_state = {"configured": False, "checks_done": not test_args.preview_checks, "offline": False}
         heartbeat = QTimer(window)
