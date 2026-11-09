@@ -2753,7 +2753,7 @@ class RenderTab(QWidget):
 
 
 
-    def _apply_native_resolution_route(self, options: dict, job=None) -> None:
+    def _apply_native_resolution_route(self, options: dict, job=None) -> str:
         """NVIDIA Native D3D11 is a fixed 3840x2160 pipeline: any other source/export size runs on Generic D3D11
         (D3D11VA decode + NVENC encode on the same GPU). Never silent, never CPU, 4K->4K Native unchanged."""
         try:
@@ -2763,7 +2763,7 @@ class RenderTab(QWidget):
             if selected == "auto":
                 from src.ffmpeg.backend_capabilities import resolve_auto_backend
                 resolved = resolve_auto_backend().lower()
-            if resolved not in ("nv", "nvidia"):
+            if resolved not in ("nv", "nvidia", "intel"):
                 return
             ctrl = getattr(self, "_controller", None)
             paths = [str(p) for p in (options.get("video_paths") or [])]
@@ -2774,12 +2774,16 @@ class RenderTab(QWidget):
             if not sizes or any(s is None for s in sizes):
                 return                                          # unknown size: keep the user's backend, the exporter validates
             decision = rr.decide(resolved, str(options.get("nvidia_backend") or "native_d3d11"), sizes,
-                                 str(options.get("resolution") or "source"))
+                                 str(options.get("resolution") or "source"), codec=str(options.get("intel_codec") or ""))
+            if decision.error:
+                print(f"[RESOLUTION ROUTE] refused before export: {decision.reason}", flush=True)
+                return decision.error
             if not decision.changed:
-                return
+                return ""
             options["encoder"] = decision.encoder
             options["_resolution_route_notice"] = decision.notice
-            print(f"[RESOLUTION ROUTE] requested={selected} -> actual={decision.encoder} ({decision.reason}); hardware decode/encode stays on NVIDIA", flush=True)
+            vendor = "Intel QSV" if resolved == "intel" else "NVIDIA"
+            print(f"[RESOLUTION ROUTE] requested={selected} -> actual={decision.encoder} ({decision.reason}); hardware decode/encode stays on {vendor}", flush=True)
             if hasattr(self, "lbl_stats"):
                 self.lbl_stats.setText(decision.notice)
             if job is None:
@@ -2793,6 +2797,7 @@ class RenderTab(QWidget):
                 QTimer.singleShot(20000, box.close)
         except Exception as exc:                                 # routing must never block an export that would have worked
             print(f"[RESOLUTION ROUTE] skipped: {exc}", flush=True)
+        return ""
 
     def _start_render(self, options: dict, job: ExportJob | None = None) -> bool:
 
@@ -2846,7 +2851,12 @@ class RenderTab(QWidget):
 
 
 
-        self._apply_native_resolution_route(options, job)
+        route_error = self._apply_native_resolution_route(options, job)
+        if route_error:
+            self._render_start_rejection = route_error
+            from src.gui.qt.signals import get_signals
+            get_signals().sig_error.emit(route_error)
+            return False
 
         from src.render_progress import next_render_generation_id
 

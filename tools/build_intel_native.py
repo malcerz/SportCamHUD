@@ -18,11 +18,13 @@ def main():
     parser.add_argument("--ffmpeg-headers",type=Path,required=True)
     parser.add_argument("--vpl-headers",type=Path,required=True,help="Directory containing vpl/mfxvideo.h")
     parser.add_argument("--output",type=Path,default=Path("scratch/intel_native_build"))
+    parser.add_argument("--ffmpeg-dll-dir",type=Path,default=None,help="Directory with avformat/avcodec/avutil runtime DLLs (default: runtime/intel/bin, then runtime/generic/bin)")
     args=parser.parse_args()
     root=Path(__file__).resolve().parents[1]
     tool=args.toolchain.resolve()/"bin"; out=args.output.resolve(); out.mkdir(parents=True,exist_ok=True)
     for name in ("avformat","avcodec","avutil"):
-        dll=next((root/"runtime/intel/bin").glob(name+"-*.dll"))
+        dirs=[args.ffmpeg_dll_dir] if args.ffmpeg_dll_dir else [root/"runtime/intel/bin",root/"runtime/generic/bin"]
+        dll=next(d for dir_ in dirs for d in Path(dir_).glob(name+"-*.dll"))
         pe=pefile.PE(str(dll),fast_load=True)
         pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_EXPORT"]])
         exports=[s.name.decode() for s in pe.DIRECTORY_ENTRY_EXPORT.symbols if s.name]

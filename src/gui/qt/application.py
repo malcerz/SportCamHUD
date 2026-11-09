@@ -1069,6 +1069,8 @@ def main() -> None:
         parser.add_argument("--output", default=r"C:\GoPro\TO\test_intel_out.mp4")
         parser.add_argument("--result-json", default="")
         parser.add_argument("--gpmf", action="store_true", help="Preserve original GPMF stream")
+        parser.add_argument("--resolution", default="source",
+                            help="Harness-only: export resolution combo value (source, 4k, 1080p, 720p, 480p)")
         parser.add_argument("--cancel-after-frames", type=int, default=0,
                             help="Harness-only: press the GUI Cancel action after N rendered frames")
         parser.add_argument("--wait-prepared", action="store_true",
@@ -1469,7 +1471,9 @@ def main() -> None:
             idx_codec = rt.cmb_intel_codec.findData(test_args.codec)
             if idx_codec >= 0:
                 rt.cmb_intel_codec.setCurrentIndex(idx_codec)
-            rt.cmb_resolution.setCurrentText("source")
+            rt.cmb_resolution.setCurrentText(test_args.resolution)
+            if rt.cmb_resolution.currentText() != test_args.resolution:
+                raise SystemExit(f"harness: resolution {test_args.resolution!r} not in the GUI combo")
             rt.cmb_update_rate.setCurrentText("Full")
             rt.cmb_hud_resolution.setCurrentText("Auto")
             rt.edit_bitrate.setText(test_args.bitrate)

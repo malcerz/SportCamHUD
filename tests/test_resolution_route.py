@@ -28,7 +28,7 @@ def test_native_only_for_4k_to_4k(sources, res, expect_changed):
         assert d.notice and "Generic D3D11" in d.notice and "NVENC" in d.notice
 
 
-@pytest.mark.parametrize("encoder,backend", [("amd", ""), ("intel", ""), ("cpu", ""), ("generic", ""), ("nv", "cuda")])
+@pytest.mark.parametrize("encoder,backend", [("amd", ""), ("cpu", ""), ("generic", ""), ("nv", "cuda")])
 def test_other_backends_are_never_rerouted(encoder, backend):
     assert rr.decide(encoder, backend, [FHD], "4k").changed is False
 

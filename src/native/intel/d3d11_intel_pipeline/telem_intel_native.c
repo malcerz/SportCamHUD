@@ -75,6 +75,15 @@ typedef struct {
 #define HUD_W 2560
 #define HUD_H 1440
 
+// Encoded output size. The input contract stays BASE_W x BASE_H (validated at
+// init); the D3D11 Video Processor scales video + HUD to OUT_W x OUT_H on the GPU
+// and oneVPL encodes exactly that size. Default = BASE (4K -> 4K, unchanged).
+// intel_native_set_output_size() arms a size for the NEXT VP/pipeline init only.
+static int g_out_w = BASE_W, g_out_h = BASE_H;
+static int g_requested_out_w = 0, g_requested_out_h = 0;
+#define OUT_W g_out_w
+#define OUT_H g_out_h
+
 #define DECODE_RING_SIZE 4
 #define ENCODE_POOL_SIZE 16
 #define MAX_MULTI_CLIPS 64
@@ -952,9 +961,26 @@ static DWORD WINAPI decode_producer_thread_func(LPVOID lpParam) {
 }
 
 // 7C/8A D3D11 Init with Codec Selection
+__declspec(dllexport) int intel_native_set_output_size(int w, int h) {
+    // Downscale-only (input is BASE_W x BASE_H); even 4:2:0 dimensions.
+    if (w < 64 || h < 64 || w > BASE_W || h > BASE_H || (w & 1) || (h & 1)) return -1;
+    g_requested_out_w = w; g_requested_out_h = h;
+    return 0;
+}
+__declspec(dllexport) int intel_native_get_output_size(int* w, int* h) {
+    if (!w || !h) return -1;
+    *w = g_out_w; *h = g_out_h;
+    return 0;
+}
+
 __declspec(dllexport) int intel_d3d11_vp_init_ex(int codec_id) {
     if (g_pipe.initialized) return 0;
     memset(&g_pipe, 0, sizeof(g_pipe));
+    g_out_w = g_requested_out_w > 0 ? g_requested_out_w : BASE_W;
+    g_out_h = g_requested_out_h > 0 ? g_requested_out_h : BASE_H;
+    g_requested_out_w = 0; g_requested_out_h = 0;   // one-shot: never leaks into a later init
+    printf("[STREAM INTEL] OUTPUT_SIZE: input=%dx%d output=%dx%d (%s)\n", BASE_W, BASE_H, g_out_w, g_out_h,
+           (g_out_w == BASE_W && g_out_h == BASE_H) ? "native 1:1" : "D3D11 VP GPU scaling");
     g_pipe.codec_id = codec_id;
     QueryPerformanceFrequency(&g_pipe.freq);
 
@@ -1053,8 +1079,8 @@ __declspec(dllexport) int intel_d3d11_vp_init_ex(int codec_id) {
     cpDesc.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
     cpDesc.InputWidth = BASE_W;
     cpDesc.InputHeight = BASE_H;
-    cpDesc.OutputWidth = BASE_W;
-    cpDesc.OutputHeight = BASE_H;
+    cpDesc.OutputWidth = OUT_W;
+    cpDesc.OutputHeight = OUT_H;
     cpDesc.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL;
 
     ID3D11VideoDevice_CreateVideoProcessorEnumerator(g_pipe.pVideoDevice, &cpDesc, &g_pipe.pEnum);
@@ -1085,8 +1111,8 @@ __declspec(dllexport) int intel_d3d11_vp_init_ex(int codec_id) {
 
     // VP Output format: DXGI_FORMAT_NV12 for H.264 (8-bit), DXGI_FORMAT_P010 for AV1 (10-bit)
     DXGI_FORMAT out_fmt = (codec_id == INTEL_CODEC_H264) ? DXGI_FORMAT_NV12 : DXGI_FORMAT_P010;
-    texDesc.Width = BASE_W;
-    texDesc.Height = BASE_H;
+    texDesc.Width = OUT_W;
+    texDesc.Height = OUT_H;
     texDesc.Format = out_fmt;
     texDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
 
@@ -1108,7 +1134,7 @@ __declspec(dllexport) int intel_d3d11_vp_init_ex(int codec_id) {
 
     // Stream rects
     RECT srcBaseRect = { 0, 0, BASE_W, BASE_H };
-    RECT dstBaseRect = { 0, 0, BASE_W, BASE_H };
+    RECT dstBaseRect = { 0, 0, OUT_W, OUT_H };
     ID3D11VideoContext_VideoProcessorSetStreamFrameFormat(g_pipe.pVideoContext, g_pipe.pVP, 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
     ID3D11VideoContext_VideoProcessorSetStreamSourceRect(g_pipe.pVideoContext, g_pipe.pVP, 0, TRUE, &srcBaseRect);
     ID3D11VideoContext_VideoProcessorSetStreamDestRect(g_pipe.pVideoContext, g_pipe.pVP, 0, TRUE, &dstBaseRect);
@@ -1116,7 +1142,7 @@ __declspec(dllexport) int intel_d3d11_vp_init_ex(int codec_id) {
     ID3D11VideoContext_VideoProcessorSetStreamAutoProcessingMode(g_pipe.pVideoContext, g_pipe.pVP, 0, FALSE);
 
     RECT srcHudRect = { 0, 0, HUD_W, HUD_H };
-    RECT dstHudRect = { 0, 0, BASE_W, BASE_H };
+    RECT dstHudRect = { 0, 0, OUT_W, OUT_H };
     ID3D11VideoContext_VideoProcessorSetStreamFrameFormat(g_pipe.pVideoContext, g_pipe.pVP, 1, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
     ID3D11VideoContext_VideoProcessorSetStreamSourceRect(g_pipe.pVideoContext, g_pipe.pVP, 1, TRUE, &srcHudRect);
     ID3D11VideoContext_VideoProcessorSetStreamDestRect(g_pipe.pVideoContext, g_pipe.pVP, 1, TRUE, &dstHudRect);
@@ -1271,13 +1297,22 @@ __declspec(dllexport) int intel_d3d11_vp_composite_frame(const char* base_p010_b
 __declspec(dllexport) int intel_d3d11_vp_get_output_frame(char* out_p010_buffer, size_t max_bytes) {
     if (!g_pipe.initialized) return -1;
     if (!out_p010_buffer || !g_pipe.pPreviewFinalTex) return -4;
-    size_t req_bytes = (BASE_W * BASE_H * 2) + (BASE_W * (BASE_H / 2) * 2);
+    size_t req_bytes = ((size_t)OUT_W * OUT_H * 2) + ((size_t)OUT_W * (OUT_H / 2) * 2);
     if (max_bytes < req_bytes) return -2;
 
+    D3D11_TEXTURE2D_DESC finalDesc = {0};
+    ID3D11Texture2D_GetDesc(g_pipe.pPreviewFinalTex, &finalDesc);
+    if (g_pipe.pStagingTex) {
+        D3D11_TEXTURE2D_DESC cur = {0};
+        ID3D11Texture2D_GetDesc(g_pipe.pStagingTex, &cur);
+        if (cur.Width != finalDesc.Width || cur.Height != finalDesc.Height) {
+            ID3D11Texture2D_Release(g_pipe.pStagingTex); g_pipe.pStagingTex = NULL;
+        }
+    }
     if (!g_pipe.pStagingTex) {
         D3D11_TEXTURE2D_DESC sDesc = {0};
-        sDesc.Width = BASE_W;
-        sDesc.Height = BASE_H;
+        sDesc.Width = finalDesc.Width;
+        sDesc.Height = finalDesc.Height;
         sDesc.MipLevels = 1;
         sDesc.ArraySize = 1;
         sDesc.Format = DXGI_FORMAT_P010;
@@ -1293,13 +1328,14 @@ __declspec(dllexport) int intel_d3d11_vp_get_output_frame(char* out_p010_buffer,
     HRESULT hr = ID3D11DeviceContext_Map(g_pipe.pContext, (ID3D11Resource*)g_pipe.pStagingTex, 0, D3D11_MAP_READ, 0, &map);
     if (FAILED(hr)) return -3;
 
-    size_t row_bytes = BASE_W * 2;
-    for (int y = 0; y < BASE_H; y++) {
+    size_t row_bytes = (size_t)OUT_W * 2;
+    for (int y = 0; y < OUT_H; y++) {
         memcpy(out_p010_buffer + y * row_bytes, (const char*)map.pData + y * map.RowPitch, row_bytes);
     }
-    char* dst_uv = out_p010_buffer + BASE_H * row_bytes;
-    const char* src_uv = (const char*)map.pData + BASE_H * map.RowPitch;
-    for (int y = 0; y < BASE_H / 2; y++) {
+    char* dst_uv = out_p010_buffer + OUT_H * row_bytes;
+    // UV plane starts after the surface's full (possibly 16-aligned) luma height.
+    const char* src_uv = (const char*)map.pData + finalDesc.Height * map.RowPitch;
+    for (int y = 0; y < OUT_H / 2; y++) {
         memcpy(dst_uv + y * row_bytes, src_uv + y * map.RowPitch, row_bytes);
     }
     ID3D11DeviceContext_Unmap(g_pipe.pContext, (ID3D11Resource*)g_pipe.pStagingTex, 0);
@@ -1326,7 +1362,7 @@ __declspec(dllexport) int intel_d3d11_vp_get_preview_frame(char* output, size_t 
     if (!g_pipe.pPreviewVP) {
         D3D11_VIDEO_PROCESSOR_CONTENT_DESC cd = {0};
         cd.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
-        cd.InputWidth = BASE_W; cd.InputHeight = BASE_H;
+        cd.InputWidth = OUT_W; cd.InputHeight = OUT_H;
         cd.OutputWidth = w; cd.OutputHeight = h;
         cd.InputFrameRate.Numerator = cd.OutputFrameRate.Numerator = 30;
         cd.InputFrameRate.Denominator = cd.OutputFrameRate.Denominator = 1;
@@ -1346,7 +1382,7 @@ __declspec(dllexport) int intel_d3d11_vp_get_preview_frame(char* output, size_t 
         td.Usage=D3D11_USAGE_STAGING; td.BindFlags=0; td.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
         hr=ID3D11Device_CreateTexture2D(g_pipe.pDevice,&td,NULL,&g_pipe.pPreviewSmallStaging);
         if (FAILED(hr)) { intel_d3d11_vp_release_preview(); return -6; }
-        RECT src={0,0,BASE_W,BASE_H}, dst={0,0,w,h};
+        RECT src={0,0,OUT_W,OUT_H}, dst={0,0,w,h};
         ID3D11VideoContext_VideoProcessorSetStreamSourceRect(g_pipe.pVideoContext,g_pipe.pPreviewVP,0,TRUE,&src);
         ID3D11VideoContext_VideoProcessorSetStreamDestRect(g_pipe.pVideoContext,g_pipe.pPreviewVP,0,TRUE,&dst);
         ID3D11VideoContext_VideoProcessorSetOutputTargetRect(g_pipe.pVideoContext,g_pipe.pPreviewVP,TRUE,&dst);
@@ -1760,10 +1796,10 @@ __declspec(dllexport) int intel_native_pipeline_init_multi_ex(
     initPar.mfx.FrameInfo.FrameRateExtN = 30000;
     initPar.mfx.FrameInfo.FrameRateExtD = 1001;
     initPar.mfx.FrameInfo.PicStruct = MFX_PICSTRUCT_PROGRESSIVE;
-    initPar.mfx.FrameInfo.Width = ((BASE_W + 15) >> 4) << 4;
-    initPar.mfx.FrameInfo.Height = ((BASE_H + 15) >> 4) << 4;
-    initPar.mfx.FrameInfo.CropW = BASE_W;
-    initPar.mfx.FrameInfo.CropH = BASE_H;
+    initPar.mfx.FrameInfo.Width = ((OUT_W + 15) >> 4) << 4;
+    initPar.mfx.FrameInfo.Height = ((OUT_H + 15) >> 4) << 4;
+    initPar.mfx.FrameInfo.CropW = OUT_W;
+    initPar.mfx.FrameInfo.CropH = OUT_H;
     initPar.IOPattern = MFX_IOPATTERN_IN_VIDEO_MEMORY;
     initPar.AsyncDepth = g_pipe.async_depth;
 
@@ -1799,6 +1835,13 @@ __declspec(dllexport) int intel_native_pipeline_init_multi_ex(
     g_encoder_info.buffer_kb = accepted.mfx.BufferSizeInKB * actual_mult;
     g_encoder_info.initial_delay_kb = accepted.mfx.InitialDelayInKB * actual_mult;
     g_encoder_info.multiplier = actual_mult;
+    fprintf(stderr, "[INTEL ENCODER FRAME] accepted Width=%u Height=%u CropW=%u CropH=%u (requested output %dx%d)\n",
+        (unsigned)accepted.mfx.FrameInfo.Width, (unsigned)accepted.mfx.FrameInfo.Height,
+        (unsigned)accepted.mfx.FrameInfo.CropW, (unsigned)accepted.mfx.FrameInfo.CropH, OUT_W, OUT_H);
+    if (accepted.mfx.FrameInfo.CropW != OUT_W || accepted.mfx.FrameInfo.CropH != OUT_H) {
+        fprintf(stderr, "[INTEL ENCODER FRAME] ERROR: driver changed the encoded size\n");
+        return -43;
+    }
     fprintf(stderr, "[INTEL VBR ACCEPTED] rc=%d tu=%d target=%d max=%d buffer_kb=%d initial_kb=%d multiplier=%d init_status=%d HRD=%d/%d\n",
         g_encoder_info.rate_control, g_encoder_info.target_usage, g_encoder_info.target_kbps, g_encoder_info.max_kbps,
         g_encoder_info.buffer_kb, g_encoder_info.initial_delay_kb, actual_mult, sts, hrd.NalHrdConformance, hrd.VuiNalHrdParameters);
@@ -1839,6 +1882,12 @@ __declspec(dllexport) int intel_native_pipeline_init_multi_ex(
     AVStream* st = g_pipe.fmt_ctx->streams[g_pipe.video_stream_idx];
     g_pipe.time_base = st->time_base;
     g_pipe.avg_fps = st->avg_frame_rate;
+    if (st->codecpar->width != BASE_W || st->codecpar->height != BASE_H) {
+        printf("[STREAM INTEL] ERROR: native pipeline requires %dx%d input, source is %dx%d\n",
+               BASE_W, BASE_H, st->codecpar->width, st->codecpar->height);
+        fflush(stdout);
+        return -23;
+    }
 
     const AVCodec* dec = avcodec_find_decoder(st->codecpar->codec_id);
     g_pipe.dec_ctx = avcodec_alloc_context3(dec);
@@ -2057,8 +2106,8 @@ __declspec(dllexport) int intel_native_pipeline_init_multi_ex(
 
         uint8_t ivf_hdr[32] = {
             'D','K','I','F', 0,0, 32,0, 'A','V','0','1',
-            (uint8_t)(BASE_W & 0xFF), (uint8_t)(BASE_W >> 8),
-            (uint8_t)(BASE_H & 0xFF), (uint8_t)(BASE_H >> 8),
+            (uint8_t)(OUT_W & 0xFF), (uint8_t)(OUT_W >> 8),
+            (uint8_t)(OUT_H & 0xFF), (uint8_t)(OUT_H >> 8),
             (uint8_t)(fps_num & 0xFF), (uint8_t)((fps_num >> 8) & 0xFF), (uint8_t)((fps_num >> 16) & 0xFF), (uint8_t)(fps_num >> 24),
             (uint8_t)(fps_den & 0xFF), (uint8_t)((fps_den >> 8) & 0xFF), (uint8_t)((fps_den >> 16) & 0xFF), (uint8_t)(fps_den >> 24),
             (uint8_t)(total_f & 0xFF), (uint8_t)(total_f >> 8), (uint8_t)(total_f >> 16), (uint8_t)(total_f >> 24),
@@ -2572,7 +2621,14 @@ __declspec(dllexport) int intel_native_pipeline_step_regions(
     // always true, which would overwrite a direct VP write with a stale ring frame.)
     if (!direct_view_used) {
         QueryPerformanceCounter(&t0);
-        ID3D11DeviceContext_CopyResource(g_pipe.pContext, (ID3D11Resource*)pEncTex, (ID3D11Resource*)pCurVPOutTex);
+        if (OUT_W == BASE_W && OUT_H == BASE_H) {
+            ID3D11DeviceContext_CopyResource(g_pipe.pContext, (ID3D11Resource*)pEncTex, (ID3D11Resource*)pCurVPOutTex);
+        } else {
+            // Encoder surfaces are 16-aligned (1080 -> 1088); copy the visible region only.
+            D3D11_BOX box = { 0, 0, 0, (UINT)OUT_W, (UINT)OUT_H, 1 };
+            ID3D11DeviceContext_CopySubresourceRegion(g_pipe.pContext, (ID3D11Resource*)pEncTex, 0, 0, 0, 0,
+                                                      (ID3D11Resource*)pCurVPOutTex, 0, &box);
+        }
         QueryPerformanceCounter(&t1);
         g_pipe.stats.total_dma_copy_ms += get_time_ms(t0, t1, freq);
         g_pipe.stats.vp_to_encoder_gpu_copy_count++;

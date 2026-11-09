@@ -714,6 +714,126 @@ def is_intel_native_available() -> tuple[bool, str]:
 
 
 
+INTEL_NATIVE_INPUT_SIZE = (3840, 2160)
+
+
+
+
+
+def _intel_coded_size(ffprobe_exe: str, path: str) -> Optional[tuple[int, int]]:
+
+    """Coded (decoder) width/height of v:0 -- the size the native DLL validates."""
+
+    try:
+
+        r = subprocess.run([ffprobe_exe, "-v", "error", "-select_streams", "v:0", "-show_entries",
+
+                            "stream=width,height", "-of", "csv=p=0:s=x", str(path)],
+
+                           capture_output=True, text=True, timeout=20)
+
+        w, h = (int(v) for v in r.stdout.strip().splitlines()[0].split("x")[:2])
+
+        return w, h
+
+    except Exception:
+
+        return None
+
+
+
+
+
+def validate_intel_native_resolution(clip_paths, out_w: int, out_h: int, ffmpeg_exe: str) -> tuple[int, int]:
+
+    """Fail BEFORE encoding unless Intel Native can encode exactly out_w x out_h.
+
+
+
+    Contract: every source 3840x2160, output downscale-only, even dimensions. A DLL without
+
+    intel_native_set_output_size can only encode 3840x2160. Never silently encodes another size.
+
+    """
+
+    in_w, in_h = INTEL_NATIVE_INPUT_SIZE
+
+    ffprobe = str(Path(ffmpeg_exe).with_name("ffprobe.exe" if os.name == "nt" else "ffprobe"))
+
+    if not os.path.exists(ffprobe):
+
+        ffprobe = shutil.which("ffprobe") or "ffprobe"
+
+    sizes = [_intel_coded_size(ffprobe, p) for p in clip_paths]
+
+    bad = [f"{Path(p).name}={'?' if s is None else f'{s[0]}x{s[1]}'}" for p, s in zip(clip_paths, sizes)
+
+           if s != (in_w, in_h)]
+
+    if bad:
+
+        raise RuntimeError(f"Intel Native obsługuje wyłącznie źródło {in_w}×{in_h} (źródło: {', '.join(bad)}). "
+
+                           f"Wybierz backend Generic D3D11 (Intel QSV) dla tego materiału.")
+
+    if not (64 <= out_w <= in_w and 64 <= out_h <= in_h and out_w % 2 == 0 and out_h % 2 == 0):
+
+        raise RuntimeError(f"Intel Native nie obsługuje rozdzielczości eksportu {out_w}×{out_h} "
+
+                           f"(dozwolone: parzyste wymiary do {in_w}×{in_h}). Eksport nie został rozpoczęty.")
+
+    lib = _load_native_intel_dll()
+
+    if (out_w, out_h) != (in_w, in_h) and not hasattr(lib, "intel_native_set_output_size"):
+
+        raise RuntimeError(f"Zainstalowana biblioteka Intel Native koduje wyłącznie {in_w}×{in_h}; "
+
+                           f"wybrano {out_w}×{out_h}. Eksport nie został rozpoczęty (brak cichego eksportu 4K).")
+
+    mode = "native 1:1" if (out_w, out_h) == (in_w, in_h) else "D3D11 Video Processor GPU scaling"
+
+    render_print(f"[INTEL_NATIVE_RESOLUTION] source={in_w}x{in_h} requested_output={out_w}x{out_h} mode={mode}", flush=True)
+
+    return out_w, out_h
+
+
+
+
+
+def verify_intel_native_output_size(lib, out_w: int, out_h: int, export_log_path=None) -> None:
+
+    """After init: the DLL's active encoder size must equal the requested size."""
+
+    if not hasattr(lib, "intel_native_get_output_size"):
+
+        actual = INTEL_NATIVE_INPUT_SIZE
+
+    else:
+
+        w, h = ctypes.c_int(0), ctypes.c_int(0)
+
+        if lib.intel_native_get_output_size(ctypes.byref(w), ctypes.byref(h)) != 0:
+
+            raise RuntimeError("Intel Native: nie można odczytać rozdzielczości kodera")
+
+        actual = (w.value, h.value)
+
+    render_print(f"[INTEL_NATIVE_RESOLUTION] encoder_active={actual[0]}x{actual[1]} requested={out_w}x{out_h}", flush=True)
+
+    if export_log_path:
+
+        from src.export_log import append_export_log
+
+        append_export_log(export_log_path, f"[INTEL NATIVE] encoded resolution {actual[0]}x{actual[1]} (requested {out_w}x{out_h})")
+
+    if actual != (out_w, out_h):
+
+        raise RuntimeError(f"Intel Native: koder pracuje w {actual[0]}×{actual[1]}, wybrano {out_w}×{out_h}; eksport przerwany")
+
+
+
+
+
 def _load_native_intel_dll() -> ctypes.CDLL:
 
     global _LIB_NATIVE_INTEL
@@ -809,6 +929,16 @@ def _load_native_intel_dll() -> ctypes.CDLL:
         lib.intel_native_get_encoder_info.argtypes = [ctypes.POINTER(IntelEncoderInfo)]
 
         lib.intel_native_get_encoder_info.restype = ctypes.c_int
+
+    if hasattr(lib, "intel_native_set_output_size"):
+
+        lib.intel_native_set_output_size.argtypes = [ctypes.c_int, ctypes.c_int]
+
+        lib.intel_native_set_output_size.restype = ctypes.c_int
+
+        lib.intel_native_get_output_size.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
+
+        lib.intel_native_get_output_size.restype = ctypes.c_int
 
 
 
@@ -3201,6 +3331,10 @@ def export_intel_native_d3d11(
 
     output_file_str = str(Path(output_file).resolve())
 
+    native_out_w, native_out_h = validate_intel_native_resolution(
+
+        native_clip_paths, int(video_width), int(video_height), ffmpeg_exe)
+
 
 
     # Canonical display rotation resolution (normalized to 0, 90, 180, 270)
@@ -3983,6 +4117,12 @@ def export_intel_native_d3d11(
 
         raise RuntimeError("Intel native VBR configuration rejected")
 
+    if hasattr(native_lib, "intel_native_set_output_size"):
+
+        if native_lib.intel_native_set_output_size(native_out_w, native_out_h) != 0:
+
+            raise RuntimeError(f"Intel Native: rozdzielczość {native_out_w}×{native_out_h} odrzucona przez natywny pipeline")
+
     c_clip_paths = (ctypes.c_char_p * len(native_clip_paths))(*[str(Path(p).resolve()).encode("utf-8") for p in native_clip_paths])
 
     render_print(f"[INTEL START STAGE] native_init_begin qpc_s={time.perf_counter():.9f}", flush=True)
@@ -4018,6 +4158,8 @@ def export_intel_native_d3d11(
         return False
 
     cleanup.callback(native_lib.intel_native_pipeline_finish)
+
+    verify_intel_native_output_size(native_lib, native_out_w, native_out_h, export_log_path)
 
     accepted = IntelEncoderInfo()
 
