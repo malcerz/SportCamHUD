@@ -245,10 +245,22 @@ def dump_canonical_payload(
     auto_ranges = compute_indicator_auto_ranges(
         layout,
         speed_samples=getattr(telemetry, "speed_samples", None),
+        speed_3d_samples=getattr(telemetry, "speed_3d_samples", None),
+        track_samples=getattr(telemetry, "track_samples", None),
+        track_3d_samples=getattr(telemetry, "track_3d_samples", None),
         alt_samples=getattr(telemetry, "alt_samples", None),
         iso_samples=getattr(telemetry, "iso_samples", None),
         exposure_samples=getattr(telemetry, "exposure_samples", None),
         temperature_samples=getattr(telemetry, "temperature_samples", None),
+        gpx_speed_samples=getattr(telemetry, "gpx_speed_samples", None),
+        gpx_speed_3d_samples=getattr(telemetry, "gpx_speed_3d_samples", None),
+        gpx_track_samples=getattr(telemetry, "gpx_track_samples", None),
+        gpx_track_3d_samples=getattr(telemetry, "gpx_track_3d_samples", None),
+        gpx_alt_samples=getattr(telemetry, "gpx_alt_samples", None),
+        gpx_power_samples=getattr(telemetry, "gpx_power_samples", None),
+        gpx_atemp_samples=getattr(telemetry, "gpx_atemp_samples", None),
+        gpx_hr_samples=getattr(telemetry, "gpx_hr_samples", None),
+        gpx_cad_samples=getattr(telemetry, "gpx_cad_samples", None),
         fit_data=getattr(telemetry, "fit_data", {}),
     )
 

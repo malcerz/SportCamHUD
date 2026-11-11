@@ -1,11 +1,27 @@
 #include <pybind11/pybind11.h>
+#include <cmath>
 #include <pybind11/stl.h>
+#include <pybind11/numpy.h>
 
 #include "gpmf_extractor.h"
-#include <thread>
-#include <chrono>
 
 namespace py = pybind11;
+
+// High-rate IMU series as one contiguous float64 array, rows [timestamp, x, y, z].
+// The values are the same doubles the former list of (timestamp, (x, y, z)) tuples carried; building
+// one array instead of ~200 Python objects per second of video needs no GIL-yield sleeps.
+static py::array_t<double> TimedVectorsToArray(const std::vector<TimedVector3>& samples) {
+    py::array_t<double> arr({static_cast<py::ssize_t>(samples.size()), static_cast<py::ssize_t>(4)});
+    auto out = arr.mutable_unchecked<2>();
+    for (py::ssize_t i = 0; i < static_cast<py::ssize_t>(samples.size()); ++i) {
+        const TimedVector3& v = samples[static_cast<size_t>(i)];
+        out(i, 0) = v.timestamp;
+        out(i, 1) = v.vec.x;
+        out(i, 2) = v.vec.y;
+        out(i, 3) = v.vec.z;
+    }
+    return arr;
+}
 
 py::dict ExtractGpmfDict(const std::string& mp4_path, bool metadata_only = false) {
     GpmfResult res;
@@ -30,11 +46,19 @@ py::dict ExtractGpmfDict(const std::string& mp4_path, bool metadata_only = false
     py::list speed_samples;
     py::list alt_samples;
     py::list gps_track;
-    size_t _gps_c = 0;
     for (const auto& pt : res.gps) {
-        if (++_gps_c % 5000 == 0) { py::gil_scoped_release r; std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+#ifdef TELEM_GPMF_EXPERIMENTAL_GPSFIX_FILTER
+        // EXPERIMENTAL, NOT VALIDATED: speed only from fixed GPS points (GPSFix 2/3) using speed2d.
+        // Dropped samples (e.g. 374 of 1827 on GX010370, all of GX010418) change heading/slope inputs.
+        // Compiled only by `build_native_gpmf.py --experimental-gpsfix-filter` into a test directory.
+        if ((pt.fix == 2 || pt.fix == 3) && std::isfinite(pt.speed2d) && pt.speed2d >= 0.0) {
+            speed_samples.append(py::make_tuple(pt.timestamp, pt.speed2d));
+        }
+#else
+        // Production behaviour (shipped runtime module): speed3d when present, else speed2d; no GPSFix filter.
         double spd = (pt.speed3d > 1e-4) ? pt.speed3d : pt.speed2d;
         speed_samples.append(py::make_tuple(pt.timestamp, spd));
+#endif
         alt_samples.append(py::make_tuple(pt.timestamp, pt.alt));
         gps_track.append(py::make_tuple(pt.timestamp, pt.lat, pt.lon));
     }
@@ -61,21 +85,8 @@ py::dict ExtractGpmfDict(const std::string& mp4_path, bool metadata_only = false
     out["slope_samples"] = slope_samples;
 
     // Motion vectors
-    py::list accl_samples;
-    size_t _accl_c = 0;
-    for (const auto& v : res.accl) {
-        if (++_accl_c % 5000 == 0) { py::gil_scoped_release r; std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
-        accl_samples.append(py::make_tuple(v.timestamp, py::make_tuple(v.vec.x, v.vec.y, v.vec.z)));
-    }
-    out["accelerometer_samples"] = accl_samples;
-
-    py::list gyro_samples;
-    size_t _gyro_c = 0;
-    for (const auto& v : res.gyro) {
-        if (++_gyro_c % 5000 == 0) { py::gil_scoped_release r; std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
-        gyro_samples.append(py::make_tuple(v.timestamp, py::make_tuple(v.vec.x, v.vec.y, v.vec.z)));
-    }
-    out["gyroscope_samples"] = gyro_samples;
+    out["accelerometer_samples"] = TimedVectorsToArray(res.accl);
+    out["gyroscope_samples"] = TimedVectorsToArray(res.gyro);
 
     // Camera settings
     py::list iso_samples;
@@ -109,6 +120,11 @@ py::dict ExtractGpmfDict(const std::string& mp4_path, bool metadata_only = false
 
 PYBIND11_MODULE(telem_gpmf_native, m) {
     m.doc() = "High-performance native C++ GPMF parser for TeleM";
+#ifdef TELEM_GPMF_EXPERIMENTAL_GPSFIX_FILTER
+    m.attr("EXPERIMENTAL_GPSFIX_FILTER") = true;
+#else
+    m.attr("EXPERIMENTAL_GPSFIX_FILTER") = false;
+#endif
 
     py::class_<GpsPoint>(m, "GpsPoint")
         .def_readonly("timestamp", &GpsPoint::timestamp)

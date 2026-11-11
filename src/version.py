@@ -4,7 +4,11 @@ import json
 
 def get_build_commit() -> str:
     # 1. Try to read generated metadata (used by Portable)
-    meta_path = os.path.join(os.path.dirname(__file__), '..', 'build_meta.json')
+    try:
+        from src.runtime_paths import get_app_root
+        meta_path = str(get_app_root() / "build_meta.json")
+    except Exception:
+        meta_path = os.path.join(os.path.dirname(__file__), '..', 'build_meta.json')
     if os.path.exists(meta_path):
         try:
             with open(meta_path, 'r', encoding='utf-8') as f:

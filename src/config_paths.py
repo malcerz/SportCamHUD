@@ -11,7 +11,11 @@ def default_layout_path(base_dir=None):
     if root:
         return Path(root) / "def_layout.json"
     if base_dir is None:
-        base_dir = Path(__file__).resolve().parents[1]
+        try:
+            from src.runtime_paths import get_app_root
+            base_dir = get_app_root()
+        except Exception:
+            base_dir = Path(__file__).resolve().parents[1]
     return Path(base_dir) / "def_layout.json"
 
 

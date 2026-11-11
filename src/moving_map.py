@@ -78,8 +78,12 @@ def _fast_rotate_function():
         if os.environ.get("TELEM_HUD_TRACKUP_FAST") == "1":
             try:
                 import ctypes
-                dll = ctypes.CDLL(str(Path(__file__).resolve().parent.parent / "runtime" / "generic" / "bin"
-                                      / "telem_trackup_rotate.dll"))
+                try:
+                    from src.runtime_paths import get_runtime_dir
+                    _dll_path = get_runtime_dir() / "generic" / "bin" / "telem_trackup_rotate.dll"
+                except Exception:
+                    _dll_path = Path(__file__).resolve().parent.parent / "runtime" / "generic" / "bin" / "telem_trackup_rotate.dll"
+                dll = ctypes.CDLL(str(_dll_path))
                 fn = dll.tg_trackup_rotate_bicubic_rgba
                 fn.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_double),
                                ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p]

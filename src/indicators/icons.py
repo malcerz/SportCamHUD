@@ -14,7 +14,15 @@ from typing import Optional, Tuple
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 # Assets directory for master icons
-_ICONS_ROOT = Path(__file__).resolve().parents[1] / "assets" / "icons"
+try:
+    from src.runtime_paths import get_app_root
+    _cand = get_app_root() / "src" / "assets" / "icons"
+    if _cand.exists():
+        _ICONS_ROOT = _cand
+    else:
+        _ICONS_ROOT = get_app_root() / "assets" / "icons"
+except Exception:
+    _ICONS_ROOT = Path(__file__).resolve().parents[1] / "assets" / "icons"
 _PNG_DIR = _ICONS_ROOT / "png"
 _SVG_DIR = _ICONS_ROOT / "svg"
 

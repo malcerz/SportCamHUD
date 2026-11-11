@@ -1770,7 +1770,11 @@ class ProjectMixin:
 
             layout=layout, video_timeline=timeline, start_dt_utc=tel.start_dt_utc, duration_s=duration_s,
 
-            fit_data=getattr(tel, "fit_data", {}), speed_samples=speed, track_samples=track, alt_samples=alt,
+            fit_data=getattr(tel, "fit_data", {}), speed_samples=speed,
+
+            speed_3d_samples=getattr(tel, "speed_3d_samples", None),
+
+            track_samples=track, track_3d_samples=getattr(tel, "track_3d_samples", None), alt_samples=alt,
 
             iso_samples=getattr(tel, "iso_samples", None), exposure_samples=getattr(tel, "exposure_samples", None),
 
@@ -1778,7 +1782,11 @@ class ProjectMixin:
 
             gpx_speed_samples=getattr(tel, "gpx_speed_samples", None),
 
+            gpx_speed_3d_samples=getattr(tel, "gpx_speed_3d_samples", None),
+
             gpx_track_samples=getattr(tel, "gpx_track_samples", None),
+
+            gpx_track_3d_samples=getattr(tel, "gpx_track_3d_samples", None),
 
             gpx_alt_samples=getattr(tel, "gpx_alt_samples", None),
 

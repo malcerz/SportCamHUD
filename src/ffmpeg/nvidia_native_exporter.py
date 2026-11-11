@@ -2577,7 +2577,10 @@ def export_nvidia_native_d3d11(
         # Recover missing/cleaned-up nvidia_states.bin from intact provider in-place if needed
         print(f"[NVIDIA HUD READY] regenerating native_states.bin ({ns_reason})...", flush=True)
         prepare_native_states(provider)
-    states = native_states(provider, int(start_frame), export_frames)
+    # The DLL frame loop reads m_telemetry_table[start_frame + i] (global index), so the table must
+    # begin at frame 0. Uploading only [start_frame, start_frame + export_frames) made every frame of a
+    # start_frame > 0 export fall back to table.back() (the last state). start_frame == 0 is unchanged.
+    states = native_states(provider, 0, int(start_frame) + export_frames)
     hud_ready_msg = (
         f"[NVIDIA HUD READY] provider_frames={provider.frames} start_frame={start_frame} "
         f"export_frames={export_frames} fps={provider.fps:.3f} path={getattr(provider, 'native_states_path', None)}"

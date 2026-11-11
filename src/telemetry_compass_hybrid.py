@@ -734,8 +734,24 @@ def compass_reference_inputs(manager, requested):
         if len(gpx) >= 4:
             return "gpx", gpx, sample_array(getattr(manager, "gpx_speed_samples", []))
     if requested == "gpmf":
-        return "gpmf", valid_track("gps_track"), sample_array(manager.speed_samples)
+        return "gpmf", valid_track("gpmf_compass_track" if hasattr(manager, "gpmf_compass_track") else "gps_track"), sample_array(manager.speed_samples)
     return requested, np.empty((0, 3)), np.empty((0, 2))
+
+
+def compass_reference_source(manager, cfg):
+    """Use GoPro GPS for an implicit reference in a GoPro-only project."""
+    requested = parameters(cfg)["compass_reference_source"]
+    if (
+        "compass_reference_source" not in cfg
+        and cfg.get("source") == "gpmf"
+        and not getattr(manager, "fit_path", None)
+        and not getattr(manager, "gpx_path", None)
+        and not len(getattr(manager, "fit_gps_track", ()))
+        and not len(getattr(manager, "gpx_gps_track", ()))
+        and len(getattr(manager, "gps_track", ())) >= 4
+    ):
+        return "gpmf"
+    return requested
 
 
 def prepare_manager_compass(manager, cfg, *, cache_dir=None):
@@ -743,8 +759,8 @@ def prepare_manager_compass(manager, cfg, *, cache_dir=None):
     from src.telemetry_compass_orientation import read_orientation, source_fingerprint, READER_VERSION
 
     started = time.perf_counter()
-    cfg = parameters(cfg)
-    source = cfg["compass_reference_source"]
+    source = compass_reference_source(manager, cfg)
+    cfg = dict(parameters(cfg), compass_reference_source=source)
     if source not in ("gpmf", "fit", "gpx"):
         return HybridResult(diagnostics={"status": "unavailable", "reason": "Invalid reference source; no fallback"})
     timeline = getattr(manager, "timeline", None)
@@ -903,7 +919,13 @@ def snapshot_manager(manager):
     fit_speed = manager.fit_data.get("speed")
     if fit_speed is None or not len(fit_speed):
         fit_speed = manager.fit_data.get("enhanced_speed", [])
+    records = getattr(manager, "records", None)
+    gpmf_compass_track = manager.gps_track
+    if records:
+        from src.telemetry_extract import extract_gps_track
+        gpmf_compass_track = extract_gps_track(records, require_valid_fix=True)
     return SimpleNamespace(
+        gpmf_compass_track=track_array(gpmf_compass_track).copy(),
         timeline=deepcopy(getattr(manager, "timeline", None)),
         gps_track=track_array(manager.gps_track).copy(),
         fit_gps_track=track_array(manager.fit_gps_track).copy(),

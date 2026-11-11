@@ -31,7 +31,10 @@ def get_app_root() -> Path:
     """Return the canonical application root directory."""
     global _APP_ROOT
     if _APP_ROOT is None:
-        _APP_ROOT = Path(__file__).resolve().parent.parent
+        if getattr(sys, "frozen", False):
+            _APP_ROOT = Path(sys.executable).resolve().parent
+        else:
+            _APP_ROOT = Path(__file__).resolve().parent.parent
     return _APP_ROOT
 
 

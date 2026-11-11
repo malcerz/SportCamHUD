@@ -1243,7 +1243,7 @@ class IndicatorMixin:
 
 
 
-        from src.ffmpeg.intel_native_exporter import is_hud_provider_compatible, intel_hud_data_layout
+        from src.ffmpeg.intel_native_exporter import is_hud_provider_reusable, intel_hud_data_layout
 
         current_data_layout = intel_hud_data_layout(dict(self.layout,
 
@@ -1255,7 +1255,7 @@ class IndicatorMixin:
 
         telemetry_needs_rebuild = True
 
-        if provider is not None and is_hud_provider_compatible(provider, current_data_layout):
+        if provider is not None and is_hud_provider_reusable(provider, current_data_layout):
 
             telemetry_needs_rebuild = False
 

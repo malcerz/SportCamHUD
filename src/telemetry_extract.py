@@ -781,8 +781,18 @@ def extract_temperature_samples(
 # ── Data extraction: Speed ──────────────────────────────────────────────────
 
 
+def _has_valid_gps_fix(flat: dict, prefix: str) -> bool:
+    key = f"{prefix}:GPSFix"
+    if key not in flat:
+        return True
+    try:
+        return float(flat[key]) in (2.0, 3.0)
+    except (TypeError, ValueError):
+        return False
+
+
 def extract_speed_samples(
-    records: list[dict[str, Any]], prefer_3d: bool = True
+    records: list[dict[str, Any]], prefer_3d: bool = False
 ) -> list[tuple[datetime, float]]:
     """Extract speed samples (2D or 3D) from ExifTool records.
 
@@ -805,13 +815,15 @@ def extract_speed_samples(
                 prefixes.add(key.split(":")[0])
 
         for prefix in prefixes:
+            if not _has_valid_gps_fix(flat, prefix):
+                continue
             speed_2d = parse_float_maybe(flat.get(f"{prefix}:GPSSpeed"))
             speed_3d = parse_float_maybe(flat.get(f"{prefix}:GPSSpeed3D"))
 
             if prefer_3d:
-                speed = speed_3d if speed_3d not in (None, 0.0) else speed_2d
+                speed = speed_3d if speed_3d is not None else speed_2d
             else:
-                speed = speed_2d if speed_2d not in (None, 0.0) else speed_3d
+                speed = speed_2d if speed_2d is not None else speed_3d
 
             if speed is None:
                 continue
@@ -822,6 +834,34 @@ def extract_speed_samples(
 
             # GoPro GPSSpeed/GPSSpeed3D are already in km/h — return as-is
             samples.append((dt, max(0.0, speed)))
+
+    samples.sort(key=lambda x: x[0])
+    return _dedupe_samples(samples)
+
+
+def extract_speed_3d_samples(
+    records: list[dict[str, Any]]
+) -> list[tuple[datetime, float]]:
+    """Extract native 3D speed samples (GPSSpeed3D) from ExifTool records in km/h."""
+    records = ensure_records_list(records)
+    samples: list[tuple[datetime, float]] = []
+
+    for rec in records:
+        flat = flatten_record(rec)
+        prefixes: set[str] = set()
+        for key in flat.keys():
+            if key.startswith("Doc") and key.endswith(":GPSSpeed3D"):
+                prefixes.add(key.split(":")[0])
+        for prefix in prefixes:
+            if not _has_valid_gps_fix(flat, prefix):
+                continue
+            speed_3d = parse_float_maybe(flat.get(f"{prefix}:GPSSpeed3D"))
+            if speed_3d is None:
+                continue
+            dt = _parse_timestamp(flat, prefix)
+            if dt is None:
+                continue
+            samples.append((dt, max(0.0, speed_3d)))
 
     samples.sort(key=lambda x: x[0])
     return _dedupe_samples(samples)
@@ -846,6 +886,8 @@ def extract_altitude_samples(
                 prefixes.add(key.split(":")[0])
 
         for prefix in prefixes:
+            if not _has_valid_gps_fix(flat, prefix):
+                continue
             raw_alt = flat.get(f"{prefix}:GPSAltitude")
             alt = parse_float_maybe(raw_alt)
             if alt is None:
@@ -864,56 +906,126 @@ def extract_altitude_samples(
 # ── Data extraction: Track (lat/lon → cumulative distance) ─────────────────
 
 
-def extract_track_samples(
-    records: list[dict[str, Any]], progress_cb: Optional[Callable[[int, int], None]] = None,
-) -> list[tuple[datetime, float]]:
-    """Extract track (GPS position) samples as cumulative distance in metres."""
+def _extract_gps_position_stream(
+    records: list[dict[str, Any]],
+    progress_cb: Optional[Callable[[int, int], None]] = None,
+) -> list[tuple[datetime, bool, bool, float, float, Optional[float]]]:
+    """Extract raw GPS points chronologically with fix and coordinate validity."""
     records = ensure_records_list(records)
-    points: list[tuple[datetime, float, float]] = []
+    raw_points: list[tuple[datetime, bool, bool, float, float, Optional[float]]] = []
 
     reporter = _ProgressReporter(progress_cb, len(records))
     for record_index, rec in enumerate(records, 1):
         flat = flatten_record(rec)
-
         for key, val in flat.items():
             if not key.endswith(":GPSDateTime"):
                 continue
-
             prefix = key.split(":")[0]
             dt = parse_exif_datetime(val)
             if dt is None:
                 continue
-
+            valid_fix = _has_valid_gps_fix(flat, prefix)
             raw_lat = flat.get(f"{prefix}:GPSLatitude")
             raw_lon = flat.get(f"{prefix}:GPSLongitude")
+            raw_alt = flat.get(f"{prefix}:GPSAltitude")
             lat = parse_gps_coord(raw_lat)
             lon = parse_gps_coord(raw_lon)
-
-            if lat is None or lon is None:
-                continue
-            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-                continue
-
-            points.append((dt, lat, lon))
+            alt = parse_float_maybe(raw_alt)
+            valid_coords = (
+                lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180
+            )
+            raw_points.append((dt, valid_fix, valid_coords, lat or 0.0, lon or 0.0, alt))
         reporter(record_index)
     reporter(len(records), force=True)
 
-    points.sort(key=lambda x: x[0])
+    raw_points.sort(key=lambda x: x[0])
+    deduped: list[tuple[datetime, bool, bool, float, float, Optional[float]]] = []
+    for pt in raw_points:
+        if not deduped or pt[0] != deduped[-1][0]:
+            deduped.append(pt)
+    return deduped
 
-    # Deduplicate
-    deduped: list[tuple[datetime, float, float]] = []
-    for dt, lat, lon in points:
-        if not deduped or dt != deduped[-1][0]:
-            deduped.append((dt, lat, lon))
 
-    # Cumulative distance
+def extract_track_samples(
+    records: list[dict[str, Any]], progress_cb: Optional[Callable[[int, int], None]] = None,
+) -> list[tuple[datetime, float]]:
+    """Extract 2D track (GPS position) samples as cumulative distance in metres.
+
+    Explicit GPSFix=0 samples are excluded from accumulation and points separated
+    by an invalid-fix gap or > 3.0s interval are not connected across the gap.
+    """
+    stream = _extract_gps_position_stream(records, progress_cb)
+    if not stream:
+        return []
+
     cumulative: list[tuple[datetime, float]] = []
     total_m = 0.0
-    for i, (dt, lat, lon) in enumerate(deduped):
-        if i > 0:
-            _, prev_lat, prev_lon = deduped[i - 1]
-            total_m += haversine_m(prev_lat, prev_lon, lat, lon)
+    prev_valid: Optional[tuple[datetime, float, float]] = None
+    had_gap_or_invalid = False
+
+    for dt, valid_fix, valid_coords, lat, lon, _ in stream:
+        if not (valid_fix and valid_coords):
+            had_gap_or_invalid = True
+            continue
+
+        if prev_valid is not None:
+            prev_dt, prev_lat, prev_lon = prev_valid
+            dt_s = (dt - prev_dt).total_seconds()
+            if had_gap_or_invalid or dt_s > 3.0 or dt_s <= 0:
+                step = 0.0
+            else:
+                step = haversine_m(prev_lat, prev_lon, lat, lon)
+            total_m += step
+
         cumulative.append((dt, total_m))
+        prev_valid = (dt, lat, lon)
+        had_gap_or_invalid = False
+
+    return cumulative
+
+
+def extract_track_3d_samples(
+    records: list[dict[str, Any]], progress_cb: Optional[Callable[[int, int], None]] = None,
+) -> list[tuple[datetime, float]]:
+    """Extract 3D track samples as cumulative spatial distance in metres (SI).
+
+    Explicit GPSFix=0 samples are excluded from accumulation, points separated by
+    an invalid-fix gap or > 3.0s interval are not connected across the gap, and
+    vertical noise is suppressed when stationary (horizontal step < 0.2m).
+    """
+    stream = _extract_gps_position_stream(records, progress_cb)
+    if not stream:
+        return []
+
+    cumulative: list[tuple[datetime, float]] = []
+    total_3d_m = 0.0
+    prev_valid: Optional[tuple[datetime, float, float, Optional[float]]] = None
+    had_gap_or_invalid = False
+
+    for dt, valid_fix, valid_coords, lat, lon, alt in stream:
+        if not (valid_fix and valid_coords):
+            had_gap_or_invalid = True
+            continue
+
+        if prev_valid is not None:
+            prev_dt, prev_lat, prev_lon, prev_alt = prev_valid
+            dt_s = (dt - prev_dt).total_seconds()
+            if had_gap_or_invalid or dt_s > 3.0 or dt_s <= 0:
+                step = 0.0
+            else:
+                d_2d = haversine_m(prev_lat, prev_lon, lat, lon)
+                if d_2d < 0.2 or alt is None or prev_alt is None:
+                    step = d_2d
+                else:
+                    dh = abs(alt - prev_alt)
+                    if (dh / dt_s) > 35.0:
+                        dh = 0.0
+                    step = math.sqrt(d_2d * d_2d + dh * dh)
+            total_3d_m += step
+
+        cumulative.append((dt, total_3d_m))
+        prev_valid = (dt, lat, lon, alt)
+        had_gap_or_invalid = False
 
     return cumulative
 
@@ -940,12 +1052,8 @@ def extract_gps_track(
                 continue
             # GPS9 explicitly reports 0 for no lock. Preserve legacy records
             # without a fix field, but never use a known no-fix point to align.
-            if require_valid_fix and f"{prefix}:GPSFix" in flat:
-                try:
-                    if float(flat[f"{prefix}:GPSFix"]) not in (2.0, 3.0):
-                        continue
-                except (TypeError, ValueError):
-                    continue
+            if require_valid_fix and not _has_valid_gps_fix(flat, prefix):
+                continue
             raw_lat = flat.get(f"{prefix}:GPSLatitude")
             raw_lon = flat.get(f"{prefix}:GPSLongitude")
             lat = parse_gps_coord(raw_lat)
@@ -1005,6 +1113,37 @@ def extract_samples_exiftool(
 
         samples.append((dt, speed))
 
+    samples.sort(key=lambda x: x[0])
+    return samples
+
+
+def extract_speed_3d_samples_exiftool(
+    flat: dict[str, Any]
+) -> list[tuple[datetime, float]]:
+    """Extract 3D speed samples from flat ExifTool dict (GPSSpeed3D)."""
+    samples: list[tuple[datetime, float]] = []
+    prefixes: set[str] = set()
+    for key in flat.keys():
+        if key.startswith("Doc") and ":GPSDateTime" in key:
+            prefixes.add(key.split(":")[0])
+    for prefix in sorted(prefixes):
+        dt_str = flat.get(f"{prefix}:GPSDateTime")
+        speed_3d = flat.get(f"{prefix}:GPSSpeed3D")
+        if not dt_str or speed_3d is None:
+            continue
+        try:
+            dt = datetime.strptime(dt_str, "%Y:%m:%d %H:%M:%S.%f").replace(tzinfo=None)
+        except Exception:
+            try:
+                dt = datetime.strptime(dt_str, "%Y:%m:%d %H:%M:%S").replace(tzinfo=None)
+            except Exception:
+                continue
+        try:
+            val = float(speed_3d)
+            if math.isfinite(val):
+                samples.append((dt, max(0.0, val)))
+        except Exception:
+            continue
     samples.sort(key=lambda x: x[0])
     return samples
 

@@ -219,10 +219,53 @@ def sync_gpx_to_video(
         if 'cad' in ext:
             cad_samples.append((dt, ext['cad']))
 
-    print(f"[GPX] Synchro: speed={len(speed_samples)}, track={len(track_samples)}, alt={len(alt_samples)}, "
+    # --- 3D Speed and 3D Track samples ---
+    has_valid_elevation = any(abs(ele) > 1e-3 for _, _, _, ele, _ in pts_clean)
+    speed_3d_samples: list[Sample] = []
+    track_3d_samples: list[Sample] = []
+    if has_valid_elevation:
+        # 3D Speed
+        for i in range(1, len(pts_clean)):
+            dt1, lat1, lon1, ele1, _ = pts_clean[i - 1]
+            dt2, lat2, lon2, ele2, _ = pts_clean[i]
+            dt_delta = (dt2 - dt1).total_seconds()
+            if dt_delta <= 0:
+                continue
+            dist_2d_m = haversine_m(lat1, lon1, lat2, lon2)
+            if dist_2d_m < 0.2:
+                v_3d_ms = dist_2d_m / dt_delta
+            else:
+                dh = abs(ele2 - ele1)
+                v_vert = dh / dt_delta
+                if v_vert > 35.0:
+                    v_vert = 0.0
+                v_2d = dist_2d_m / dt_delta
+                v_3d_ms = math.sqrt(v_2d * v_2d + v_vert * v_vert)
+            speed_3d_samples.append((dt2, v_3d_ms * 3.6))
+
+        # 3D Track
+        total_3d_m = 0.0
+        for i, (dt, lat, lon, ele, _) in enumerate(pts_clean):
+            if i > 0:
+                dt_prev, prev_lat, prev_lon, prev_ele, _ = pts_clean[i - 1]
+                dt_delta = (dt - dt_prev).total_seconds()
+                if 0 < dt_delta <= 3.0:
+                    d_2d = haversine_m(prev_lat, prev_lon, lat, lon)
+                    if d_2d < 0.2:
+                        d_3d = d_2d
+                    else:
+                        dh = abs(ele - prev_ele)
+                        if (dh / dt_delta) > 35.0:
+                            dh = 0.0
+                        d_3d = math.sqrt(d_2d * d_2d + dh * dh)
+                    total_3d_m += d_3d
+            track_3d_samples.append((dt, total_3d_m))
+
+    print(f"[GPX] Synchro: speed={len(speed_samples)}, speed_3d={len(speed_3d_samples)}, "
+          f"track={len(track_samples)}, track_3d={len(track_3d_samples)}, alt={len(alt_samples)}, "
           f"power={len(power_samples)}, atemp={len(atemp_samples)}, hr={len(hr_samples)}, cad={len(cad_samples)}",
           flush=True)
-    return speed_samples, track_samples, alt_samples, power_samples, atemp_samples, hr_samples, cad_samples
+    return speed_samples, track_samples, alt_samples, power_samples, atemp_samples, hr_samples, cad_samples, speed_3d_samples, track_3d_samples
 
 
 def find_gpx_for_video(video_path: Path | str) -> Optional[Path]:

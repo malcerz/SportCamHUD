@@ -384,9 +384,8 @@ private:
     uint32_t                            m_preview_ready_frame_idx{0};
     double                              m_preview_ready_pts{0.0};
 
-    // Forensic In-Memory Lifecycle Diagnostics (Low Overhead)
-    std::vector<FrameLifecycleLog>      m_lifecycle_logs;
-    void DumpLifecycleLogs();
+    // Only true while the bounded opt-in lifecycle sink can accept records.
+    bool                                m_lifecycle_collecting{false};
     HRESULT                             m_last_vp_blt_hr{S_OK};
     HRESULT                             m_last_end_draw_hr{S_OK};
     HRESULT                             m_last_d2d_flush_hr{S_OK};

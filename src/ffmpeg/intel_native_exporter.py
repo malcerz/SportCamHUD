@@ -1611,8 +1611,10 @@ def intel_hud_init_args(ctx: dict, telemetry_cache, worker_lean: bool = False):
     fit_data = ctx['fit_data']
 
     speed_samples = ctx['speed_samples']
+    speed_3d_samples = ctx.get('speed_3d_samples') or []
 
     track_samples = ctx['track_samples']
+    track_3d_samples = ctx.get('track_3d_samples') or []
 
     alt_samples = ctx['alt_samples']
 
@@ -1623,8 +1625,10 @@ def intel_hud_init_args(ctx: dict, telemetry_cache, worker_lean: bool = False):
     temperature_samples = ctx['temperature_samples']
 
     gpx_speed_samples = ctx['gpx_speed_samples']
+    gpx_speed_3d_samples = ctx.get('gpx_speed_3d_samples') or []
 
     gpx_track_samples = ctx['gpx_track_samples']
+    gpx_track_3d_samples = ctx.get('gpx_track_3d_samples') or []
 
     gpx_alt_samples = ctx['gpx_alt_samples']
 
@@ -1757,8 +1761,10 @@ def build_intel_hud_data(ctx: dict, *, complete: bool = False, progress_cb=None)
     fit_data = ctx['fit_data']
 
     speed_samples = ctx['speed_samples']
+    speed_3d_samples = ctx.get('speed_3d_samples') or []
 
     track_samples = ctx['track_samples']
+    track_3d_samples = ctx.get('track_3d_samples') or []
 
     alt_samples = ctx['alt_samples']
 
@@ -1769,8 +1775,10 @@ def build_intel_hud_data(ctx: dict, *, complete: bool = False, progress_cb=None)
     temperature_samples = ctx['temperature_samples']
 
     gpx_speed_samples = ctx['gpx_speed_samples']
+    gpx_speed_3d_samples = ctx.get('gpx_speed_3d_samples') or []
 
     gpx_track_samples = ctx['gpx_track_samples']
+    gpx_track_3d_samples = ctx.get('gpx_track_3d_samples') or []
 
     gpx_alt_samples = ctx['gpx_alt_samples']
 
@@ -2077,8 +2085,10 @@ def build_intel_hud_data(ctx: dict, *, complete: bool = False, progress_cb=None)
         start_dt_utc=start_dt_utc,
 
         speed_samples=speed_samples or [],
+        speed_3d_samples=speed_3d_samples or [],
 
         track_samples=track_samples or [],
+        track_3d_samples=track_3d_samples or [],
 
         alt_samples=alt_samples or [],
 
@@ -2089,8 +2099,10 @@ def build_intel_hud_data(ctx: dict, *, complete: bool = False, progress_cb=None)
         temperature_samples=temperature_samples or [],
 
         gpx_speed_samples=gpx_speed_samples or [],
+        gpx_speed_3d_samples=gpx_speed_3d_samples or [],
 
         gpx_track_samples=gpx_track_samples or [],
+        gpx_track_3d_samples=gpx_track_3d_samples or [],
 
         gpx_alt_samples=gpx_alt_samples or [],
 
@@ -2484,6 +2496,7 @@ def prepare_intel_hud_data(ctx: dict, progress_cb=None) -> dict:
         provider = PreparedHUDFrameProvider(data["telemetry_cache"], ctx["target_fps"], ctx["video_timeline"])
 
         provider.data_layout = intel_hud_data_layout(ctx["layout"])
+        provider.prepared_data_layout = copy.deepcopy(provider.data_layout)
 
         resource_total = 4 if ctx["layout"].get("cut_regions") and ctx["video_timeline"] is not None else 3
 
@@ -2907,6 +2920,19 @@ def is_hud_provider_compatible(provider: Any, req_layout: dict, cut_regions: Opt
 
 
 
+def is_hud_provider_reusable(provider: Any, req_layout: dict, cut_regions: Optional[list] = None) -> bool:
+    """The provider can serve req_layout as-is: compatible and prepared for the same indicator sources.
+
+    A source switch (FIT/GPX/GPMF) is compatible, but the per-frame values, availability and auto ranges
+    of the prepared provider follow the old sources; prepared_intel_hud_data rebinds them instead
+    (src/hud_source_rebind.py).
+    """
+    if not is_hud_provider_compatible(provider, req_layout, cut_regions=cut_regions):
+        return False
+    from src.hud_source_rebind import source_binding_changes
+    return not source_binding_changes(provider, req_layout)
+
+
 def is_hud_data_candidate_compatible(cand_ctx: dict, cand_data: dict, req_ctx: dict) -> tuple[bool, str]:
 
     """Check if already prepared telemetry candidate can satisfy req_ctx."""
@@ -2995,10 +3021,21 @@ def prepared_intel_hud_data(ctx: dict):
 
         # Fast compatibility check over existing entries
 
-        for cand_fp, candidate in list(_HUD_DATA_STORE.items()):
+        from src.hud_source_rebind import rebind_prepared_hud_data, source_binding_changes
+        req_data_layout = intel_hud_data_layout(ctx["layout"])
+        candidates = list(_HUD_DATA_STORE.items())
+        # Same sources first; a candidate prepared for other indicator sources is rebound below.
+        candidates.sort(key=lambda item: bool(source_binding_changes(item[1]["data"].get("provider"), req_data_layout)))
+        for cand_fp, candidate in candidates:
 
             ok, reason = is_hud_data_candidate_compatible(candidate["ctx"], candidate["data"], ctx)
 
+            if ok and source_binding_changes(candidate["data"].get("provider"), req_data_layout):
+                derived = rebind_prepared_hud_data(candidate["data"], ctx)
+                if derived is None:
+                    continue
+                _HUD_DATA_STORE[fingerprint] = {"data": derived, "ctx": dict(ctx), "rebound_from": cand_fp}
+                return derived
             if ok:
 
                 cand_data = candidate["data"]
@@ -4695,6 +4732,29 @@ def export_intel_native_d3d11(
 
     t_render_start = time.perf_counter()
 
+    # GUI progress = frames actually encoded (bitstream drain counter in the DLL),
+    # not frames merely submitted. Plain stats memcpy (no GPU sync), at most ~10 Hz.
+    _enc_live_stats = IntelNativePipelineStats()
+    # TELEM_PROGRESS_ENCODED=0: diagnostic A/B fallback to the submitted-frame count.
+    _enc_live = {"t": 0.0, "n": 0, "ok": os.environ.get("TELEM_PROGRESS_ENCODED", "1") != "0",
+                 "trace": os.environ.get("TELEM_PROGRESS_TRACE") == "1"}
+
+    def _encoded_for_progress(submitted: int) -> int:
+        now = time.perf_counter()
+        if _enc_live["ok"] and (now - _enc_live["t"] >= 0.1 or submitted >= total_frames):
+            _enc_live["t"] = now
+            try:
+                native_lib.intel_native_pipeline_get_stats(ctypes.byref(_enc_live_stats))
+                _enc_live["n"] = max(_enc_live["n"], int(_enc_live_stats.encoded_frames))
+                if _enc_live["trace"]:
+                    render_print(f"[PROGRESS ENCODED] submitted={submitted} encoded={_enc_live['n']} total={total_frames}", flush=True)
+            except Exception:
+                _enc_live["ok"] = False
+        if not _enc_live["ok"]:
+            return submitted
+        return max(0, min(submitted, _enc_live["n"]))
+
+
     fps_sample_time = t_render_start
 
     fps_sample_frame = 0
@@ -5077,7 +5137,7 @@ def export_intel_native_d3d11(
 
                 _report_stream_progress(
 
-                    frames_rendered, total_frames, t_render_start,
+                    _encoded_for_progress(frames_rendered), total_frames, t_render_start,
 
                     progress_cb, on_render_progress, target_fps,
 
@@ -5757,7 +5817,7 @@ def export_intel_native_d3d11(
 
                     _report_stream_progress(
 
-                        frames_rendered, total_frames, t_render_start,
+                        _encoded_for_progress(frames_rendered), total_frames, t_render_start,
 
                         progress_cb, on_render_progress, target_fps,
 
@@ -5859,23 +5919,23 @@ def export_intel_native_d3d11(
 
         t_drain_start = time.perf_counter()
 
-        if progress_tracker:
-
-            drain_label = "Finalizacja: opróżnianie enkodera" if use_legacy_post_mux else "Finalizacja: domykanie strumienia i kontenera"
-
-            progress_tracker.finalize(drain_label, 0.0, global_pct=97.5)
-
-        if progress_cb:
-
-            progress_cb(frames_rendered, "Finalizacja: domykanie strumienia i kontenera...")
-
-
-
+        drain_label = "Finalizacja: opróżnianie enkodera" if use_legacy_post_mux else "Finalizacja: domykanie strumienia i kontenera"
         # Non-zero: the encoder flush/drain failed or an accepted frame never
-
         # produced a bitstream (checked below, after the mux process is closed).
-
+        # The flush still encodes the last in-flight frames, so the status stays
+        # "Eksportowanie" (encoded/total) until it returns; only then the bar is 100%.
         finish_rc = native_lib.intel_native_pipeline_finish()
+        if on_render_progress is not None and not render_failed and not (cancel_event is not None and cancel_event.is_set()):
+            _enc_live["t"] = 0.0  # force a fresh read of the encoded counter
+            _report_stream_progress(
+                _encoded_for_progress(frames_rendered), total_frames, t_render_start,
+                None, on_render_progress, target_fps,
+                profile_name="INTEL_NATIVE_7E_ASYNC"
+            )
+        if progress_tracker:
+            progress_tracker.finalize(drain_label, 0.0, global_pct=97.5)
+        if progress_cb:
+            progress_cb(frames_rendered, "Finalizacja: domykanie strumienia i kontenera...")
 
         shm_pool.close()
 

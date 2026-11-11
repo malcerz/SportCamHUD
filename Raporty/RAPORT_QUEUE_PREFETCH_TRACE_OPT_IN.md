@@ -1,0 +1,7 @@
+# Trace kolejki i prefetchu mapy
+
+Trace kolejki dopisywał wiersz przy każdym wywołaniu log_queue_trace, niezależnie od backendu, dodatkowo wypisując go na stdout. Wzrost zależał od liczby zdarzeń, bez ograniczenia. Audyt odnotował 6,91 MB. Menedżer prefetchu tworzył dwa CSV już przy inicjalizacji. Events rósł o rekordy harmonogramu i cyklu życia zadań, a timeline miał tylko nagłówek. Kod produkcyjny nie odczytuje tych plików. Wspólne ścieżki nie sprawdzają backendu, a poprzedni rzeczywisty eksport NVIDIA potwierdził oba zapisy. Generic korzysta ze wspólnej kolejki. Application.py używa tej samej nazwy katalogu dla wyników MP4 i cache kafelków jawnych harnessów AMD, niezależnie od CSV.
+
+TELEM_QUEUE_TRACE=1 oraz TELEM_MAP_PREFETCH_TRACE=1 niezależnie włączają pliki. Brak lub 0 wyłącza zapisy. Prefetch odczytuje ustawienie przy tworzeniu menedżera. Stdout kolejki, stan zadań, callbacks prefetchu i logi eksportu zachowują dotychczasową ścieżkę. Limity 8 MiB dla kolejki i 2 MiB dla events zatrzymują dopisywanie pełnych rekordów i zachowują istniejące logi. Blokady chronią wątki w procesie. Limit nie jest ścisły dla kilku procesów zapisujących jednocześnie do tego samego katalogu.
+
+Walidacja: 36 testów kolejki przeszło. Izolowana próba potwierdziła OFF dla braku/0, ON, zachowanie stdout oraz zatrzymanie dopisywania przy limitach. Nie uruchamiano rzeczywistego eksportu ani pobierania kafelków w tej zmianie. SHA256 produkcyjnej DLL: 41e32460a06ee6608437c5f8dae4a14b68b96b0374a9ef147609794c4a19b0f7.

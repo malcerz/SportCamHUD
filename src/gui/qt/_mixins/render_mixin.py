@@ -108,7 +108,9 @@ class RenderMixin:
         field_samples = {
             "compass_hybrid_samples": compass_hybrid_samples,
             "speed_samples": speed,
+            "speed_3d_samples": getattr(self.telemetry, "speed_3d_samples", None),
             "track_samples": track,
+            "track_3d_samples": getattr(self.telemetry, "track_3d_samples", None),
             "alt_samples": alt,
             "heading_samples": getattr(self.telemetry, "heading_samples", None),
             "gpx_heading_samples": getattr(self.telemetry, "gpx_heading_samples", None),
@@ -441,16 +443,16 @@ class RenderMixin:
                     frame = max(int(getattr(latest, "frame", 0)), comp_val)
                     total_frames = max(int(getattr(latest, "total_frames", 0)), tot_val)
 
+                # Postęp = wyłącznie zakodowane klatki / klatki do eksportu (0..100%).
+                # Backendowe "global_pct" (dawne wycinki prep/finalize) są ignorowane;
+                # przygotowanie nie przesuwa paska, finalizacja = 100%.
+                if total_frames > 0:
+                    frame = min(frame, total_frames)
                 raw_render_ratio = (frame / total_frames) if total_frames > 0 else 0.0
-                hud_global = hud_state.get("global_pct") if isinstance(hud_state, dict) else None
-                if hud_global is not None:
-                    global_pct = float(hud_global)
-                else:
-                    global_pct = raw_render_ratio * 92.0
-
-                if not is_first_render_msg:
-                    global_pct = max(float(getattr(latest, "global_percent", 0.0)), global_pct)
-                global_pct = min(92.0, max(0.0, global_pct))
+                global_pct = raw_render_ratio * 100.0
+                # Monotonicznie w obrębie sesji (bez resetu między segmentami).
+                global_pct = max(float(getattr(latest, "global_percent", 0.0)), global_pct)
+                global_pct = min(100.0, max(0.0, global_pct))
                 percent = global_pct
 
                 fps_from_hud = hud_state.get("fps") if isinstance(hud_state, dict) else None
@@ -466,6 +468,8 @@ class RenderMixin:
                 st_val = "cancelling" if self.render_cancel_event.is_set() else ("finalizing" if is_done_frames else "rendering")
                 ph_val = "finalize" if is_done_frames else "render"
                 fin_stage = "Finalizacja..." if is_done_frames else ""
+                if is_done_frames:
+                    global_pct = percent = 100.0
                 snapshot = RenderProgressState(
                     generation_id=generation_id,
                     state=st_val,
@@ -499,12 +503,10 @@ class RenderMixin:
                     self._last_export_qp = float(hud_state["avg_qp"])
                     self._last_export_qp_generation_id = generation_id
             elif phase == "finalize":
-                prev_global = float(getattr(latest, "global_percent", 0.0))
-                hud_global = hud_state.get("global_pct") if isinstance(hud_state, dict) else None
-                global_pct = float(hud_global) if hud_global is not None else max(prev_global, 92.0)
-                global_pct = max(prev_global, global_pct)
-                # 100% rezerwowane dla completed po zamknięciu kontenera i atomic rename
-                global_pct = min(99.9, global_pct) if global_pct < 100.0 else 99.9
+                # Finalizacja zaczyna się po zakodowaniu wszystkich klatek: pasek = 100%.
+                # Zadanie nie jest jednak "Zakończone" przed sukcesem finalizacji
+                # (state="finalizing", completed=False aż do emit_terminal_state).
+                global_pct = 100.0
 
                 stage_label = str(hud_state.get("finalize_stage", hud_state.get("label", "Finalizacja..."))) if isinstance(hud_state, dict) else "Finalizacja..."
                 finalize_internal = hud_state.get("pct") if isinstance(hud_state, dict) else None
@@ -526,13 +528,15 @@ class RenderMixin:
                     write_speed_mbps=write_speed_mbps,
                     stall_warning=stall_warning,
                     stall_seconds=stall_seconds,
+                    eta_s=None,
                     cancel_requested=self.render_cancel_event.is_set(),
                     cancel_reason=getattr(self, "_render_cancel_reason", RenderCancelReason.NONE),
                     cancel_source=getattr(self, "_render_cancel_source", ""),
                     backend=str(hud_state.get("backend", getattr(latest, "backend", ""))) if isinstance(hud_state, dict) else getattr(latest, "backend", ""),
                     role=str(hud_state.get("role", getattr(latest, "role", ""))) if isinstance(hud_state, dict) else getattr(latest, "role", ""),
                     phase="finalize",
-                    progress_mode=prog_mode,
+                    # Pasek stoi na 100% (nie "busy"), także dla etapów bez licznika.
+                    progress_mode="determinate",
 
                 )
 
@@ -550,11 +554,9 @@ class RenderMixin:
                 )
 
             else:
-                prev_global = float(getattr(latest, "global_percent", 0.0))
-                hud_global = hud_state.get("global_pct") if isinstance(hud_state, dict) else None
-                global_pct = float(hud_global) if hud_global is not None else prev_global
-                global_pct = max(prev_global, global_pct)
-                global_pct = min(99.9, global_pct)
+                # Przygotowanie (HUD/mapa/enkoder): tylko opis statusu, bez sztucznego
+                # przesuwania paska — pozostaje na dotychczasowej wartości.
+                global_pct = float(getattr(latest, "global_percent", 0.0))
 
                 prep_pct = 0.0
                 prep_label = "Przygotowywanie HUD..."
@@ -1496,7 +1498,9 @@ class RenderMixin:
             inline_gpmf_plan=inline_gpmf_plan,
             tz_offset_hours=2,
             speed_samples=speed,
+            speed_3d_samples=getattr(self.telemetry, "speed_3d_samples", None),
             track_samples=track,
+            track_3d_samples=getattr(self.telemetry, "track_3d_samples", None),
             alt_samples=alt,
             font_path=self.font_path,
             layout=layout,
@@ -1512,7 +1516,9 @@ class RenderMixin:
             exposure_samples=getattr(self.telemetry, "exposure_samples", None),
             temperature_samples=getattr(self.telemetry, "temperature_samples", None),
             gpx_speed_samples=getattr(self.telemetry, "gpx_speed_samples", None),
+            gpx_speed_3d_samples=getattr(self.telemetry, "gpx_speed_3d_samples", None),
             gpx_track_samples=getattr(self.telemetry, "gpx_track_samples", None),
+            gpx_track_3d_samples=getattr(self.telemetry, "gpx_track_3d_samples", None),
             gpx_alt_samples=getattr(self.telemetry, "gpx_alt_samples", None),
             gpx_power_samples=getattr(self.telemetry, "gpx_power_samples", None),
             gpx_atemp_samples=getattr(self.telemetry, "gpx_atemp_samples", None),

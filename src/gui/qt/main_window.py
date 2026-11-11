@@ -27,8 +27,9 @@ APP_TITLE = "SportCamHUD"
 
 def get_window_title() -> str:
     title = f"SportCamHUD v{APP_VERSION}"
-    abs_path = os.path.abspath(__file__)
-    if "SportCamHUD-portable" in abs_path:
+    import sys
+    abs_path = os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__)
+    if getattr(sys, "frozen", False) or "SportCamHUD-portable" in abs_path or "portable" in abs_path.lower():
         repo_name = "Portable"
     elif "SportCamHUD-main-new" in abs_path:
         repo_name = "main-new"
@@ -56,6 +57,10 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle(get_window_title())
+        from PySide6.QtWidgets import QApplication
+        _qapp = QApplication.instance()
+        if _qapp and not _qapp.windowIcon().isNull():
+            self.setWindowIcon(_qapp.windowIcon())
         self.setMinimumSize(1200, 800)
         self.resize(1600, 1000)
 

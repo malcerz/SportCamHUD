@@ -149,15 +149,21 @@ def test_slope_source_binding_uses_requested_source_only(source):
         fit_field_plan=plan, resolve_cache_value=resolve,
     )
     assert data["extra_indicators"]["slope_text"] == (4.5, "%", "SLOPE")
-    assert calls == [("slope", source)]
+    # Only the slope lookups are part of this contract: the unrelated global distance fallback
+    # (``distance_m`` for the fit_distance_text stat, present since the baseline) also goes through the
+    # resolver, so it is excluded.  Slope itself must be resolved once, from the requested source only.
+    assert [call for call in calls if call[0] == "slope"] == [("slope", source)]
 
 
 def test_slope_schema_registry_and_preset_are_configurable():
     fields = {field.name for field in get_schema_for_form("bar", bar_style="slope")}
     for name in ("source", "field", "x", "y", "size", "rotation", "opacity",
                  "min_val", "max_val", "major_tick", "minor_tick",
-                 "show_value", "show_label", "show_range_labels"):
+                 "show_value", "show_label", "show_tick_labels"):
         assert name in fields
+    # ETAP 11B legacy slope schema: the ruler draws tick labels, never min/max range labels
+    # (the renderer forces show_range_labels=False), so that option is deliberately not exposed.
+    assert "show_range_labels" not in fields
     assert get_form_for_key("slope_text") == ("bar", {"form": "bar", "size": 20.0, "bar_style": "slope"})
 
     v4 = json.loads(Path("presets/cycling_dashboard_v4.json").read_text(encoding="utf-8"))

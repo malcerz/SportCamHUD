@@ -17,12 +17,9 @@ from src.gui.export_queue import ExportQueue, ExportJob
 class TestExportFinalizationLifecycle(unittest.TestCase):
     def test_exact_percentage_values(self):
         """Verify exact percentage mapping points specified by the progress contract:
-        - frame 50% -> global 46%
-        - frame 100% -> global 92%
-        - drain 50% -> global 93%
-        - remux 50% -> global 96%
-        - validation -> global 98.5%
-        - final save -> global 99.5%
+        - frame 50% -> global 50%
+        - frame 100% -> global 100% (all frames encoded)
+        - drain / remux / validation / final save -> stay at 100%
         - complete -> global 100%
         """
         emitted_states = []
@@ -31,29 +28,24 @@ class TestExportFinalizationLifecycle(unittest.TestCase):
 
         tracker = RenderProgressTracker(total_frames=100, target_fps=30.0, callback=on_prog)
 
-        # 1. frame 50% (50/100) -> 46.0%
+        # 1. frame 50% (50/100) -> 50.0%
         tracker.frame(completed=50, elapsed=1.0, fps=50.0)
-        self.assertAlmostEqual(emitted_states[-1]["global_pct"], 46.0, places=2)
+        self.assertAlmostEqual(emitted_states[-1]["global_pct"], 50.0, places=2)
 
-        # 2. frame 100% (100/100) -> 92.0%
+        # 2. frame 100% (100/100) -> 100.0%
         tracker.frame(completed=100, elapsed=2.0, fps=50.0)
-        self.assertAlmostEqual(emitted_states[-1]["global_pct"], 92.0, places=2)
+        self.assertAlmostEqual(emitted_states[-1]["global_pct"], 100.0, places=2)
 
-        # 3. drain 50% -> 93.0%
+        # 3..6. finalization stages never take a share of the bar: 100%
         tracker.finalize(label="Finalizacja: opróżnianie pipeline'u", internal=0.5, drain_pct=50.0)
-        self.assertAlmostEqual(emitted_states[-1]["global_pct"], 93.0, places=2)
-
-        # 4. remux 50% -> 96.0%
+        self.assertAlmostEqual(emitted_states[-1]["global_pct"], 100.0, places=2)
         tracker.finalize(label="Finalizacja: remux MP4", internal=0.5, progress_mode="determinate")
-        self.assertAlmostEqual(emitted_states[-1]["global_pct"], 96.0, places=2)
-
-        # 5. validation -> 98.5%
+        self.assertAlmostEqual(emitted_states[-1]["global_pct"], 100.0, places=2)
         tracker.finalize(label="Finalizacja: weryfikacja pliku", internal=0.985, global_pct=98.5, progress_mode="determinate")
-        self.assertAlmostEqual(emitted_states[-1]["global_pct"], 98.5, places=2)
-
-        # 6. final save -> 99.5%
+        self.assertAlmostEqual(emitted_states[-1]["global_pct"], 100.0, places=2)
         tracker.finalize(label="Finalizacja: zapis końcowy", internal=0.995, global_pct=99.5, progress_mode="determinate")
-        self.assertAlmostEqual(emitted_states[-1]["global_pct"], 99.5, places=2)
+        self.assertAlmostEqual(emitted_states[-1]["global_pct"], 100.0, places=2)
+        self.assertEqual(emitted_states[-1]["phase"], "finalize")  # not completed yet
 
         # 7. complete -> 100%
         tracker.complete(elapsed=2.5)
@@ -61,9 +53,9 @@ class TestExportFinalizationLifecycle(unittest.TestCase):
 
     def test_60_frame_progress_percentages(self):
         """Verify 60-frame workload percentage expectations:
-        - frame 30/60 -> ~46%
-        - frame 55/60 -> ~84.3%
-        - frame 60/60 -> 92.0%
+        - frame 30/60 -> 50%
+        - frame 55/60 -> ~91.67%
+        - frame 60/60 -> 100%
         """
         emitted_states = []
         def on_prog(done, total, elapsed, fps, state):
@@ -72,13 +64,13 @@ class TestExportFinalizationLifecycle(unittest.TestCase):
         tracker = RenderProgressTracker(total_frames=60, target_fps=60.0, callback=on_prog)
 
         tracker.frame(completed=30, elapsed=0.5, fps=60.0)
-        self.assertAlmostEqual(emitted_states[-1]["global_pct"], 46.0, places=2)
+        self.assertAlmostEqual(emitted_states[-1]["global_pct"], 50.0, places=2)
 
         tracker.frame(completed=55, elapsed=0.916, fps=60.0)
-        self.assertAlmostEqual(emitted_states[-1]["global_pct"], 84.333, places=2)
+        self.assertAlmostEqual(emitted_states[-1]["global_pct"], 91.667, places=2)
 
         tracker.frame(completed=60, elapsed=1.0, fps=60.0)
-        self.assertAlmostEqual(emitted_states[-1]["global_pct"], 92.0, places=2)
+        self.assertAlmostEqual(emitted_states[-1]["global_pct"], 100.0, places=2)
 
     def test_progress_monotonicity_and_terminal_100_gate(self):
         emitted_states = []
@@ -99,35 +91,36 @@ class TestExportFinalizationLifecycle(unittest.TestCase):
             tracker.frame(completed=f, elapsed=f * 0.05, fps=20.0)
         tracker.frame(completed=100, elapsed=5.0, fps=20.0)
 
-        # Frame 100/100 must be <= RENDER_PROGRESS_END_PERCENT (92.0%)
+        # Prep never moves the bar; frame 100/100 == 100% (all frames encoded)
+        self.assertEqual(RenderProgressTracker.RENDER_PROGRESS_END_PERCENT, 100.0)
         last_render_pct = emitted_states[-1]["global_pct"]
-        self.assertLessEqual(last_render_pct, RenderProgressTracker.RENDER_PROGRESS_END_PERCENT)
-        self.assertLess(last_render_pct, 100.0)
+        self.assertEqual(last_render_pct, 100.0)
 
-        # 3. Finalization stages
+        # 3. Finalization stages stay at 100% (no share reserved for finalization)
         tracker.finalize(label="Finalizacja enkodera...", internal=0.15, drain_pct=0.0)
-        self.assertGreaterEqual(emitted_states[-1]["global_pct"], last_render_pct)
-        self.assertLess(emitted_states[-1]["global_pct"], 100.0)
+        self.assertEqual(emitted_states[-1]["global_pct"], 100.0)
+        self.assertEqual(emitted_states[-1]["phase"], "finalize")
 
         tracker.finalize(label="Finalizacja: zamykanie potoku...", internal=0.35, drain_pct=100.0)
-        self.assertLess(emitted_states[-1]["global_pct"], 100.0)
+        self.assertEqual(emitted_states[-1]["global_pct"], 100.0)
 
         tracker.finalize(label="Muxowanie MP4...", progress_mode="indeterminate")
         self.assertEqual(emitted_states[-1]["progress_mode"], "indeterminate")
-        self.assertLess(emitted_states[-1]["global_pct"], 100.0)
+        self.assertEqual(emitted_states[-1]["global_pct"], 100.0)
 
         tracker.finalize(label="Finalizacja: weryfikacja pliku...", internal=0.90, progress_mode="determinate")
         self.assertEqual(emitted_states[-1]["progress_mode"], "determinate")
-        self.assertLess(emitted_states[-1]["global_pct"], 100.0)
+        self.assertEqual(emitted_states[-1]["global_pct"], 100.0)
 
         tracker.finalize(label="Finalizacja: zapis końcowy...", internal=0.95, progress_mode="determinate")
         self.assertEqual(emitted_states[-1]["progress_mode"], "determinate")
-        self.assertLess(emitted_states[-1]["global_pct"], 100.0)
+        self.assertEqual(emitted_states[-1]["global_pct"], 100.0)
 
         tracker.finalize(label="Finalizacja zakończona", internal=1.0, progress_mode="determinate")
         self.assertEqual(emitted_states[-1]["progress_mode"], "determinate")
-        self.assertLessEqual(emitted_states[-1]["global_pct"], RenderProgressTracker.FINALIZATION_MAX_PERCENT)
-        self.assertLess(emitted_states[-1]["global_pct"], 100.0)
+        self.assertEqual(emitted_states[-1]["global_pct"], 100.0)
+        # Finalization at 100% is still not completion.
+        self.assertNotEqual(emitted_states[-1]["phase"], "complete")
 
         # 4. Terminal completion: exactly 100.0%
         tracker.complete(elapsed=6.5)
@@ -144,13 +137,16 @@ class TestExportFinalizationLifecycle(unittest.TestCase):
                 f"Monotonicity violation at step {i}: {globals_list[i]} > {globals_list[i+1]}",
             )
 
-        # Gate: No 100% before complete
+        # Gate (new contract): 100% appears only once every frame is encoded
+        # (frame 100/100 or finalization) and "complete" only at the very end.
         for s in emitted_states[:-1]:
-            self.assertLess(
-                s["global_pct"],
-                100.0,
-                f"100% shown prematurely before complete() in phase {s.get('phase')}",
-            )
+            self.assertNotEqual(s.get("phase"), "complete")
+            if s.get("phase") in ("prep", "render") and s.get("work_done", 0) < 100:
+                self.assertLess(
+                    s["global_pct"],
+                    100.0,
+                    f"100% shown before all frames were encoded in phase {s.get('phase')}",
+                )
 
     def test_status_text_transitions_away_from_renderowanie(self):
         # When rendering: status is "Renderowanie..."
@@ -323,11 +319,13 @@ class TestExportFinalizationLifecycle(unittest.TestCase):
 
         # Gate 5: PROGRESS_MODE_RESTORED_AFTER_MUX=True
         self.assertEqual(verify_state["progress_mode"], "determinate")
-        self.assertEqual(verify_state["global_pct"], 98.5)
+        self.assertEqual(verify_state["global_pct"], 100.0)
 
-        # Gate 4: PROGRESS_100_BEFORE_OUTPUT_READY=False
+        # Gate 4 (new contract): bar is 100% once all frames are encoded, but the
+        # session is not "complete" before the output is ready.
         for s in tracker_states:
-            self.assertLess(s["global_pct"], 100.0)
+            self.assertEqual(s["global_pct"], 100.0)
+            self.assertNotEqual(s["phase"], "complete")
 
         # Finally complete
         tracker.complete(elapsed=3.0)
@@ -351,7 +349,8 @@ class TestExportFinalizationLifecycle(unittest.TestCase):
 
             # Verification phase
             tracker.finalize(label="Finalizacja: weryfikacja pliku", internal=0.985, progress_mode="determinate", global_pct=98.5)
-            self.assertEqual(emitted_states[-1]["global_pct"], 98.5)
+            self.assertEqual(emitted_states[-1]["global_pct"], 100.0)
+            self.assertEqual(emitted_states[-1]["phase"], "finalize")
 
             # Simulated validation failure (e.g., zero frames returned)
             validation_passed = False
@@ -361,8 +360,8 @@ class TestExportFinalizationLifecycle(unittest.TestCase):
 
             # Final target does NOT exist
             self.assertFalse(os.path.exists(final_path))
-            # Global progress did NOT reach 100%
-            self.assertLess(emitted_states[-1]["global_pct"], 100.0)
+            # All frames were encoded (bar at 100%), but the export never completed
+            self.assertEqual(emitted_states[-1]["global_pct"], 100.0)
             self.assertNotEqual(emitted_states[-1]["phase"], "complete")
 
     def test_cancel_cleanup_safely_removes_part_and_preserves_target(self):

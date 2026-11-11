@@ -18,11 +18,14 @@ public:
     virtual TelemIndicatorType GetType() const override { return TELEM_IND_GAUGE; }
     virtual int32_t GetZOrder() const override { return m_z_order; }
 
+    void SetCompassHeading(float heading, bool valid) { m_compass_heading = heading; m_compass_valid = valid; }
     void RenderCompass(ID2D1DeviceContext* pD2D, const TelemFrameState& state);
     void RenderCompassRef(ID2D1DeviceContext* pD2D, const TelemFrameState& state);
     void RenderSpeedRef(ID2D1DeviceContext* pD2D, const TelemFrameState& state);
 
 private:
+    float m_compass_heading{0.0f};
+    bool m_compass_valid{false};
     std::string             m_key;
     TelemGaugeStyle         m_style;
     float                   m_cx;

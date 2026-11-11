@@ -281,6 +281,36 @@ class TestInOutRange:
         assert (90.0, 100.0) not in ctrl._cut_regions
         assert rt.lbl_in.text() == "IN: --:--"
 
+    def test_cut_button_removes_interior_fragment_and_undo_restores(self, shared_setup):
+        """„Wytnij" usuwa fragment IN–OUT ze środka; „Cofnij" go przywraca."""
+        _, rt, ctrl = shared_setup
+        rt.video_preview.on_duration_ready(100.0)
+        rt._on_clear_range()
+        rt.video_preview.seek_bar.set_position(30.0)
+        rt._on_set_in()
+        rt.video_preview.seek_bar.set_position(60.0)
+        rt._on_set_out()
+        rt._on_cut_range()
+        assert ctrl._cut_regions == [(30.0, 60.0)]
+        assert rt._in_orig is None and rt._out_orig is None
+        assert rt.lbl_cuts.text() == "Wycięcia: 1 (00:30)"
+        # Zakres eksportu nachodzący na wycięcie nie gubi żadnej z granic.
+        rt.video_preview.seek_bar.set_position(40.0)
+        rt._on_set_in()
+        rt.video_preview.seek_bar.set_position(10.0)
+        rt._on_set_in()
+        assert ctrl._cut_regions == [(0.0, 10.0), (30.0, 60.0)]
+        rt._on_undo_cut()
+        assert ctrl._cut_regions == [(0.0, 10.0)]
+        rt._on_cut_range()  # bez OUT: nic nie wycina
+        assert ctrl._cut_regions == [(0.0, 10.0)]
+        rt.video_preview.seek_bar.set_position(50.0)
+        rt._on_set_out()
+        rt._on_cut_range()
+        rt._on_clear_range()
+        assert ctrl._cut_regions == [] and rt._interior_cuts == []
+        assert rt.lbl_cuts.text() == ""
+
     def test_invalid_range_auto_clears(self, shared_setup):
         """Defensywnie: gdy nowy punkt IN wypada poza OUT, zakres jest czyszczony."""
         _, rt, _ = shared_setup

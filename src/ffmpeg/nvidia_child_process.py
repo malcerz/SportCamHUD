@@ -134,12 +134,19 @@ def run_nvidia_render_child(
         map_blob.close()
         return False
 
-    cmd = [
-        sys.executable,
-        "-u",
-        str(Path(__file__).resolve()),
-        str(job_pkl_path),
-    ]
+    if getattr(sys, "frozen", False):
+        cmd = [
+            sys.executable,
+            "--nvidia-child",
+            str(job_pkl_path),
+        ]
+    else:
+        cmd = [
+            sys.executable,
+            "-u",
+            str(Path(__file__).resolve()),
+            str(job_pkl_path),
+        ]
 
     print(
         f"[NVIDIA CHILD PARENT] Spawning clean child process: {cmd}",

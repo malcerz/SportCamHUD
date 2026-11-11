@@ -443,8 +443,10 @@ class TelemetryDataManager:
         # GPMF samples
         self.records: list[dict] = []
         self.speed_samples: SampleList = []
+        self.speed_3d_samples: SampleList = []
         self.alt_samples: SampleList = []
         self.track_samples: SampleList = []
+        self.track_3d_samples: SampleList = []
         self.iso_samples: SampleList = []
         self.exposure_samples: SampleList = []
         self.temperature_samples: SampleList = []
@@ -499,8 +501,10 @@ class TelemetryDataManager:
 
         # GPX samples (separate from GPMF for per-indicator source selection)
         self.gpx_speed_samples: SampleList = []
+        self.gpx_speed_3d_samples: SampleList = []
         self.gpx_alt_samples: SampleList = []
         self.gpx_track_samples: SampleList = []
+        self.gpx_track_3d_samples: SampleList = []
         self.gpx_power_samples: SampleList = []
         self.gpx_atemp_samples: SampleList = []
         self.gpx_hr_samples: SampleList = []
@@ -644,6 +648,18 @@ class TelemetryDataManager:
                     for i in range(len(raw_speed))
                 ]
 
+        try:
+            from src.telemetry_extract import extract_speed_3d_samples_exiftool
+            raw_spd_3d = extract_speed_3d_samples_exiftool(flat)
+            if raw_spd_3d and self._smooth_values:
+                spds_3d = [s for _, s in raw_spd_3d]
+                sm_3d = self._smooth_values(spds_3d, window=5)
+                self.speed_3d_samples = [(raw_spd_3d[i][0], sm_3d[i]) for i in range(len(raw_spd_3d))]
+            else:
+                self.speed_3d_samples = raw_spd_3d or []
+        except Exception:
+            self.speed_3d_samples = []
+
         if self.speed_samples:
             self.start_dt_utc = self.speed_samples[0][0]
 
@@ -710,6 +726,13 @@ class TelemetryDataManager:
             self.alt_samples = _run("altitude_extract", lambda: self._extract_altitude(records))
         if self._extract_track:
             self.track_samples = _run("track_extract", lambda: self._extract_track(records, lambda d, t: progress_cb("track_extract", d, t, "GPMF: GPS/track")) if progress_cb else self._extract_track(records))
+            try:
+                from src.telemetry_extract import extract_track_3d_samples, extract_speed_3d_samples
+                self.track_3d_samples = _run("track_3d_extract", lambda: extract_track_3d_samples(records, lambda d, t: progress_cb("track_3d_extract", d, t, "GPMF: 3D track")) if progress_cb else extract_track_3d_samples(records))
+                if not self.speed_3d_samples:
+                    self.speed_3d_samples = _run("speed_3d_extract", lambda: extract_speed_3d_samples(records))
+            except Exception:
+                self.track_3d_samples = []
         if self._extract_iso:
             self.iso_samples = _run("iso_extract", lambda: self._extract_iso(records, lambda d, t: progress_cb("iso_extract", d, t, "GPMF: ISO")) if progress_cb else self._extract_iso(records))
         if self._extract_exposure:
@@ -996,17 +1019,23 @@ class TelemetryDataManager:
         if gpx_result is None:
             return None
 
-        gpx_speed, gpx_track, gpx_alt, gpx_power, gpx_atemp, gpx_hr, gpx_cad = gpx_result
+        gpx_speed, gpx_track, gpx_alt, gpx_power, gpx_atemp, gpx_hr, gpx_cad, *extra = gpx_result
+        gpx_spd_3d = extra[0] if len(extra) > 0 else []
+        gpx_trk_3d = extra[1] if len(extra) > 1 else []
 
         gpx_speed_samples = self._smooth(gpx_speed) if gpx_speed else []
+        gpx_speed_3d_samples = self._smooth(gpx_spd_3d) if gpx_spd_3d else []
         gpx_track_samples = gpx_track or []
+        gpx_track_3d_samples = gpx_trk_3d or []
         gpx_alt_samples = self._smooth(gpx_alt) if gpx_alt else []
         return {
             "path": base["path"],
             "gps_track": gpx_gps_track,
             "speed_raw": gpx_speed,
             "speed": gpx_speed_samples,
+            "speed_3d": gpx_speed_3d_samples,
             "track": gpx_track_samples,
+            "track_3d": gpx_track_3d_samples,
             "alt": gpx_alt_samples,
             "power": gpx_power or [],
             "atemp": gpx_atemp or [],
@@ -1020,7 +1049,9 @@ class TelemetryDataManager:
         self.gpx_path = Path(state["path"])
         self.gpx_gps_track = state["gps_track"]
         self.gpx_speed_samples = state["speed"]
+        self.gpx_speed_3d_samples = state.get("speed_3d", [])
         self.gpx_track_samples = state["track"]
+        self.gpx_track_3d_samples = state.get("track_3d", [])
         self.gpx_alt_samples = state["alt"]
         self.gpx_power_samples = state["power"]
         self.gpx_atemp_samples = state["atemp"]
@@ -1347,8 +1378,10 @@ class TelemetryDataManager:
         self.invalidate_compass()
         if source == "gpx":
             self.gpx_speed_samples.clear()
+            self.gpx_speed_3d_samples.clear()
             self.gpx_alt_samples.clear()
             self.gpx_track_samples.clear()
+            self.gpx_track_3d_samples.clear()
             self.gpx_power_samples.clear()
             self.gpx_atemp_samples.clear()
             self.gpx_hr_samples.clear()
@@ -1386,7 +1419,7 @@ class TelemetryDataManager:
         self.fit_gps_track = []
         self.fit_path = None
         for name in (
-            "gpx_speed_samples", "gpx_alt_samples", "gpx_track_samples",
+            "gpx_speed_samples", "gpx_speed_3d_samples", "gpx_alt_samples", "gpx_track_samples", "gpx_track_3d_samples",
             "gpx_power_samples", "gpx_atemp_samples", "gpx_hr_samples",
             "gpx_cad_samples", "gpx_battery_samples", "gpx_heading_samples",
             "gpx_slope_samples", "gpx_gps_track",
@@ -1411,8 +1444,10 @@ class TelemetryDataManager:
         self.invalidate_compass()
         self.records.clear()
         self.speed_samples.clear()
+        self.speed_3d_samples.clear()
         self.alt_samples.clear()
         self.track_samples.clear()
+        self.track_3d_samples.clear()
         self.iso_samples.clear()
         self.exposure_samples.clear()
         self.temperature_samples.clear()

@@ -16,15 +16,21 @@ _native_checked = False
 
 NATIVE_CHANNEL_KEYS = (
     "speed_samples", "alt_samples", "track_samples", "gps_track",
+    "speed_3d_samples", "track_3d_samples",
     "accelerometer_samples", "gyroscope_samples", "iso_samples",
     "exposure_samples", "temperature_samples",
 )
 
 
+def _channel_len(value: Any) -> int:
+    """Sample count of a channel: a list of tuples, or the native [ts, x, y, z] ndarray (ACC/GYRO)."""
+    return 0 if value is None else len(value)
+
+
 def native_channel_counts(native_data: dict[str, Any] | None) -> dict[str, int]:
     """Return channel counts without making acceptance depend on GPS."""
     data = native_data or {}
-    return {key: len(data.get(key) or []) for key in NATIVE_CHANNEL_KEYS}
+    return {key: _channel_len(data.get(key)) for key in NATIVE_CHANNEL_KEYS}
 
 
 def native_channels_used(native_data: dict[str, Any] | None) -> tuple[str, ...]:
@@ -41,6 +47,7 @@ def missing_native_channels(native_data: dict[str, Any] | None) -> tuple[str, ..
     # Map GPMF 4CC to our channel keys
     FOURCC_MAP = {
         "GPS5": ("gps_track", "speed_samples", "alt_samples", "track_samples"),
+        "GPS9": ("gps_track", "speed_samples", "alt_samples", "track_samples"),
         "ACCL": ("accelerometer_samples",),
         "GYRO": ("gyroscope_samples",),
         "ISOS": ("iso_samples",),
@@ -74,7 +81,10 @@ def merge_native_channel_data(
     """Fill only empty native channels from a single legacy-parser pass."""
     merged = dict(native_data)
     for key in NATIVE_CHANNEL_KEYS + ("heading_samples", "slope_samples", "start_dt_utc"):
-        if not merged.get(key) and (fallback_data or {}).get(key):
+        if key == "start_dt_utc":
+            if not merged.get(key) and (fallback_data or {}).get(key):
+                merged[key] = fallback_data[key]
+        elif not _channel_len(merged.get(key)) and _channel_len((fallback_data or {}).get(key)):
             merged[key] = fallback_data[key]
     return merged
 
@@ -92,13 +102,15 @@ def extract_missing_gpmf_channels(
         extract_accelerometer_samples, extract_altitude_samples,
         extract_exposure_samples, extract_gps_track, extract_gyroscope_samples,
         extract_iso_samples, extract_speed_samples, extract_temperature_samples,
-        extract_track_samples,
+        extract_track_samples, extract_speed_3d_samples, extract_track_3d_samples,
     )
 
     extractors = {
         "speed_samples": extract_speed_samples,
+        "speed_3d_samples": extract_speed_3d_samples,
         "alt_samples": extract_altitude_samples,
         "track_samples": extract_track_samples,
+        "track_3d_samples": extract_track_3d_samples,
         "gps_track": extract_gps_track,
         "accelerometer_samples": extract_accelerometer_samples,
         "gyroscope_samples": extract_gyroscope_samples,
@@ -163,7 +175,11 @@ def _get_native_module():
     _native_checked = True
 
     # Check common runtime and native common directories
-    app_root = Path(__file__).resolve().parents[1]
+    try:
+        from src.runtime_paths import get_app_root
+        app_root = get_app_root()
+    except Exception:
+        app_root = Path(__file__).resolve().parents[1]
     candidates = [
         app_root / "runtime" / "common" / "telemetry" / "gpmf",
         app_root / "src" / "native" / "common" / "gpmf",
@@ -321,15 +337,26 @@ def populate_telemetry_from_native(
         return [(datetime.fromtimestamp(ts, tz=timezone.utc), lat, lon) for ts, lat, lon in track]
 
     manager.speed_samples = to_dt_list(native_data.get("speed_samples", []))
+    manager.speed_3d_samples = to_dt_list(native_data.get("speed_3d_samples", []))
     manager.alt_samples = to_dt_list(native_data.get("alt_samples", []))
     manager.track_samples = to_dt_list(native_data.get("track_samples", []))
+    manager.track_3d_samples = to_dt_list(native_data.get("track_3d_samples", []))
     manager.gps_track = to_dt_track(native_data.get("gps_track", []))
+    if not manager.speed_3d_samples and getattr(manager, "records", None):
+        from src.telemetry_extract import extract_speed_3d_samples
+        manager.speed_3d_samples = extract_speed_3d_samples(manager.records)
+    if not manager.track_3d_samples and getattr(manager, "records", None):
+        from src.telemetry_extract import extract_track_3d_samples
+        manager.track_3d_samples = extract_track_3d_samples(manager.records)
     # Keep high-rate IMU in contiguous NumPy/LazySampleList form.  This avoids
     # datetime/tuple materialization for every ACC/GYRO sample on the native path.
     import numpy as np
     from src.telemetry_processed_cache import LazySampleList
 
-    def vector_array(samples: list) -> np.ndarray:
+    def vector_array(samples: Any) -> np.ndarray:
+        if isinstance(samples, np.ndarray):
+            # Native module: already [ts, x, y, z] float64 rows.
+            return np.ascontiguousarray(samples, dtype=np.float64).reshape(-1, 4)
         if not samples:
             return np.zeros((0, 4), dtype=np.float64)
         # Fast flattening with generator, then fromiter, then reshape

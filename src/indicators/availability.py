@@ -63,12 +63,12 @@ def _extract_telemetry_sources(telemetry: Any, kwargs: dict[str, Any]) -> dict[s
     data: dict[str, Any] = {}
 
     keys = (
-        "speed_samples", "track_samples", "alt_samples",
+        "speed_samples", "track_samples", "alt_samples", "speed_3d_samples", "track_3d_samples",
         "iso_samples", "exposure_samples", "temperature_samples",
         "heading_samples", "slope_samples",
         "accelerometer_samples", "gyroscope_samples", "quaternion_samples",
         "camera_metadata", "gps_track",
-        "gpx_speed_samples", "gpx_track_samples", "gpx_alt_samples",
+        "gpx_speed_samples", "gpx_track_samples", "gpx_alt_samples", "gpx_speed_3d_samples", "gpx_track_3d_samples",
         "gpx_power_samples", "gpx_atemp_samples", "gpx_hr_samples",
         "gpx_cad_samples", "gpx_battery_samples", "gpx_heading_samples",
         "gpx_slope_samples", "gpx_gps_track",
@@ -93,17 +93,30 @@ def _extract_telemetry_sources(telemetry: Any, kwargs: dict[str, Any]) -> dict[s
     return data
 
 
-def _check_source_for_field(field: str, source: str, data: dict[str, Any]) -> tuple[bool, str]:
-    """Check if *source* provides valid data for *field*."""
+def _check_source_for_field(
+    field: str, source: str, data: dict[str, Any], mode: str = "2d"
+) -> tuple[bool, str]:
+    """Check if *source* provides valid data for *field* (supporting 2d and 3d modes)."""
     field_lower = field.lower()
     source_lower = source.lower()
+    mode_lower = str(mode or "2d").lower()
 
     if source_lower == "gpmf":
         if field_lower in ("speed", "enhanced_speed", "ground_speed"):
+            if mode_lower == "3d":
+                if _has_samples(data.get("speed_3d_samples")):
+                    return True, "source=gpmf (3d)"
+                return False, "gpmf has no 3D speed samples"
             if _has_samples(data.get("speed_samples")):
                 return True, "source=gpmf"
             return False, "gpmf has no speed samples"
         if field_lower in ("distance", "dist", "track"):
+            if mode_lower == "3d":
+                if _has_samples(data.get("track_3d_samples")):
+                    return True, "source=gpmf (3d)"
+                if _has_samples(data.get("track_samples")) and _has_samples(data.get("alt_samples")):
+                    return True, "source=gpmf (3d)"
+                return False, "gpmf has no 3D distance samples (requires altitude)"
             if _has_samples(data.get("track_samples")):
                 return True, "source=gpmf"
             return False, "gpmf has no distance samples"
@@ -148,17 +161,36 @@ def _check_source_for_field(field: str, source: str, data: dict[str, Any]) -> tu
         if not fit_d or not isinstance(fit_d, (dict, Mapping)):
             return False, "no FIT dataset loaded"
 
+        has_fit_alt = (
+            _has_samples(fit_d.get("enhanced_altitude"))
+            or _has_samples(fit_d.get("alt"))
+            or _has_samples(fit_d.get("altitude"))
+        )
+
         if field_lower in ("speed", "enhanced_speed", "ground_speed"):
-            if _has_samples(fit_d.get("enhanced_speed")) or _has_samples(fit_d.get("speed")):
+            has_fit_spd = _has_samples(fit_d.get("enhanced_speed")) or _has_samples(fit_d.get("speed"))
+            if mode_lower == "3d":
+                if _has_samples(fit_d.get("speed_3d")):
+                    return True, "source=fit (3d)"
+                if has_fit_spd and has_fit_alt:
+                    return True, "source=fit (3d)"
+                return False, "fit has no 3D speed samples (requires altitude)"
+            if has_fit_spd:
                 return True, "source=fit"
             return False, "fit has no speed samples"
         if field_lower in ("distance", "dist", "track"):
             fit_dist = resolve_distance_samples("fit", fit_data=fit_d)
+            if mode_lower == "3d":
+                if _has_samples(fit_d.get("track_3d")):
+                    return True, "source=fit (3d)"
+                if _has_samples(fit_dist) and has_fit_alt:
+                    return True, "source=fit (3d)"
+                return False, "fit has no 3D distance samples (requires altitude)"
             if _has_samples(fit_dist):
                 return True, "source=fit"
             return False, "fit has no distance samples"
         if field_lower in ("alt", "altitude", "enhanced_altitude"):
-            if _has_samples(fit_d.get("enhanced_altitude")) or _has_samples(fit_d.get("alt")) or _has_samples(fit_d.get("altitude")):
+            if has_fit_alt:
                 return True, "source=fit"
             return False, "fit has no altitude samples"
         if field_lower in ("hr", "heart_rate"):
@@ -193,7 +225,6 @@ def _check_source_for_field(field: str, source: str, data: dict[str, Any]) -> tu
                 return True, "source=fit"
             return False, "fit has no slope data"
 
-        # Check aliases from SOURCE_ALIASES
         aliases = SOURCE_ALIASES.get("fit", {}).get(field_lower, (field_lower,))
         for name in aliases:
             if _has_samples(fit_d.get(name)):
@@ -206,16 +237,31 @@ def _check_source_for_field(field: str, source: str, data: dict[str, Any]) -> tu
         return False, f"fit has no field '{field}'"
 
     if source_lower == "gpx":
+        has_gpx_alt = _has_samples(data.get("gpx_alt_samples"))
         if field_lower in ("speed", "enhanced_speed", "ground_speed"):
-            if _has_samples(data.get("gpx_speed_samples")):
+            has_gpx_spd = _has_samples(data.get("gpx_speed_samples"))
+            if mode_lower == "3d":
+                if _has_samples(data.get("gpx_speed_3d_samples")):
+                    return True, "source=gpx (3d)"
+                if has_gpx_spd and has_gpx_alt:
+                    return True, "source=gpx (3d)"
+                return False, "gpx has no 3D speed samples (requires altitude)"
+            if has_gpx_spd:
                 return True, "source=gpx"
             return False, "gpx has no speed samples"
         if field_lower in ("distance", "dist", "track"):
-            if _has_samples(data.get("gpx_track_samples")):
+            has_gpx_dist = _has_samples(data.get("gpx_track_samples"))
+            if mode_lower == "3d":
+                if _has_samples(data.get("gpx_track_3d_samples")):
+                    return True, "source=gpx (3d)"
+                if has_gpx_dist and has_gpx_alt:
+                    return True, "source=gpx (3d)"
+                return False, "gpx has no 3D distance samples (requires altitude)"
+            if has_gpx_dist:
                 return True, "source=gpx"
             return False, "gpx has no distance samples"
         if field_lower in ("alt", "altitude", "enhanced_altitude"):
-            if _has_samples(data.get("gpx_alt_samples")):
+            if has_gpx_alt:
                 return True, "source=gpx"
             return False, "gpx has no altitude samples"
         if field_lower in ("hr", "heart_rate"):
@@ -257,6 +303,209 @@ def _check_source_for_field(field: str, source: str, data: dict[str, Any]) -> tu
     return False, f"unrecognized source '{source}'"
 
 
+def resolve_indicator_source(
+    indicator_key: str,
+    ind_cfg: Mapping[str, Any],
+    telemetry: Any = None,
+    allow_fallback: bool = True,
+    **kwargs: Any,
+) -> tuple[str, bool, bool, str]:
+    """Resolve the effective data source for an indicator.
+
+    Returns:
+        (resolved_source, is_fallback, is_available, reason)
+
+    Order of automatic priority:
+        1. FIT
+        2. GPX
+        3. GPMF
+    """
+    key = str(indicator_key).strip()
+    cfg = dict(ind_cfg) if ind_cfg else {}
+    data = _extract_telemetry_sources(telemetry, kwargs)
+
+    # 1. Time display
+    if key == "time_display":
+        dur = float(data.get("video_duration_s") or 0.0)
+        has_time = dur > 0.0 or data.get("start_dt_utc") is not None or data.get("video_timeline") is not None
+        if has_time:
+            return "project", False, True, "project timeline available"
+        return "none", False, False, "no project timeline or duration"
+
+    # 2. Track map
+    if key == "track_map":
+        gps_src = str(cfg.get("gps_source") or cfg.get("source") or "auto").strip().lower()
+        if telemetry is not None and hasattr(telemetry, "resolve_gps_track"):
+            track, selected = telemetry.resolve_gps_track(gps_src)
+            is_fb = (gps_src == "auto") or (selected != gps_src)
+            return selected, is_fb, len(track) >= 2, f"source={selected}"
+        from src.map_gps import map_track, select_source
+        supplied = data.get("gps_track")
+        if getattr(supplied, "source", "unknown") in ("fit", "gpx", "gpmf"):
+            return supplied.source, False, len(supplied) >= 2, f"source={supplied.source}"
+        tracks = {s: map_track(data.get(attr), s) for s, attr in
+                  [('fit', 'fit_gps_track'), ('gpx', 'gpx_gps_track'), ('gpmf', 'gps_track')]}
+        selected, _ = select_source(tracks, gps_src)
+        is_fb = (gps_src == "auto") or (selected != gps_src)
+        return selected, is_fb, selected != 'none', f"source={selected}"
+
+    # 3. Lean indicator
+    if key == "lean_indicator":
+        lsrc = str(cfg.get("source", "gyro")).strip().lower()
+        if lsrc == "grade":
+            slope_src = str(cfg.get("slope_source", "auto")).strip().lower()
+            order = ("fit", "gpx", "gpmf") if slope_src in ("", "auto", "default") else ([slope_src] + [c for c in ("fit", "gpx", "gpmf") if c != slope_src])
+            for cand in order:
+                ok, reason = _check_source_for_field("slope", cand, data)
+                if ok:
+                    is_fb = (slope_src in ("", "auto", "default")) or (cand != slope_src)
+                    return cand, is_fb, True, f"source=grade ({cand})"
+            return "none", False, False, "no slope source available"
+        else:
+            has_imu = (
+                _has_samples(data.get("gyroscope_samples"))
+                or _has_samples(data.get("accelerometer_samples"))
+                or _has_samples(data.get("quaternion_samples"))
+                or _has_samples(data.get("gyroscope_array"))
+                or _has_samples(data.get("accelerometer_array"))
+                or _has_roll_timeline(data.get("_lean_roll_cache"))
+            )
+            if has_imu:
+                return "imu", False, True, "source=imu"
+            return "none", False, False, "no IMU / gyro / accelerometer data available"
+
+    # 4. IMU Raw Scalar Fields
+    if key.startswith("accel_") and key.endswith("_text"):
+        has_accel = (
+            _has_samples(data.get("accelerometer_samples"))
+            or _has_samples(data.get("accelerometer_array"))
+            or _has_samples(data.get("accel_x_samples"))
+        )
+        if has_accel:
+            return "imu", False, True, "source=imu"
+        return "none", False, False, "no accelerometer data available"
+
+    if key.startswith("gyro_") and key.endswith("_text"):
+        has_gyro = (
+            _has_samples(data.get("gyroscope_samples"))
+            or _has_samples(data.get("gyroscope_array"))
+            or _has_samples(data.get("gyro_x_samples"))
+        )
+        if has_gyro:
+            return "imu", False, True, "source=imu"
+        return "none", False, False, "no gyroscope data available"
+
+    # 5. Dynamic FIT Fields (fit_*_text)
+    if key.startswith("fit_") and key.endswith("_text"):
+        field = canonical_telemetry_field(key)
+        fit_d = data.get("fit_data")
+        has_fit = fit_d and isinstance(fit_d, (dict, Mapping))
+        avail_fit = data.get("available_fit_fields")
+        fit_field_ok = False
+        if has_fit:
+            if avail_fit is not None:
+                avail_set = {str(x).lower() for x in avail_fit}
+                fit_field_ok = (field.lower() in avail_set or key.lower() in avail_set)
+            else:
+                fit_field_ok = True
+        if fit_field_ok and has_fit:
+            aliases = SOURCE_ALIASES.get("fit", {}).get(field, (field,))
+            for name in aliases:
+                if _has_samples(fit_d.get(name)):
+                    return "fit", False, True, f"source=fit (field={name})"
+            lower_map = {str(k).lower(): k for k in fit_d.keys()}
+            for name in aliases:
+                mk = lower_map.get(str(name).lower())
+                if mk and _has_samples(fit_d.get(mk)):
+                    return "fit", False, True, f"source=fit (field={mk})"
+
+        # If fit dataset does not have this field, check if it's a standard metric eligible for fallback
+        if not allow_fallback or field not in ("speed", "enhanced_speed", "ground_speed", "altitude", "alt", "distance", "dist", "heading", "compass"):
+            return "fit", False, False, f"no FIT samples for field '{field}'"
+
+    # 6. Standard / Configured Indicators
+    field_name = canonical_telemetry_field(cfg.get("field") or key)
+    raw_source = cfg.get("source")
+    configured = str(raw_source).strip().lower() if raw_source is not None else ""
+    is_auto = configured in ("", "auto", "default", "none")
+
+    mode = "2d"
+    if field_name in ("speed", "enhanced_speed", "ground_speed"):
+        mode = str(cfg.get("speed_mode") or "2d").strip().lower()
+    elif field_name in ("distance", "dist", "track"):
+        mode = str(cfg.get("distance_mode") or "2d").strip().lower()
+
+    # Mandatory priority order: FIT -> GPX -> GPMF
+    if field_name in ("hr", "heart_rate", "cad", "cadence", "power"):
+        priority_order = ("fit", "gpx")
+    elif field_name in ("battery", "battery_soc", "garmin_battery_percent", "battery_pct"):
+        priority_order = ("fit", "gpx")
+    elif field_name in ("iso", "exposure"):
+        priority_order = ("gpmf", "camera")
+    elif field_name in ("dist", "distance", "track"):
+        priority_order = ("fit", "gpx", "gpmf")
+    elif field_name in ("heading", "compass"):
+        priority_order = ("fit", "gpx", "gpmf")
+    elif field_name in ("speed", "alt", "altitude", "temp", "atemp", "temperature", "slope"):
+        priority_order = ("fit", "gpx", "gpmf")
+    else:
+        priority_order = ("fit", "gpx", "gpmf", "camera")
+
+    # If user explicitly chose an available source, use it (do not supersede)
+    if not is_auto:
+        ok, reason = _check_source_for_field(field_name, configured, data, mode=mode)
+        if ok:
+            if isinstance(ind_cfg, dict):
+                ind_cfg["_resolved_source"] = configured
+                ind_cfg["_source_fallback"] = False
+            return configured, False, True, reason
+        # Configured source is UNAVAILABLE. Try fallback via mandatory priority if allowed!
+        if allow_fallback:
+            fallback_candidates = [c for c in priority_order if c != configured]
+            for cand in fallback_candidates:
+                cand_ok, cand_reason = _check_source_for_field(field_name, cand, data, mode=mode)
+                if cand_ok:
+                    if isinstance(ind_cfg, dict):
+                        ind_cfg["_resolved_source"] = cand
+                        ind_cfg["_source_fallback"] = True
+                    return cand, True, True, f"source={cand} (fallback from {configured})"
+        if isinstance(ind_cfg, dict):
+            ind_cfg["_resolved_source"] = configured
+            ind_cfg["_source_fallback"] = False
+        return configured, False, False, f"no source available (configured={configured})"
+
+    # Auto resolution via mandatory priority order
+    for cand in priority_order:
+        cand_ok, cand_reason = _check_source_for_field(field_name, cand, data, mode=mode)
+        if cand_ok:
+            if isinstance(ind_cfg, dict):
+                ind_cfg["_resolved_source"] = cand
+                ind_cfg["_source_fallback"] = True
+            return cand, True, True, f"source={cand} (auto)"
+
+    if isinstance(ind_cfg, dict):
+        ind_cfg["_resolved_source"] = "none"
+        ind_cfg["_source_fallback"] = False
+    return "none", False, False, f"no source available (configured=auto, candidates={list(priority_order)})"
+
+
+def get_resolved_indicator_source(
+    indicator_key: str,
+    ind_cfg: Mapping[str, Any],
+    telemetry: Any = None,
+    **kwargs: Any,
+) -> str:
+    """Return the resolved source name ('fit', 'gpx', 'gpmf', or '') for an indicator."""
+    if ind_cfg and "_resolved_source" in ind_cfg:
+        res = str(ind_cfg["_resolved_source"])
+        if res not in ("", "none", "auto"):
+            return res
+    resolved, _, avail, _ = resolve_indicator_source(indicator_key, ind_cfg, telemetry=telemetry, **kwargs)
+    if avail and resolved not in ("", "none", "auto"):
+        return resolved
+    return str(ind_cfg.get("source") or "gpmf")
+
+
 def indicator_data_available(
     indicator_key: str,
     ind_cfg: Mapping[str, Any],
@@ -270,159 +519,13 @@ def indicator_data_available(
     """
     key = str(indicator_key).strip()
     cfg = dict(ind_cfg) if ind_cfg else {}
-    data = _extract_telemetry_sources(telemetry, kwargs)
     if key == "compass" and hybrid_enabled(cfg):
-        # The optional derived stream may be preparing or rejected. Keep its
-        # existing '--°' unavailable state visible; diagnostics explain why.
         return True, "hybrid compass (prepared result or unavailable state)"
 
-    # ── 1. Time display ───────────────────────────────────────────────
-    if key == "time_display":
-        dur = float(data.get("video_duration_s") or 0.0)
-        has_time = dur > 0.0 or data.get("start_dt_utc") is not None or data.get("video_timeline") is not None
-        if has_time:
-            return True, "project timeline available"
-        return False, "no project timeline or duration"
-
-    # ── 2. Track Map ──────────────────────────────────────────────────
-    if key == "track_map":
-        gps_src = str(cfg.get("gps_source") or "auto").strip().lower()
-        if telemetry is not None and hasattr(telemetry, 'resolve_gps_track'):
-            track, selected = telemetry.resolve_gps_track(gps_src)
-            return len(track) >= 2, f'source={selected}'
-        from src.map_gps import map_track, select_source
-        supplied = data.get('gps_track')
-        # Export/frame callers supply an already selected route. Never infer
-        # a second geometry from unrelated indicator sources in that snapshot.
-        if getattr(supplied, 'source', 'unknown') in ('fit', 'gpx', 'gpmf'):
-            return len(supplied) >= 2, f'source={supplied.source}'
-        tracks = {s: map_track(data.get(attr), s) for s, attr in
-                  [('fit', 'fit_gps_track'), ('gpx', 'gpx_gps_track'), ('gpmf', 'gps_track')]}
-        selected, _ = select_source(tracks, gps_src)
-        return selected != 'none', f'source={selected}'
-
-    # ── 3. Lean indicator ─────────────────────────────────────────────
-    if key == "lean_indicator":
-        lsrc = str(cfg.get("source", "gyro")).strip().lower()
-        if lsrc == "grade":
-            slope_src = str(cfg.get("slope_source", "auto")).strip().lower()
-            if slope_src == "gpmf":
-                if _has_samples(data.get("slope_samples")) or (_has_track(data.get("gps_track")) and _has_samples(data.get("alt_samples"))):
-                    return True, "source=grade (gpmf)"
-                return False, "configured slope source 'gpmf' has no slope data"
-            if slope_src == "fit":
-                fit_d = data.get("fit_data")
-                if isinstance(fit_d, (dict, Mapping)) and _has_samples(fit_d.get("slope")):
-                    return True, "source=grade (fit)"
-                return False, "configured slope source 'fit' has no slope data"
-            if slope_src == "gpx":
-                if _has_samples(data.get("gpx_slope_samples")):
-                    return True, "source=grade (gpx)"
-                return False, "configured slope source 'gpx' has no slope data"
-            # Auto: gpmf -> fit -> gpx
-            if _has_samples(data.get("slope_samples")) or (_has_track(data.get("gps_track")) and _has_samples(data.get("alt_samples"))):
-                return True, "source=grade (gpmf)"
-            fit_d = data.get("fit_data")
-            if isinstance(fit_d, (dict, Mapping)) and _has_samples(fit_d.get("slope")):
-                return True, "source=grade (fit)"
-            if _has_samples(data.get("gpx_slope_samples")):
-                return True, "source=grade (gpx)"
-            return False, "no source available (configured=auto, candidates=[gpmf, fit, gpx])"
-        else:
-            # Gyro / IMU
-            has_imu = (
-                _has_samples(data.get("gyroscope_samples"))
-                or _has_samples(data.get("accelerometer_samples"))
-                or _has_samples(data.get("quaternion_samples"))
-                or _has_samples(data.get("gyroscope_array"))
-                or _has_samples(data.get("accelerometer_array"))
-                or _has_roll_timeline(data.get("_lean_roll_cache"))
-            )
-            if has_imu:
-                return True, "source=imu"
-            return False, "no IMU / gyro / accelerometer data available"
-
-    # ── 4. IMU Raw Scalar Fields ──────────────────────────────────────
-    if key.startswith("accel_") and key.endswith("_text"):
-        has_accel = (
-            _has_samples(data.get("accelerometer_samples"))
-            or _has_samples(data.get("accelerometer_array"))
-            or _has_samples(data.get("accel_x_samples"))
-        )
-        if has_accel:
-            return True, "source=imu"
-        return False, "no accelerometer data available"
-
-    if key.startswith("gyro_") and key.endswith("_text"):
-        has_gyro = (
-            _has_samples(data.get("gyroscope_samples"))
-            or _has_samples(data.get("gyroscope_array"))
-            or _has_samples(data.get("gyro_x_samples"))
-        )
-        if has_gyro:
-            return True, "source=imu"
-        return False, "no gyroscope data available"
-
-    # ── 5. Dynamic FIT Fields (fit_*_text) ─────────────────────────────
-    if key.startswith("fit_") and key.endswith("_text"):
-        field = canonical_telemetry_field(key)
-        fit_d = data.get("fit_data")
-        if not fit_d or not isinstance(fit_d, (dict, Mapping)):
-            return False, "no FIT dataset loaded"
-
-        avail_fit = data.get("available_fit_fields")
-        if avail_fit is not None:
-            avail_set = {str(x).lower() for x in avail_fit}
-            if field.lower() not in avail_set and key.lower() not in avail_set:
-                return False, f"field '{field}' not in discovered FIT fields"
-
-        aliases = SOURCE_ALIASES.get("fit", {}).get(field, (field,))
-        for name in aliases:
-            if _has_samples(fit_d.get(name)):
-                return True, f"source=fit (field={name})"
-        lower_map = {str(k).lower(): k for k in fit_d.keys()}
-        for name in aliases:
-            mk = lower_map.get(str(name).lower())
-            if mk and _has_samples(fit_d.get(mk)):
-                return True, f"source=fit (field={mk})"
-        return False, f"no FIT samples for field '{field}'"
-
-    # ── 6. Standard / Configured Indicators ────────────────────────────
-    field_name = canonical_telemetry_field(cfg.get("field") or key)
-    raw_source = cfg.get("source")
-    source = str(raw_source).strip().lower() if raw_source is not None else ""
-    is_auto = source in ("", "auto", "default", "none")
-
-    if not is_auto:
-        # User explicitly chose this source -> must check ONLY this source!
-        ok, reason = _check_source_for_field(field_name, source, data)
-        if ok:
-            return True, reason
-        return False, f"no source available (configured={source})"
-
-    # Auto source resolution: check candidate sources in order
-    if field_name in ("hr", "heart_rate", "cad", "cadence", "power"):
-        candidates = ("fit", "gpx")
-    elif field_name in ("battery", "battery_soc", "garmin_battery_percent", "battery_pct"):
-        candidates = ("fit", "gpx")
-    elif field_name in ("iso", "exposure"):
-        candidates = ("gpmf", "camera")
-    elif field_name in ("dist", "distance", "track"):
-        # For distance, FIT cumulative is preferred canonical, followed by GPMF, then GPX
-        candidates = ("fit", "gpmf", "gpx")
-    elif field_name in ("heading", "compass"):
-        candidates = ("fit", "gpmf", "gpx")
-    elif field_name in ("speed", "alt", "temp", "atemp", "temperature", "slope"):
-        candidates = ("gpmf", "fit", "gpx")
-    else:
-        candidates = ("fit", "gpmf", "gpx", "camera")
-
-    for cand in candidates:
-        ok, _ = _check_source_for_field(field_name, cand, data)
-        if ok:
-            return True, f"source={cand}"
-
-    return False, f"no source available (configured=auto, candidates={list(candidates)})"
+    resolved, is_fb, ok, reason = resolve_indicator_source(
+        indicator_key, ind_cfg, telemetry=telemetry, **kwargs
+    )
+    return ok, reason
 
 
 def compute_indicator_availability(

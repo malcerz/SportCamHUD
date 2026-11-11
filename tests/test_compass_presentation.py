@@ -69,3 +69,17 @@ def test_common_manager_preview_and_worker_receive_identical_course(monkeypatch)
         worker = _resolve_cache_value("heading", "fit", when, "compass")
         assert preview == worker == result.lookup(when)
     assert not hasattr(manager, "_intel_compass_reference_enabled")
+
+
+def test_implicit_camera_reference_uses_valid_course_without_external_track():
+    snap = snapshot()
+    snap.gps_track = snap.fit_gps_track.copy()
+    snap.speed_samples = snap.fit_data["speed"].copy()
+    snap.fit_gps_track = []
+    rejected = HybridResult()
+    result = activity_reference_when_unavailable(rejected, snap, {"source": "gpmf"})
+    assert result.diagnostics["heading_source"] == "gpmf_course"
+    assert abs(result.axis[25, 1] - 90) < 2
+    assert min(abs(result.axis[65, 1]), abs(result.axis[65, 1] - 360)) < 2
+    snap.gpmf_compass_track = []
+    assert activity_reference_when_unavailable(rejected, snap, {"source": "gpmf"}) is rejected

@@ -61,6 +61,7 @@ def main() -> int:
         raise SystemExit(f"{out_mp4} exists; use a fresh OUT_DIR")
     os.environ.setdefault("TELEM_GENERIC_STATS_JSON", str((args.out_dir / "generic_stats.json").resolve()))
 
+    sys.argv[0] = sys.executable
     from PySide6.QtWidgets import QApplication, QMessageBox
     from src.gui.qt.controller import AppController
     from src.gui.qt.main_window import MainWindow

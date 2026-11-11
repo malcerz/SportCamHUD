@@ -7,15 +7,18 @@ import pytest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 
-@pytest.fixture(scope="module")
-def tab():
+@pytest.fixture
+def tab(qt_cleanup):
     app = QApplication.instance() or QApplication([])
     from src.gui.qt.tabs.render_tab import RenderTab
     t = RenderTab()
+    # These tests exercise HDR controls inside the AMD panel independently of
+    # the GPUs installed on the test machine.
+    t.widget_amd_options.show()
     t.show()
     app.processEvents()
     yield t
-    t.close()
+    qt_cleanup(t)
 
 
 def _apply(tab, summary):

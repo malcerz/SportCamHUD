@@ -22,7 +22,11 @@ except ImportError:
 
 FONT_CACHE: dict[tuple[str, int], ImageFont.FreeTypeFont | ImageFont.ImageFont] = {}
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+try:
+    from src.runtime_paths import get_app_root
+    PROJECT_ROOT = get_app_root()
+except Exception:
+    PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _FONT_PATH_CACHE: dict[tuple[str, str], str] = {}
 _SYSTEM_FONT_MAP_CACHE: Optional[dict[str, str]] = None
 PREVIEW_VIDEO_BRIGHTNESS = 0.55

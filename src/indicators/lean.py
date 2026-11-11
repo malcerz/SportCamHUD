@@ -47,7 +47,11 @@ _LEAN_GRAPHIC_CACHE = _BoundedStaticCache(max_entries=16)
 # Keys are exact angles, which almost never repeat in video; keep only a few
 # entries for exact repeats (clamped max angle, redraw of the same frame).
 _LEAN_ROTATED_PATCH_CACHE = _BoundedStaticCache(max_entries=8)
-_ROWER_ICO = Path(__file__).resolve().parents[2] / "wzor" / "rower_ico.png"
+try:
+    from src.runtime_paths import get_app_root
+    _ROWER_ICO = get_app_root() / "wzor" / "rower_ico.png"
+except Exception:
+    _ROWER_ICO = Path(__file__).resolve().parents[2] / "wzor" / "rower_ico.png"
 
 
 def clear_lean_caches() -> None:

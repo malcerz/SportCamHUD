@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
-from collections import deque
 from datetime import datetime, timedelta
 from typing import Iterable
 
@@ -18,6 +17,9 @@ DEFAULT_SLOPE_WINDOW_M = 20.0
 DEFAULT_SLOPE_MAX_LOOKBACK_S = 10.0
 DEFAULT_SLOPE_SMOOTHING_WINDOW_S = 2.0
 DEFAULT_SLOPE_MAX_ABS_PERCENT = 100.0
+
+_EPOCH = datetime(1970, 1, 1)
+_MICROSECOND = timedelta(microseconds=1)
 
 
 def _naive_dt(value: Any) -> datetime:
@@ -105,19 +107,29 @@ def derive_slope_samples(
     if not ordered:
         return []
 
-    # Only retain the amount of history that can still be selected as a
-    # causal baseline.  The timestamp check remains explicit below because a
-    # distance stop may otherwise leave old points in the deque.
-    history: deque[tuple[datetime, float, float]] = deque()
+    # Exact integer microseconds of every (naive) timestamp. ``(a - b) / 1000000`` on these is the
+    # same float as ``(dt_a - dt_b).total_seconds()``, without building a timedelta per comparison.
+    stamps = [(item[0] - _EPOCH) // _MICROSECOND for item in ordered]
+
+    # Only the amount of history that can still be selected as a causal baseline is searched: the
+    # history is the tail [history_start:] of the samples that entered it.  The timestamp check
+    # remains explicit below because a distance stop may otherwise leave old points in it.
+    history_us: list[int] = []
+    history_distance: list[float] = []
+    history_altitude: list[float] = []
+    history_start = 0
+    # Largest position whose distance is below the one before it (0: none).  While it is not
+    # inside the history, distances there are non-decreasing and the baseline can be bisected.
+    last_descent = 0
     raw_values: list[tuple[datetime, float | None]] = []
     last_valid: float | None = None
-    previous_seen_dt: datetime | None = None
+    previous_seen_us: int | None = None
     previous_distance: float | None = None
 
-    for timestamp, distance, altitude in ordered:
+    for timestamp_us, (timestamp, distance, altitude) in zip(stamps, ordered):
         discontinuity = (
-            previous_seen_dt is not None
-            and (timestamp - previous_seen_dt).total_seconds() > max_lookback_s
+            previous_seen_us is not None
+            and (timestamp_us - previous_seen_us) / 1000000 > max_lookback_s
         )
         if (
             not discontinuity
@@ -127,10 +139,10 @@ def derive_slope_samples(
         ):
             discontinuity = True
         if discontinuity:
-            history.clear()
+            history_start = len(history_us)
             last_valid = None
 
-        previous_seen_dt = timestamp
+        previous_seen_us = timestamp_us
         if distance is not None:
             previous_distance = distance
 
@@ -138,42 +150,75 @@ def derive_slope_samples(
             raw_values.append((timestamp, None if last_valid is None else last_valid))
             continue
 
-        while history and (
-            (timestamp - history[0][0]).total_seconds() > max_lookback_s
-            or distance < history[0][1] - 1e-6
+        history_end = len(history_us)
+        while history_start < history_end and (
+            (timestamp_us - history_us[history_start]) / 1000000 > max_lookback_s
+            or distance < history_distance[history_start] - 1e-6
         ):
-            history.popleft()
+            history_start += 1
 
+        # The baseline is the newest history sample at least window_distance_m behind and strictly
+        # older than this one.
         candidate: float | None = None
-        for base_timestamp, base_distance, base_altitude in reversed(history):
-            distance_delta = distance - base_distance
-            age_s = (timestamp - base_timestamp).total_seconds()
-            if distance_delta >= window_distance_m and 0.0 < age_s <= max_lookback_s:
-                candidate = 100.0 * (altitude - base_altitude) / distance_delta
-                break
+        if history_start < history_end:
+            if last_descent <= history_start:
+                # Non-decreasing distances: "far enough" holds for a prefix of the history, so its
+                # newest member is found by bisection with the same subtraction and comparison.
+                if distance - history_distance[history_start] >= window_distance_m:
+                    low, high = history_start, history_end - 1
+                    while low < high:
+                        middle = (low + high + 1) // 2
+                        if distance - history_distance[middle] >= window_distance_m:
+                            low = middle
+                        else:
+                            high = middle - 1
+                    while low >= history_start and history_us[low] >= timestamp_us:
+                        low -= 1  # same timestamp: age 0 is not a baseline
+                    if (
+                        low >= history_start
+                        and (timestamp_us - history_us[low]) / 1000000 <= max_lookback_s
+                    ):
+                        candidate = (
+                            100.0 * (altitude - history_altitude[low])
+                            / (distance - history_distance[low])
+                        )
+            else:
+                for base in range(history_end - 1, history_start - 1, -1):
+                    distance_delta = distance - history_distance[base]
+                    age_s = (timestamp_us - history_us[base]) / 1000000
+                    if distance_delta >= window_distance_m and 0.0 < age_s <= max_lookback_s:
+                        candidate = 100.0 * (altitude - history_altitude[base]) / distance_delta
+                        break
 
         if candidate is not None and math.isfinite(candidate):
             if abs(candidate) <= max_abs_slope_percent:
                 last_valid = candidate
             # A rejected candidate does not replace the last valid value.
-        history.append((timestamp, distance, altitude))
+        if history_end and distance < history_distance[history_end - 1]:
+            last_descent = history_end
+        history_us.append(timestamp_us)
+        history_distance.append(distance)
+        history_altitude.append(altitude)
         raw_values.append((timestamp, None if last_valid is None else last_valid))
 
     if smoothing_window_s <= 0.0:
         return raw_values
 
+    # Causal mean over the trailing window [window_start, position] of raw_values, summed oldest
+    # to newest by the same builtin sum as before.
     smoothed: list[tuple[datetime, float | None]] = []
-    smoothing_history: deque[tuple[datetime, float]] = deque()
-    for timestamp, value in raw_values:
+    window_us = timedelta(seconds=smoothing_window_s) // _MICROSECOND
+    values = [value for _, value in raw_values]
+    window_start = 0
+    for position, (timestamp, value) in enumerate(raw_values):
         if value is None:
-            smoothing_history.clear()
+            window_start = position + 1
             smoothed.append((timestamp, None))
             continue
-        cutoff = timestamp - timedelta(seconds=smoothing_window_s)
-        while smoothing_history and smoothing_history[0][0] < cutoff:
-            smoothing_history.popleft()
-        smoothing_history.append((timestamp, value))
-        smoothed.append((timestamp, sum(v for _, v in smoothing_history) / len(smoothing_history)))
+        cutoff_us = stamps[position] - window_us
+        while window_start < position and stamps[window_start] < cutoff_us:
+            window_start += 1
+        smoothed.append((timestamp, sum(values[window_start:position + 1]) / (position + 1 - window_start)))
     return smoothed
 
 

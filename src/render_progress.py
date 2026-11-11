@@ -478,38 +478,26 @@ class RenderProgressTracker:
             return max(0.001, (time.perf_counter() - self.hud_started) / (self.hud_done / self.hud_total))
         return self.hud_initial_estimate
 
-    RENDER_PROGRESS_END_PERCENT = 92.0
-    FINALIZATION_START_PERCENT = 92.0
-    FINALIZATION_MAX_PERCENT = 99.9
+    # Postęp procentowy = wyłącznie postęp kodowania klatek (zakodowane / wszystkie).
+    # Przygotowanie (HUD, mapa, enkoder) nie przesuwa paska; finalizacja i
+    # zakończenie pokazują 100%, bo wszystkie klatki są już zakodowane.
+    RENDER_PROGRESS_END_PERCENT = 100.0
+    FINALIZATION_START_PERCENT = 100.0
+    FINALIZATION_MAX_PERCENT = 100.0
 
     def _emit(self, *, phase: str, internal: float, label: str, done: int = 0, total: int = 0,
               elapsed: Optional[float] = None, force: bool = False, **extra) -> None:
         now = time.perf_counter()
-        if phase == "complete":
+        # Backend-specific legacy slices (e.g. finalize global_pct=97.5) are ignored.
+        extra.pop("global_pct", None)
+        if phase in ("complete", "finalize"):
             global_pct = 100.0
         elif phase == "prep":
-            hud_est = self._hud_estimate()
-            render_est = max(self.render_estimate, self.render_elapsed)
-            total_est = hud_est + render_est + self.other_estimate
-            global_pct = min(2.0, 100.0 * hud_est * max(0.0, min(1.0, internal)) / max(0.001, total_est))
-        elif phase == "render":
-            # Direct exact linear mapping of frame progress to 0.0..92.0%
-            global_pct = max(0.0, min(1.0, internal)) * self.RENDER_PROGRESS_END_PERCENT
-        elif phase == "finalize":
-            if "global_pct" in extra and extra["global_pct"] is not None:
-                global_pct = float(extra.pop("global_pct"))
-            elif "drain_pct" in extra and extra["drain_pct"] is not None:
-                drain_pct_val = max(0.0, min(100.0, float(extra["drain_pct"])))
-                # Map drain to 92.0..94.0%
-                global_pct = self.FINALIZATION_START_PERCENT + (drain_pct_val / 100.0) * 2.0
-            else:
-                internal_pct = max(0.0, min(1.0, float(internal)))
-                global_pct = 94.0 + (98.0 - 94.0) * internal_pct
-            global_pct = max(self.last_global, min(self.FINALIZATION_MAX_PERCENT, global_pct))
+            global_pct = self.last_global
         else:
             global_pct = max(0.0, min(1.0, internal)) * self.RENDER_PROGRESS_END_PERCENT
 
-        global_pct = max(self.last_global, min(100.0 if phase == "complete" else self.FINALIZATION_MAX_PERCENT, global_pct))
+        global_pct = max(self.last_global, min(100.0, global_pct))
         if not force and phase != "finalize" and phase != "complete" and now - self.last_emit < 0.10 and global_pct - self.last_global < 0.25:
             return
         self.last_global = global_pct

@@ -30,6 +30,11 @@ class SeekBar(QWidget):
         self._dragging: str | None = None         # None | "seek"
         self._cut_regions: list[tuple[float, float]] = []
         self._has_selection = False
+        # Znaczniki zakresu eksportu (czas osi paska); rysowane tylko w zakładce Export.
+        self._export_marks_visible = False
+        self._export_in: float | None = None
+        self._export_out: float | None = None
+        self._export_cuts: list[tuple[float, float]] = []
 
         self._pending_seek_s: float = 0.0
         self._seek_timer = QTimer(self)
@@ -55,6 +60,17 @@ class SeekBar(QWidget):
         self._mark_a = 0.0
         self._mark_b = self._effective_duration_s
         self._has_selection = False
+        self.update()
+
+    def set_export_marks(self, in_s: float | None, out_s: float | None,
+                         cuts: list[tuple[float, float]]) -> None:
+        """Znaczniki IN/OUT i wycięte fragmenty zakładki Export (tylko rysowanie)."""
+        self._export_in, self._export_out = in_s, out_s
+        self._export_cuts = [(float(a), float(b)) for a, b in cuts if b > a]
+        self.update()
+
+    def set_export_marks_visible(self, visible: bool) -> None:
+        self._export_marks_visible = bool(visible)
         self.update()
 
     def set_position(self, seconds: float) -> None:
@@ -195,6 +211,19 @@ class SeekBar(QWidget):
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(50, 50, 50))
         painter.drawRoundedRect(m, bar_y, w - 2 * m, bar_h, 2, 2)
+
+        # --- Zakres eksportu: wycięcia i znaczniki IN/OUT (tylko zakładka Export) ---
+        if self._export_marks_visible and dur > 0:
+            painter.setBrush(QColor(200, 50, 50, 170))
+            for cs, ce in self._export_cuts:
+                x0 = self._sec_to_x(max(0.0, min(dur, cs)))
+                x1 = self._sec_to_x(max(0.0, min(dur, ce)))
+                painter.drawRect(int(x0), bar_y - 1, max(2, int(x1 - x0)), bar_h + 2)
+            for mark, color in ((self._export_in, QColor(240, 200, 60)), (self._export_out, QColor(255, 110, 110))):
+                if mark is not None:
+                    mx = int(self._sec_to_x(max(0.0, min(dur, mark))))
+                    painter.setBrush(color)
+                    painter.drawRect(mx - 1, bar_y - 5, 2, bar_h + 10)
 
         # --- Znacznik pozycji (thumb) ---
         if dur > 0:

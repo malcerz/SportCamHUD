@@ -414,7 +414,7 @@ class RenderPreparationService:
         ).strip().lower()
         compass_cfg = (layout or {}).get("indicators", {}).get("compass", {})
         if compass_cfg and compass_cfg.get("enabled", True):
-            key_dict["compass_heading_contract"] = "selected_source_cog_v2_no_fallback"
+            key_dict["compass_heading_contract"] = "selected_source_cog_v3_camera_only"
             if hybrid_enabled(compass_cfg):
                 from src.telemetry_compass_hybrid import parameters, ALGORITHM_VERSION
                 from src.telemetry_compass_orientation import source_fingerprint, READER_VERSION
@@ -1057,6 +1057,10 @@ class RenderPreparationService:
             gpx_hr_samples=gpx_hr_samples,
             gpx_cad_samples=gpx_cad_samples,
             fit_data=fit,
+            speed_3d_samples=kwargs.get("speed_3d_samples"),
+            track_3d_samples=kwargs.get("track_3d_samples"),
+            gpx_speed_3d_samples=kwargs.get("gpx_speed_3d_samples"),
+            gpx_track_3d_samples=kwargs.get("gpx_track_3d_samples"),
         )
 
         indicator_availability = layout.get("_indicator_availability")
@@ -1078,6 +1082,10 @@ class RenderPreparationService:
                 gpx_hr_samples=gpx_hr_samples,
                 gpx_cad_samples=gpx_cad_samples,
                 fit_data=fit,
+                speed_3d_samples=kwargs.get("speed_3d_samples"),
+                track_3d_samples=kwargs.get("track_3d_samples"),
+                gpx_speed_3d_samples=kwargs.get("gpx_speed_3d_samples"),
+                gpx_track_3d_samples=kwargs.get("gpx_track_3d_samples"),
                 gps_track=gps_track or [],
                 available_fit_fields=fit_field_plan.get("discovered_fit_fields") if fit_field_plan else None,
                 start_dt_utc=start_dt_utc,
@@ -1600,11 +1608,15 @@ class RenderPreparationService:
             speed_samples=speed_s,
             track_samples=track_s,
             alt_samples=alt_s,
+            speed_3d_samples=getattr(telemetry, "speed_3d_samples", None) if telemetry else None,
+            track_3d_samples=getattr(telemetry, "track_3d_samples", None) if telemetry else None,
             iso_samples=getattr(telemetry, "iso_samples", None) if telemetry else None,
             exposure_samples=getattr(telemetry, "exposure_samples", None) if telemetry else None,
             temperature_samples=getattr(telemetry, "temperature_samples", None) if telemetry else None,
             gpx_speed_samples=getattr(telemetry, "gpx_speed_samples", None) if telemetry else None,
+            gpx_speed_3d_samples=getattr(telemetry, "gpx_speed_3d_samples", None) if telemetry else None,
             gpx_track_samples=getattr(telemetry, "gpx_track_samples", None) if telemetry else None,
+            gpx_track_3d_samples=getattr(telemetry, "gpx_track_3d_samples", None) if telemetry else None,
             gpx_alt_samples=getattr(telemetry, "gpx_alt_samples", None) if telemetry else None,
             gpx_power_samples=getattr(telemetry, "gpx_power_samples", None) if telemetry else None,
             gpx_atemp_samples=getattr(telemetry, "gpx_atemp_samples", None) if telemetry else None,

@@ -1,0 +1,36 @@
+{
+  "cmd": [
+    "C:\\Users\\MalcerzSur\\AppData\\Local\\Python\\pythoncore-3.15-64\\python.exe",
+    "C:\\_DEV\\SportCamHUD-generic\\SportCamHUD.py",
+    "--test-intel-export",
+    "--intel-path",
+    "native",
+    "--codec",
+    "hevc",
+    "--profile",
+    "fast",
+    "--frames",
+    "60",
+    "--bitrate",
+    "40M",
+    "--video",
+    "C:\\GoPro\\GX010378.MP4",
+    "--fit",
+    "C:\\GoPro\\2026-10-15_15-03-50.fit",
+    "--layout",
+    "C:\\_DEV\\SportCamHUD-generic\\Raporty\\intel_vbr_qp_20261017\\layout.json",
+    "--mode",
+    "queue",
+    "--watchdog-seconds",
+    "900",
+    "--output",
+    "C:\\_DEV\\SportCamHUD-generic\\scratch\\qp_post_bench\\smoke_queue_qp_on_60\\output.mp4",
+    "--result-json",
+    "C:\\_DEV\\SportCamHUD-generic\\Raporty\\qp_post_export_progress_20261108\\smoke_queue_qp_on_60\\harness.json",
+    "--qp-analysis"
+  ],
+  "env_overrides": {
+    "TELEM_PROGRESS_TRACE": "1",
+    "TELEM_INTEL_NATIVE_DLL": "C:\\_DEV\\SportCamHUD-generic\\runtime\\intel\\bin\\telem_intel_native.dll"
+  }
+}

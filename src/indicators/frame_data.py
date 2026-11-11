@@ -113,6 +113,11 @@ def compute_indicator_auto_ranges(
     gpx_hr_samples: Optional[list] = None,
     gpx_cad_samples: Optional[list] = None,
     fit_data: Optional[Any] = None,
+    speed_3d_samples: Optional[list] = None,
+    track_3d_samples: Optional[list] = None,
+    gpx_speed_3d_samples: Optional[list] = None,
+    gpx_track_3d_samples: Optional[list] = None,
+    **kwargs: Any,
 ) -> dict[str, tuple[float, float]]:
     """Compute exact (min, max) data ranges for indicators with auto_scale enabled.
 
@@ -165,25 +170,36 @@ def compute_indicator_auto_ranges(
                         if candidate in ind_key.lower():
                             field_name = "distance" if candidate == "dist" else candidate
                             break
-            if not src:
-                src = "fit" if (
-                    fit_data and field_name and (
-                        field_name in fit_data
-                        or (field_name == "speed" and "enhanced_speed" in fit_data)
-                        or (field_name == "alt" and "enhanced_altitude" in fit_data)
-                    )
-                ) else "gpmf"
+        from src.indicators.availability import get_resolved_indicator_source
+        eff_src = ind_cfg.get("_resolved_source")
+        if not eff_src or eff_src in ("auto", "none"):
+            eff_src = get_resolved_indicator_source(
+                ind_key, ind_cfg,
+                speed_samples=speed_samples, track_samples=track_samples, alt_samples=alt_samples,
+                speed_3d_samples=speed_3d_samples, track_3d_samples=track_3d_samples,
+                iso_samples=iso_samples, exposure_samples=exposure_samples,
+                temperature_samples=temperature_samples,
+                gpx_speed_samples=gpx_speed_samples, gpx_track_samples=gpx_track_samples,
+                gpx_speed_3d_samples=gpx_speed_3d_samples, gpx_track_3d_samples=gpx_track_3d_samples,
+                gpx_alt_samples=gpx_alt_samples, gpx_power_samples=gpx_power_samples,
+                gpx_atemp_samples=gpx_atemp_samples, gpx_hr_samples=gpx_hr_samples,
+                gpx_cad_samples=gpx_cad_samples, fit_data=fit_data
+            )
+        src = eff_src or src or "gpmf"
 
         if not field_name:
             continue
+
+        speed_mode = str(ind_cfg.get("speed_mode") or "2d").lower()
+        dist_mode = str(ind_cfg.get("distance_mode") or "2d").lower()
 
         s_list = None
         if src == "fit" and fit_data:
             if field_name in ("distance", "dist"):
                 from src.telemetry_resolver import resolve_distance_samples
-                s_list = resolve_distance_samples("fit", fit_data=fit_data)
+                s_list = resolve_distance_samples("fit", fit_data=fit_data, mode=dist_mode)
             elif field_name == "speed":
-                s_list = fit_data.get("enhanced_speed") or fit_data.get("speed")
+                s_list = fit_data.get("speed_3d") if speed_mode == "3d" else (fit_data.get("enhanced_speed") or fit_data.get("speed"))
             elif field_name in ("alt", "altitude"):
                 s_list = fit_data.get("enhanced_altitude") or fit_data.get("alt") or fit_data.get("altitude")
             elif field_name == "hr":
@@ -199,9 +215,10 @@ def compute_indicator_auto_ranges(
 
         elif src == "gpx":
             if field_name == "speed":
-                s_list = gpx_speed_samples
+                s_list = gpx_speed_3d_samples if speed_mode == "3d" else gpx_speed_samples
             elif field_name in ("distance", "dist"):
-                s_list = gpx_track_samples
+                from src.telemetry_resolver import resolve_distance_samples
+                s_list = resolve_distance_samples("gpx", gpx_track=gpx_track_samples, gpx_track_3d=gpx_track_3d_samples, mode=dist_mode)
             elif field_name in ("alt", "altitude"):
                 s_list = gpx_alt_samples
             elif field_name == "hr":
@@ -215,9 +232,10 @@ def compute_indicator_auto_ranges(
 
         elif src == "gpmf":
             if field_name == "speed":
-                s_list = speed_samples
+                s_list = speed_3d_samples if speed_mode == "3d" else speed_samples
             elif field_name in ("distance", "dist"):
-                s_list = track_samples
+                from src.telemetry_resolver import resolve_distance_samples
+                s_list = resolve_distance_samples("gpmf", gpmf_track=track_samples, gpmf_track_3d=track_3d_samples, mode=dist_mode)
             elif field_name in ("alt", "altitude"):
                 s_list = alt_samples
             elif field_name in ("temp", "temperature"):
@@ -247,8 +265,47 @@ def compute_indicator_auto_ranges(
                 s_list = fit_data.get(field_name)
 
         if s_list:
+            candidate_samples = s_list
+            if src == "gpmf" and field_name in ("alt", "altitude", "speed"):
+                valid_src = track_samples or track_3d_samples or speed_samples or speed_3d_samples
+                if valid_src:
+                    valid_times = {
+                        p[0].astimezone(timezone.utc) if getattr(p[0], "tzinfo", None) else p[0].replace(tzinfo=timezone.utc)
+                        for p in valid_src
+                        if p and isinstance(p, (tuple, list)) and isinstance(p[0], datetime)
+                    }
+                    if valid_times:
+                        filtered = [
+                            p for p in s_list
+                            if p and isinstance(p, (tuple, list)) and isinstance(p[0], datetime)
+                            and (p[0].astimezone(timezone.utc) if p[0].tzinfo else p[0].replace(tzinfo=timezone.utc)) in valid_times
+                        ]
+                        if filtered:
+                            if field_name in ("alt", "altitude") and len(filtered) > 2:
+                                n_pts = len(filtered)
+                                valid_alts = []
+                                for i in range(n_pts):
+                                    pt = filtered[i]
+                                    prev_ok = False
+                                    next_ok = False
+                                    if i > 0:
+                                        prev_pt = filtered[i - 1]
+                                        dt_val = (pt[0] - prev_pt[0]).total_seconds()
+                                        if dt_val > 0 and (abs(pt[1] - prev_pt[1]) / dt_val) <= 35.0:
+                                            prev_ok = True
+                                    if i + 1 < n_pts:
+                                        next_pt = filtered[i + 1]
+                                        dt_val = (next_pt[0] - pt[0]).total_seconds()
+                                        if dt_val > 0 and (abs(next_pt[1] - pt[1]) / dt_val) <= 35.0:
+                                            next_ok = True
+                                    if (i == 0 and next_ok) or (i == n_pts - 1 and prev_ok) or (0 < i < n_pts - 1 and (prev_ok or next_ok)):
+                                        valid_alts.append(pt)
+                                candidate_samples = valid_alts or filtered
+                            else:
+                                candidate_samples = filtered
+
             vals = [
-                float(p[1]) for p in s_list
+                float(p[1]) for p in candidate_samples
                 if p is not None and isinstance(p, (tuple, list))
                 and len(p) >= 2 and p[1] is not None and isinstance(p[1], (int, float))
             ]
@@ -408,19 +465,49 @@ def prepare_overlay_frame_data(
         ind_cfg = layout.get("indicators", {}).get(ind_key, {})
         if not ind_cfg.get("enabled", True):
             continue
-        src = ind_cfg.get("source", "gpmf")
-        gpx_spd = gpx_speed_samples or []
-        gpx_trk = gpx_track_samples or []
+        from src.indicators.availability import get_resolved_indicator_source
+        eff_src = ind_cfg.get("_resolved_source")
+        if not eff_src or eff_src in ("auto", "none"):
+            eff_src = get_resolved_indicator_source(
+                ind_key, ind_cfg,
+                speed_samples=speed_samples, track_samples=track_samples, alt_samples=alt_samples,
+                speed_3d_samples=kwargs.get("speed_3d_samples"), track_3d_samples=kwargs.get("track_3d_samples"),
+                iso_samples=iso_samples, exposure_samples=exposure_samples,
+                temperature_samples=temperature_samples,
+                gpx_speed_samples=gpx_speed_samples, gpx_track_samples=gpx_track_samples,
+                gpx_speed_3d_samples=kwargs.get("gpx_speed_3d_samples"), gpx_track_3d_samples=kwargs.get("gpx_track_3d_samples"),
+                gpx_alt_samples=gpx_alt_samples, gpx_power_samples=gpx_power_samples,
+                gpx_atemp_samples=gpx_atemp_samples, gpx_hr_samples=gpx_hr_samples,
+                gpx_cad_samples=gpx_cad_samples, fit_data=fit_data
+            )
+        src = eff_src or ind_cfg.get("source", "gpmf")
+
+        speed_mode = str(ind_cfg.get("speed_mode") or "2d").lower()
+        dist_mode = str(ind_cfg.get("distance_mode") or "2d").lower()
+
+        sp3d = kwargs.get("speed_3d_samples") or []
+        tr3d = kwargs.get("track_3d_samples") or []
+        gpx_sp3d = kwargs.get("gpx_speed_3d_samples") or []
+        gpx_tr3d = kwargs.get("gpx_track_3d_samples") or []
+
+        gpx_spd = (gpx_sp3d if speed_mode == "3d" else gpx_speed_samples) or []
+        gpx_trk = resolve_distance_samples("gpx", gpx_track=gpx_track_samples, gpx_track_3d=gpx_tr3d, mode=dist_mode) or []
         gpx_alt = gpx_alt_samples or []
-        fit_spd = (fit_data or {}).get("speed", [])
-        fit_trk = resolve_distance_samples("fit", fit_data=fit_data or {})
-        fit_alt = (fit_data or {}).get("alt", [])
+
+        fit_spd = ((fit_data or {}).get("speed_3d") if speed_mode == "3d" else ((fit_data or {}).get("enhanced_speed") or (fit_data or {}).get("speed"))) or []
+        fit_trk = resolve_distance_samples("fit", fit_data=fit_data or {}, mode=dist_mode) or []
+        fit_alt = (fit_data or {}).get("alt", []) or (fit_data or {}).get("enhanced_altitude", []) or []
+
+        gpmf_spd = (sp3d if speed_mode == "3d" else speed_samples) or []
+        gpmf_trk = resolve_distance_samples("gpmf", gpmf_track=track_samples, gpmf_track_3d=tr3d, mode=dist_mode) or []
+        gpmf_alt = alt_samples or []
+
         if src == "gpx":
             spd_s, trk_s, alt_s = gpx_spd, gpx_trk, gpx_alt
         elif src == "fit":
             spd_s, trk_s, alt_s = fit_spd, fit_trk, fit_alt
         else:
-            spd_s, trk_s, alt_s = speed_samples, track_samples, alt_samples
+            spd_s, trk_s, alt_s = gpmf_spd, gpmf_trk, gpmf_alt
         if metric == "speed":
             samples, field = spd_s, 'speed'
         elif metric == "distance":

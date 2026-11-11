@@ -14,6 +14,120 @@ static const GUID GUID_MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING = { 0x0
 static const GUID GUID_MF_MT_VIDEO_ROTATION = { 0xC380465D, 0x2271, 0x428C, { 0x9B, 0x83, 0xEC, 0xEA, 0x3B, 0x4A, 0x85, 0xC1 } };
 static const GUID GUID_MFVideoFormat_P010    = { 0x30313050, 0x0000, 0x0010, { 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71 } };
 
+
+// Diagnostics are bounded, opt-in and never rotate or overwrite preserved files.
+// One process owns the sink at a time, so a slow concurrent export simply runs
+// without diagnostics. Failures here must never fail the export.
+class LifecycleSink {
+    HANDLE mutex_ = nullptr;
+    HANDLE file_ = INVALID_HANDLE_VALUE;
+    uint64_t remaining_ = 0;
+    bool locked_ = false;
+public:
+    LifecycleSink() noexcept {
+        try { open(); } catch (...) { close(); }
+    }
+    ~LifecycleSink() { close(); }
+    bool active() const { return file_ != INVALID_HANDLE_VALUE; }
+    void write(const FrameLifecycleLog& entry) noexcept {
+        if (!active()) return;
+        char lineBuf[1024];
+        int length = snprintf(lineBuf, sizeof(lineBuf),
+            "{\"frame_index\":%u,\"qpc_timestamp\":%llu,\"ring_slot\":%d,\"wrap_count\":%d,"
+            "\"slot_owner_before\":%d,\"slot_owner_after\":%d,\"slot_in_flight\":%d,"
+            "\"submitted_input_frame\":%u,\"submitted_slot\":%d,\"ownership_queue_depth\":%zu,"
+            "\"hud_texture_ptr\":\"0x%p\",\"d2d_target_ptr\":\"0x%p\",\"vp_hud_input_view_ptr\":\"0x%p\","
+            "\"hud_query_status_before_reuse\":\"0x%08X\",\"vp_query_status_before_reuse\":\"0x%08X\","
+            "\"begin_draw_status\":%d,\"end_draw_hresult\":\"0x%08X\",\"d2d_flush_hresult\":\"0x%08X\","
+            "\"d2d_tag1\":%llu,\"d2d_tag2\":%llu,\"composite_result\":%s,\"vp_blt_hresult\":\"0x%08X\","
+            "\"encoded_frame\":%d,\"released_input_frame\":%d,\"released_slot\":%d,"
+            "\"active_indicators\":%u,\"device_removed_reason\":\"0x%08X\"}\n",
+            entry.frame_index, (unsigned long long)entry.qpc_timestamp, entry.ring_slot, entry.wrap_count,
+            entry.slot_owner_before, entry.slot_owner_after, entry.slot_in_flight,
+            entry.submitted_input_frame, entry.submitted_slot, entry.ownership_queue_depth,
+            entry.hud_texture_ptr, entry.d2d_target_ptr, entry.vp_hud_input_view_ptr,
+            (unsigned int)entry.hud_query_status_before_reuse, (unsigned int)entry.vp_query_status_before_reuse,
+            entry.begin_draw_status, (unsigned int)entry.end_draw_hresult, (unsigned int)entry.d2d_flush_hresult,
+            (unsigned long long)entry.d2d_tag1, (unsigned long long)entry.d2d_tag2,
+            entry.composite_result ? "true" : "false", (unsigned int)entry.vp_blt_hresult,
+            entry.encoded_frame, entry.released_input_frame, entry.released_slot,
+            entry.active_indicators, (unsigned int)entry.device_removed_reason
+        );
+
+        if (length <= 0 || static_cast<size_t>(length) >= sizeof(lineBuf) ||
+            static_cast<uint64_t>(length) > remaining_) { stop(); return; }
+        DWORD written = 0;
+        if (!WriteFile(file_, lineBuf, static_cast<DWORD>(length), &written, nullptr) || written != static_cast<DWORD>(length)) { stop(); return; }
+        remaining_ -= written;
+    }
+private:
+    void stop() noexcept {
+        if (file_ != INVALID_HANDLE_VALUE) { CloseHandle(file_); file_ = INVALID_HANDLE_VALUE; }
+    }
+    void close() noexcept {
+        stop();
+        if (locked_) { ReleaseMutex(mutex_); locked_ = false; }
+        if (mutex_) { CloseHandle(mutex_); mutex_ = nullptr; }
+    }
+    void open() {
+        char flag[8]{};
+        if (GetEnvironmentVariableA("TELEM_NVIDIA_LIFECYCLE_LOG", flag, sizeof(flag)) != 1 || flag[0] != '1') return;
+        mutex_ = CreateMutexA(nullptr, FALSE, "Local\\SportCamHUD_NvidiaLifecycleLog");
+        if (!mutex_) return;
+        DWORD wait = WaitForSingleObject(mutex_, 0);
+        if (wait != WAIT_OBJECT_0 && wait != WAIT_ABANDONED) return;
+        locked_ = true;
+        char value[32768]{};
+        DWORD n = GetEnvironmentVariableA("TELEM_NVIDIA_LIFECYCLE_DIR", value, sizeof(value));
+        std::string dir;
+        if (n && n < sizeof(value)) dir.assign(value, n);
+        else {
+            n = GetEnvironmentVariableA("LOCALAPPDATA", value, sizeof(value));
+            if (!n || n >= sizeof(value)) return;
+            dir.assign(value, n);
+            dir += "\\SportCamHUD";
+            CreateDirectoryA(dir.c_str(), nullptr);
+            dir += "\\nvidia_lifecycle";
+        }
+        if (!CreateDirectoryA(dir.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) return;
+        const uint64_t hard_limit = 256ull * 1024 * 1024;
+        uint64_t limit = hard_limit;
+        char max_value[32]{};
+        n = GetEnvironmentVariableA("TELEM_NVIDIA_LIFECYCLE_MAX_BYTES", max_value, sizeof(max_value));
+        if (n && n < sizeof(max_value)) {
+            char* end = nullptr;
+            unsigned long long parsed = strtoull(max_value, &end, 10);
+            if (end != max_value && *end == '\0' && parsed > 0) limit = std::min<uint64_t>(hard_limit, parsed);
+        }
+        uint64_t used = 0;
+        unsigned count = 0;
+        WIN32_FIND_DATAA info{};
+        HANDLE find = FindFirstFileA((dir + "\\*_lifecycle.jsonl").c_str(), &info);
+        if (find != INVALID_HANDLE_VALUE) {
+            do {
+                if (!(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+                    ++count;
+                    uint64_t size = (static_cast<uint64_t>(info.nFileSizeHigh) << 32) | info.nFileSizeLow;
+                    used = (size > UINT64_MAX - used) ? UINT64_MAX : used + size;
+                }
+            } while (FindNextFileA(find, &info));
+            FindClose(find);
+        } else if (GetLastError() != ERROR_FILE_NOT_FOUND) return;
+        if (count >= 32 || used >= limit) return;
+        remaining_ = std::min<uint64_t>(limit - used, 32ull * 1024 * 1024);
+        for (unsigned i = 1; i <= 1000000; ++i) {
+            std::string path = dir + "\\run" + std::to_string(i) + "_lifecycle.jsonl";
+            file_ = CreateFileA(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file_ != INVALID_HANDLE_VALUE) {
+                printf("[LIFECYCLE] opt-in file=%s max_bytes=%llu\n", path.c_str(), (unsigned long long)remaining_);
+                fflush(stdout);
+                return;
+            }
+            if (GetLastError() != ERROR_FILE_EXISTS && GetLastError() != ERROR_ALREADY_EXISTS) return;
+        }
+    }
+};
+
 static bool IsStage8L4C2MfLogEnabled() {
     char value[8] = {};
     DWORD size = GetEnvironmentVariableA("TELEM_STAGE8L4C2_MF_LOG", value, (DWORD)sizeof(value));
@@ -1426,6 +1540,13 @@ HRESULT D3D11NvencPipeline::RenderHud(const TelemFrameState& state, int slot) {
 
     // An empty user layout must leave the cleared HUD entirely transparent.
     for (auto& ind : m_indicators) {
+        if (ind->GetType() == TELEM_IND_GAUGE && ind->GetKey() == "compass") {
+            const auto course = m_chart_samples.find("compass#heading");
+            const auto index = static_cast<size_t>(state.frame_index);
+            const float heading = course == m_chart_samples.end() || course->second.empty()
+                ? NAN : course->second[std::min(index, course->second.size() - 1)];
+            static_cast<GaugeIndicator*>(ind.get())->SetCompassHeading(heading, std::isfinite(heading));
+        }
         // Reserved per-widget series: independent sources without changing the ABI.
         TelemFrameState local = state;
         auto field = m_indicator_value_fields.find(ind->GetKey());
@@ -2046,7 +2167,7 @@ bool D3D11NvencPipeline::ProcessBitstreamQueue(HANDLE hOutputFile, bool blocking
         if (rel_slot >= 0 && rel_slot < (int)m_slot_in_flight.size()) {
             previous_owner = m_slot_in_flight[rel_slot];
         }
-        m_ring_release_diags.push_back({
+        if (m_lifecycle_collecting) m_ring_release_diags.push_back({
             submitted_input_frame,
             (uint32_t)lockBs.frameIdx,
             rel_slot,
@@ -2281,20 +2402,18 @@ void D3D11NvencPipeline::FrameLoopThread(std::wstring output_path, uint32_t star
         }
     }
 
-    FILE* pTimelineFile = fopen("scratch/stage8l4a_logs/hud_draw_timeline.jsonl", "w");
-    CreateDirectoryA("scratch", NULL);
-    CreateDirectoryA("scratch/stage8l4c_logs", NULL);
-    FILE* pRingTransitionFile = fopen("scratch/stage8l4c_logs/ring_transition.jsonl", "w");
-    CreateDirectoryA("scratch/stage8l4c1_logs", NULL);
-    FILE* pRingAuditFile = fopen("scratch/stage8l4c1_logs/ring_230_300.jsonl", "w");
-    m_pSlot0File = fopen("scratch/stage8l4c_logs/slot0_lifecycle.jsonl", "w");
+    // Legacy ring audit files used fixed names and overwrote previous runs.
+    // Keep them disabled; the bounded opt-in sink records the lifecycle data.
+    FILE* pTimelineFile = nullptr;
+    FILE* pRingTransitionFile = nullptr;
+    FILE* pRingAuditFile = nullptr;
+    m_pSlot0File = nullptr;
     m_slot0_last_input = -1;
     m_slot0_last_encoded = -1;
     m_slot0_mapped_handle = nullptr;
     m_slot0_map_state = "UNMAPPED";
-
-    m_lifecycle_logs.clear();
-    m_lifecycle_logs.reserve(frame_count + 100);
+    LifecycleSink lifecycle_sink;
+    m_lifecycle_collecting = lifecycle_sink.active();
 
     bool frame_loop_error = false;
     for (uint32_t i = 0; i < frame_count; ++i) {
@@ -2314,7 +2433,7 @@ void D3D11NvencPipeline::FrameLoopThread(std::wstring output_path, uint32_t star
 
         HRESULT hud_q_status_before = S_OK;
         HRESULT vp_q_status_before = S_OK;
-        if (slot < (int)m_ring_hud_queries.size() && m_ring_hud_queries[slot]) {
+        if (m_lifecycle_collecting && slot < (int)m_ring_hud_queries.size() && m_ring_hud_queries[slot]) {
             BOOL done = FALSE;
             HRESULT hrQ = m_pContext->GetData(m_ring_hud_queries[slot], &done, sizeof(BOOL), D3D11_ASYNC_GETDATA_DONOTFLUSH);
             if (hrQ == S_OK) {
@@ -2323,7 +2442,7 @@ void D3D11NvencPipeline::FrameLoopThread(std::wstring output_path, uint32_t star
                 hud_q_status_before = hrQ;
             }
         }
-        if (slot < (int)m_ring_vp_queries.size() && m_ring_vp_queries[slot]) {
+        if (m_lifecycle_collecting && slot < (int)m_ring_vp_queries.size() && m_ring_vp_queries[slot]) {
             BOOL done = FALSE;
             HRESULT hrQ = m_pContext->GetData(m_ring_vp_queries[slot], &done, sizeof(BOOL), D3D11_ASYNC_GETDATA_DONOTFLUSH);
             if (hrQ == S_OK) {
@@ -2553,6 +2672,7 @@ void D3D11NvencPipeline::FrameLoopThread(std::wstring output_path, uint32_t star
             fflush(stdout);
         }
 
+        if (m_lifecycle_collecting) {
         FrameLifecycleLog logEntry{};
         logEntry.frame_index = frame_idx;
         LARGE_INTEGER qpc;
@@ -2589,7 +2709,10 @@ void D3D11NvencPipeline::FrameLoopThread(std::wstring output_path, uint32_t star
         logEntry.active_indicators = (uint32_t)m_indicators.size();
         logEntry.device_removed_reason = m_pDevice ? (uint32_t)m_pDevice->GetDeviceRemovedReason() : 0;
 
-        m_lifecycle_logs.push_back(logEntry);
+        lifecycle_sink.write(logEntry);
+        m_lifecycle_collecting = lifecycle_sink.active();
+
+        }
 
         double frame_t1 = GetQpcTimeSec();
         latencies.push_back((frame_t1 - frame_t0) * 1000.0);
@@ -2733,7 +2856,7 @@ void D3D11NvencPipeline::FrameLoopThread(std::wstring output_path, uint32_t star
         m_pSlot0File = nullptr;
     }
 
-    DumpLifecycleLogs();
+    m_lifecycle_collecting = false;
 
     m_is_active = false;
     m_is_finished = true;
@@ -3103,61 +3226,6 @@ bool D3D11NvencPipeline::PollPreviewFrame(uint8_t* out_bgra, uint32_t buffer_siz
     return true;
 }
 
-void D3D11NvencPipeline::DumpLifecycleLogs() {
-    if (m_lifecycle_logs.empty()) return;
-
-    CreateDirectoryA("scratch", NULL);
-    CreateDirectoryA("scratch/gui_random_hud_forensics", NULL);
-
-    // Determine target file name runN_lifecycle.jsonl
-    int run_idx = 1;
-    char pathBuf[256];
-    while (true) {
-        snprintf(pathBuf, sizeof(pathBuf), "scratch/gui_random_hud_forensics/run%d_lifecycle.jsonl", run_idx);
-        FILE* fTest = fopen(pathBuf, "r");
-        if (!fTest) {
-            break; // found unused slot
-        }
-        fclose(fTest);
-        run_idx++;
-    }
-
-    printf("[LIFECYCLE DUMP] Writing %zu records to %s and current_lifecycle.jsonl\n", m_lifecycle_logs.size(), pathBuf);
-    fflush(stdout);
-
-    FILE* fOut = fopen(pathBuf, "w");
-    FILE* fCurr = fopen("scratch/gui_random_hud_forensics/current_lifecycle.jsonl", "w");
-
-    for (const auto& entry : m_lifecycle_logs) {
-        char lineBuf[1024];
-        snprintf(lineBuf, sizeof(lineBuf),
-            "{\"frame_index\":%u,\"qpc_timestamp\":%llu,\"ring_slot\":%d,\"wrap_count\":%d,"
-            "\"slot_owner_before\":%d,\"slot_owner_after\":%d,\"slot_in_flight\":%d,"
-            "\"submitted_input_frame\":%u,\"submitted_slot\":%d,\"ownership_queue_depth\":%zu,"
-            "\"hud_texture_ptr\":\"0x%p\",\"d2d_target_ptr\":\"0x%p\",\"vp_hud_input_view_ptr\":\"0x%p\","
-            "\"hud_query_status_before_reuse\":\"0x%08X\",\"vp_query_status_before_reuse\":\"0x%08X\","
-            "\"begin_draw_status\":%d,\"end_draw_hresult\":\"0x%08X\",\"d2d_flush_hresult\":\"0x%08X\","
-            "\"d2d_tag1\":%llu,\"d2d_tag2\":%llu,\"composite_result\":%s,\"vp_blt_hresult\":\"0x%08X\","
-            "\"encoded_frame\":%d,\"released_input_frame\":%d,\"released_slot\":%d,"
-            "\"active_indicators\":%u,\"device_removed_reason\":\"0x%08X\"}\n",
-            entry.frame_index, (unsigned long long)entry.qpc_timestamp, entry.ring_slot, entry.wrap_count,
-            entry.slot_owner_before, entry.slot_owner_after, entry.slot_in_flight,
-            entry.submitted_input_frame, entry.submitted_slot, entry.ownership_queue_depth,
-            entry.hud_texture_ptr, entry.d2d_target_ptr, entry.vp_hud_input_view_ptr,
-            (unsigned int)entry.hud_query_status_before_reuse, (unsigned int)entry.vp_query_status_before_reuse,
-            entry.begin_draw_status, (unsigned int)entry.end_draw_hresult, (unsigned int)entry.d2d_flush_hresult,
-            (unsigned long long)entry.d2d_tag1, (unsigned long long)entry.d2d_tag2,
-            entry.composite_result ? "true" : "false", (unsigned int)entry.vp_blt_hresult,
-            entry.encoded_frame, entry.released_input_frame, entry.released_slot,
-            entry.active_indicators, (unsigned int)entry.device_removed_reason
-        );
-        if (fOut) fputs(lineBuf, fOut);
-        if (fCurr) fputs(lineBuf, fCurr);
-    }
-
-    if (fOut) fclose(fOut);
-    if (fCurr) fclose(fCurr);
-}
 
 
 void D3D11NvencPipeline::ReleaseWidgetFx() {

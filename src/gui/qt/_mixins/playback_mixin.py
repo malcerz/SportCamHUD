@@ -17,7 +17,8 @@ from src.gui.qt.mpv_hwdec import (
 )
 from src.gui.qt.mpv_hwdec import vendor_label as _vendor_label
 
-for _base in (Path(__file__).resolve().parents[3], Path(__file__).resolve().parents[4] if len(Path(__file__).resolve().parents) > 4 else None):
+from src.runtime_paths import get_app_root
+for _base in (get_app_root(), Path(__file__).resolve().parents[3], Path(__file__).resolve().parents[4] if len(Path(__file__).resolve().parents) > 4 else None):
     if _base is not None and _base.exists():
         os.environ["PATH"] = str(_base) + os.pathsep + os.environ.get("PATH", "")
         if hasattr(os, "add_dll_directory"):

@@ -221,6 +221,8 @@ class RenderTab(QWidget):
         self._out_frame: int | None = None
 
         self._boundary_regions: list[tuple[float, float]] = []
+        # Fragmenty wycięte ze środka filmu przyciskiem „Wytnij" (czas oryginalny).
+        self._interior_cuts: list[tuple[float, float]] = []
 
         self._user_edited_output = False
 
@@ -1437,7 +1439,22 @@ class RenderTab(QWidget):
 
             "Nie ma wpływu na finalny rendering.")
 
-        form.addRow(self.chk_hud_preview)
+        # Analiza QP po eksporcie (default OFF; zapamiętywana w app_preferences.json).
+        # Ustawienie jest kopiowane do opcji zadania w chwili eksportu/dodania do kolejki.
+        self.chk_qp_analysis = QCheckBox("Analiza QP po eksporcie")
+        self.chk_qp_analysis.setChecked(self._load_qp_analysis_preference())
+        self.chk_qp_analysis.setToolTip(
+            "Po zakończeniu eksportu, finalizacji MP4 i zamknięciu pliku analizuje\n"
+            "rzeczywiste QP zakodowanego HEVC (bez wpływu na FPS eksportu).\n"
+            "Dotyczy tylko zadań dodanych po zmianie ustawienia.")
+        self.chk_qp_analysis.toggled.connect(self._on_qp_analysis_toggled)
+
+        row_preview = QHBoxLayout()
+        row_preview.setContentsMargins(0, 0, 0, 0)
+        row_preview.addWidget(self.chk_hud_preview)
+        row_preview.addWidget(self.chk_qp_analysis)
+        row_preview.addStretch(1)
+        form.addRow(row_preview)
 
 
 
@@ -1562,6 +1579,21 @@ class RenderTab(QWidget):
         self.lbl_stats.setMinimumHeight(self.lbl_stats.fontMetrics().height() * 2)
 
         bottom_layout.addWidget(self.lbl_stats)
+
+        # Osobny, mniejszy wskaźnik analizy QP po eksporcie (nie jest częścią
+        # kodowania: główny pasek pozostaje na 100%).
+        self.qp_progress = QProgressBar()
+        self.qp_progress.setRange(0, 100)
+        self.qp_progress.setValue(0)
+        self.qp_progress.setTextVisible(False)
+        self.qp_progress.setMaximumHeight(6)
+        self.qp_progress.setVisible(False)
+        bottom_layout.addWidget(self.qp_progress)
+        self.lbl_qp_analysis = QLabel("")
+        self.lbl_qp_analysis.setWordWrap(True)
+        self.lbl_qp_analysis.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.lbl_qp_analysis.setVisible(False)
+        bottom_layout.addWidget(self.lbl_qp_analysis)
 
 
 
@@ -2898,6 +2930,11 @@ class RenderTab(QWidget):
 
             self._ensure_range_applied()
 
+        # Analiza QP: dla eksportu bezpośredniego snapshot z opcji tego eksportu;
+        # zadania kolejki niosą własny snapshot (ExportJob.qp_analysis_enabled).
+        self._direct_qp_requested = job is None and options.get("qp_analysis_after_export") is True
+        self._reset_qp_widgets()
+
 
 
         self._rendering = True
@@ -3530,6 +3567,8 @@ class RenderTab(QWidget):
 
 
 
+        self._update_qp_widgets_from_job(job)
+
         # Attempt fast in-place update first if the list structure matches
 
         if self._update_queue_job_in_place(job):
@@ -3594,7 +3633,7 @@ class RenderTab(QWidget):
 
         from PySide6.QtGui import QColor as _QColor
 
-        if job.render_status == "running":
+        if job.render_status in ("running", "qp_analysis"):
 
             self._set_queue_fg(target_item, "#2e7d32")
 
@@ -3627,6 +3666,119 @@ class RenderTab(QWidget):
         return True
 
 
+
+    # ── Analiza QP po eksporcie: prezentacja (osobny, mniejszy wskaźnik) ──
+
+    def _set_stats_status_suffix(self, status: str) -> None:
+        """Replace only the trailing status of the stats line (keeps frames/FPS/time)."""
+        text = self.lbl_stats.text() or ""
+        base = text.rsplit("   |   ", 1)[0] if "   |   " in text else ""
+        self.lbl_stats.setText(f"{base}   |   {status}" if base else status)
+
+    def _reset_qp_widgets(self) -> None:
+        self._qp_widget_job_id = None
+        self.qp_progress.setVisible(False)
+        self.lbl_qp_analysis.setVisible(False)
+        self.lbl_qp_analysis.setText("")
+
+    def _show_qp_running(self, done: int, total: int, started_at: float | None) -> None:
+        # Główny pasek eksportu zostaje na 100% — analiza nie jest częścią kodowania.
+        if not self._rendering:
+            self._is_indeterminate = False
+            self.progress.setRange(0, 100)
+            self.progress.setValue(100)
+            self.progress.setVisible(True)
+            self._set_stats_status_suffix("Analiza QP")
+            self.btn_cancel.setEnabled(True)
+        elapsed = max(0.0, time.time() - started_at) if started_at else 0.0
+        if total > 0:
+            self.qp_progress.setRange(0, 100)
+            self.qp_progress.setValue(int(min(100.0, 100.0 * done / total)))
+            rate = done / elapsed if elapsed > 0 and done > 0 else 0.0
+            eta = self._fmt_time((total - done) / rate) if rate > 0 and total > done else "--:--"
+            text = f"Analiza QP: {done} / {total} klatek   |   Czas: {self._fmt_time(elapsed)}   |   ETA: {eta}"
+        else:
+            self.qp_progress.setRange(0, 0)  # aktywność bez sztucznego procentu
+            text = f"Analiza QP: {done} klatek   |   Czas: {self._fmt_time(elapsed)}"
+        self.qp_progress.setVisible(True)
+        self.lbl_qp_analysis.setText(text)
+        self.lbl_qp_analysis.setVisible(True)
+
+    def _show_qp_finished(self, status: str, result: dict, error: str) -> None:
+        from src.qp_post_export import format_qp_summary_lines
+        self.qp_progress.setVisible(False)
+        lines = format_qp_summary_lines(status, result or {}, error)
+        self.lbl_qp_analysis.setText("   |   ".join(lines))
+        self.lbl_qp_analysis.setVisible(bool(lines))
+        if not self._rendering:
+            self.progress.setRange(0, 100)
+            self.progress.setValue(100)
+            self._set_stats_status_suffix("Zakończono")
+            self.btn_cancel.setEnabled(False)
+
+    def _update_qp_widgets_from_job(self, job: ExportJob) -> None:
+        """Queue job → secondary QP indicator (GUI thread)."""
+        try:
+            if job.render_status == "qp_analysis":
+                if self._rendering:
+                    return
+                self._qp_widget_job_id = job.job_id
+                self._show_qp_running(int(job.qp_analysis_frames_done or 0),
+                                      int(job.qp_analysis_frames_total or 0),
+                                      job.qp_analysis_started_at)
+            elif getattr(self, "_qp_widget_job_id", None) == job.job_id and job.render_status == "done":
+                self._qp_widget_job_id = None
+                self._show_qp_finished(job.qp_analysis_status, job.qp_analysis_result, job.qp_analysis_error)
+        except Exception as exc:
+            print(f"[QP POST] widget update error: {exc}", flush=True)
+
+    def _start_direct_qp_analysis(self, output: str) -> None:
+        """Direct (non-queue) export: run the QP stage after the MP4 is final."""
+        import threading as _threading
+        from src.qp_post_export import run_post_export_qp_analysis
+        state = {"done": 0, "total": 0, "started": time.time(), "summary": None}
+        cancel = _threading.Event()
+        self._direct_qp_state = state
+        self._direct_qp_cancel = cancel
+
+        def _run() -> None:
+            try:
+                state["summary"] = run_post_export_qp_analysis(
+                    output, cancel_event=cancel,
+                    progress_cb=lambda pct, frames: state.__setitem__("done", int(frames)),
+                    total_frames_cb=lambda n: state.__setitem__("total", int(n)),
+                )
+            except Exception as exc:
+                state["summary"] = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
+
+        self.btn_render.setEnabled(False)  # bez nowego eksportu równolegle z analizą
+        self.btn_cancel.setEnabled(True)
+        _threading.Thread(target=_run, daemon=True, name="TeleM-QPAnalysis-direct").start()
+        if getattr(self, "_direct_qp_timer", None) is None:
+            self._direct_qp_timer = QTimer(self)
+            self._direct_qp_timer.setInterval(250)
+            self._direct_qp_timer.timeout.connect(self._poll_direct_qp)
+        self._direct_qp_timer.start()
+        self._show_qp_running(0, 0, state["started"])
+
+    def _poll_direct_qp(self) -> None:
+        state = getattr(self, "_direct_qp_state", None)
+        if state is None:
+            self._direct_qp_timer.stop()
+            return
+        summary = state.get("summary")
+        if summary is None:
+            self._show_qp_running(state["done"], state["total"], state["started"])
+            return
+        self._direct_qp_timer.stop()
+        self._direct_qp_state = None
+        self._direct_qp_cancel = None
+        if not self._rendering:
+            self.btn_render.setEnabled(True)
+            self.btn_cancel.setEnabled(False)
+        self._show_qp_finished(str(summary.get("status") or "error"),
+                               {k: v for k, v in summary.items() if k not in ("frame_qp_avg", "histogram")},
+                               str(summary.get("error") or ""))
 
     def _toggle_job_expansion(self, job_id: str) -> None:
 
@@ -3754,6 +3906,25 @@ class RenderTab(QWidget):
 
             act_requeue.setEnabled(False)
 
+        # Analiza QP: anulowanie samej analizy / ponowienie samej analizy (bez ponownego kodowania).
+        qp_running_ids = []
+        qp_retry_ids = []
+        for jid in selected_job_ids:
+            j = self._export_queue.get_job(jid)
+            if j is None:
+                continue
+            if j.render_status == "qp_analysis":
+                qp_running_ids.append(jid)
+            elif j.render_status == "done" and j.qp_analysis_status in (
+                    "pending", "unavailable", "error", "cancelled", "interrupted"):
+                qp_retry_ids.append(jid)
+        if qp_running_ids:
+            act_qp_cancel = menu.addAction("Anuluj analizę QP")
+            act_qp_cancel.triggered.connect(lambda: self._export_queue.cancel_qp_analysis(qp_running_ids[0]))
+        if qp_retry_ids and active_id is None:
+            act_qp_retry = menu.addAction("Ponów analizę QP")
+            act_qp_retry.triggered.connect(lambda: self._export_queue.retry_qp_analysis(qp_retry_ids[0]))
+
 
 
         menu.addSeparator()
@@ -3840,7 +4011,7 @@ class RenderTab(QWidget):
 
             from PySide6.QtGui import QColor as _QColor
 
-            if job.render_status == "running":
+            if job.render_status in ("running", "qp_analysis"):
 
                 self._set_queue_fg(item, "#2e7d32")
 
@@ -3876,9 +4047,15 @@ class RenderTab(QWidget):
 
         up = job.upload_status
 
-        pct_r = f"{job.render_progress * 100:.0f}%" if r in ("running", "finalizing") else ""
+        # Postęp eksportu = zakodowane klatki; finalizacja i analiza QP = 100%.
+        _rp = max(0.0, min(100.0, job.render_progress * 100.0))
+        pct_r = (f"{_rp:.1f}%" if _rp < 100.0 else "100%") if r in ("running", "finalizing") else ""
 
         pct_u = f"{job.upload_progress * 100:.0f}%" if up == "running" else ""
+
+        qp_done = int(getattr(job, "qp_analysis_frames_done", 0) or 0)
+        qp_total = int(getattr(job, "qp_analysis_frames_total", 0) or 0)
+        qp_prog = f" {qp_done} / {qp_total} klatek" if qp_total > 0 else (f" {qp_done} klatek" if qp_done else "")
 
 
 
@@ -3890,11 +4067,13 @@ class RenderTab(QWidget):
 
             "waiting_ready": "CZEKA NA GOTOWOŚĆ",
 
-            "running": f"RENDER {pct_r}",
+            "running": f"EKSPORTOWANIE {pct_r}",
 
-            "finalizing": f"FINALIZACJA {pct_r}",
+            "finalizing": "FINALIZACJA 100%",
 
-            "done": "GOTOWY",
+            "qp_analysis": f"ANALIZA QP{qp_prog}",
+
+            "done": "ZAKOŃCZONO",
 
             "error": "BŁĄD",
 
@@ -3951,6 +4130,13 @@ class RenderTab(QWidget):
 
 
             quality_details = f"\n   |_ Średnie QP: {job.average_qp:.1f}" if getattr(job, "average_qp", None) is not None else ""
+
+            from src.qp_post_export import format_qp_summary_lines
+            for _qp_line in format_qp_summary_lines(
+                    getattr(job, "qp_analysis_status", "off"),
+                    getattr(job, "qp_analysis_result", {}) or {},
+                    getattr(job, "qp_analysis_error", "")):
+                quality_details += f"\n   |_ {_qp_line}"
 
 
 
@@ -4530,9 +4716,25 @@ class RenderTab(QWidget):
 
         self.btn_clear_range.setFixedHeight(26)
 
-        self.btn_clear_range.setToolTip("Usuń zaznaczony zakres IN/OUT")
+        self.btn_clear_range.setToolTip("Usuń zaznaczony zakres IN/OUT i przywróć wszystkie wycięte fragmenty")
 
         self.btn_clear_range.clicked.connect(self._on_clear_range)
+
+        self.btn_cut_range = QPushButton("✂ Wytnij")
+        self.btn_cut_range.setFixedHeight(26)
+        self.btn_cut_range.setToolTip(
+            "Wytnij z filmu fragment między punktami IN i OUT.\n"
+            "Po wycięciu można zaznaczyć kolejny fragment albo zakres eksportu.")
+        self.btn_cut_range.clicked.connect(self._on_cut_range)
+
+        self.btn_undo_cut = QPushButton("↶ Cofnij")
+        self.btn_undo_cut.setFixedHeight(26)
+        self.btn_undo_cut.setToolTip("Cofnij ostatnie wycięcie")
+        self.btn_undo_cut.clicked.connect(self._on_undo_cut)
+        self.btn_undo_cut.setEnabled(False)
+
+        self.lbl_cuts = QLabel("")
+        self.lbl_cuts.setStyleSheet("color: #d08a00;")
 
 
 
@@ -4555,6 +4757,11 @@ class RenderTab(QWidget):
         row.addWidget(self.lbl_out)
 
         row.addWidget(self.lbl_range_len)
+
+        row.addSpacing(10)
+        row.addWidget(self.btn_cut_range)
+        row.addWidget(self.btn_undo_cut)
+        row.addWidget(self.lbl_cuts)
 
         row.addStretch()
 
@@ -4972,6 +5179,12 @@ class RenderTab(QWidget):
 
             return
 
+        if self._interior_cuts:
+            if (a, b) not in self._boundary_regions:
+                self._boundary_regions.append((a, b))
+            self._rebuild_cuts()
+            return
+
         if hasattr(self._controller, "add_cut_region"):
 
             self._controller.add_cut_region(a, b)
@@ -4982,7 +5195,49 @@ class RenderTab(QWidget):
 
 
 
+    def _rebuild_cuts(self) -> None:
+        """Odtwórz cut_regions kontrolera z granic IN/OUT i wycięć środkowych.
+
+        Granica nachodząca na wycięcie jest w kontrolerze scalana, więc przy
+        wycięciach środkowych lista jest zawsze budowana od zera.
+        """
+        ctrl = self._controller
+        if ctrl is None or not hasattr(ctrl, "add_cut_region"):
+            return
+        if hasattr(ctrl, "clear_cut_regions"):
+            ctrl.clear_cut_regions()
+        for a, b in list(self._interior_cuts) + list(self._boundary_regions):
+            ctrl.add_cut_region(a, b)
+
+    def _on_cut_range(self) -> None:
+        """Wytnij z filmu fragment IN–OUT (zamiast eksportować tylko ten fragment)."""
+        if self._controller is None:
+            return
+        if self._in_orig is None or self._out_orig is None or self._out_orig <= self._in_orig:
+            self.lbl_cuts.setText("Ustaw najpierw IN i OUT")
+            return
+        cut = (float(self._in_orig), float(self._out_orig))
+        self._boundary_regions.clear()
+        self._in_orig = self._out_orig = None
+        self._in_frame = self._out_frame = None
+        self._interior_cuts.append(cut)
+        self._rebuild_cuts()
+        self._update_inout_labels()
+
+    def _on_undo_cut(self) -> None:
+        if not self._interior_cuts:
+            return
+        self._interior_cuts.pop()
+        self._rebuild_cuts()
+        self._update_inout_labels()
+
     def _remove_boundary(self, a: float, b: float) -> None:
+
+        if self._interior_cuts:
+            if (a, b) in self._boundary_regions:
+                self._boundary_regions.remove((a, b))
+            self._rebuild_cuts()
+            return
 
         if self._controller is not None and hasattr(self._controller, "remove_cut_region"):
 
@@ -5018,11 +5273,49 @@ class RenderTab(QWidget):
 
     def _on_clear_range(self) -> None:
 
+        had_cuts = bool(self._interior_cuts)
+        self._interior_cuts.clear()
+        if had_cuts:
+            self._boundary_regions.clear()
+            self._rebuild_cuts()
+
         self._clear_range()
 
 
 
+    def _sync_seekbar_marks(self) -> None:
+        """Pokaż zakres IN/OUT i wycięcia na pasku przewijania (tylko w tej zakładce)."""
+        sb = getattr(self.video_preview, "seek_bar", None)
+        if sb is None or not hasattr(sb, "set_export_marks"):
+            return
+        dur = self._duration_s()
+        cuts = list(self._interior_cuts)
+        if self._in_orig is not None and self._in_orig > 0:
+            cuts.append((0.0, self._in_orig))
+        if self._out_orig is not None and self._out_orig < dur:
+            cuts.append((self._out_orig, dur))
+        sb.set_export_marks(self._in_orig, self._out_orig, cuts)
+
+    def hideEvent(self, event) -> None:
+        sb = getattr(self.video_preview, "seek_bar", None)
+        if sb is not None and hasattr(sb, "set_export_marks_visible"):
+            sb.set_export_marks_visible(False)
+        super().hideEvent(event)
+
     def _update_inout_labels(self) -> None:
+
+        self._sync_seekbar_marks()
+
+        if hasattr(self, "lbl_cuts"):
+            if self._interior_cuts:
+                total = sum(b - a for a, b in self._interior_cuts)
+                self.lbl_cuts.setText(f"Wycięcia: {len(self._interior_cuts)} ({self._fmt_time(total)})")
+                self.lbl_cuts.setToolTip("\n".join(
+                    f"{self._fmt_time(a)} – {self._fmt_time(b)}" for a, b in sorted(self._interior_cuts)))
+            else:
+                self.lbl_cuts.setText("")
+                self.lbl_cuts.setToolTip("")
+            self.btn_undo_cut.setEnabled(bool(self._interior_cuts))
 
         if self._in_orig is not None:
 
@@ -5060,7 +5353,7 @@ class RenderTab(QWidget):
 
             self.lbl_range_len.setText(
 
-                f"Zakres: {self._fmt_time(self._out_orig - self._in_orig)}"
+                f"Zakres: {self._fmt_time(self._out_orig - self._in_orig - sum(max(0.0, min(b, self._out_orig) - max(a, self._in_orig)) for a, b in self._interior_cuts))}"
 
             )
 
@@ -5073,6 +5366,8 @@ class RenderTab(QWidget):
     def _on_video_duration_ready(self, _duration: float) -> None:
 
         """Nowy film — zresetuj zakres IN/OUT (nowa oś czasu)."""
+
+        self._interior_cuts.clear()
 
         self._clear_range()
 
@@ -5624,6 +5919,8 @@ class RenderTab(QWidget):
 
             "_gui_hud_preview_checkbox": self.chk_hud_preview.isChecked(),
 
+            "qp_analysis_after_export": bool(self.chk_qp_analysis.isChecked()),
+
         }
 
         if sources:
@@ -6042,6 +6339,15 @@ class RenderTab(QWidget):
 
     def _on_cancel(self) -> None:
 
+        if not self._rendering:
+            # Anulowanie samej analizy QP: gotowy MP4 pozostaje nietknięty.
+            direct_cancel = getattr(self, "_direct_qp_cancel", None)
+            if direct_cancel is not None:
+                direct_cancel.set()
+                return
+            if self._export_queue is not None and self._export_queue.cancel_qp_analysis():
+                return
+
         if not self._rendering or self._cancelling:
 
             return
@@ -6188,7 +6494,8 @@ class RenderTab(QWidget):
 
         if snapshot.global_percent > self._render_target:
 
-            self._render_target = min(99.9, snapshot.global_percent)
+            # 100% = wszystkie klatki zakodowane (także w trakcie finalizacji).
+            self._render_target = min(100.0, snapshot.global_percent)
 
         is_indeterminate = getattr(snapshot, "progress_mode", "determinate") == "indeterminate"
 
@@ -6224,7 +6531,7 @@ class RenderTab(QWidget):
 
         if snapshot.completed:
 
-            status = "Gotowe"
+            status = "Zakończono"
 
         elif snapshot.cancelled:
 
@@ -6252,7 +6559,7 @@ class RenderTab(QWidget):
 
         else:
 
-            status = "Renderowanie..."
+            status = "Eksportowanie..."
 
         if snapshot.state == "finalizing" or snapshot.phase == "finalize":
 
@@ -6938,6 +7245,12 @@ class RenderTab(QWidget):
 
             if self._render_state is not None and self._render_state.completed:
 
+                if getattr(self, "_direct_qp_requested", False):
+
+                    self._direct_qp_requested = False
+
+                    self._start_direct_qp_analysis(output)
+
                 self._show_export_finished_popup(_stats, output, elapsed)
 
             return
@@ -6964,9 +7277,15 @@ class RenderTab(QWidget):
 
         self._set_stats(self._render_total, self._render_total, elapsed, avg_fps,
 
-                        "Gotowe", final_eta="00:00", qp=float(qp_fin) if qp_fin is not None else None)
+                        "Zakończono", final_eta="00:00", qp=float(qp_fin) if qp_fin is not None else None)
 
         self._end_render()
+
+        if getattr(self, "_direct_qp_requested", False):
+
+            self._direct_qp_requested = False
+
+            self._start_direct_qp_analysis(output)
 
         self._show_export_finished_popup(_stats, output, elapsed)
 
@@ -7298,7 +7617,8 @@ class RenderTab(QWidget):
         txt = text_color(pal).name()
         if hasattr(self, "lbl_stats"):
             self.lbl_stats.setStyleSheet(f"QLabel {{ color: {txt}; font-size: 12px; }}")
-        muted = {"lbl_queue_status": ("#666", "font-size: 11px;"), "lbl_hdr_mode_desc": ("#888", ""), "lbl_range_len": ("#aaa", "")}
+        muted = {"lbl_queue_status": ("#666", "font-size: 11px;"), "lbl_hdr_mode_desc": ("#888", ""), "lbl_range_len": ("#aaa", ""),
+                 "lbl_qp_analysis": ("#666", "font-size: 11px;")}
         from src.gui.qt.theme_manager import current_palette
         theme = current_palette()
         if theme.is_dark:      # Ciemny: wspólny kolor drugorzędny SportCamEvaluator zamiast rozproszonych szarości
@@ -7335,6 +7655,11 @@ class RenderTab(QWidget):
         super().showEvent(event)
 
         self._update_preview_width()
+
+        sb = getattr(self.video_preview, "seek_bar", None)
+        if sb is not None and hasattr(sb, "set_export_marks_visible"):
+            sb.set_export_marks_visible(True)
+            self._sync_seekbar_marks()
 
 
 
@@ -9207,6 +9532,23 @@ class RenderTab(QWidget):
         return EncoderProfile.BALANCED
 
 
+
+    @staticmethod
+    def _load_qp_analysis_preference() -> bool:
+        """Saved 'Analiza QP po eksporcie' (app_preferences.json); default OFF."""
+        try:
+            from src.export_paths import load_app_preferences
+            return load_app_preferences().get("qp_analysis_after_export") is True
+        except Exception:
+            return False
+
+    def _on_qp_analysis_toggled(self, checked: bool) -> None:
+        """Persist the global default; queued jobs keep their own snapshot."""
+        try:
+            from src.export_paths import update_app_preferences
+            update_app_preferences({"qp_analysis_after_export": bool(checked)})
+        except OSError as exc:
+            print(f"[QP POST] preference save failed: {exc}", flush=True)
 
     def apply_export_settings(self, settings: dict[str, Any]) -> None:
 

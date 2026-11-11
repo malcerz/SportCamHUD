@@ -1240,15 +1240,29 @@ def resolve_distance_samples(
     gpmf_track: list | None = None,
     fit_data: Mapping[str, list] | None = None,
     gpx_track: list | None = None,
+    mode: str = "2d",
+    gpmf_track_3d: list | None = None,
+    gpx_track_3d: list | None = None,
 ) -> list:
     """Return the one canonical cumulative-distance stream for ``source``.
 
-    FIT's recorded ``distance`` field is normalized into an activity-global
-    monotonic stream.  The GPS-derived FIT ``track`` is an explicit fallback
-    only for unusable recorded data, not a value to combine with it.  All
-    returned values stay in the internal telemetry unit: metres.
+    Supports 2D (horizontal haversine) and 3D (spatial cumulative distance).
+    All returned values stay in the internal telemetry unit: metres.
     """
     source = source or "gpmf"
+    mode = str(mode or "2d").lower()
+    if mode == "3d":
+        if source == "fit":
+            data = fit_data or {}
+            track_3d = data.get("track_3d", []) or []
+            if track_3d:
+                return list(track_3d)
+            return []
+        if source == "gpx":
+            return list(gpx_track_3d or [])
+        return list(gpmf_track_3d or [])
+
+    # 2D mode (default)
     if source == "fit":
         data = fit_data or {}
         recorded = data.get("distance", []) or []

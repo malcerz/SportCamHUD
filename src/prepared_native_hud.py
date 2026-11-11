@@ -1,6 +1,7 @@
 """Native ABI adapter of the prepared HUD model; called only during loading."""
 from __future__ import annotations
 import ctypes
+import inspect
 import math
 from pathlib import Path
 import numpy as np
@@ -12,16 +13,48 @@ from src.ffmpeg.nvidia_config import TelemFrameState
 _FIT_TEMPERATURE_KEY = "fit_temperature_text"
 
 
+def _frame_accepts_channels(frame) -> bool:
+    """True when ``frame(index, channels)`` is a supported call of this provider.
+
+    Older providers and test doubles expose ``frame(index)`` only. Inspected once per
+    prepare_native_states call; an uninspectable callable gets the one-argument call.
+    """
+    try:
+        params = inspect.signature(frame).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    positional = 0
+    for p in params:
+        if p.kind is p.VAR_POSITIONAL:
+            return True
+        if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD):
+            positional += 1
+    return positional >= 2
+
+
 def prepare_native_states(provider):
     states = (TelemFrameState * provider.frames)()
     gps = provider.cache.static.gps_track or []
+    indicators = getattr(provider, "data_layout", {}).get("indicators", {})
+    map_cfg = indicators.get("track_map")
+    compass_cfg = indicators.get("compass")
+    compass_only = bool(compass_cfg and compass_cfg.get("enabled", True)
+                        and compass_cfg.get("source") == "gpmf"
+                        and (not map_cfg or not map_cfg.get("enabled", True)))
     def stamp(dt):
         return dt.replace(tzinfo=None).timestamp()
     times = np.array([stamp(p[0]) for p in gps])
     lat = np.array([p[1] for p in gps])
     lon = np.array([p[2] for p in gps])
+    # Channel names depend on the layout only: resolve them once, not per frame.
+    from src.indicators.prepared_metrics import metric_channels
+    channels = metric_channels(getattr(provider, "data_layout", {}))
+    # Decided once from the signature, never by catching TypeError around the call:
+    # a TypeError raised while preparing a frame is a real error and must propagate.
+    frame = provider.frame
+    use_channels = _frame_accepts_channels(frame)
     for i, st in enumerate(states):
-        data = provider.frame(i)
+        data = frame(i, channels) if use_channels else frame(i)
         extra = data.get("extra_indicators") or {}
         def raw_value(field, *keys):
             v = data.get(field)
@@ -106,7 +139,12 @@ def prepare_native_states(provider):
             ts = stamp(data["target_dt"])
             st.map_latitude = float(np.interp(ts, times, lat))
             st.map_longitude = float(np.interp(ts, times, lon))
-        heading = data.get("map_heading")
+        # map_heading_deg/has_map_heading are the Track-Up MAP course. The modern DLL
+        # (metric_values_version >= 2) draws the compass from its own keyed channel
+        # "compass#heading" (nvidia_metric_values.py) and never reads this field for it.
+        # Only Pascal telem_nvenc_p400*.dll builds (no such channel) still draw the compass
+        # from this field; for them the compass course is used when no map consumes it.
+        heading = raw_value("heading_compass" if compass_only else "map_heading")
         st.has_map_heading = int(heading is not None)
         st.map_heading_deg = float(heading or 0)
         val_lean = raw_value("lean_roll", "lean_indicator", "lean_roll_y", "lean_roll_x")
@@ -118,6 +156,52 @@ def prepare_native_states(provider):
     path = Path(provider.prepare_snapshot()).with_name("nvidia_states.bin")
     path.write_bytes(bytes(states))
     provider.native_states_path = str(path)
+
+
+def derive_native_states(source_provider, provider, speed_changed: bool, alt_changed: bool, dist_changed: bool = False) -> bool:
+    """nvidia_states.bin for a source-rebound provider (src/hud_source_rebind.py).
+
+    Copies the source provider's states and rewrites only the fields fed by the rebound primary
+    columns, formatted exactly as prepare_native_states does (float32 value, then formatted string / "--").
+    Returns False when there is no source file; readiness then runs prepare_native_states.
+    """
+    src = getattr(source_provider, "native_states_path", None)
+    size = ctypes.sizeof(TelemFrameState)
+    frames = int(provider.frames)
+    if not src or not Path(src).is_file() or Path(src).stat().st_size < frames * size:
+        return False
+    raw = np.fromfile(src, dtype=np.uint8, count=frames * size)
+    fields = {}
+    for col, num, txt, scale, is_dist, changed in (
+        ("speed", "speed_kmh", "speed_str", 1.0, False, speed_changed),
+        ("alt", "altitude_m", "altitude_str", 1.0, False, alt_changed),
+        ("dist", "distance_km", "distance_str", 0.001, True, dist_changed),
+    ):
+        if changed:
+            fields[col] = (num, txt, scale, is_dist)
+    if fields:
+        names_list = [n for col, (num, txt, _, _) in fields.items() for n in (num, txt)]
+        offsets_list = [getattr(TelemFrameState, n).offset for n in names_list]
+        dtype = np.dtype({"names": names_list,
+                          "formats": [f for _ in fields for f in ("<f4", "S32")],
+                          "offsets": offsets_list,
+                          "itemsize": size})
+        view = raw.view(dtype)
+        for col, (num, txt, scale, is_dist) in fields.items():
+            values = np.asarray(provider.cache.get_vector(col), dtype=np.float64)
+            valid = np.isfinite(values)
+            as_f32 = np.where(valid, values * scale, 0.0).astype(np.float32)
+            view[num] = as_f32
+            if is_dist:
+                view[txt] = [f"{float(v):.2f}".encode("utf-8")[:31] if ok else b"--"
+                             for v, ok in zip(as_f32.tolist(), valid.tolist())]
+            else:
+                view[txt] = [f"{float(v):.1f}".encode("utf-8")[:31] if ok else b"--"
+                             for v, ok in zip(as_f32.tolist(), valid.tolist())]
+    path = Path(provider.prepare_snapshot()).with_name("nvidia_states.bin")
+    raw.tofile(path)
+    provider.native_states_path = str(path)
+    return True
 
 
 def native_states_ready(provider, required_frames: int | None = None) -> tuple[bool, str]:

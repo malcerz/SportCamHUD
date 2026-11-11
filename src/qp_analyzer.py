@@ -190,6 +190,8 @@ class QPResult:
     accuracy: str = "UNKNOWN"
     exact_block_qp: bool = False
     warnings: list[str] = field(default_factory=list)
+    # HEVC: średnie QP kolejnych obrazów (ważone zakresem CTU), w kolejności dekodowania.
+    frame_qp_avg: list[float] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -1229,6 +1231,7 @@ def _analyze_hevc(path: Path, ffmpeg: str, meta: dict, total_frames: int,
     pps_map: dict[int, dict] = {}
     current_sps: dict | None = None
     histogram: dict[int, int] = {}
+    frame_qp_avg: list[float] = []
 
     frames = 0
     picture_segments: list[tuple[int | None, int]] = []
@@ -1298,7 +1301,9 @@ def _analyze_hevc(path: Path, ffmpeg: str, meta: dict, total_frames: int,
 
             if seg["first"] and picture_segments:
                 if picture_sps is not None:
-                    _finalize_picture(picture_segments, picture_sps, histogram)
+                    pic_avg = _finalize_picture(picture_segments, picture_sps, histogram)
+                    if pic_avg is not None:
+                        frame_qp_avg.append(pic_avg)
                     if len(picture_segments) > 1 and picture_tiles:
                         # Gdy tiles są aktywne, proste ważenie różnicą adresów
                         # slice jest konserwatywnie oznaczane jako mniej pewne.
@@ -1341,7 +1346,9 @@ def _analyze_hevc(path: Path, ffmpeg: str, meta: dict, total_frames: int,
             proc.kill()
 
     if picture_segments and picture_sps is not None:
-        _finalize_picture(picture_segments, picture_sps, histogram)
+        pic_avg = _finalize_picture(picture_segments, picture_sps, histogram)
+        if pic_avg is not None:
+            frame_qp_avg.append(pic_avg)
         frames += 1
 
     if progress_cb is not None:
@@ -1363,7 +1370,7 @@ def _analyze_hevc(path: Path, ffmpeg: str, meta: dict, total_frames: int,
     exact = not used_cu_qp_delta and parse_errors == 0 and not multi_slice_tiles
     accuracy = "EXACT" if exact else "SLICE_ONLY"
 
-    return _build_result(
+    res = _build_result(
         "hevc",
         current_sps.get("bit_depth", 8) if current_sps else 8,
         frames,
@@ -1373,18 +1380,21 @@ def _analyze_hevc(path: Path, ffmpeg: str, meta: dict, total_frames: int,
         exact_block_qp=exact,
         warnings=warnings,
     )
+    res.frame_qp_avg = frame_qp_avg
+    return res
 
 
-def _finalize_picture(segments, sps: dict, histogram: dict[int, int]) -> None:
+def _finalize_picture(segments, sps: dict, histogram: dict[int, int]) -> float | None:
+    """Dodaj obraz do histogramu; zwraca średnie QP obrazu ważone CTU (lub None)."""
     num_ctus = _num_ctus(sps)
     if not segments:
-        return
+        return None
 
     # W typowym GoPro/x265 jest jeden slice na obraz: wtedy cały obraz ma wagę
     # num_ctus. Dla wielu slice zakładamy monotoniczne adresy początku segmentu.
     segs = sorted((qp, int(addr)) for qp, addr in segments if qp is not None)
     if not segs:
-        return
+        return None
 
     # Odrzuć duplikaty adresów zachowując ostatni QP dla danego początku.
     by_addr: dict[int, int] = {}
@@ -1393,12 +1403,17 @@ def _finalize_picture(segments, sps: dict, histogram: dict[int, int]) -> None:
             by_addr[addr] = int(qp)
 
     addrs = sorted(by_addr)
+    pic_sum = 0
+    pic_weight = 0
     for i, addr in enumerate(addrs):
         qp = by_addr[addr]
         nxt = addrs[i + 1] if i + 1 < len(addrs) else num_ctus
         weight = max(0, nxt - addr)
         if weight:
             histogram[qp] = histogram.get(qp, 0) + weight
+            pic_sum += qp * weight
+            pic_weight += weight
+    return (pic_sum / pic_weight) if pic_weight else None
 
 
 def _h264_num_mbs(sps: dict, field_pic: bool) -> int:

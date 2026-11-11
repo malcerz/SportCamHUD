@@ -12,6 +12,19 @@ def upload_metric_values(dll, handle, layout, provider, indicators, frame=None):
     for desc in indicators:
         key = bytes(desc.key).split(b"\0", 1)[0].decode("utf-8")
         cfg = layout.get("indicators", {}).get(key, {})
+        if key == "compass" and dll.telem_nvenc_metric_values_version() >= 2:
+            if frame is not None:
+                heading = provider.frame(frame).get("heading_compass")
+                values = [np.nan if heading is None else heading]
+            else:
+                values = provider.cache.get_vector("heading_compass")
+                if values is None:
+                    values = [np.nan]
+            values = np.ascontiguousarray(values, dtype=np.float32)
+            if not dll.telem_nvenc_set_chart_samples(handle, b"compass#heading",
+                                                     values.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), len(values)):
+                raise RuntimeError("Could not upload prepared compass heading")
+            continue
         metric = indicator_metric(key, cfg)
         if metric is None:
             continue

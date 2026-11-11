@@ -167,9 +167,9 @@ def test_gopro_without_fit_availability():
     assert avail["fit_cadence_text"][0] is False
 
 
-def test_explicit_source_selection_no_fallback():
-    """When indicator specifies explicit source='fit', but FIT is missing while GPMF is present,
-    it MUST be HIDDEN (no illegal fallback).
+def test_preset_fit_source_fallback_to_gpmf():
+    """When preset specifies source='fit', but FIT is missing while GPMF is present,
+    it must automatically fall back to GPMF rather than hiding the indicator.
     """
     layout = {
         "indicators": {
@@ -182,8 +182,29 @@ def test_explicit_source_selection_no_fallback():
         fit_data = None
 
     avail = compute_indicator_availability(layout, telemetry=DummyGoProOnly())
-    assert avail["speed_text"][0] is False
-    assert "configured=fit" in avail["speed_text"][1]
+    assert avail["speed_text"][0] is True
+    assert "source=gpmf" in avail["speed_text"][1]
+
+
+def test_explicit_gpmf_choice_preserved_when_fit_present():
+    """When indicator explicitly chooses source='gpmf' and GPMF is available,
+    it must NOT be replaced by FIT even if FIT is present.
+    """
+    layout = {
+        "indicators": {
+            "speed_text": {"enabled": True, "source": "gpmf"},
+        }
+    }
+
+    class DummyBothPresent:
+        speed_samples = [(0.0, 35.0)]
+        fit_data = {"speed": [(0.0, 42.0)]}
+
+    avail = compute_indicator_availability(layout, telemetry=DummyBothPresent())
+    assert avail["speed_text"][0] is True
+    assert avail["speed_text"][1] == "source=gpmf"
+    assert layout["indicators"]["speed_text"]["_resolved_source"] == "gpmf"
+    assert layout["indicators"]["speed_text"]["_source_fallback"] is False
 
 
 def test_dynamic_fit_fields_availability():

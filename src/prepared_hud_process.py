@@ -1,5 +1,6 @@
 """Prepare the HUD model outside Qt's interpreter; arrays use mapped/shared storage."""
 from __future__ import annotations
+import copy
 import io
 import pickle
 import time
@@ -148,6 +149,7 @@ def prepare_in_process(ctx, progress_cb=None, cancelled=None):
                         _hp = hud_profile.start("proc.unpickle_result", bytes=len(message[1]))
                         provider = pickle.loads(message[1])
                         provider.data_layout = model.intel_hud_data_layout(ctx["layout"])
+                        provider.prepared_data_layout = copy.deepcopy(provider.data_layout)
                         result = {"provider": provider, "telemetry_cache": provider.cache,
                                   "chart_data": provider.cache.static.chart_data,
                                   "range_cache": message[2], "telemetry_build_kwargs": {}}

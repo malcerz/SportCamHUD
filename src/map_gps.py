@@ -96,15 +96,13 @@ def validated_track(raw, source='unknown'):
 
 def select_source(tracks, requested='auto'):
     requested = str(requested or 'auto').lower().strip()
-    order = ([requested] if requested in ('fit', 'gpx') else []) + ['fit', 'gpx', 'gpmf']
+    order = ([requested] if requested in ('fit', 'gpx', 'gpmf') else []) + ['fit', 'gpx', 'gpmf']
     selected = next((s for s in dict.fromkeys(order) if len(tracks.get(s, ())) >= 2), 'none')
     fallback = ''
-    if requested in ('fit', 'gpx') and selected != requested:
+    if requested in ('fit', 'gpx', 'gpmf') and selected != requested:
         fallback = f'{requested}: no usable GPS route; selected {selected}'
-    elif selected == 'gpmf':
+    elif selected == 'gpmf' and requested == 'auto':
         fallback = 'FIT and GPX have no usable GPS route'
-    elif requested == 'gpmf' and selected in ('fit', 'gpx'):
-        fallback = 'camera GPS preference superseded by usable external GPS'
     return selected, fallback
 
 

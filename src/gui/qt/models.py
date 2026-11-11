@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from typing import Any
+from typing import Any, Mapping
 
 
 
@@ -270,25 +270,59 @@ def get_schema_for_indicator(
 
     default = indicator_default_decimals(indicator_key, cfg)
 
-    if default is None:
+    if default is not None:
 
-        return schema
+        schema = [
 
-    # Do not mutate shared factory results or alter the generic form defaults.
+            replace(field, default=default,
 
-    return [
+                    label="Liczba miejsc po przecinku"
 
-        replace(field, default=default,
+                    if field.name in ("decimals", "decimal_places") else field.label)
 
-                label="Liczba miejsc po przecinku"
+            if field.name in ("decimals", "decimal_places") else field
 
-                if field.name in ("decimals", "decimal_places") else field.label)
+            for field in schema
 
-        if field.name in ("decimals", "decimal_places") else field
+        ]
 
-        for field in schema
+    else:
 
-    ]
+        schema = list(schema)
+
+    is_speed = "speed" in indicator_key or (isinstance(cfg, Mapping) and cfg.get("field") == "speed")
+
+    is_dist = "dist" in indicator_key or (isinstance(cfg, Mapping) and cfg.get("field") in ("dist", "distance"))
+
+    if is_speed or is_dist:
+
+        mode_field = FieldSchema(
+
+            "speed_mode" if is_speed else "distance_mode",
+
+            "choice",
+
+            "Pomiar prędkości" if is_speed else "Pomiar odległości",
+
+            tab="",
+
+            choices=[("2d", "2D — pozioma"), ("3d", "3D — przestrzenna")],
+
+            default="2d",
+
+        )
+
+        source_idx = next((i for i, f in enumerate(schema) if f.name == "source"), -1)
+
+        if source_idx >= 0:
+
+            schema.insert(source_idx + 1, mode_field)
+
+        else:
+
+            schema.append(mode_field)
+
+    return schema
 
 
 
@@ -430,9 +464,7 @@ def _header_fields(with_source: bool = True, text_size: bool = False,
 
         fields.append(
 
-            FieldSchema("source", "choice", "Źródło", tab="",
-
-                        choices=["gpmf", "gpx", "fit"], default="gpmf"),
+            FieldSchema("source", "choice", "Źródło", tab="", choices=[("auto", "Automatyczne"), ("fit", "FIT"), ("gpx", "GPX"), ("gpmf", "GPMF")], default="auto"),
 
         )
 

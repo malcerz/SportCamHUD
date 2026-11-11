@@ -802,12 +802,12 @@ class PreviewMixin:
                 if getattr(self, "_project_loading", False) or not getattr(self, "project_ready", False):
                     provider = None
                 if provider is not None:
-                    from src.ffmpeg.intel_native_exporter import intel_hud_data_layout, is_hud_provider_compatible
+                    from src.ffmpeg.intel_native_exporter import intel_hud_data_layout, is_hud_provider_reusable
                     current_data_layout = intel_hud_data_layout(dict(self.layout,
                         cut_regions=list(getattr(self, "_cut_regions", []) or [])))
                     if current_data_layout == getattr(provider, "data_layout", None):
                         pass
-                    elif is_hud_provider_compatible(provider, current_data_layout, cut_regions=getattr(self, "_cut_regions", [])):
+                    elif is_hud_provider_reusable(provider, current_data_layout, cut_regions=getattr(self, "_cut_regions", [])):
                         provider.data_layout = current_data_layout
                     else:
                         provider = None

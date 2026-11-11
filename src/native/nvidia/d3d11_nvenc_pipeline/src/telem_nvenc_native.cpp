@@ -3,7 +3,7 @@
 
 extern "C" {
 
-TELEM_NVENC_API int telem_nvenc_metric_values_version(void) { return 1; }
+TELEM_NVENC_API int telem_nvenc_metric_values_version(void) { return 2; }
 TELEM_NVENC_API int telem_nvenc_add_font(HTelemNvenc handle, const wchar_t* path) {
     return handle && path && static_cast<D3D11NvencPipeline*>(handle)->AddFontFile(path) ? 1 : 0;
 }

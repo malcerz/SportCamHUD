@@ -285,7 +285,7 @@ void GaugeIndicator::RenderCompass(ID2D1DeviceContext* pD2D, const TelemFrameSta
     float cy = m_cy;
     float outline_w = (m_style.outline_width > 0.0f) ? m_style.outline_width : 4.0f;
 
-    float heading = state.has_map_heading ? state.map_heading_deg : 0.0f;
+    float heading = m_compass_valid ? m_compass_heading : 0.0f;
     while (heading < 0.0f) heading += 360.0f;
     while (heading >= 360.0f) heading -= 360.0f;
 
@@ -392,7 +392,7 @@ void GaugeIndicator::RenderCompass(ID2D1DeviceContext* pD2D, const TelemFrameSta
 
     // 3. Digital Heading Text (e.g. "045°" or "--°") below center
     wchar_t wHeading[32];
-    if (state.has_map_heading) {
+    if (m_compass_valid) {
         swprintf_s(wHeading, L"%03d\x00B0", (int)std::round(heading) % 360);
     } else {
         wcscpy_s(wHeading, L"--\x00B0");
@@ -419,8 +419,8 @@ void GaugeIndicator::RenderCompassRef(ID2D1DeviceContext* pD2D, const TelemFrame
     const float paste_y = m_cy - 0.5f - c_img;
     const float ring_r = m_style.ring_r;
     const float ring_w = std::max(1.0f, m_style.ring_width);
-    const bool has_heading = state.has_map_heading != 0;
-    float heading = has_heading ? state.map_heading_deg : 0.0f;
+    const bool has_heading = m_compass_valid != 0;
+    float heading = has_heading ? m_compass_heading : 0.0f;
     heading = std::fmod(heading, 360.0f);
     if (heading < 0.0f) heading += 360.0f;
 

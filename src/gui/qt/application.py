@@ -25,8 +25,33 @@ def main() -> None:
     import os
     from src.config_paths import isolate_harness_config
     isolate_harness_config(sys.argv, Path(__file__).resolve().parents[3])
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SportCam.SportCamHUD.1.15")
+        except Exception:
+            pass
+
     app = QApplication(sys.argv)
     app.setApplicationName("SportCamHUD")
+
+    from PySide6.QtGui import QIcon
+    from src.runtime_paths import get_app_root
+    _app_root = get_app_root()
+    _icon_candidates = [
+        _app_root / "assets" / "SportCam.ico",
+        _app_root / "assets" / "SportCam_source.png",
+        _app_root / "SportCam.ico",
+        _app_root / "ikona.jpg",
+    ]
+    _app_icon = None
+    for _cand in _icon_candidates:
+        if _cand.is_file():
+            _app_icon = QIcon(str(_cand))
+            if not _app_icon.isNull():
+                break
+    if _app_icon and not _app_icon.isNull():
+        app.setWindowIcon(_app_icon)
 
     # Motyw GUI (Jasny / Ciemny): wybór użytkownika, niezależny od motywu Windows i pory dnia.
     from src.gui.qt.theme_manager import ThemeManager, migrate_saved_theme
@@ -36,6 +61,8 @@ def main() -> None:
     # Inicjalizacja kontrolera (most GUI ↔ logika biznesowa)
     _controller = AppController()
     window = MainWindow()
+    if _app_icon and not _app_icon.isNull():
+        window.setWindowIcon(_app_icon)
     window.set_controller(_controller)  # wiąże współdzielony podgląd (jeden raz)
     def _on_about_to_quit() -> None:
         print("[PROC] aboutToQuit", flush=True)
@@ -1069,8 +1096,6 @@ def main() -> None:
         parser.add_argument("--output", default=r"C:\GoPro\TO\test_intel_out.mp4")
         parser.add_argument("--result-json", default="")
         parser.add_argument("--gpmf", action="store_true", help="Preserve original GPMF stream")
-        parser.add_argument("--resolution", default="source",
-                            help="Harness-only: export resolution combo value (source, 4k, 1080p, 720p, 480p)")
         parser.add_argument("--cancel-after-frames", type=int, default=0,
                             help="Harness-only: press the GUI Cancel action after N rendered frames")
         parser.add_argument("--wait-prepared", action="store_true",
@@ -1088,6 +1113,12 @@ def main() -> None:
                             help="Harness-only: directory; after READY record the Lean value seen at the Preview time and in the export table for the same frame")
         parser.add_argument("--visual-edit-check", default="",
                             help="Harness-only: directory; edit every visual-only indicator key after READY and compare the reused HUD data with a fresh build")
+        parser.add_argument("--qp-analysis", action="store_true",
+                            help="Harness-only: tick 'Analiza QP po eksporcie' (not persisted) and wait for the QP stage")
+        parser.add_argument("--resolution", default="source",
+                            help="Harness-only: export resolution combo value (source, 4k, 1080p, 720p, 480p)")
+        parser.add_argument("--qp-cancel-retry", action="store_true",
+                            help="Harness-only (queue + --qp-analysis): cancel the QP stage once, verify the MP4, then retry it")
         test_args, _ = parser.parse_known_args(sys.argv[1:])
         cpu_harness = test_args.test_cpu_export
         generic_harness = test_args.test_generic_export
@@ -1342,6 +1373,124 @@ def main() -> None:
                 faulthandler.dump_traceback_later(test_args.watchdog_seconds, exit=True)
                 QTimer.singleShot(1500, lambda: _click_start(reexport=True))
                 return
+            bench_result["progress_samples"] = progress_samples
+            bench_result["progress_checks"] = _progress_checks()
+            if test_args.qp_analysis:
+                _wait_qp_then_close(final_path)
+                return
+            if test_args.result_json:
+                Path(test_args.result_json).write_text(json.dumps(bench_result, indent=2, default=str), encoding="utf-8")
+            QTimer.singleShot(500, window.close)
+
+        # ── Harness: progress samples (bar = encoded frames) and QP stage ─────
+        progress_samples = []
+        queue_samples = []
+
+        def _on_state_sample(snap):
+            try:
+                rt_ = window._render_tab
+                progress_samples.append({
+                    "t": round(time.perf_counter() - (t_start[0] or harness_init_time), 3),
+                    "state": snap.state, "phase": snap.phase, "frame": int(snap.frame),
+                    "total": int(snap.total_frames), "global_pct": float(snap.global_percent),
+                    "mode": snap.progress_mode, "completed": bool(snap.completed),
+                    "bar_value": int(rt_.progress.value()),
+                })
+            except Exception as exc:
+                print(f"[BENCH] progress sample error: {exc}", flush=True)
+
+        def _on_queue_sample(job):
+            queue_samples.append({
+                "t": round(time.perf_counter() - (t_start[0] or harness_init_time), 3),
+                "render_status": job.render_status, "render_progress": round(job.render_progress, 4),
+                "qp_status": getattr(job, "qp_analysis_status", ""),
+                "qp_done": getattr(job, "qp_analysis_frames_done", 0),
+                "qp_total": getattr(job, "qp_analysis_frames_total", 0),
+            })
+
+        get_signals().sig_render_state.connect(_on_state_sample)
+        if hasattr(get_signals(), "sig_queue_job_updated"):
+            get_signals().sig_queue_job_updated.connect(_on_queue_sample)
+
+        def _progress_checks():
+            render = [x for x in progress_samples if x["phase"] == "render" and x["total"] > 0]
+            fin = [x for x in progress_samples if x["phase"] == "finalize" and not x["completed"]]
+            prep = [x for x in progress_samples if x["phase"] == "prep"]
+            vals = [x["global_pct"] for x in progress_samples]
+            return {
+                "samples": len(progress_samples),
+                "monotonic": all(b >= a - 1e-9 for a, b in zip(vals, vals[1:])),
+                "render_pct_matches_frames": all(abs(x["global_pct"] - 100.0 * x["frame"] / x["total"]) < 1e-6 for x in render),
+                "max_render_frame": max((x["frame"] for x in render), default=0),
+                "prep_max_pct": max((x["global_pct"] for x in prep), default=0.0),
+                "finalize_samples": len(fin),
+                "finalize_all_100": bool(fin) and all(x["global_pct"] == 100.0 for x in fin),
+                "first_finalize_pct": fin[0]["global_pct"] if fin else None,
+                "completed_100": any(x["completed"] and x["global_pct"] == 100.0 for x in progress_samples),
+            }
+
+        def _qp_snapshot():
+            rt_ = window._render_tab
+            q = getattr(rt_, "_export_queue", None)
+            job = None
+            if test_args.mode == "queue" and q is not None:
+                jobs = q.get_jobs()
+                job = jobs[-1] if jobs else None
+            return rt_, q, job
+
+        def _qp_finished():
+            rt_, q, job = _qp_snapshot()
+            if test_args.mode == "queue":
+                return job is not None and job.render_status == "done" and job.qp_analysis_status not in ("pending", "running")
+            return getattr(rt_, "_direct_qp_state", None) is None and bool(rt_.lbl_qp_analysis.text())
+
+        qp_state = {"t0": time.perf_counter(), "cancelled_once": False, "retried": False, "mid_bar": None}
+
+        def _wait_qp_then_close(final_path):
+            from src.qp_post_export import verify_final_mp4
+            from src.runtime_paths import get_ffprobe_exe
+            rt_, q, job = _qp_snapshot()
+            running = job is not None and job.render_status == "qp_analysis"
+            if running and qp_state["mid_bar"] is None and job.qp_analysis_frames_done > 0:
+                qp_state["mid_bar"] = {"bar_value": rt_.progress.value(), "bar_visible": rt_.progress.isVisible(),
+                                       "stats_text": rt_.lbl_stats.text(), "qp_text": rt_.lbl_qp_analysis.text(),
+                                       "queue_row": rt_._queue_job_text(job)}
+            if (test_args.qp_cancel_retry and running and not qp_state["cancelled_once"]
+                    and job.qp_analysis_frames_done > 0):
+                qp_state["cancelled_once"] = True
+                print("[BENCH] Cancelling QP analysis (GUI Cancel)...", flush=True)
+                rt_._on_cancel()
+            if (test_args.qp_cancel_retry and qp_state["cancelled_once"] and not qp_state["retried"]
+                    and job is not None and job.render_status == "done" and job.qp_analysis_status == "cancelled"):
+                ok_mp4, info_mp4, why = verify_final_mp4(Path(final_path), str(get_ffprobe_exe()))
+                bench_result["qp_cancel"] = {"status": job.qp_analysis_status, "mp4_valid_after_cancel": ok_mp4,
+                                             "mp4_info": info_mp4, "why": why,
+                                             "frames_done_at_cancel": job.qp_analysis_frames_done}
+                qp_state["retried"] = True
+                print("[BENCH] Retrying QP analysis...", flush=True)
+                bench_result["qp_retry_started"] = bool(q.retry_qp_analysis(job.job_id))
+            done = _qp_finished() and (not test_args.qp_cancel_retry or qp_state["retried"])
+            if not done:
+                if time.perf_counter() - qp_state["t0"] > 1800:
+                    bench_result["qp_error"] = "QP analysis wait timeout"
+                else:
+                    QTimer.singleShot(250, lambda: _wait_qp_then_close(final_path))
+                    return
+            rt_, q, job = _qp_snapshot()
+            bench_result["qp_wait_s"] = round(time.perf_counter() - qp_state["t0"], 2)
+            bench_result["qp_mid_gui"] = qp_state["mid_bar"]
+            bench_result["qp_final_gui"] = {"bar_value": rt_.progress.value(), "bar_visible": rt_.progress.isVisible(),
+                                            "stats_text": rt_.lbl_stats.text(), "qp_text": rt_.lbl_qp_analysis.text()}
+            if job is not None:
+                job.is_expanded = True
+                bench_result["qp_job"] = {"render_status": job.render_status, "qp_status": job.qp_analysis_status,
+                                          "qp_error": job.qp_analysis_error, "qp_result": job.qp_analysis_result,
+                                          "queue_row": rt_._queue_job_text(job)}
+            bench_result["queue_samples"] = queue_samples
+            ok_mp4, info_mp4, why = verify_final_mp4(Path(final_path), str(get_ffprobe_exe()))
+            bench_result["mp4_valid_after_qp"] = {"valid": ok_mp4, "info": info_mp4, "why": why}
+            print(f"[BENCH QP] done status={bench_result.get('qp_job', {}).get('qp_status')} "
+                  f"text='{rt_.lbl_qp_analysis.text()}'", flush=True)
             if test_args.result_json:
                 Path(test_args.result_json).write_text(json.dumps(bench_result, indent=2, default=str), encoding="utf-8")
             QTimer.singleShot(500, window.close)
@@ -1546,6 +1695,10 @@ def main() -> None:
             rt.edit_bitrate.setText(test_args.bitrate)
             rt.chk_hud_preview.setChecked(test_args.preview_hud)
             rt.chk_original_gpmf.setChecked(bool(test_args.gpmf))
+            # Harness: explicit QP choice without touching the user's saved preference.
+            rt.chk_qp_analysis.blockSignals(True)
+            rt.chk_qp_analysis.setChecked(bool(test_args.qp_analysis))
+            rt.chk_qp_analysis.blockSignals(False)
             rt.edit_output.setText(str(out_path))
             rt._user_edited_output = True
             if (cpu_harness or generic_harness) and not getattr(rt, "_bench_harness_wrapped", False):

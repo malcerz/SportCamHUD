@@ -561,8 +561,12 @@ def build_telemetry_cache(
     iso_samples: Optional[list] = None,
     exposure_samples: Optional[list] = None,
     temperature_samples: Optional[list] = None,
+    speed_3d_samples: Optional[list] = None,
+    track_3d_samples: Optional[list] = None,
     gpx_speed_samples: Optional[list] = None,
+    gpx_speed_3d_samples: Optional[list] = None,
     gpx_track_samples: Optional[list] = None,
+    gpx_track_3d_samples: Optional[list] = None,
     gpx_alt_samples: Optional[list] = None,
     gpx_power_samples: Optional[list] = None,
     gpx_atemp_samples: Optional[list] = None,
@@ -582,6 +586,7 @@ def build_telemetry_cache(
     progress_cb: Optional[Callable[[int, int, str], None]] = None,
     frame_start: int = 0,
     frame_stop: Optional[int] = None,
+    **kwargs: Any,
 ) -> TelemetryFrameCache:
     """Build the per-frame telemetry cache for an export (ETAP 8P-B Fast Builder).
 
@@ -869,8 +874,12 @@ def build_telemetry_cache(
     iso_s = iso_samples or []
     exposure_s = exposure_samples or []
     temp_s = temperature_samples or []
+    speed_3d_s = speed_3d_samples or kwargs.get("speed_3d_samples") or []
+    track_3d_s = track_3d_samples or kwargs.get("track_3d_samples") or []
     gpx_spd = gpx_speed_samples or []
+    gpx_spd_3d = gpx_speed_3d_samples or kwargs.get("gpx_speed_3d_samples") or []
     gpx_trk = gpx_track_samples or []
+    gpx_trk_3d = gpx_track_3d_samples or kwargs.get("gpx_track_3d_samples") or []
     gpx_alt = gpx_alt_samples or []
     fit = fit_data or {}
     fit_spd = fit.get("speed", [])
@@ -904,6 +913,8 @@ def build_telemetry_cache(
 
     ind_arrs: dict[str, list] = {}
     eff_fit_mapper = video_timeline if (video_timeline is not None and getattr(video_timeline, "clip_count", 0)) else getattr(fit, 'active_time_mapper', None)
+    from src.indicators.availability import get_resolved_indicator_source
+    layout_avail = layout.get("_indicator_availability")
     for ind_key in ("speed_visual", "dist_visual", "alt_visual",
                     "speed_text", "dist_text", "alt_text"):
         if ind_key not in indicators:
@@ -911,11 +922,50 @@ def build_telemetry_cache(
         ind_cfg = indicators.get(ind_key, {})
         if not ind_cfg.get("enabled", True):
             continue
-        src = ind_cfg.get("source", "gpmf")
+        if layout_avail is not None and layout_avail.get(ind_key) is False:
+            ind_arrs[ind_key] = [None] * n_frames
+            empty_source_keys.append(ind_key)
+            continue
+        eff_src = ind_cfg.get("_resolved_source")
+        if not eff_src or eff_src in ("auto", "none"):
+            eff_src = get_resolved_indicator_source(
+                ind_key, ind_cfg,
+                speed_samples=speed_samples, track_samples=track_samples, alt_samples=alt_samples,
+                speed_3d_samples=speed_3d_s, track_3d_samples=track_3d_s,
+                iso_samples=iso_samples, exposure_samples=exposure_samples,
+                temperature_samples=temperature_samples,
+                gpx_speed_samples=gpx_spd, gpx_speed_3d_samples=gpx_spd_3d,
+                gpx_track_samples=gpx_trk, gpx_track_3d_samples=gpx_trk_3d,
+                gpx_alt_samples=gpx_alt, gpx_power_samples=gpx_power_samples,
+                gpx_atemp_samples=gpx_atemp_samples, gpx_hr_samples=gpx_hr_samples,
+                gpx_cad_samples=gpx_cad_samples, fit_data=fit
+            )
+        src = eff_src or ind_cfg.get("source", "gpmf")
         ftype = "speed" if "speed" in ind_key else ("dist" if "dist" in ind_key else "alt")
-        source = {'fit': (fit_spd, resolve_distance_samples('fit', fit_data=fit), fit_alt),
-                  'gpx': (gpx_spd, gpx_trk, gpx_alt)}.get(src, (speed_samples, track_samples, alt_samples))
-        samples = source[{'speed': 0, 'dist': 1, 'alt': 2}[ftype]]
+        speed_mode = str(ind_cfg.get("speed_mode") or "2d").lower()
+        dist_mode = str(ind_cfg.get("distance_mode") or "2d").lower()
+
+        if ftype == "speed":
+            if src == "fit":
+                samples = fit.get("speed_3d") if speed_mode == "3d" else fit_spd
+            elif src == "gpx":
+                samples = gpx_spd_3d if speed_mode == "3d" else gpx_spd
+            else:
+                samples = speed_3d_s if speed_mode == "3d" else speed_samples
+        elif ftype == "dist":
+            samples = resolve_distance_samples(
+                src, gpmf_track=track_samples, gpmf_track_3d=track_3d_s,
+                fit_data=fit, gpx_track=gpx_trk, gpx_track_3d=gpx_trk_3d,
+                mode=dist_mode,
+            )
+        else: # alt
+            if src == "fit":
+                samples = fit_alt
+            elif src == "gpx":
+                samples = gpx_alt
+            else:
+                samples = alt_samples
+        samples = samples or []
         _hp = hud_profile.start("tc.ind:" + ind_key, source=src, samples=len(samples or []))
         ind_arrs[ind_key] = resolve_column(
             batch_ctx, samples, ftype, ind_cfg,
@@ -930,6 +980,10 @@ def build_telemetry_cache(
         "speed_visual",
         ind_arrs.get("speed_text", get_source_linear(speed_fallback_src, "speed"))
     )
+    if layout_avail is not None:
+        spd_keys = [k for k in ("speed_visual", "speed_text") if k in indicators and indicators[k].get("enabled", True)]
+        if spd_keys and all(layout_avail.get(k) is False for k in spd_keys):
+            speed_arr = [None] * n_frames
     distance_ind = (
         indicators.get("dist_visual")
         or indicators.get("dist_text")
@@ -943,6 +997,10 @@ def build_telemetry_cache(
         "dist_visual",
         ind_arrs.get("dist_text", get_source_linear(distance_src, "dist")),
     )
+    if layout_avail is not None:
+        dst_keys = [k for k in ("dist_visual", "dist_text") if k in indicators and indicators[k].get("enabled", True)]
+        if dst_keys and all(layout_avail.get(k) is False for k in dst_keys):
+            dist_arr = [None] * n_frames
     # Canonical activity distance for average speed (independent of dist_visual source)
     _hp = hud_profile.start("tc.activity_distance")
     fit_canonical_s = resolve_distance_samples("fit", fit_data=fit)
@@ -962,6 +1020,10 @@ def build_telemetry_cache(
         "alt_visual",
         ind_arrs.get("alt_text", get_source_linear(alt_fallback_src, "alt"))
     )
+    if layout_avail is not None:
+        alt_keys = [k for k in ("alt_visual", "alt_text") if k in indicators and indicators[k].get("enabled", True)]
+        if alt_keys and all(layout_avail.get(k) is False for k in alt_keys):
+            alt_arr = [None] * n_frames
     t_linear_ms = (time.perf_counter() - t0_linear) * 1000.0
     _progress("linear telemetry")
     hud_profile.stop(_hp_stage)
@@ -1337,13 +1399,17 @@ def build_telemetry_cache(
     auto_ranges = compute_indicator_auto_ranges(
         layout,
         speed_samples=speed_samples,
+        speed_3d_samples=speed_3d_s,
         track_samples=track_samples,
+        track_3d_samples=track_3d_s,
         alt_samples=alt_samples,
         iso_samples=iso_s,
         exposure_samples=exposure_s,
         temperature_samples=temp_s,
         gpx_speed_samples=gpx_spd,
+        gpx_speed_3d_samples=gpx_spd_3d,
         gpx_track_samples=gpx_trk,
+        gpx_track_3d_samples=gpx_trk_3d,
         gpx_alt_samples=gpx_alt,
         gpx_power_samples=gpx_power_samples,
         gpx_atemp_samples=gpx_atemp_samples,
@@ -1358,13 +1424,17 @@ def build_telemetry_cache(
         indicator_availability = get_effective_indicator_availability(
             layout,
             speed_samples=speed_samples,
+            speed_3d_samples=speed_3d_s,
             track_samples=track_samples,
+            track_3d_samples=track_3d_s,
             alt_samples=alt_samples,
             iso_samples=iso_s,
             exposure_samples=exposure_s,
             temperature_samples=temp_s,
             gpx_speed_samples=gpx_spd,
+            gpx_speed_3d_samples=gpx_spd_3d,
             gpx_track_samples=gpx_trk,
+            gpx_track_3d_samples=gpx_trk_3d,
             gpx_alt_samples=gpx_alt,
             gpx_power_samples=gpx_power_samples,
             gpx_atemp_samples=gpx_atemp_samples,

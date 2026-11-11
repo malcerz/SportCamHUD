@@ -31,12 +31,12 @@ class PreparedHUDFrameProvider:
             index = int(math.floor(seconds * self.fps + .5))
         return min(self.frames - 1, max(0, index))
 
-    def frame(self, frame_index):
+    def frame(self, frame_index, channels=None):
         if not 0 <= frame_index < self.frames:
             raise IndexError(frame_index)
         data = self.cache.lookup(int(frame_index))
         from src.indicators.prepared_metrics import bind_metric_values
-        return bind_metric_values(data, getattr(self, "data_layout", {}), self.cache, int(frame_index))
+        return bind_metric_values(data, getattr(self, "data_layout", {}), self.cache, int(frame_index), channels)
 
     def at_time(self, seconds):
         return self.frame(self.frame_index(seconds))
@@ -106,10 +106,13 @@ class PreparedHUDFrameProvider:
         return {"snapshot": self._snapshot, "native_states_path": getattr(self, "native_states_path", None),
                 "columnar_manifest": getattr(self, "columnar_manifest", None),
                 "frame_index_map": getattr(self, "frame_index_map", None),
-                "data_layout": getattr(self, "data_layout", {})}
+                "data_layout": getattr(self, "data_layout", {}),
+                "prepared_data_layout": getattr(self, "prepared_data_layout", None)}
 
     def __setstate__(self, state):
         self.data_layout = state.get("data_layout", {})
+        # Source bindings the columns were prepared with (src/hud_source_rebind.py).
+        self.prepared_data_layout = state.get("prepared_data_layout")
         self.columnar_manifest = state.get("columnar_manifest")
         self.frame_index_map = state.get("frame_index_map")
         if not self.columnar_manifest:
@@ -173,6 +176,8 @@ def prepare_export_view(provider, cut_regions):
         arrays.append(np.clip(np.arange(count, dtype=np.int64) + start, offset, offset + original_counts[source] - 1))
     indices = np.concatenate(arrays) if arrays else np.array([], dtype=np.int64)
     view = PreparedHUDFrameProvider(FrameIndexView(provider.columnar_cache(), indices), provider.fps, timeline)
+    view.data_layout = getattr(provider, "data_layout", {})
+    view.prepared_data_layout = getattr(provider, "prepared_data_layout", None)
     view.columnar_manifest = provider.columnar_manifest
     root = Path(view.prepare_snapshot()).parent
     path = root / "source_frame_indices.npy"

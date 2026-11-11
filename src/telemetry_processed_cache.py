@@ -26,17 +26,18 @@ import numpy as np
 # Invalidate those archives once so the corrected native timeline is persisted.
 # Version 5 records the GPMF GPS anchor timeline projection correction:
 # prevents shifting GPMF timed/vector streams forward by the initial GPS lock delay.
-PROCESSED_CACHE_VERSION = 5
+# Version 6 records GPMF GPSFix validation for cumulative distance (excluding fix=0 jumps and gap bridging) and autoscale range isolation.
+PROCESSED_CACHE_VERSION = 6
 PROCESSED_CACHE_SUFFIX = ".telemetry.npz"
 
 _SCALAR_FIELDS = (
-    "speed_samples", "alt_samples", "track_samples", "iso_samples",
-    "exposure_samples", "temperature_samples", "slope_samples", "heading_samples",
+    "speed_samples", "speed_3d_samples", "alt_samples", "track_samples", "track_3d_samples",
+    "iso_samples", "exposure_samples", "temperature_samples", "slope_samples", "heading_samples",
 )
 _VECTOR_FIELDS = ("accelerometer_samples", "gyroscope_samples")
 _FIELDS = (
-    "speed_samples", "alt_samples", "track_samples", "iso_samples",
-    "exposure_samples", "temperature_samples", "slope_samples",
+    "speed_samples", "speed_3d_samples", "alt_samples", "track_samples", "track_3d_samples",
+    "iso_samples", "exposure_samples", "temperature_samples", "slope_samples",
     "accelerometer_samples", "gyroscope_samples", "gps_track",
     "heading_samples", "start_dt_utc",
 )

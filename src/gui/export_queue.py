@@ -43,6 +43,9 @@ YOUTUBE_UPLOAD_FEATURE_ENABLED: bool = False
 # Tracing & Diagnostics
 # ─────────────────────────────────────────────────────────────────────────────
 
+from src.gui.diagnostic_trace import append_trace
+
+
 def log_queue_trace(
     event: str,
     *,
@@ -64,11 +67,13 @@ def log_queue_trace(
     v_str = str(input_videos or [])
     line = f"[{event}] ts={dt_str} ({now:.4f}) thread={tname}/{tid} job_id={job_id} output_path={output_path} input_videos={v_str} {extra}".strip()
     print(line, flush=True)
+    if os.environ.get("TELEM_QUEUE_TRACE") != "1":
+        return
     try:
         trace_path = Path("scratch/amd_queue_zero/queue_trace.txt")
         trace_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(trace_path, "a", encoding="utf-8") as f:
-            f.write(line + "\n")
+        record = (line + "\n").encode("utf-8")
+        append_trace(trace_path, record, 8 * 1024 * 1024)
     except Exception as exc:
         print(f"[log_queue_trace] Error writing trace: {exc}", flush=True)
 
@@ -110,7 +115,7 @@ def queue_summary_counts(jobs) -> dict:
         st = j.render_status
         if st == "queued":
             c["queued"] += 1
-        elif st in ("running", "preparing", "waiting_ready", "finalizing"):
+        elif st in ("running", "preparing", "waiting_ready", "finalizing", "qp_analysis"):
             c["running"] += 1
         elif st in c:
             c[st] += 1
@@ -230,8 +235,22 @@ class ExportJob:
     power_source: str = ""
     power_samples: int = 0
     power_partial: bool = False  # cancelled / failed run: the figures cover only the part that ran
+    # Analiza QP po eksporcie — snapshot ustawienia z chwili dodania zadania.
+    # render_status == "qp_analysis" oznacza końcowy etap tego zadania (MP4 już gotowy).
+    qp_analysis_enabled: bool = False
+    qp_analysis_status: str = "off"  # off | pending | running | done | unavailable | error | cancelled | interrupted
+    qp_analysis_progress: float = 0.0  # 0..1 (z licznika klatek analizatora)
+    qp_analysis_frames_done: int = 0
+    qp_analysis_frames_total: int = 0
+    qp_analysis_started_at: Optional[float] = None
+    qp_analysis_error: str = ""
+    qp_analysis_result: dict = field(default_factory=dict)  # podsumowanie (bez serii per-klatka)
 
     def __post_init__(self) -> None:
+        if not self.qp_analysis_enabled and isinstance(self.options, dict):
+            self.qp_analysis_enabled = self.options.get("qp_analysis_after_export") is True
+        if self.qp_analysis_enabled and self.qp_analysis_status == "off":
+            self.qp_analysis_status = "pending"
         self.video_paths = [str(p) for p in (self.video_paths or [])]
         if self.fit_path:
             self.fit_path = str(self.fit_path)
@@ -257,7 +276,7 @@ class ExportJob:
 
     def is_active(self) -> bool:
         # waiting_ready: the job holds the render slot while its project is prepared.
-        return self.render_status in ("waiting_ready", "preparing", "running", "finalizing") or self.upload_status == "running"
+        return self.render_status in ("waiting_ready", "preparing", "running", "finalizing", "qp_analysis") or self.upload_status == "running"
 
     def is_done(self) -> bool:
         """True gdy render AND upload (jeśli włączony) zakończone."""
@@ -441,6 +460,8 @@ class ExportQueue:
         self._scheduler_thread: Optional[threading.Thread] = None
         self._on_job_updated_cb: Optional[Callable[[ExportJob], None]] = None
         self._cancel_upload_event = threading.Event()
+        self._qp_cancel_event = threading.Event()
+        self._qp_thread: Optional[threading.Thread] = None
         self._appdata = Path(appdata_dir) if appdata_dir is not None else _appdata_dir()
         self._queue_path = self._appdata / QUEUE_FILE
         self._load_persisted()
@@ -488,6 +509,7 @@ class ExportQueue:
             self._stopped = True
             self._paused = True
         self._cancel_upload_event.set()
+        self._qp_cancel_event.set()
         self._wake_scheduler()
 
     @property
@@ -570,6 +592,13 @@ class ExportQueue:
         job.power_source = ""
         job.power_samples = 0
         job.power_partial = False
+        job.qp_analysis_status = "pending" if job.qp_analysis_enabled else "off"
+        job.qp_analysis_progress = 0.0
+        job.qp_analysis_frames_done = 0
+        job.qp_analysis_frames_total = 0
+        job.qp_analysis_started_at = None
+        job.qp_analysis_error = ""
+        job.qp_analysis_result = {}
         if job.yt_enabled:
             job.upload_status = "idle"
             job.upload_progress = 0.0
@@ -661,8 +690,11 @@ class ExportQueue:
         if job is None:
             return
         with self._lock:
-            already_done = job.render_status in ("done", "error", "cancelled")
-            if not already_done:
+            already_done = job.render_status in ("done", "error", "cancelled", "qp_analysis")
+            # Analiza QP jest końcowym etapem tego zadania: slot renderu pozostaje
+            # zajęty, więc następny eksport nie startuje równolegle z analizą.
+            start_qp = bool(success and not cancelled and not already_done and job.qp_analysis_enabled)
+            if not already_done and not start_qp:
                 self._active_render_id = None
 
         # Always update per-job statistics if provided
@@ -717,11 +749,11 @@ class ExportQueue:
         if not job.render_elapsed_s and job.render_started_at:
             job.render_elapsed_s = max(0.0, job.render_finished_at - job.render_started_at)
         if success:
-            job.render_status = "done"
+            job.render_status = "qp_analysis" if start_qp else "done"
             job.render_progress = 1.0
             if output_path:
                 job.output_path = output_path
-            if job.yt_enabled:
+            if job.yt_enabled and not start_qp:
                 job.upload_status = "waiting"
         elif cancelled:
             job.render_status = "cancelled"
@@ -739,10 +771,112 @@ class ExportQueue:
         )
         self._persist()
         self._notify_updated(job)
+        if start_qp:
+            self._start_qp_analysis(job)
+            return
         if isinstance(render_error, RenderError) and render_error.pause_queue and not cancelled:
             self.pause()
         self._wake_scheduler()
         self._check_series_finished()
+
+    # ── Analiza QP po eksporcie (końcowy etap zadania) ───────────────────
+
+    def _start_qp_analysis(self, job: ExportJob) -> None:
+        """Start the post-export QP stage; the caller holds the render slot for ``job``."""
+        self._qp_cancel_event.clear()
+        job.render_status = "qp_analysis"
+        job.qp_analysis_status = "running"
+        job.qp_analysis_progress = 0.0
+        job.qp_analysis_frames_done = 0
+        job.qp_analysis_frames_total = 0
+        job.qp_analysis_error = ""
+        job.qp_analysis_result = {}
+        job.qp_analysis_started_at = time.time()
+        self._persist()
+        self._notify_updated(job)
+        log_queue_trace("QP ANALYSIS START", job_id=job.job_id, output_path=job.output_path)
+        self._qp_thread = threading.Thread(
+            target=self._qp_analysis_worker, args=(job,), daemon=True,
+            name=f"TeleM-QPAnalysis-{job.job_id[:8]}",
+        )
+        self._qp_thread.start()
+
+    def _qp_analysis_worker(self, job: ExportJob) -> None:
+        from src.qp_post_export import run_post_export_qp_analysis
+
+        def _progress(pct: int, frames: int) -> None:
+            job.qp_analysis_frames_done = int(frames)
+            job.qp_analysis_progress = max(job.qp_analysis_progress, min(1.0, pct / 100.0))
+            self._notify_updated(job, is_progress=True)
+
+        try:
+            summary = run_post_export_qp_analysis(
+                job.output_path, job_id=job.job_id,
+                cancel_event=self._qp_cancel_event, progress_cb=_progress,
+                report_dir=self._appdata / "qp_analysis",
+                total_frames_cb=lambda n: setattr(job, "qp_analysis_frames_total", int(n)),
+            )
+        except Exception as exc:  # an analysis failure never fails the export
+            log.exception("[Queue] QP analysis error: %s", exc)
+            summary = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
+        status = str(summary.get("status") or "error")
+        job.qp_analysis_status = status
+        job.qp_analysis_error = str(summary.get("error") or "")
+        job.qp_analysis_result = {k: v for k, v in summary.items() if k not in ("frame_qp_avg", "histogram")}
+        if summary.get("frames"):
+            job.qp_analysis_frames_done = int(summary["frames"])
+        if status == "done":
+            job.qp_analysis_progress = 1.0
+        # The export itself stays successful whatever the analysis outcome.
+        job.render_status = "done"
+        if job.yt_enabled and job.upload_status in ("idle", ""):
+            job.upload_status = "waiting"
+        with self._lock:
+            if self._active_render_id == job.job_id:
+                self._active_render_id = None
+        log_queue_trace(
+            "QP ANALYSIS DONE", job_id=job.job_id, output_path=job.output_path,
+            extra=f"status={status} avg={summary.get('avg')} min={summary.get('min')} max={summary.get('max')} "
+                  f"frames={summary.get('frames')} elapsed={summary.get('elapsed_s')} error='{job.qp_analysis_error}'",
+        )
+        self._persist()
+        self._notify_updated(job)
+        self._wake_scheduler()
+        self._check_series_finished()
+
+    def cancel_qp_analysis(self, job_id: str | None = None) -> bool:
+        """Cancel only the running QP stage; the finished MP4 is never touched."""
+        with self._lock:
+            active = self._active_render_id
+        job = self._find_job(job_id or active or "")
+        if job is None or job.render_status != "qp_analysis":
+            return False
+        self._qp_cancel_event.set()
+        log_queue_trace("QP ANALYSIS CANCEL", job_id=job.job_id, output_path=job.output_path)
+        return True
+
+    def retry_qp_analysis(self, job_id: str) -> bool:
+        """Re-run only the QP stage for a finished job (no re-encode, MP4 untouched)."""
+        job = self._find_job(job_id)
+        if job is None or job.render_status != "done" or job.qp_analysis_status in ("running", "done"):
+            return False
+        if not Path(job.output_path).is_file():
+            return False
+        with self._lock:
+            if self._active_render_id is not None:
+                return False
+            self._active_render_id = job.job_id
+        job.qp_analysis_enabled = True
+        self._start_qp_analysis(job)
+        return True
+
+    def wait_qp_idle(self, timeout: float = 30.0) -> bool:
+        """Test/shutdown helper: wait for a running QP thread to finish."""
+        t = self._qp_thread
+        if t is None:
+            return True
+        t.join(timeout)
+        return not t.is_alive()
 
     def notify_render_progress(self, job_id: str, progress: float, phase: str = "") -> None:
         """Aktualizuj postęp renderu (0..1) oraz opcjonalnie stan/fazę."""
@@ -792,7 +926,7 @@ class ExportQueue:
         if self._active_upload_id is not None:
             return True
         for j in self._jobs:
-            if j.render_status in ("queued", "preparing", "waiting_ready", "running", "finalizing"):
+            if j.render_status in ("queued", "preparing", "waiting_ready", "running", "finalizing", "qp_analysis"):
                 return True
             if ENABLE_YOUTUBE_UPLOAD and j.upload_status in ("waiting", "running"):
                 return True
@@ -1048,6 +1182,9 @@ class ExportQueue:
             self._paused = True
         if not active_id:
             return False
+        if self.job_render_status(active_id) == "qp_analysis":
+            # The export already succeeded: cancel only the analysis stage.
+            return self.cancel_qp_analysis(active_id)
         log_queue_trace("QUEUE ACTIVE CANCEL", job_id=active_id, extra=f"reason='{reason}'")
         self.notify_render_done(active_id, success=False, cancelled=True, error_message=reason)
         return True
@@ -1123,6 +1260,11 @@ class ExportQueue:
                     d["render_status"] = "interrupted"
                     d["render_error"] = d.get("render_error") or "Przerwano (restart aplikacji)"
                     d["render_progress"] = 0.0
+                if d.get("render_status") == "qp_analysis":
+                    # The MP4 was complete before the analysis started: the export stays done.
+                    d["render_status"] = "done"
+                    d["qp_analysis_status"] = "interrupted"
+                    d["qp_analysis_error"] = "Przerwano analizę QP (restart aplikacji)"
                 if d.get("upload_status") == "running":
                     d["upload_status"] = "interrupted"
                     d["upload_error"] = d.get("upload_error") or "Przerwano upload (restart aplikacji)"

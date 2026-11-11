@@ -535,9 +535,11 @@ def spawn_dji_worker(
         raise RuntimeError("DJI parsing was cancelled by user")
 
     video_path = Path(video_path).resolve()
-    worker_script = Path(__file__).resolve().parent / "telemetry_dji_worker.py"
-
-    cmd = [sys.executable, str(worker_script), "--video", str(video_path)]
+    if getattr(sys, "frozen", False):
+        cmd = [sys.executable, "--dji-worker", "--video", str(video_path)]
+    else:
+        worker_script = Path(__file__).resolve().parent / "telemetry_dji_worker.py"
+        cmd = [sys.executable, str(worker_script), "--video", str(video_path)]
     if cache_path:
         cmd.extend(["--cache-path", str(cache_path)])
 

@@ -397,6 +397,11 @@ class PropertyEditor(QWidget):
             if hasattr(self, "_smoothing_spin") and self._smoothing_spin:
 
                 self._smoothing_spin.setValue(int(values.get("smoothing", 0)))
+
+
+            if "_resolved_source_label" in self._field_widgets:
+
+                self._update_resolved_source_label(self._field_widgets["_resolved_source_label"], self._current_values)
 
             self._update_dynamic_visibility()
 
@@ -770,6 +775,48 @@ class PropertyEditor(QWidget):
 
 
 
+    def _update_resolved_source_label(self, label: QLabel, values: dict) -> None:
+
+        res = str(values.get("_resolved_source") or "").strip().lower()
+
+        configured = str(values.get("source") or "auto").strip().lower()
+
+        is_fb = bool(values.get("_source_fallback", False)) or configured in ("auto", "none", "")
+
+        if not res or res == "none":
+
+            label.setText("— niedostępne")
+
+            label.setStyleSheet("color: #ff6b6b; font-size: 11px;")
+
+        elif is_fb:
+
+            label.setText(f"→ {res.upper()} (automatycznie)")
+
+            label.setStyleSheet("color: #4da6ff; font-size: 11px;")
+
+        else:
+
+            label.setText(f"→ {res.upper()}")
+
+            label.setStyleSheet("color: #51cf66; font-size: 11px;")
+
+
+
+    def _on_source_combo_changed(self, name: str, combo: QComboBox, label: QLabel) -> None:
+
+        if self._suppress_emit:
+
+            return
+
+        val = combo.currentData() if combo.currentData() is not None else combo.currentText()
+
+        self._emit_change(name, val)
+
+        self._update_resolved_source_label(label, self._current_values)
+
+
+
     def _create_field_widget(
 
         self, field: FieldSchema, value: Any,
@@ -834,6 +881,70 @@ class PropertyEditor(QWidget):
 
         elif field.field_type == "choice":
 
+            if name == "source":
+
+                row = QWidget()
+
+                hbox = QHBoxLayout(row)
+
+                hbox.setContentsMargins(0, 0, 0, 0)
+
+                hbox.setSpacing(6)
+
+                cmb = QComboBox()
+
+                if field.choices:
+
+                    for c in field.choices:
+
+                        if isinstance(c, (tuple, list)) and len(c) == 2:
+
+                            val, label = c
+
+                            cmb.addItem(str(label), val)
+
+                        else:
+
+                            cmb.addItem(str(c), c)
+
+                curr_val = value if value is not None else field.default
+
+                idx = cmb.findData(curr_val)
+
+                if idx >= 0:
+
+                    cmb.setCurrentIndex(idx)
+
+                else:
+
+                    cmb.setCurrentText(str(curr_val))
+
+                resolved_label = QLabel()
+
+                resolved_label.setStyleSheet("color: #888888; font-size: 11px;")
+
+                self._update_resolved_source_label(resolved_label, self._current_values)
+
+                cmb.currentIndexChanged.connect(
+
+                    lambda _idx, n=name, c=cmb, rl=resolved_label: self._on_source_combo_changed(n, c, rl)
+
+                )
+
+                hbox.addWidget(cmb, 1)
+
+                hbox.addWidget(resolved_label)
+
+                self._field_widgets[name] = cmb
+
+                self._field_rows[name] = row
+
+                self._field_widgets["_resolved_source_label"] = resolved_label
+
+                return row
+
+
+
             if name == "graphic":
 
                 row = QWidget()

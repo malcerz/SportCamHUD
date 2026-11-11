@@ -30,6 +30,7 @@ def _boot(work: Path):
     from user_data_isolation import isolate_user_dirs
     isolate_user_dirs(work / "userdata")
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    sys.argv[0] = sys.executable
     from PySide6.QtWidgets import QApplication
     from src.gui.qt.controller import AppController
     from src.gui.qt.main_window import MainWindow

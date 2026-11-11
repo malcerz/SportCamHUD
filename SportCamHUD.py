@@ -54,6 +54,38 @@ if __name__ == "__main__":
     import multiprocessing
     multiprocessing.freeze_support()
 
+    if len(sys.argv) > 1:
+        args = list(sys.argv[1:])
+        while args and args[0] in ("-u", "-s", "-E", "-B", "-O"):
+            args = args[1:]
+        if args and args[0] == "--nvidia-child" and len(args) > 1:
+            from src.ffmpeg.nvidia_child_process import _child_main
+            sys.argv = [sys.argv[0], args[1]]
+            _child_main()
+            sys.exit(0)
+        elif args and args[0] == "--dji-worker":
+            from src.telemetry_dji_worker import main as dji_worker_main
+            sys.argv = [sys.argv[0]] + [a for a in args if a != "--dji-worker"]
+            dji_worker_main()
+            sys.exit(0)
+        elif args and args[0] == "-m" and len(args) > 1:
+            import runpy
+            mod_name = args[1]
+            sys.argv = [sys.argv[0]] + args[2:]
+            runpy.run_module(mod_name, run_name="__main__", alter_sys=True)
+            sys.exit(0)
+        elif args and (args[0].endswith(".py") or args[0].endswith(".pyc")) and os.path.isfile(args[0]):
+            import runpy
+            script = args[0]
+            sys.argv = args
+            runpy.run_path(script, run_name="__main__")
+            sys.exit(0)
+        elif args and args[0].endswith(".pkl") and os.path.isfile(args[0]):
+            from src.ffmpeg.nvidia_child_process import _child_main
+            sys.argv = [sys.argv[0], args[0]]
+            _child_main()
+            sys.exit(0)
+
     from src.gui.qt.application import main
 
     main()

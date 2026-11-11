@@ -609,6 +609,56 @@ def sync_fit_to_video(
     if alt:
         result["alt"] = alt
 
+    # --- track_3d and speed_3d (spatial 3D measurement) ---
+    has_valid_alt = any(r.get("alt") is not None for r in pts)
+    if has_valid_alt and track:
+        track_3d: list[Sample] = []
+        total_3d_m = 0.0
+        for i, rec in enumerate(pts):
+            lat, lon, alt_val = rec.get("lat"), rec.get("lon"), rec.get("alt")
+            if lat is None or lon is None or alt_val is None:
+                if track_3d:
+                    track_3d.append((rec["timestamp"], total_3d_m))
+                continue
+            if i > 0:
+                pl, po, pa = pts[i - 1].get("lat"), pts[i - 1].get("lon"), pts[i - 1].get("alt")
+                dt_delta = (rec["timestamp"] - pts[i - 1]["timestamp"]).total_seconds()
+                if pl is not None and po is not None and pa is not None and 0 < dt_delta <= 3.0:
+                    d_2d = _haversine(pl, po, lat, lon)
+                    if d_2d < 0.2:
+                        d_3d = d_2d
+                    else:
+                        dh = abs(alt_val - pa)
+                        if (dh / dt_delta) > 35.0:
+                            dh = 0.0
+                        d_3d = math.sqrt(d_2d * d_2d + dh * dh)
+                    total_3d_m += d_3d
+            track_3d.append((rec["timestamp"], total_3d_m))
+        if track_3d:
+            result["track_3d"] = track_3d
+
+    if has_valid_alt and speed_samples:
+        speed_3d_samples: list[Sample] = []
+        for i, (ts, spd_2d) in enumerate(speed_samples):
+            if i > 0:
+                dt_delta = (ts - speed_samples[i - 1][0]).total_seconds()
+                curr_alt = pts[i].get("alt") if i < len(pts) else None
+                prev_alt = pts[i - 1].get("alt") if (i - 1) < len(pts) else None
+                if curr_alt is not None and prev_alt is not None and dt_delta > 0:
+                    dh = abs(curr_alt - prev_alt)
+                    v_vert = dh / dt_delta
+                    if v_vert > 35.0:
+                        v_vert = 0.0
+                    v_2d = spd_2d / 3.6
+                    v_3d = math.sqrt(v_2d * v_2d + v_vert * v_vert)
+                    speed_3d_samples.append((ts, v_3d * 3.6))
+                else:
+                    speed_3d_samples.append((ts, spd_2d))
+            else:
+                speed_3d_samples.append((ts, spd_2d))
+        if speed_3d_samples:
+            result["speed_3d"] = FitSampleList(speed_3d_samples, source_start=fit_source_start)
+
     # --- all other numeric fields ---
     field_keys: set[str] = set()
     for rec in pts:

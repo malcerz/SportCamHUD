@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
-from collections import deque
 from datetime import datetime
 from typing import Any, Iterable
 
@@ -18,6 +17,11 @@ DEFAULT_MAX_LOOKBACK_S = 5.0
 DEFAULT_SPEED_THRESHOLD_KMH = 1.0
 DEFAULT_SMOOTHING_WINDOW_S = 2.0
 DEFAULT_MAX_SEGMENT_SPEED_KMH = 180.0
+
+# derive_heading_samples: look-back steps taken one by one before the remaining ones are summed
+# with NumPy, and the size of the first NumPy block (it grows fourfold per block).
+_LOOKBACK_SCALAR_STEPS = 32
+_LOOKBACK_FIRST_CHUNK = 256
 
 
 def _naive_dt(value: Any) -> datetime:
@@ -181,6 +185,31 @@ def derive_heading_samples(
             return None
         return value if math.isfinite(value) else None
 
+    # Segment q joins points[q - 1] and points[q]. Its length, duration and speed are needed both as
+    # the "direct" step of point q and by every later point that looks back across it, so they are
+    # computed once here instead of once per look-back step.
+    count = len(points)
+    seg_dt_s = [0.0] * count
+    seg_m = [0.0] * count
+    seg_kmh = [0.0] * count
+    # Largest q' <= q whose segment would stop the look-back loop (gap / implausible jump) or is not
+    # a finite length; 0 when there is none. The vectorised look-back never crosses such a segment.
+    last_blocker = [0] * count
+    blocker = 0
+    for q in range(1, count):
+        left = points[q - 1]
+        right = points[q]
+        dt_s = (right[0] - left[0]).total_seconds()
+        metres = _haversine_m((left[1], left[2]), (right[1], right[2]))
+        kmh = metres / dt_s * 3.6 if dt_s > 0 else float("inf")
+        seg_dt_s[q] = dt_s
+        seg_m[q] = metres
+        seg_kmh[q] = kmh
+        if dt_s > max_lookback_s or kmh > max_segment_speed_kmh or not math.isfinite(metres):
+            blocker = q
+        last_blocker[q] = blocker
+    seg_m_array = None  # float64 copy of seg_m, built only if a long look-back needs it
+
     raw_values: list[tuple[datetime, float | None]] = []
     last_valid: float | None = None
     previous_contiguous = 0
@@ -191,10 +220,9 @@ def derive_heading_samples(
             raw_values.append((current_dt, None))
             continue
 
-        prior_dt, prior_lat, prior_lon = points[index - 1]
-        direct_dt_s = (current_dt - prior_dt).total_seconds()
-        direct_m = _haversine_m((prior_lat, prior_lon), (current_lat, current_lon))
-        segment_speed = direct_m / direct_dt_s * 3.6 if direct_dt_s > 0 else float("inf")
+        direct_dt_s = seg_dt_s[index]
+        direct_m = seg_m[index]
+        segment_speed = seg_kmh[index]
         discontinuity = (
             direct_dt_s > max_lookback_s
             or not math.isfinite(segment_speed)
@@ -212,18 +240,45 @@ def derive_heading_samples(
         else:
             baseline_index = index - 1
             travelled_m = direct_m
+        lookback_steps = 0
         while baseline_index > previous_contiguous and travelled_m < min_distance_m:
-            left = points[baseline_index - 1]
-            right = points[baseline_index]
-            dt_s = (right[0] - left[0]).total_seconds()
-            segment_m = _haversine_m((left[1], left[2]), (right[1], right[2]))
-            implied_kmh = segment_m / dt_s * 3.6 if dt_s > 0 else float("inf")
+            if (
+                lookback_steps >= _LOOKBACK_SCALAR_STEPS
+                and last_blocker[baseline_index] <= previous_contiguous
+            ):
+                # Long look-back (standstill): keep adding segment lengths in the same order as the
+                # scalar loop below, but in C. cumsum adds strictly left to right, so every partial
+                # sum is the same float the scalar loop would hold.
+                import numpy as np
+
+                if seg_m_array is None:
+                    seg_m_array = np.array(seg_m, dtype=np.float64)
+                chunk = _LOOKBACK_FIRST_CHUNK
+                while baseline_index > previous_contiguous and travelled_m < min_distance_m:
+                    start = max(previous_contiguous + 1, baseline_index - chunk + 1)
+                    sums = np.empty(baseline_index - start + 2, dtype=np.float64)
+                    sums[0] = travelled_m
+                    sums[1:] = seg_m_array[start:baseline_index + 1][::-1]
+                    np.cumsum(sums, out=sums)
+                    reached = int(np.searchsorted(sums, min_distance_m, side="left"))
+                    if reached < len(sums):
+                        travelled_m = float(sums[reached])
+                        baseline_index -= reached
+                    else:
+                        travelled_m = float(sums[-1])
+                        baseline_index = start - 1
+                    chunk *= 4
+                break
+            dt_s = seg_dt_s[baseline_index]
+            segment_m = seg_m[baseline_index]
+            implied_kmh = seg_kmh[baseline_index]
             if dt_s > max_lookback_s or implied_kmh > max_segment_speed_kmh:
                 previous_contiguous = baseline_index
                 travelled_m = 0.0
                 break
             travelled_m += segment_m
             baseline_index -= 1
+            lookback_steps += 1
 
         speed = speed_at_or_before(current_dt)
         if speed is None:
@@ -240,18 +295,38 @@ def derive_heading_samples(
     if smoothing_window_s <= 0.0:
         return raw_values
 
+    # Causal circular mean over the trailing window. The window is the index range
+    # [window_start, position] of raw_values; each sample's timestamp, cosine and sine are computed
+    # once and summed per window in the same oldest-to-newest order as _circular_mean does.
     smoothed: list[tuple[datetime, float | None]] = []
-    window: deque[tuple[datetime, float]] = deque()
-    for dt, value in raw_values:
+    stamps: list[float] = []
+    cosines: list[float] = []
+    sines: list[float] = []
+    window_start = 0
+    for position, (dt, value) in enumerate(raw_values):
         if value is None:
-            window.clear()
+            stamps.append(0.0)
+            cosines.append(0.0)
+            sines.append(0.0)
+            window_start = position + 1
             smoothed.append((dt, None))
             continue
-        window.append((dt, value))
-        cutoff = dt.timestamp() - smoothing_window_s
-        while window and window[0][0].timestamp() < cutoff:
-            window.popleft()
-        smoothed.append((dt, _circular_mean(item[1] for item in window)))
+        stamp = dt.timestamp()
+        angle = math.radians(value)
+        stamps.append(stamp)
+        cosines.append(math.cos(angle))
+        sines.append(math.sin(angle))
+        cutoff = stamp - smoothing_window_s
+        while window_start <= position and stamps[window_start] < cutoff:
+            window_start += 1
+        if window_start > position:
+            raise ValueError("circular mean requires at least one value")
+        x = sum(cosines[window_start:position + 1])
+        y = sum(sines[window_start:position + 1])
+        if math.hypot(x, y) < 1e-12:
+            smoothed.append((dt, normalize_heading(value)))
+        else:
+            smoothed.append((dt, normalize_heading(math.degrees(math.atan2(y, x)))))
     return smoothed
 
 

@@ -24,7 +24,7 @@ def child(scenario, out):
     (out / "config").mkdir(exist_ok=True)
     import shutil
     shutil.copy2(ROOT / "def_layout.json", out / "config" / "def_layout.json")
-    sys.argv = [sys.argv[0]]
+    sys.argv = [sys.executable]
     import psutil
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication

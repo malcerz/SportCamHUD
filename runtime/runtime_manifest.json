@@ -31,9 +31,9 @@
     },
     {
       "path": "common/telemetry/gpmf/telem_gpmf_native.pyd",
-      "sha256": "a47757fcdf26d680a5455f024ea64976d0c923f81184bb83d06391d0afcbdaa0",
-      "size": 392704,
-      "purpose": "Unchanged GPMF parser binary, Python 3.14 ABI; moved out of native source tree",
+      "sha256": "52bfceb3ca23bcb50e7bd946f6f863aba0a3ccf425187d65af913fafd80a944a",
+      "size": 403456,
+      "purpose": "GPMF parser binary, Python 3.14 ABI; 2026-11-10 rebuild: ACC/GYRO returned as [ts,x,y,z] float64 ndarrays, no GIL-yield sleeps; output bit-identical to a47757fc (speed_samples logic as in a47757fc, not the uncompiled GPSFix filter in gpmf_bindings.cpp)",
       "vendor": "common",
       "required": true
     }
@@ -140,8 +140,8 @@
   "nvidia": [
     {
       "path": "nvidia/bin/telem_nvenc_native.dll",
-      "sha256": "b7dedb9a8d19cd777483e70414fdd931d4419790032023fe364011f03ed1e919",
-      "size": 3973199,
+      "sha256": "790de0e9a88535d16b7d6f9b89cf42ccd91170262b188d7f2d063d4b012ced0c",
+      "size": 3975639,
       "purpose": "NVIDIA Native D3D11 + NVENC pipeline for GPUs newer than Pascal (Turing/Ampere/Ada/Blackwell); selected by GPU compute capability. Source: src/native/nvidia/d3d11_nvenc_pipeline (656-byte TelemFrameState, built by tools/build_nvidia_native.py)",
       "required": false,
       "origin": "src/native/nvidia/d3d11_nvenc_pipeline (clang++ / WinLibs, tools/build_nvidia_native.py, see Raporty/RAPORT_RTX_HUD_REGRESSION_STABILIZATION_FINAL.md)",

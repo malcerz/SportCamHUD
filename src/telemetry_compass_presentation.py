@@ -1,23 +1,23 @@
 """Device-independent HUD course from a synchronized activity.
 
 Hybrid calibration and its on-disk cache remain unchanged. Only an entirely
-unavailable reconstruction may use the selected, real FIT/GPX course stream.
+unavailable reconstruction may use the selected, real activity or GoPro course stream.
 """
 import numpy as np
 from datetime import datetime, timezone
 from src.telemetry_compass_hybrid import (
-    HybridResult, compass_reference_inputs, parameters, sample_array, sample_hybrid_axis,
+    HybridResult, compass_reference_inputs, compass_reference_source, sample_array, sample_hybrid_axis,
 )
 
 
 def activity_reference_when_unavailable(result, snapshot, cfg):
     if len(result.axis) and np.isfinite(result.axis[:, 1]).any():
         return result
-    requested = parameters(cfg)["compass_reference_source"]
-    if requested not in ("fit", "gpx"):
+    requested = compass_reference_source(snapshot, cfg)
+    if requested not in ("fit", "gpx") and not (requested == "gpmf" and cfg.get("source") == "gpmf"):
         return result
     source, track, speed = compass_reference_inputs(snapshot, requested)
-    if source not in ("fit", "gpx") or len(track) < 4:
+    if len(track) < 4:
         return result
     from src.telemetry_heading import derive_heading_samples
     track_rows = [(datetime.fromtimestamp(t, timezone.utc), lat, lon) for t, lat, lon in track]

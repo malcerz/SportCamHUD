@@ -117,10 +117,10 @@ class PresetMixin:
             if render_tab is not None and hasattr(render_tab, "apply_export_settings"):
                 render_tab.apply_export_settings(self.layout.get("export_settings", {}))
             provider = getattr(self, "_prepared_hud_provider", None)
-            from src.ffmpeg.intel_native_exporter import is_hud_provider_compatible, intel_hud_data_layout
+            from src.ffmpeg.intel_native_exporter import is_hud_provider_reusable, intel_hud_data_layout
             current_data_layout = intel_hud_data_layout(dict(self.layout,
                 cut_regions=list(getattr(self, "_cut_regions", []) or [])))
-            if provider is not None and is_hud_provider_compatible(provider, current_data_layout):
+            if provider is not None and is_hud_provider_reusable(provider, current_data_layout):
                 provider.data_layout = current_data_layout
                 self._clear_caches(clear_telemetry=False)
                 print(f"[Preset] DATA_REUSED: wczytany preset jest zgodny z przygotowanymi danymi telemetrii", flush=True)
@@ -178,7 +178,7 @@ class PresetMixin:
             self.layout_mgr.layout = self.layout
 
         # Inwalidacja cache: rozdzielenie zasobów graficznych od telemetrii
-        from src.ffmpeg.intel_native_exporter import _is_visual_only_key, is_hud_provider_compatible, intel_hud_data_layout
+        from src.ffmpeg.intel_native_exporter import _is_visual_only_key, is_hud_provider_compatible, is_hud_provider_reusable, intel_hud_data_layout
         if _is_visual_only_key(field_name):
             print(f"[HUD DATA] VISUAL_ONLY: zmiana właściwości {stream_key}.{field_name}", flush=True)
             self._clear_caches(clear_telemetry=False)
@@ -186,10 +186,15 @@ class PresetMixin:
             current_data_layout = intel_hud_data_layout(dict(self.layout,
                 cut_regions=list(getattr(self, "_cut_regions", []) or [])))
             provider = getattr(self, "_prepared_hud_provider", None)
-            if provider is not None and is_hud_provider_compatible(provider, current_data_layout):
+            if provider is not None and is_hud_provider_reusable(provider, current_data_layout):
                 print(f"[HUD DATA] DATA_REUSED: właściwość {stream_key}.{field_name} nie wymaga przebudowy danych", flush=True)
                 provider.data_layout = current_data_layout
                 self._clear_caches(clear_telemetry=False)
+            elif provider is not None and is_hud_provider_compatible(provider, current_data_layout):
+                # Source switch (FIT/GPX/GPMF): readiness derives a provider bound to the new
+                # sources from the prepared one (src/hud_source_rebind.py), no full recompute.
+                print(f"[HUD DATA] DATA_REBIND: właściwość {stream_key}.{field_name} zmienia powiązanie źródła danych", flush=True)
+                self._clear_caches(clear_telemetry=True)
             else:
                 print(f"[HUD DATA] DATA_REBUILD: zmiana właściwości {stream_key}.{field_name} wymaga przebudowy danych", flush=True)
                 self._clear_caches(clear_telemetry=True)

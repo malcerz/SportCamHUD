@@ -118,7 +118,11 @@ class AppController(
     def __init__(self) -> None:
         super().__init__()
         self.signals = get_signals()
-        self.base_dir = Path(__file__).resolve().parent.parent.parent.parent
+        try:
+            from src.runtime_paths import get_app_root
+            self.base_dir = get_app_root()
+        except Exception:
+            self.base_dir = Path(__file__).resolve().parent.parent.parent.parent
 
         # Central capability snapshot is resolved once per application start.
         # The service validates the persistent cache against the active DXGI

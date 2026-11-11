@@ -8,6 +8,8 @@ strict correctness, rate-limits, and non-blocking GUI responsiveness.
 from __future__ import annotations
 
 import csv
+import io
+import os
 import threading
 import time
 from pathlib import Path
@@ -19,6 +21,7 @@ except ImportError:
     def calculate_required_map_tiles(*args: Any, **kwargs: Any) -> tuple[set[tuple[int, int, int]], str, int, int, int, tuple]:
         return set(), "", 0, 0, 0, ()
 
+from src.gui.diagnostic_trace import append_trace
 from src.moving_map import _download_tile_raw, get_shared_tile_cache
 
 
@@ -197,10 +200,15 @@ class MapBackgroundPrefetchManager:
         self._obsolete_tiles_skipped: int = 0
 
         self._log_dir = Path("scratch/amd_map_background_prefetch")
-        self._log_dir.mkdir(parents=True, exist_ok=True)
         self._events_csv = self._log_dir / "prefetch_events.csv"
         self._timeline_csv = self._log_dir / "prefetch_timeline.csv"
-        self._init_csvs()
+        self._trace_enabled = os.environ.get("TELEM_MAP_PREFETCH_TRACE") == "1"
+        if self._trace_enabled:
+            try:
+                self._log_dir.mkdir(parents=True, exist_ok=True)
+                self._init_csvs()
+            except OSError:
+                self._trace_enabled = False
 
         self._on_status_change: Optional[Callable[[str], None]] = None
         self._on_progress_change: Optional[Callable[[int, int], None]] = None
@@ -213,14 +221,10 @@ class MapBackgroundPrefetchManager:
             return cls._instance
 
     def _init_csvs(self) -> None:
-        if not self._events_csv.exists():
-            with self._events_csv.open("w", newline="", encoding="utf-8") as f:
-                writer = csv.writer(f)
-                writer.writerow(["timestamp", "event", "generation", "cur", "total", "text", "notes"])
-        if not self._timeline_csv.exists():
-            with self._timeline_csv.open("w", newline="", encoding="utf-8") as f:
-                writer = csv.writer(f)
-                writer.writerow(["stage", "t_start", "t_end", "duration_ms", "generation", "notes"])
+        append_trace(self._events_csv, b"", 2 * 1024 * 1024,
+                     header=b"timestamp,event,generation,cur,total,text,notes\r\n")
+        append_trace(self._timeline_csv, b"", 2 * 1024 * 1024,
+                     header=b"stage,t_start,t_end,duration_ms,generation,notes\r\n")
 
     def set_callbacks(
         self,
@@ -231,6 +235,8 @@ class MapBackgroundPrefetchManager:
         self._on_progress_change = on_progress
 
     def _log_event(self, event: str, data: dict[str, Any]) -> None:
+        if not self._trace_enabled:
+            return
         now = time.time()
         gen = data.get("generation", self._current_generation)
         cur = data.get("cur", data.get("cached", 0))
@@ -238,9 +244,11 @@ class MapBackgroundPrefetchManager:
         txt = data.get("text", self._status_text)
         notes = str({k: v for k, v in data.items() if k not in ("generation", "cur", "total", "text")})
         try:
-            with self._events_csv.open("a", newline="", encoding="utf-8") as f:
-                writer = csv.writer(f)
-                writer.writerow([f"{now:.4f}", event, gen, cur, tot, txt, notes])
+            row = io.StringIO(newline="")
+            csv.writer(row).writerow([f"{now:.4f}", event, gen, cur, tot, txt, notes])
+            record = row.getvalue().encode("utf-8")
+            append_trace(self._events_csv, record, 2 * 1024 * 1024,
+                         header=b"timestamp,event,generation,cur,total,text,notes\r\n")
         except Exception:
             pass
 
@@ -363,7 +371,7 @@ class MapBackgroundPrefetchManager:
                 cancel_event=cancel_event,
                 progress_cb=_on_job_progress,
                 done_cb=_on_job_done,
-                event_logger=self._log_event,
+                event_logger=self._log_event if self._trace_enabled else None,
             )
             self._active_job = job
             self._is_active = True
