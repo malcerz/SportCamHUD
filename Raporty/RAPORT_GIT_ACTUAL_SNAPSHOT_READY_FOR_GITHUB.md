@@ -7,3 +7,5 @@
 - Batch OFF/ON: stany natywne i dane kanałów zgodne; manifesty kolumn różniły się tylko czasem budowy. Eksport Generic był zgodny bajtowo.
 - Binaria runtime nie są śledzone przez Git. Opcjonalny Pascal DLL nie zgadzał się z manifestem; Generic DLL nie ma wpisu w głównym manifeście.
 - Testy AMD i Intel Native na docelowym sprzęcie nie zostały wówczas wykonane.
+
+NVIDIA Native Batch OFF/ON: wcześniejszy krótki test na RTX 5070 Ti zakończył się powodzeniem; MP4 i framemd5 były identyczne, HEVC Main 10 i HLG zachowane. Tryb QP oraz długie przebiegi nie były testowane.
