@@ -73,11 +73,11 @@ def _build_minimal_mp4(
         )
     else:
         # v0: version(1)+flags(3)=4, create(4)+mod(4)+id(4)+res(4)+dur(4)=20, res(8)+layer(2)+alt(2)+vol(2)+res(2)=16
-        # Note: the existing code indexes matrix at +36 from payload start
+        # Standard ISO/IEC 14496-12 offset: 4 + 20 + 16 = 40 bytes from payload start
         tkhd_payload = (
             bytes([0, 0, 0, 3])
             + b"\x00" * 20
-            + b"\x00" * 12
+            + b"\x00" * 16
             + b"\x00" * 36
             + (width << 16).to_bytes(4, "big")
             + (height << 16).to_bytes(4, "big")
@@ -126,9 +126,18 @@ def test_4k_hdr_displaymatrix_write_and_verify(tmp_path):
 # 3 & 10: Real FFmpeg 4K stream integrity and ffprobe orientation verification
 # ─────────────────────────────────────────────────────────────────────────────
 def test_real_ffmpeg_4k_stream_integrity_and_ffprobe(tmp_path):
-    ffmpeg = r"C:\_DEV\SportCamHUD\runtime\nvidia\ffmpeg\ffmpeg.exe"
-    ffprobe = r"C:\_DEV\SportCamHUD\runtime\nvidia\ffmpeg\ffprobe.exe"
-    if not (os.path.isfile(ffmpeg) and os.path.isfile(ffprobe)):
+    root = Path(__file__).resolve().parent.parent
+    candidate_ffmpegs = [
+        str(root / "runtime" / "common" / "ffmpeg" / "ffmpeg.exe"),
+        shutil.which("ffmpeg") or "",
+    ]
+    candidate_ffprobes = [
+        str(root / "runtime" / "common" / "ffmpeg" / "ffprobe.exe"),
+        shutil.which("ffprobe") or "",
+    ]
+    ffmpeg = next((p for p in candidate_ffmpegs if p and os.path.isfile(p)), "")
+    ffprobe = next((p for p in candidate_ffprobes if p and os.path.isfile(p)), "")
+    if not (ffmpeg and ffprobe):
         pytest.skip("FFmpeg/ffprobe binaries not found")
 
     out_mp4 = tmp_path / "real_4k_test.mp4"

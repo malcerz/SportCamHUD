@@ -430,8 +430,7 @@ def run(scenario: str, tmp: Path, ev: dict) -> dict:
         if hud_with_map is not None:
             huds["with_map"] = hud_with_map
         if cfg["range"]:
-            rt._in_orig, rt._out_orig = cfg["range"]
-            rt._ensure_range_applied()
+            rt.apply_export_window(*cfg["range"])
             rt._update_inout_labels()
             settle()
         attempts = {}
@@ -456,7 +455,7 @@ def run(scenario: str, tmp: Path, ev: dict) -> dict:
                  judged=len(judged), absent_from_export=sorted(k for k, ok in present.items() if not ok),
                  unjudged=sorted(k for k, v in res["others"].items() if v is None), others=res["others"], map=map_res)
         if cfg["range"]:
-            rt._clear_range()
+            rt._on_clear_cuts()
             settle()
 
         # ── 7) Reset after the map was deleted ──────────────────────────────────────

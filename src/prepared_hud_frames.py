@@ -183,6 +183,8 @@ def prepare_export_view(provider, cut_regions):
     path = root / "source_frame_indices.npy"
     np.save(path, indices)
     view.frame_index_map = str(path)
+    # Which cuts this view was built for: an export with other cuts must rebuild it.
+    view.export_cut_regions = tuple((float(a), float(b)) for a, b in cut_regions)
     from src.prepared_native_hud import prepare_native_states
     prepare_native_states(view)
     return view

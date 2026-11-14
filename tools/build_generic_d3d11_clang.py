@@ -49,6 +49,7 @@ def make_import_lib(dll: Path, gendef: str, dlltool: str) -> Path:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--clang", default="")
+    ap.add_argument("--cxx", default="", help="explicit clang++ or MinGW g++ executable")
     ap.add_argument("--ffmpeg-include", default=str(msvc.DEFAULT_INCLUDE))
     ap.add_argument("--install", action="store_true", help="replace runtime/generic/bin/telem_d3d11_generic.dll")
     ap.add_argument("--no-verify", action="store_true")
@@ -56,7 +57,8 @@ def main() -> int:
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     msvc.stage_runtime(None)  # the pinned FFmpeg runtime must already be staged and match the manifest
-    clangxx = tool("clang++", (args.clang + "/clang++.exe") if args.clang else None)
+    clangxx = tool("clang++", args.cxx or ((args.clang + "/clang++.exe") if args.clang else None))
+    is_gcc = Path(clangxx).name.lower() in ("g++.exe", "g++")
     gendef, dlltool = tool("gendef"), tool("dlltool")
     libs = [make_import_lib(msvc.OUT_DIR / name, gendef, dlltool) for name in msvc.LINK_DLLS]
     out_dll = OUT_DIR / "telem_d3d11_generic.dll"
@@ -65,7 +67,8 @@ def main() -> int:
         "-I", args.ffmpeg_include, "-I", str(msvc.AMF_INCLUDE), "-I", str(msvc.SRC.parent), str(msvc.SRC),
         "-o", str(out_dll), *map(str, libs),
         "-ld3d11", "-ldxgi", "-ld2d1", "-ldxguid", "-lole32",
-        "-static-libgcc", "-nostdlib++", "-Wl,-Bstatic", "-lstdc++", "-lwinpthread", "-Wl,-Bdynamic",
+        "-static-libgcc", *(["-static-libstdc++"] if is_gcc else ["-nostdlib++"]),
+        "-Wl,-Bstatic", "-lstdc++", "-lwinpthread", "-Wl,-Bdynamic",
     ]
     print(f"Building {out_dll} with {clangxx} ...", flush=True)
     res = subprocess.run(cmd, capture_output=True, text=True, errors="replace")

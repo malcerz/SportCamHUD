@@ -222,7 +222,7 @@ def test_export_frame_step_integer_domain():
     tab._on_set_in()
     assert tab._in_frame == 150
     assert abs(tab._in_orig - 5.0) < 1e-4
-    assert tab.lbl_in.text() == "IN: 00:05"
+    assert tab.lbl_in.text() == "A: 00:05"
     assert "150" in tab.lbl_in.toolTip()
 
     # Step IN +1 frame
@@ -241,7 +241,7 @@ def test_export_frame_step_integer_domain():
     tab._on_set_out()
     assert tab._out_frame == 600
     assert abs(tab._out_orig - 20.0) < 1e-4
-    assert tab.lbl_out.text() == "OUT: 00:20"
+    assert tab.lbl_out.text() == "B: 00:20"
     assert "600" in tab.lbl_out.toolTip()
 
     # Step OUT +1 frame

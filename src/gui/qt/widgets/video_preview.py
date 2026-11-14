@@ -314,7 +314,8 @@ class VideoPreview(QWidget):
         self._preparing_timer = QTimer(self)
         self._preparing_timer.setInterval(40)
         self._preparing_timer.timeout.connect(self._on_preparing_tick)
-        
+        self.signals.sig_cut_regions_changed.connect(self._on_cut_region_changed)
+
         # Event filter na image_label do przechwytywania zdarzeń myszy
         self.image_label.installEventFilter(self)
 
@@ -834,10 +835,23 @@ class VideoPreview(QWidget):
     def on_duration_ready(self, duration_s: float) -> None:
         """Ustawia długość wideo na seekbarze."""
         self._duration_s = max(duration_s, 1.0)
-        total_m = int(self._duration_s // 60)
-        total_s = int(self._duration_s % 60)
-        self.duration_label.setText(f"{total_m:02d}:{total_s:02d}")
         self.seek_bar.set_duration(duration_s)
+        # Wycięcia żyją w kontrolerze; pasek zawsze pokazuje skróconą oś czasu.
+        self._sync_cut_regions()
+
+    def _controller_cut_regions(self) -> list:
+        ctrl = self._controller
+        if ctrl is not None and hasattr(ctrl, "editor_cut_regions"):
+            return list(ctrl.editor_cut_regions())
+        return list(getattr(ctrl, "_cut_regions", None) or [])
+
+    def _sync_cut_regions(self) -> None:
+        """Przelicz pasek i etykietę długości na oś po wycięciach (bez emisji seeka)."""
+        cuts = self._controller_cut_regions()
+        if cuts or self.seek_bar._cut_regions:
+            self.seek_bar.set_cut_regions(cuts)
+        eff = self.seek_bar.get_effective_duration()
+        self.duration_label.setText(f"{int(eff // 60):02d}:{int(eff % 60):02d}")
 
     def set_controller(self, controller: object) -> None:
         """Ustaw referencję do kontrolera (wywoływane z project_tab)."""
@@ -859,7 +873,16 @@ class VideoPreview(QWidget):
 
 
     def _on_cut_region_changed(self, *args) -> None:
-        return
+        """Zatwierdzone wycięcia zmieniły się → skróć/wydłuż pasek i przelicz pozycję.
+
+        Ten sam podgląd jest współdzielony przez zakładki Projekt i Eksport, więc
+        oś czasu po wycięciach obowiązuje w obu.
+        """
+        self._sync_cut_regions()
+        ctrl = self._controller
+        pos = getattr(ctrl, "_playback_pos", None) if ctrl is not None else None
+        if pos is not None:
+            self._on_seek_position(float(pos))
 
     def _on_seek(self, seconds: float) -> None:
         """Użytkownik przeciągnął pasek (efektywny czas) → przelicz na oryginalny."""

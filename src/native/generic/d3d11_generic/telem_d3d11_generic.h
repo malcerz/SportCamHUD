@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define TG_ABI_VERSION 1
+#define TG_ABI_VERSION 2
 
 #define TG_OK 0
 #define TG_EOF 1
@@ -82,6 +82,13 @@ typedef struct TgEncoderProbe {
     int32_t reserved[15];
 } TgEncoderProbe;
 
+typedef struct TgSourceSegment {
+    int32_t struct_size;
+    const char* input_path;
+    int64_t first_frame;
+    int64_t frame_count;
+} TgSourceSegment;
+
 typedef struct TgPipelineConfig {
     int32_t struct_size;
     int32_t abi_version;
@@ -103,6 +110,8 @@ typedef struct TgPipelineConfig {
     int32_t max_frames;             /* 0 = whole source */
     const char* quality;            /* encoder speed preset hint: speed/balanced/quality */
     int32_t reserved[16];
+    int32_t segment_count;          /* ABI 2: retained source-local CFR ranges */
+    const TgSourceSegment* segments;
 } TgPipelineConfig;
 
 typedef struct TgRect {

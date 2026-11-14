@@ -1,8 +1,9 @@
-"""SeekBar — zwykły pasek przewijania podglądu.
+"""SeekBar — pasek przewijania podglądu na SKRÓCONEJ osi czasu.
 
-Zakres eksportu jest ustawiany wyłącznie w zakładce Rendering/Export. Pasek
-zachowuje wewnętrzne API mapowania zakresów dla kompatybilności z modelem
-eksportu, ale nie eksponuje markerów, zaznaczenia ani interakcji A/B.
+Pasek pokazuje wyłącznie materiał, który pozostał po wycięciach (jak Avidemux):
+wycięte fragmenty nie zajmują na nim miejsca.  Mapowanie skrócona ↔ oryginalna
+oś czasu pochodzi z jednego modelu: ``src.export_ranges.ExportRanges``.
+Znaczniki A/B (zaznaczenie do wycięcia) rysowane są tylko w zakładce Eksport.
 """
 
 from __future__ import annotations
@@ -11,9 +12,11 @@ from PySide6.QtCore import Qt, Signal, QPointF, QTimer
 from PySide6.QtGui import QPainter, QColor, QPolygonF, QCursor
 from PySide6.QtWidgets import QWidget
 
+from src.export_ranges import ExportRanges
+
 
 class SeekBar(QWidget):
-    """Pasek przewijania z playheadem; bez UI wyboru zakresu cięcia."""
+    """Pasek przewijania z playheadem na skróconej osi czasu."""
 
     # Emitowany gdy użytkownik przeciągnął pasek (seeking)
     sig_position_changed = Signal(float)
@@ -30,11 +33,11 @@ class SeekBar(QWidget):
         self._dragging: str | None = None         # None | "seek"
         self._cut_regions: list[tuple[float, float]] = []
         self._has_selection = False
-        # Znaczniki zakresu eksportu (czas osi paska); rysowane tylko w zakładce Export.
+        self._ranges = ExportRanges.from_removed((), 100.0)
+        # Znaczniki A/B zaznaczenia (czas SKRÓCONEJ osi); rysowane tylko w zakładce Eksport.
         self._export_marks_visible = False
-        self._export_in: float | None = None
-        self._export_out: float | None = None
-        self._export_cuts: list[tuple[float, float]] = []
+        self._sel_a: float | None = None
+        self._sel_b: float | None = None
 
         self._pending_seek_s: float = 0.0
         self._seek_timer = QTimer(self)
@@ -55,19 +58,25 @@ class SeekBar(QWidget):
     def set_duration(self, duration_s: float) -> None:
         """Ustaw długość nowego wideo i wyczyść poprzednie zaznaczenie."""
         self._duration_s = max(1.0, duration_s)
+        self._cut_regions = []
+        self._ranges = ExportRanges.from_removed((), self._duration_s)
         self._effective_duration_s = self._duration_s
         self._position_s = 0.0
         self._mark_a = 0.0
         self._mark_b = self._effective_duration_s
         self._has_selection = False
+        self._sel_a = self._sel_b = None
         self.update()
 
-    def set_export_marks(self, in_s: float | None, out_s: float | None,
-                         cuts: list[tuple[float, float]]) -> None:
-        """Znaczniki IN/OUT i wycięte fragmenty zakładki Export (tylko rysowanie)."""
-        self._export_in, self._export_out = in_s, out_s
-        self._export_cuts = [(float(a), float(b)) for a, b in cuts if b > a]
+    def set_selection_marks(self, a_s: float | None, b_s: float | None) -> None:
+        """Znaczniki A/B zaznaczenia na skróconej osi (tylko rysowanie, zakładka Eksport)."""
+        eff = self._effective_duration_s
+        self._sel_a = None if a_s is None else max(0.0, min(eff, float(a_s)))
+        self._sel_b = None if b_s is None else max(0.0, min(eff, float(b_s)))
         self.update()
+
+    def get_selection_marks(self) -> tuple[float | None, float | None]:
+        return self._sel_a, self._sel_b
 
     def set_export_marks_visible(self, visible: bool) -> None:
         self._export_marks_visible = bool(visible)
@@ -109,48 +118,31 @@ class SeekBar(QWidget):
         return (min(self._mark_a, self._mark_b), max(self._mark_a, self._mark_b))
 
     def set_cut_regions(self, regions: list[tuple[float, float]]) -> None:
-        """Ustaw listę zatwierdzonych wycięć i przelicz efektywną długość."""
-        self._cut_regions = sorted(
-            (max(0.0, start), min(self._duration_s, end))
-            for start, end in regions
-            if end > start
-        )
-        total_cut = sum(ce - cs for cs, ce in self._cut_regions)
-        self._effective_duration_s = max(1.0, self._duration_s - total_cut)
+        """Ustaw zatwierdzone wycięcia (czas ORYGINALNY) i skróć pasek o ich łączny czas.
+
+        Regiony są normalizowane (sortowanie, scalanie nakładających się i
+        stykających), więc czas nakładających się wycięć nie jest odejmowany dwa razy.
+        """
+        self._ranges = ExportRanges.from_removed(regions or (), self._duration_s)
+        self._cut_regions = list(self._ranges.removed)
+        self._effective_duration_s = max(1e-3, self._ranges.effective_duration_s())
         self._position_s = min(self._position_s, self._effective_duration_s)
+        self._sel_a = self._sel_b = None
         self.clear_selection()
+
+    def get_join_positions(self) -> tuple[float, ...]:
+        """Miejsca połączenia zachowanych fragmentów (czas skróconej osi)."""
+        return self._ranges.joins()
 
     # ── Konwersja efektywny ↔ oryginalny czas ──────────────────────────
 
     def eff_to_orig(self, eff_s: float) -> float:
-        """Mapuj pozycję na skróconej osi czasu → oryginalny czas.
-        Gdy trafi na granicę cięcia, przeskakuje za nie.
-        """
-        orig = 0.0
-        remaining = eff_s
-        for cs, ce in sorted(self._cut_regions, key=lambda x: x[0]):
-            visible = cs - orig
-            if remaining < visible:
-                return orig + remaining
-            remaining -= visible
-            orig = ce  # skip past the cut
-        return orig + remaining
+        """Skrócona oś → oryginalny czas (pozycja na połączeniu = klatka za wycięciem)."""
+        return self._ranges.to_original(eff_s)
 
     def orig_to_eff(self, orig_s: float) -> float:
-        """Mapuj oryginalny czas → pozycję na skróconej osi czasu.
-        Jeśli oryginalny czas jest wewnątrz cięcia, zwraca pozycję
-        na początku cięcia (w czasie efektywnym).
-        """
-        eff = 0.0
-        prev_end = 0.0
-        for cs, ce in sorted(self._cut_regions, key=lambda x: x[0]):
-            if orig_s < cs:
-                return eff + (orig_s - prev_end)
-            eff += cs - prev_end
-            if orig_s <= ce:
-                return eff
-            prev_end = ce
-        return eff + (orig_s - prev_end)
+        """Oryginalny czas → skrócona oś (czas wewnątrz wycięcia = miejsce połączenia)."""
+        return self._ranges.to_effective(orig_s)
 
     # ═════════════════════════════════════════════════════════════════════
     # Geometria
@@ -212,14 +204,21 @@ class SeekBar(QWidget):
         painter.setBrush(QColor(50, 50, 50))
         painter.drawRoundedRect(m, bar_y, w - 2 * m, bar_h, 2, 2)
 
-        # --- Zakres eksportu: wycięcia i znaczniki IN/OUT (tylko zakładka Export) ---
+        # --- Miejsca połączenia zachowanych fragmentów (delikatne kreski) ---
+        if dur > 0:
+            painter.setBrush(QColor(125, 125, 135))
+            for join in self._ranges.joins():
+                jx = int(self._sec_to_x(max(0.0, min(dur, join))))
+                painter.drawRect(jx, bar_y - 2, 1, bar_h + 4)
+
+        # --- Zaznaczenie A–B do wycięcia (tylko zakładka Eksport) ---
         if self._export_marks_visible and dur > 0:
-            painter.setBrush(QColor(200, 50, 50, 170))
-            for cs, ce in self._export_cuts:
-                x0 = self._sec_to_x(max(0.0, min(dur, cs)))
-                x1 = self._sec_to_x(max(0.0, min(dur, ce)))
+            if self._sel_a is not None and self._sel_b is not None and self._sel_b > self._sel_a:
+                x0 = self._sec_to_x(self._sel_a)
+                x1 = self._sec_to_x(self._sel_b)
+                painter.setBrush(QColor(90, 160, 255, 120))
                 painter.drawRect(int(x0), bar_y - 1, max(2, int(x1 - x0)), bar_h + 2)
-            for mark, color in ((self._export_in, QColor(240, 200, 60)), (self._export_out, QColor(255, 110, 110))):
+            for mark, color in ((self._sel_a, QColor(240, 200, 60)), (self._sel_b, QColor(255, 110, 110))):
                 if mark is not None:
                     mx = int(self._sec_to_x(max(0.0, min(dur, mark))))
                     painter.setBrush(color)

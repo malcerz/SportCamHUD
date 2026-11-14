@@ -154,6 +154,8 @@ class MainWindow(QMainWindow):
             # application controller explicitly distinguishes pending/ready.
             ready = bool(getattr(controller, "project_ready", bool(getattr(controller, "video_paths", []))))
             ready = ready and not getattr(controller, "_project_loading", False)
+            # The HUD is part of loading: the Project tab opens when it is ready.
+            ready = ready and not getattr(controller, "_hud_load_pending", False)
         self.tabs.setTabEnabled(self.tabs.indexOf(self._project_tab), ready)
         for tab in (self._load_tab, self._render_tab, self._settings_tab):
             self.tabs.setTabEnabled(self.tabs.indexOf(tab), True)
@@ -171,9 +173,18 @@ class MainWindow(QMainWindow):
         self._project_load_generation = generation
         self._project_ready = bool(payload.get("ready", False))
         self._update_main_tabs_state()
+        if payload.get("state") in ("cleared", "failed"):
+            self.preview._prep_offscreen = False
         if payload.get("state") == "cleared":
             self._on_project_cleared()
+        if payload.get("state") == "video_ready":
+            # Video size is known: the preview takes its final geometry while
+            # telemetry is still loading (map tiles / HUD frame use that size).
+            self._realize_preview_offscreen(request_frame=False)
+        if payload.get("state") == "hud_preparing":
+            self._realize_preview_offscreen()
         if self._project_ready and payload.get("state") == "ready":
+            self.preview._prep_offscreen = False
             self.tabs.setCurrentWidget(self._project_tab)
 
     def _on_project_cleared(self) -> None:
@@ -256,6 +267,34 @@ class MainWindow(QMainWindow):
         self.preview.setParent(slot)
         slot.layout().addWidget(self.preview)
         self.preview.show()
+
+    def _realize_preview_offscreen(self, request_frame: bool = True) -> None:
+        """Give the shared preview its Project-tab geometry without showing that tab.
+
+        The first HUD frame is composed at the size the preview will have, so the
+        Loading screen can stay visible until the HUD is complete.
+        """
+        try:
+            page = self._project_tab
+            stack = page.parentWidget()
+            self._move_preview_to(page.preview_slot)
+            if stack is not None:
+                page.setGeometry(stack.rect())
+            page._update_preview_width()
+            for w in (page, page.preview_slot, self.preview):
+                lay = w.layout()
+                if lay is not None:
+                    lay.activate()
+            self.preview.resize(page.preview_slot.size())
+            if self.preview.layout() is not None:
+                self.preview.layout().activate()
+            self.preview._prep_offscreen = True
+            self.preview._notify_controller_preview_size()
+            controller = getattr(self, "_controller", None)
+            if request_frame and controller is not None and hasattr(controller, "_hud_prep_request_frame"):
+                controller._hud_prep_request_frame()
+        except Exception as exc:
+            print(f"[HUD LOAD] off-screen preview realisation failed: {exc!r}", flush=True)
 
     def _on_tab_changed(self, index: int) -> None:
         """Przy zmianie zakładki przenieś podgląd do zakładki z kontenerem."""

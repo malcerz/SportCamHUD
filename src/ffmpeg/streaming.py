@@ -809,6 +809,8 @@ def _acquire_shm_slot(
     slots would never be released and ``acquire`` would block for the full
     timeout before raising ``queue.Empty``. Surface the FFmpeg log instead.
     """
+    wait_started = time.monotonic()
+    next_diagnostic = wait_started + 5.0
     deadline = time.time() + timeout
     while time.time() < deadline:
         if cancel_event is not None and cancel_event.is_set():
@@ -819,15 +821,26 @@ def _acquire_shm_slot(
                 f"FFmpeg log output:\n" + "\n".join(stdout_lines[-30:])
             )
         try:
-            return shm_pool.acquire(timeout=0.1)
+            slot = shm_pool.acquire(timeout=0.1)
+            waited = time.monotonic() - wait_started
+            if waited >= 1.0:
+                print(f"[SHM WAIT] receiver resumed after {waited:.3f}s pid={process.pid}", flush=True)
+            return slot
         except queue.Empty:
+            if time.monotonic() >= next_diagnostic:
+                print(f"[SHM WAIT] HUD producer waiting for receiver {time.monotonic() - wait_started:.1f}s "
+                      f"ffmpeg_pid={process.pid} running={process.poll() is None}; "
+                      f"decoder seek/encode stall or deadlock suspected; recent output:\n" +
+                      "\n".join(stdout_lines[-12:]), flush=True)
+                next_diagnostic += 5.0
             continue
     if process.poll() is not None:
         raise RuntimeError(
             f"FFmpeg process died unexpectedly (exit code {process.returncode}). "
             f"FFmpeg log output:\n" + "\n".join(stdout_lines[-30:])
         )
-    raise queue.Empty("Timed out waiting for free SHM slot")
+    raise queue.Empty("HUD receiver stalled: SHM timeout (possible decoder stall/deadlock). FFmpeg tail:\n" +
+                      "\n".join(stdout_lines[-30:]))
 
 
 def run_ffmpeg_with_progress(
@@ -1229,6 +1242,12 @@ def stream_overlay_to_ffmpeg(
 
     phase_t0 = time.time()
     cut_regions = layout.get("cut_regions", [])
+    # FFmpeg-filter cut paths (CPU/QSV/NVENC-FFmpeg) must DECODE a skipped span
+    # before the next kept frame reaches the overlay; the first HUD frame after a
+    # long cut is therefore not consumed for as long as that decode takes.
+    _longest_cut_s = max((max(0.0, float(e) - float(b)) for b, e in (cut_regions or [])), default=0.0)
+    _shm_slot_timeout_s = (30.0 if encoder == "cpu" else
+                           30.0 + min(3600.0, 4.0 * _longest_cut_s))
     prepared_export = kwargs.get("prepared_hud_provider")
 
     # AMD native consumes a clip-aware VideoTimeline directly.  Convert the
@@ -1446,6 +1465,11 @@ def stream_overlay_to_ffmpeg(
 
         if codec == "hevc_sdr":
             fallback_reason = "HEVC 8-bit SDR uses FFmpeg QSV; native VP currently outputs HEVC Main10"
+            print(f"[INTEL_NATIVE_FALLBACK_REASON] {fallback_reason}", flush=True)
+        elif cut_regions:
+            # The native DLL decodes sequentially (no seek ABI): honour the cuts
+            # through the FFmpeg QSV hardware pipeline instead of dropping them.
+            fallback_reason = "Intel Native does not support cut regions; using FFmpeg QSV with the cuts applied"
             print(f"[INTEL_NATIVE_FALLBACK_REASON] {fallback_reason}", flush=True)
         elif not native_requested:
             fallback_reason = "TELEM_INTEL_NATIVE_D3D11 environment override disabled native pipeline"
@@ -1858,8 +1882,9 @@ def stream_overlay_to_ffmpeg(
     prep_tracker.start_phase("worker_init", items_total=1)
 
     effective_rotation = container_rotation if container_rotation != 0 else rotation_degrees
+    effective_rotation = int(effective_rotation or 0) % 360
     nv_rot180_cuda = is_nv_rot180_cuda(encoder, rotation_degrees, container_rotation)
-    cpu_rot180_metadata = encoder == "cpu" and container_rotation % 360 == 180
+    cpu_rot180_metadata = encoder == "cpu" and (effective_rotation == 180)
     hud_rot180 = nv_rot180_cuda or cpu_rot180_metadata
     t_worker_init_start = time.perf_counter()
     t_prep_end = t_worker_init_start
@@ -1945,12 +1970,16 @@ def stream_overlay_to_ffmpeg(
             for p in input_files:
                 escaped_p = str(Path(p).resolve()).replace("'", "'\\''")
                 f.write(f"file '{escaped_p}'\n")
+        use_noautorotate = (container_rotation != 0 or cpu_rot180_metadata or effective_rotation in (90, 180, 270)) and encoder != "intel"
+        if use_noautorotate:
+            input_args.append("-noautorotate")
         input_args.extend(["-f", "concat", "-safe", "0", "-i", str(concat_txt)])
     else:
         input_file = input_files[0] if isinstance(input_files, list) else input_files
         if cpu_start_frame:
             input_args.extend(["-ss", f"{cpu_start_frame / target_fps:.9f}"])
-        if container_rotation != 0 and encoder != "intel":
+        use_noautorotate = (container_rotation != 0 or cpu_rot180_metadata or effective_rotation in (90, 180, 270)) and encoder != "intel"
+        if use_noautorotate:
             # ETAP 5D rotation contract: the Intel pipeline relies on FFmpeg
             # autorotate (display matrix applied at decode) and does NOT bake
             # manual flips -- baking while the MP4 display matrix is still
@@ -2008,6 +2037,26 @@ def stream_overlay_to_ffmpeg(
     _nv_prev_w = getattr(_nv_preview_session, "width", 960)
     _nv_prev_h = getattr(_nv_preview_session, "height", 540)
 
+    cpu_kept_segments = None
+    if encoder == "cpu" and cut_regions:
+        from src.ffmpeg.kept_segments import plan_kept_segments, segment_inputs
+        if video_timeline is None:
+            raise ValueError("CPU cut export requires the project VideoTimeline for exact HUD/frame mapping")
+        cpu_kept_segments = plan_kept_segments(video_timeline, cut_regions, target_fps, ffmpeg_exe)
+        input_args = segment_inputs(cpu_kept_segments, noautorotate=bool(use_noautorotate))
+
+    phys_frame_rot = 0 if (nv_rot180_cuda or cpu_rot180_metadata) else (effective_rotation if effective_rotation in (90, 270) else 0)
+    req_container_rot = 180 if (nv_rot180_cuda or cpu_rot180_metadata) else 0
+    print(
+        f"[ROTATION CONTRACT] src_ffprobe_rotation={container_rotation} "
+        f"src_metadata_rotation={rotation_degrees} "
+        f"effective_rotation={effective_rotation} "
+        f"noautorotate={bool(use_noautorotate)} "
+        f"physical_frame_rotation={phys_frame_rot} "
+        f"required_container_rotation={req_container_rot}",
+        flush=True,
+    )
+
     cmd, filter_complex = _build_stream_ffmpeg_cmd(
         ffmpeg_exe, input_args, output_file,
         overlay_w, overlay_h, stream_w, stream_h, generation_fps,
@@ -2016,6 +2065,7 @@ def stream_overlay_to_ffmpeg(
         container_rotation, rotation_degrees,
         hwaccel=hwaccel,
         cut_regions=cut_regions,
+        cpu_kept_segments=cpu_kept_segments,
         audio_input_args=audio_input_args,
         inline_gpmf_plan=inline_gpmf_plan,
         hud_x=hud_x,
@@ -2055,6 +2105,16 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
             "-r", _fps_rational_arg(generation_fps), "-i", "pipe:0", "-f", "null", "-",
         ]
 
+    # Many cuts can exceed Windows' command-line limit. Only the filter text
+    # is externalized; original MP4 inputs and the single encoder stay live.
+    cpu_filter_directory = None
+    if cpu_kept_segments and len(subprocess.list2cmdline(cmd)) > 24000:
+        import tempfile
+        cpu_filter_directory = tempfile.TemporaryDirectory(prefix="telem_cut_graph_")
+        graph_path = Path(cpu_filter_directory.name) / "graph.txt"
+        graph_path.write_text(filter_complex, encoding="utf-8")
+        graph_index = cmd.index("-filter_complex")
+        cmd[graph_index:graph_index + 2] = ["-filter_complex_script", str(graph_path)]
     print("FFmpeg streaming cmd:", " ".join(map(str, cmd)), flush=True)
     print(
         f"[STREAM] overlay={stream_w}x{stream_h} at ({hud_x},{hud_y})  render={render_w}x{render_h}  "
@@ -2327,12 +2387,42 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
 
     # ── Async stdout reader thread (prevents FFmpeg stdout buffer deadlock) ──
     stdout_lines: list[str] = []
+    cut_decode_started = time.monotonic()
+    cut_progress_segment = -1
 
     def _stdout_reader() -> None:
+        nonlocal cut_progress_segment
         try:
             for line in process.stdout:
                 line_str = line.strip()
                 stdout_lines.append(line_str)
+                if cpu_kept_segments and ("frames decoded;" in line_str or
+                                          ("Statistics:" in line_str and "seeks" in line_str)):
+                    print(f"[CUT FFMPEG] {line_str}", flush=True)
+                if cpu_kept_segments and "showinfo@cutseg" in line_str and " n:" in line_str:
+                    import re
+                    boundary = re.search(r"showinfo@cutseg(\d+).*? n:\s*(\d+)", line_str)
+                    if boundary:
+                        segment_id, local_frame = map(int, boundary.groups())
+                        segment = cpu_kept_segments[segment_id]
+                        if local_frame in (0, segment.frames - 1):
+                            print(f"[CUT DECODE] segment={segment_id + 1} "
+                                  f"source_frame={segment.first + local_frame} "
+                                  f"output_frame={segment.output_first + local_frame} "
+                                  f"elapsed={time.monotonic() - cut_decode_started:.3f}s {line_str}", flush=True)
+                if cpu_kept_segments and line_str.startswith("frame="):
+                    try:
+                        encoded = int(line_str.split("=", 1)[1])
+                        segment_index = max((i for i, s in enumerate(cpu_kept_segments)
+                                             if s.output_first < encoded), default=0)
+                        if segment_index != cut_progress_segment:
+                            cut_progress_segment = segment_index
+                            s = cpu_kept_segments[segment_index]
+                            print(f"[CUT PROGRESS] segment={segment_index + 1}/{len(cpu_kept_segments)} "
+                                  f"encoded={encoded} source_frame={s.first + max(0, encoded - 1 - s.output_first)} "
+                                  f"elapsed={time.monotonic() - cut_decode_started:.3f}s", flush=True)
+                    except ValueError:
+                        pass
                 if rate_control_tracker is not None:
                     rate_control_tracker.feed_progress_line(line_str)
         except Exception:
@@ -2547,7 +2637,7 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
                         pipeline_audit.frame(submitted)
                         pipeline_audit.mark(submitted, "frame_scheduled_ns", time.perf_counter_ns())
                         pipeline_audit.mark(submitted, "in_flight_at_schedule", len(pending) + len(reorder_buf))
-                    slot = _acquire_shm_slot(shm_pool, process, stdout_lines, cancel_event=cancel_event)
+                    slot = _acquire_shm_slot(shm_pool, process, stdout_lines, timeout=_shm_slot_timeout_s, cancel_event=cancel_event)
                     pending.add(_submit_audited(submitted, slot))
                     submitted += 1
 
@@ -2636,13 +2726,17 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
                     while (
                         submitted < total_overlay_frames
                         and len(pending) + len(reorder_buf) < MAX_IN_FLIGHT
+                        # CPU seek graphs may buffer input while initializing.
+                        # Never block top-up waiting for a slot while completed
+                        # HUD futures still need this thread to send them.
+                        and (not cpu_kept_segments or not pending or shm_pool._free.qsize() > 0)
                         and not (cancel_event is not None and cancel_event.is_set())
                     ):
                         if pipeline_audit is not None:
                             pipeline_audit.frame(submitted)
                             pipeline_audit.mark(submitted, "frame_scheduled_ns", time.perf_counter_ns())
                             pipeline_audit.mark(submitted, "in_flight_at_schedule", len(pending) + len(reorder_buf))
-                        slot = _acquire_shm_slot(shm_pool, process, stdout_lines, cancel_event=cancel_event)
+                        slot = _acquire_shm_slot(shm_pool, process, stdout_lines, timeout=_shm_slot_timeout_s, cancel_event=cancel_event)
                         pending.add(_submit_audited(submitted, slot))
                         submitted += 1
 
@@ -2827,14 +2921,34 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
             concat_txt.unlink()
 
     t_postprocess_start = time.perf_counter()
-    if (nv_rot180_cuda or cpu_rot180_metadata) and generic_plan is None:
+    det_out_rot = 0
+    if nv_rot180_cuda or cpu_rot180_metadata or (generic_plan is not None and generic_plan.rotation == 180):
         # (Generic D3D11 writes -display_rotation in its live mux.)
         # The local FFmpeg drops the display-matrix through overlay_cuda and
         # cannot write one via -metadata/-display_rotation, so inject the
         # rotation=180 display matrix into the video track's tkhd and verify it.
         # Raises on failure so the export is never reported as successful with a
         # physically-rotated file that is missing the rotation metadata.
-        _inject_rot180_displaymatrix(output_file, render_w, render_h)
+        backend_lbl = "NVIDIA" if nv_rot180_cuda else ("GENERIC D3D11" if generic_plan is not None else "CPU")
+        _inject_rot180_displaymatrix(output_file, render_w, render_h, ffmpeg_exe=ffmpeg_exe, backend_label=backend_lbl)
+        from src.ffmpeg.displaymatrix import verify_rotation_180_with_ffprobe
+        ffp = str(Path(ffmpeg_exe).with_name("ffprobe.exe")) if ffmpeg_exe else "ffprobe"
+        _, det_out_rot, _ = verify_rotation_180_with_ffprobe(output_file, render_w, render_h, ffprobe_exe=ffp)
+    else:
+        from src.telemetry_extract import get_container_rotation
+        ffp = str(Path(ffmpeg_exe).with_name("ffprobe.exe")) if ffmpeg_exe else "ffprobe"
+        det_out_rot = get_container_rotation(ffp, output_file) if ffp else 0
+
+    print(
+        f"[ROTATION CONTRACT] actual_output_rotation={det_out_rot} "
+        f"src_ffprobe_rotation={container_rotation} "
+        f"src_metadata_rotation={rotation_degrees} "
+        f"effective_rotation={effective_rotation} "
+        f"noautorotate={bool(use_noautorotate)} "
+        f"physical_frame_rotation={phys_frame_rot} "
+        f"required_container_rotation={req_container_rot}",
+        flush=True,
+    )
     t_postprocess_end = time.perf_counter()
     t_postprocess_time = t_postprocess_end - t_postprocess_start
 
@@ -3003,16 +3117,20 @@ def _inject_rot180_displaymatrix(
     output_file: str,
     render_w: int,
     render_h: int,
+    ffmpeg_exe: str | None = None,
+    backend_label: str = "CPU",
 ) -> bool:
-    """Inject and verify the rotation=180 display matrix into the output MP4.
+    """Inject and independently verify the rotation=180 display matrix into the output MP4.
 
-    Runs only in NVIDIA ROT180 CUDA mode (the caller guards with nv_rot180_cuda).
-    Raises RuntimeError if the displaymatrix cannot be written or verified, so the
-    export is reported as an error instead of silently producing a physically
-    rotated file marked as done.
+    Raises RuntimeError if the displaymatrix cannot be written or independently
+    verified with ffprobe, so the export is reported as an error instead of silently
+    producing an improperly oriented output.
     """
     try:
-        from src.ffmpeg.displaymatrix import write_rotation_180_displaymatrix
+        from src.ffmpeg.displaymatrix import (
+            write_rotation_180_displaymatrix,
+            verify_rotation_180_with_ffprobe,
+        )
 
         ok = write_rotation_180_displaymatrix(output_file, render_w, render_h)
         if not ok:
@@ -3020,7 +3138,15 @@ def _inject_rot180_displaymatrix(
                 "displaymatrix rotate=180 could not be written/verified "
                 "(unexpected MP4 structure)"
             )
-        print("[NVIDIA] displaymatrix rotate=180 injected and verified", flush=True)
+        ffprobe_exe = str(Path(ffmpeg_exe).with_name("ffprobe.exe")) if ffmpeg_exe else "ffprobe"
+        v_ok, det_rot, v_msg = verify_rotation_180_with_ffprobe(
+            output_file, render_w, render_h, ffprobe_exe=ffprobe_exe
+        )
+        if not v_ok:
+            raise RuntimeError(
+                f"displaymatrix rotate=180 independent ffprobe verification failed: {v_msg}"
+            )
+        print(f"[{backend_label}] displaymatrix rotate=180 injected and verified: {v_msg}", flush=True)
         return True
     except RuntimeError:
         raise

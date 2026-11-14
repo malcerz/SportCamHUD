@@ -210,7 +210,7 @@ class RenderTab(QWidget):
 
         self.video_preview = preview if preview is not None else VideoPreview()
 
-        # Zakres eksportu IN/OUT w oryginalnym czasie oraz całkowitych klatkach
+        # Znaczniki A/B zaznaczenia: klatki na skróconej osi + ich czas oryginalny
 
         self._in_orig: float | None = None
 
@@ -220,9 +220,6 @@ class RenderTab(QWidget):
 
         self._out_frame: int | None = None
 
-        self._boundary_regions: list[tuple[float, float]] = []
-        # Fragmenty wycięte ze środka filmu przyciskiem „Wytnij" (czas oryginalny).
-        self._interior_cuts: list[tuple[float, float]] = []
 
         self._user_edited_output = False
 
@@ -2339,7 +2336,19 @@ class RenderTab(QWidget):
 
 
 
+    def _release_job_cuts_if_idle(self) -> None:
+        """Give the controller the editor's own cuts back once no queue job owns it."""
+        ctrl = self._controller
+        if ctrl is None or not hasattr(ctrl, "end_job_cut_regions"):
+            return
+        if (getattr(self, "_rendering", False) or getattr(self, "_queue_wait", None)
+                or getattr(self, "_active_queue_job_id", None)):
+            return
+        ctrl.end_job_cut_regions()
+
     def _restore_gui_after_queue_job(self) -> None:
+
+        self._release_job_cuts_if_idle()
 
         saved = getattr(self, "_gui_before_queue_job", None)
 
@@ -2579,11 +2588,14 @@ class RenderTab(QWidget):
 
             ctrl.gpx_path = Path(job.gpx_path)
 
-        ctrl._cut_regions = []
+        from src.export_ranges import restore_from_options
 
-        if str(job.options.get("encoder", "")).lower() in ("amd", "amd_native", "auto") and "_amd_cut_regions" in job.options:
-
-            ctrl._cut_regions = [tuple(region) for region in job.options.get("_amd_cut_regions", [])]
+        # The job renders with ITS frozen cuts; the editor's own cuts are kept
+        # aside and return to the controller when the job releases it.
+        if hasattr(ctrl, "begin_job_cut_regions"):
+            ctrl.begin_job_cut_regions(restore_from_options(job.options))
+        else:
+            ctrl._cut_regions = restore_from_options(job.options)
 
 
 
@@ -3251,15 +3263,8 @@ class RenderTab(QWidget):
 
             options["_generic_preview_session"] = self._generic_preview_session
 
-            from src.ffmpeg.cpu_preview import CpuPreviewTap
-
-            self._cpu_preview_tap = CpuPreviewTap(
-
-                self._on_amd_gpu_preview_frame, width=preview_w, target_fps=preview_fps, enabled=hud_on,
-
-            )
-
-            options["_cpu_preview_tap"] = self._cpu_preview_tap
+            self._cpu_preview_tap = None
+            options["_cpu_preview_tap"] = None
 
             self._update_preview_width()
 
@@ -3494,6 +3499,18 @@ class RenderTab(QWidget):
                         options["_power_monitor"] = self._power_monitor
 
                         self._power_monitor.start()
+
+                    elif is_cpu:
+
+                        from src.monitoring.cpu_power_monitor import CpuPowerMonitor
+
+                        cpu_mon = CpuPowerMonitor()
+
+                        self._power_monitor = cpu_mon
+
+                        options["_power_monitor"] = cpu_mon
+
+                        cpu_mon.start()
 
         except Exception as exc:
 
@@ -3977,6 +3994,8 @@ class RenderTab(QWidget):
 
         """Pełne odświeżenie listy jobów w kolejce (GUI thread)."""
 
+        self._release_job_cuts_if_idle()
+
         q = self._export_queue
 
         if q is None:
@@ -4224,6 +4243,22 @@ class RenderTab(QWidget):
 
 
 
+    def _show_cut_blocked(self, message: str) -> None:
+
+        """Tell the user why a cut export/queue job was refused (never export uncut)."""
+
+        try:
+
+            from PySide6.QtWidgets import QMessageBox
+
+            QMessageBox.warning(self, "Wycięcia", message)
+
+        except Exception:
+
+            print(f"[CUT BLOCKED] {message}", flush=True)
+
+
+
     def _on_add_to_queue(self) -> None:
 
         """Snapshot bieżących ustawień i dodaj do kolejki."""
@@ -4258,11 +4293,41 @@ class RenderTab(QWidget):
 
                 pass
 
-        if queue_encoder in ("amd", "amd_native"):
+        # Cuts are frozen for EVERY backend (immutable snapshot, JSON-friendly).
+        # A later IN/OUT change in the GUI must not alter a queued job.
 
-            self._ensure_range_applied()
+        self._ensure_range_applied()
 
-            options["_amd_cut_regions"] = copy.deepcopy(list(getattr(ctrl, "_cut_regions", [])))
+        from src.export_ranges import ExportRangeError, cut_support, snapshot_into_options
+
+        # The EDITOR's cuts (what the shortened bar shows), even while another
+        # queue job is rendering with its own frozen snapshot.
+        _cuts_now = (list(ctrl.editor_cut_regions()) if hasattr(ctrl, "editor_cut_regions")
+                     else list(getattr(ctrl, "_cut_regions", []) or []))
+
+        _proj_dur = float(getattr(ctrl, "video_duration_s", 0.0) or 0.0) or None
+
+        try:
+
+            _ranges = snapshot_into_options(options, _cuts_now, _proj_dur)
+
+            _ranges.validate(_proj_dur)
+
+        except ExportRangeError as exc:
+
+            self._show_cut_blocked(str(exc))
+
+            return
+
+        if _ranges.removed:
+
+            _ok, _msg = cut_support(queue_encoder)
+
+            if not _ok:
+
+                self._show_cut_blocked(_msg)
+
+                return
 
         options.pop("output", None)
 
@@ -4610,164 +4675,117 @@ class RenderTab(QWidget):
 
 
 
-    def _build_inout_bar(self) -> QHBoxLayout:
+    def _build_inout_bar(self) -> QVBoxLayout:
+        """Pasek narzędzi montażowych: znaczniki A/B, nożyczki, cofanie (jak Avidemux).
 
-        """Pasek narzędzi zakresu eksportu: IN / OUT / Wyczyść z krokami klatkowymi."""
-
+        A i B tylko ZAZNACZAJĄ fragment na skróconej osi czasu; film zmienia
+        dopiero przycisk Wytnij. Zatwierdzone wycięcia żyją w kontrolerze
+        (``CutMixin`` / ``ExportRanges``) i to on jest jedynym źródłem prawdy.
+        """
+        # Two rows (selection / editing) so the tools never widen the panel.
+        bar = QVBoxLayout()
+        bar.setContentsMargins(0, 0, 0, 0)
+        bar.setSpacing(2)
         row = QHBoxLayout()
+        row.setContentsMargins(4, 2, 4, 0)
+        row.setSpacing(4)
+        row2 = QHBoxLayout()
+        row2.setContentsMargins(4, 0, 4, 2)
+        row2.setSpacing(4)
+        bar.addLayout(row)
+        bar.addLayout(row2)
 
-        row.setContentsMargins(4, 2, 4, 2)
+        def _step_btn(text: str, tip: str, slot) -> QPushButton:
+            btn = QPushButton(text)
+            btn.setFixedHeight(26)
+            btn.setFixedWidth(38)
+            btn.setToolTip(tip)
+            btn.clicked.connect(slot)
+            return btn
 
-        row.setSpacing(6)
-
-
-
-        # ── IN (START) ──
-
-        self.btn_in = QPushButton("IN")
-
+        # ── A (początek zaznaczenia) ──
+        self.btn_in = QPushButton("A")
         self.btn_in.setFixedHeight(26)
-
-        self.btn_in.setToolTip("Ustaw punkt początku eksportu (IN) na aktualnej pozycji")
-
+        self.btn_in.setFixedWidth(34)
+        self.btn_in.setToolTip("Ustaw początek zaznaczenia (A) na aktualnej klatce.\n"
+                               "Samo zaznaczenie niczego nie usuwa z filmu.")
         self.btn_in.clicked.connect(self._on_set_in)
-
-
-
-        self.btn_in_prev = QPushButton("[-1f]")
-
-        self.btn_in_prev.setFixedHeight(26)
-
-        self.btn_in_prev.setFixedWidth(38)
-
-        self.btn_in_prev.setToolTip("Cofnij punkt IN o dokładnie 1 klatkę")
-
-        self.btn_in_prev.clicked.connect(lambda: self._on_step_in(-1))
-
-
-
-        self.btn_in_next = QPushButton("[+1f]")
-
-        self.btn_in_next.setFixedHeight(26)
-
-        self.btn_in_next.setFixedWidth(38)
-
-        self.btn_in_next.setToolTip("Przesuń punkt IN naprzód o dokładnie 1 klatkę")
-
-        self.btn_in_next.clicked.connect(lambda: self._on_step_in(1))
-
-
-
-        self.lbl_in = QLabel("IN: --:--")
-
+        self.btn_in_prev = _step_btn("[-1f]", "Cofnij znacznik A o dokładnie 1 klatkę", lambda: self._on_step_in(-1))
+        self.btn_in_next = _step_btn("[+1f]", "Przesuń znacznik A naprzód o dokładnie 1 klatkę", lambda: self._on_step_in(1))
+        self.lbl_in = QLabel("A: --:--")
         self.lbl_in.setStyleSheet("color: #ffd75e; font-weight: bold;")
 
-
-
-        # ── OUT (END) ──
-
-        self.btn_out = QPushButton("OUT")
-
+        # ── B (koniec zaznaczenia) ──
+        self.btn_out = QPushButton("B")
         self.btn_out.setFixedHeight(26)
-
-        self.btn_out.setToolTip("Ustaw punkt końca eksportu (OUT) na aktualnej pozycji")
-
+        self.btn_out.setFixedWidth(34)
+        self.btn_out.setToolTip("Ustaw koniec zaznaczenia (B) na aktualnej klatce.\n"
+                                "Klatka B zostaje w filmie — będzie pierwszą klatką po wycięciu.")
         self.btn_out.clicked.connect(self._on_set_out)
-
-
-
-        self.btn_out_prev = QPushButton("[-1f]")
-
-        self.btn_out_prev.setFixedHeight(26)
-
-        self.btn_out_prev.setFixedWidth(38)
-
-        self.btn_out_prev.setToolTip("Cofnij punkt OUT o dokładnie 1 klatkę")
-
-        self.btn_out_prev.clicked.connect(lambda: self._on_step_out(-1))
-
-
-
-        self.btn_out_next = QPushButton("[+1f]")
-
-        self.btn_out_next.setFixedHeight(26)
-
-        self.btn_out_next.setFixedWidth(38)
-
-        self.btn_out_next.setToolTip("Przesuń punkt OUT naprzód o dokładnie 1 klatkę")
-
-        self.btn_out_next.clicked.connect(lambda: self._on_step_out(1))
-
-
-
-        self.lbl_out = QLabel("OUT: --:--")
-
+        self.btn_out_prev = _step_btn("[-1f]", "Cofnij znacznik B o dokładnie 1 klatkę", lambda: self._on_step_out(-1))
+        self.btn_out_next = _step_btn("[+1f]", "Przesuń znacznik B naprzód o dokładnie 1 klatkę", lambda: self._on_step_out(1))
+        self.lbl_out = QLabel("B: --:--")
         self.lbl_out.setStyleSheet("color: #ff8a8a; font-weight: bold;")
 
-
-
-        self.lbl_range_len = QLabel("Zakres: --:--")
-
+        self.lbl_range_len = QLabel("Zaznaczenie: --:--")
         self.lbl_range_len.setStyleSheet("color: #aaa;")
-
-
-
-        self.btn_clear_range = QPushButton("Wyczyść zakres")
-
-        self.btn_clear_range.setFixedHeight(26)
-
-        self.btn_clear_range.setToolTip("Usuń zaznaczony zakres IN/OUT i przywróć wszystkie wycięte fragmenty")
-
-        self.btn_clear_range.clicked.connect(self._on_clear_range)
 
         self.btn_cut_range = QPushButton("✂ Wytnij")
         self.btn_cut_range.setFixedHeight(26)
         self.btn_cut_range.setToolTip(
-            "Wytnij z filmu fragment między punktami IN i OUT.\n"
-            "Po wycięciu można zaznaczyć kolejny fragment albo zakres eksportu.")
+            "Usuń z filmu fragment między znacznikami A i B.\n"
+            "Pasek od razu się skraca; kolejne A/B zaznacza się już na skróconym filmie.")
         self.btn_cut_range.clicked.connect(self._on_cut_range)
+        self.btn_cut_range.setEnabled(False)
 
         self.btn_undo_cut = QPushButton("↶ Cofnij")
         self.btn_undo_cut.setFixedHeight(26)
-        self.btn_undo_cut.setToolTip("Cofnij ostatnie wycięcie")
+        self.btn_undo_cut.setToolTip("Cofnij ostatnie wycięcie (wcześniejsze pozostają)")
         self.btn_undo_cut.clicked.connect(self._on_undo_cut)
         self.btn_undo_cut.setEnabled(False)
 
+        self.btn_redo_cut = QPushButton("↷ Ponów")
+        self.btn_redo_cut.setFixedHeight(26)
+        self.btn_redo_cut.setToolTip("Ponów cofnięte wycięcie")
+        self.btn_redo_cut.clicked.connect(self._on_redo_cut)
+        self.btn_redo_cut.setEnabled(False)
+
         self.lbl_cuts = QLabel("")
         self.lbl_cuts.setStyleSheet("color: #d08a00;")
+        # Informational text must never widen the panel: it takes the spare
+        # room of the row and is clipped when there is none (tooltip has it all).
+        from PySide6.QtWidgets import QSizePolicy
+        self.lbl_cuts.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.lbl_cuts.setMinimumWidth(0)
+        self.lbl_range_len.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.lbl_range_len.setMinimumWidth(0)
 
+        self.btn_clear_selection = QPushButton("✕ A–B")
+        self.btn_clear_selection.setFixedHeight(26)
+        self.btn_clear_selection.setToolTip("Usuń zaznaczenie A–B (nie zmienia wykonanych wycięć)")
+        self.btn_clear_selection.clicked.connect(self._on_clear_selection)
+        self.btn_clear_selection.setEnabled(False)
 
+        self.btn_clear_cuts = QPushButton("Wyczyść wycięcia")
+        self.btn_clear_cuts.setFixedHeight(26)
+        self.btn_clear_cuts.setToolTip("Przywróć wszystkie wycięte fragmenty (cała oryginalna oś czasu)")
+        self.btn_clear_cuts.clicked.connect(self._on_clear_cuts)
+        self.btn_clear_cuts.setEnabled(False)
 
-        row.addWidget(self.btn_in)
-
-        row.addWidget(self.btn_in_prev)
-
-        row.addWidget(self.btn_in_next)
-
-        row.addWidget(self.lbl_in)
-
+        for w in (self.btn_in, self.btn_in_prev, self.btn_in_next, self.lbl_in):
+            row.addWidget(w)
         row.addSpacing(10)
-
-        row.addWidget(self.btn_out)
-
-        row.addWidget(self.btn_out_prev)
-
-        row.addWidget(self.btn_out_next)
-
-        row.addWidget(self.lbl_out)
-
-        row.addWidget(self.lbl_range_len)
-
-        row.addSpacing(10)
-        row.addWidget(self.btn_cut_range)
-        row.addWidget(self.btn_undo_cut)
-        row.addWidget(self.lbl_cuts)
-
-        row.addStretch()
-
-        row.addWidget(self.btn_clear_range)
-
-        return row
+        for w in (self.btn_out, self.btn_out_prev, self.btn_out_next, self.lbl_out):
+            row.addWidget(w)
+        row.addSpacing(6)
+        row.addWidget(self.lbl_range_len, 1)
+        row.addWidget(self.btn_clear_selection)
+        for w in (self.btn_cut_range, self.btn_undo_cut, self.btn_redo_cut):
+            row2.addWidget(w)
+        row2.addSpacing(6)
+        row2.addWidget(self.lbl_cuts, 1)
+        row2.addWidget(self.btn_clear_cuts)
+        return bar
 
 
 
@@ -4806,6 +4824,8 @@ class RenderTab(QWidget):
             typed_error_signal.connect(self._on_render_error_payload)
 
         s.sig_video_duration_ready.connect(self._on_video_duration_ready)
+
+        s.sig_cut_regions_changed.connect(self._on_cuts_changed)
 
         s.sig_amd_decode_mode_restored.connect(self._on_amd_decode_mode_restored)
 
@@ -4977,324 +4997,176 @@ class RenderTab(QWidget):
 
 
 
+    # Znaczniki A/B żyją na SKRÓCONEJ osi czasu (to, co widać na pasku):
+    #   _in_frame / _out_frame — numer klatki na skróconej osi,
+    #   _in_orig  / _out_orig  — ten sam punkt w ORYGINALNYM czasie projektu.
+    # Zatwierdzone wycięcia przechowuje wyłącznie kontroler (CutMixin).
+
+    def _cut_ranges(self):
+        """Zatwierdzone wycięcia jako ``ExportRanges`` (jedno źródło prawdy)."""
+        from src.export_ranges import ExportRanges
+        ctrl = self._controller
+        if ctrl is not None and hasattr(ctrl, "editor_cut_regions"):
+            cuts = list(ctrl.editor_cut_regions())
+        else:
+            cuts = list(getattr(ctrl, "_cut_regions", None) or []) if ctrl is not None else []
+        return ExportRanges.from_removed(cuts, self._duration_s() or None)
+
+    def _effective_total_frames(self) -> int:
+        """Liczba klatek filmu PO wycięciach (długość skróconej osi)."""
+        ranges = self._cut_ranges()
+        if ranges.is_empty or ranges.duration_s is None:
+            return self._get_total_frames()
+        return max(1, int(round(ranges.effective_duration_s() * self._get_fps())))
+
+    def _current_effective_pos(self) -> float:
+        """Aktualna pozycja podglądu na skróconej osi czasu."""
+        return float(self.video_preview.seek_bar.get_position())
+
     def _current_orig_pos(self) -> float:
+        """Aktualna pozycja podglądu w oryginalnym czasie projektu."""
+        if self._duration_s() <= 0:
+            return self._current_effective_pos()
+        return self._cut_ranges().to_original(self._current_effective_pos())
 
-        """Aktualna pozycja źródłowa z neutralnego podglądu Export."""
+    def _mark_orig(self, frame: int) -> float:
+        fps = self._get_fps()
+        if self._duration_s() <= 0:
+            return frame / fps
+        return self._cut_ranges().to_original(frame / fps)
 
-        sb = self.video_preview.seek_bar
-
-        return sb.get_position()
-
-
+    def _seek_to_mark(self, frame: int | None) -> None:
+        """Pokaż klatkę znacznika (ostatnia klatka filmu, gdy znacznik stoi na końcu)."""
+        if frame is None:
+            return
+        shown = min(int(frame), self._effective_total_frames() - 1)
+        self.signals.sig_seek_changed.emit(self._mark_orig(max(0, shown)))
 
     def _on_set_in(self) -> None:
-
-        """Ustaw punkt IN na aktualnej pozycji w domenie klatek."""
-
-        dur = self._duration_s()
-
-        if dur <= 0:
-
+        """Znacznik A na aktualnej klatce — tylko zaznacza, niczego nie wycina."""
+        if self._duration_s() <= 0:
             return
-
-        fps = self._get_fps()
-
-        pos = min(max(0.0, self._current_orig_pos()), dur)
-
-        self._in_frame = int(round(pos * fps))
-
-        self._apply_in_frame()
-
-
+        frame = int(round(self._current_effective_pos() * self._get_fps()))
+        self._in_frame = max(0, min(frame, self._effective_total_frames() - 1))
+        if self._out_frame is not None and self._out_frame <= self._in_frame:
+            # B przed A: zostaje nowy A, B do ponownego ustawienia.
+            self._out_frame = None
+            self._out_orig = None
+        self._update_inout_labels()
 
     def _on_step_in(self, delta: int) -> None:
-
-        """Krok klatkowy punktu IN w domenie całkowitej liczby klatek."""
-
-        dur = self._duration_s()
-
-        if dur <= 0:
-
+        """Krok klatkowy znacznika A w domenie całkowitej liczby klatek."""
+        if self._duration_s() <= 0:
             return
-
-        fps = self._get_fps()
-
         if self._in_frame is None:
-
-            pos = min(max(0.0, self._current_orig_pos()), dur)
-
-            self._in_frame = int(round(pos * fps))
-
-        total_frames = self._get_total_frames()
-
-        new_frame = max(0, self._in_frame + int(delta))
-
-        if self._out_frame is not None:
-
-            new_frame = min(new_frame, max(0, self._out_frame - 1))
-
-        else:
-
-            new_frame = min(new_frame, total_frames - 1)
-
-        self._in_frame = new_frame
-
-        self._apply_in_frame()
-
-        if self._in_orig is not None:
-
-            self.signals.sig_seek_changed.emit(self._in_orig)
-
-
-
-    def _apply_in_frame(self) -> None:
-
-        fps = self._get_fps()
-
-        dur = self._duration_s()
-
-        if self._in_frame is None:
-
-            return
-
-        pos = self._in_frame / fps
-
-        if self._in_orig is not None and self._in_orig > 0:
-
-            self._remove_boundary(0.0, self._in_orig)
-
-        self._in_orig = pos
-
-        if pos > 0:
-
-            self._add_boundary(0.0, pos)
-
-        if (self._out_frame is not None and self._out_frame <= self._in_frame) or (self._out_orig is not None and self._out_orig <= pos):
-
-            self._clear_range()
-
-            return
-
+            self._in_frame = int(round(self._current_effective_pos() * self._get_fps()))
+        upper = (self._out_frame - 1) if self._out_frame is not None else self._effective_total_frames() - 1
+        self._in_frame = max(0, min(self._in_frame + int(delta), max(0, upper)))
         self._update_inout_labels()
-
-
+        self._seek_to_mark(self._in_frame)
 
     def _on_set_out(self) -> None:
-
-        """Ustaw punkt OUT na aktualnej pozycji w domenie klatek."""
-
-        dur = self._duration_s()
-
-        if dur <= 0:
-
+        """Znacznik B na aktualnej klatce — tylko zaznacza, niczego nie wycina."""
+        if self._duration_s() <= 0:
             return
-
-        fps = self._get_fps()
-
-        pos = min(max(0.0, self._current_orig_pos()), dur)
-
-        self._out_frame = int(round(pos * fps))
-
-        self._apply_out_frame()
-
-
-
-    def _on_step_out(self, delta: int) -> None:
-
-        """Krok klatkowy punktu OUT w domenie całkowitej liczby klatek."""
-
-        dur = self._duration_s()
-
-        if dur <= 0:
-
-            return
-
-        fps = self._get_fps()
-
-        if self._out_frame is None:
-
-            pos = min(max(0.0, self._current_orig_pos()), dur)
-
-            self._out_frame = int(round(pos * fps))
-
-        total_frames = self._get_total_frames()
-
-        new_frame = self._out_frame + int(delta)
-
-        if self._in_frame is not None:
-
-            new_frame = max(self._in_frame + 1, new_frame)
-
-        else:
-
-            new_frame = max(1, new_frame)
-
-        new_frame = min(total_frames, new_frame)
-
-        self._out_frame = new_frame
-
-        self._apply_out_frame()
-
-        if self._out_orig is not None:
-
-            self.signals.sig_seek_changed.emit(self._out_orig)
-
-
-
-    def _apply_out_frame(self) -> None:
-
-        fps = self._get_fps()
-
-        dur = self._duration_s()
-
-        if self._out_frame is None:
-
-            return
-
-        pos = self._out_frame / fps
-
-        if self._out_orig is not None and self._out_orig < dur:
-
-            self._remove_boundary(self._out_orig, dur)
-
-        self._out_orig = pos
-
-        if pos < dur:
-
-            self._add_boundary(pos, dur)
-
-        if (self._in_frame is not None and self._in_frame >= self._out_frame) or (self._in_orig is not None and self._in_orig >= pos):
-
-            self._clear_range()
-
-            return
-
+        frame = int(round(self._current_effective_pos() * self._get_fps()))
+        self._out_frame = max(0, min(frame, self._effective_total_frames()))
+        if self._in_frame is not None and self._in_frame >= self._out_frame:
+            # A za B: zostaje nowy B, A do ponownego ustawienia.
+            self._in_frame = None
+            self._in_orig = None
         self._update_inout_labels()
 
-
-
-    def _add_boundary(self, a: float, b: float) -> None:
-
-        if self._controller is None or b <= a:
-
+    def _on_step_out(self, delta: int) -> None:
+        """Krok klatkowy znacznika B w domenie całkowitej liczby klatek."""
+        if self._duration_s() <= 0:
             return
+        if self._out_frame is None:
+            self._out_frame = int(round(self._current_effective_pos() * self._get_fps()))
+        lower = (self._in_frame + 1) if self._in_frame is not None else 1
+        self._out_frame = min(self._effective_total_frames(), max(lower, self._out_frame + int(delta)))
+        self._update_inout_labels()
+        self._seek_to_mark(self._out_frame)
 
-        if self._interior_cuts:
-            if (a, b) not in self._boundary_regions:
-                self._boundary_regions.append((a, b))
-            self._rebuild_cuts()
+    def _has_valid_selection(self) -> bool:
+        return (self._in_orig is not None and self._out_orig is not None
+                and self._out_orig > self._in_orig)
+
+    def _on_cut_range(self) -> None:
+        """Usuń fragment A–B z logicznej osi czasu (źródłowe MP4 pozostaje nietknięte)."""
+        ctrl = self._controller
+        if ctrl is None or not hasattr(ctrl, "add_cut_region"):
             return
+        if not self._has_valid_selection():
+            self.lbl_cuts.setText("Ustaw najpierw A i B")
+            return
+        # Zakres w czasie oryginalnym obejmuje ewentualne wcześniejsze wycięcia
+        # leżące między A i B; normalizacja scala je bez podwójnego odejmowania.
+        a, b = float(self._in_orig), float(self._out_orig)
+        self._clear_range()
+        ctrl.add_cut_region(a, b)
+        self._update_inout_labels()
 
-        if hasattr(self._controller, "add_cut_region"):
+    def _on_undo_cut(self) -> None:
+        ctrl = self._controller
+        if ctrl is not None and hasattr(ctrl, "undo_cut_region"):
+            ctrl.undo_cut_region()
+            self._update_inout_labels()
 
-            self._controller.add_cut_region(a, b)
+    def _on_redo_cut(self) -> None:
+        ctrl = self._controller
+        if ctrl is not None and hasattr(ctrl, "redo_cut_region"):
+            ctrl.redo_cut_region()
+            self._update_inout_labels()
 
-        if (a, b) not in self._boundary_regions:
+    def _on_clear_cuts(self) -> None:
+        """Przywróć całą oryginalną oś czasu (niezależne od zaznaczenia A–B)."""
+        ctrl = self._controller
+        if ctrl is not None and hasattr(ctrl, "clear_cut_regions"):
+            ctrl.clear_cut_regions()
+            self._update_inout_labels()
 
-            self._boundary_regions.append((a, b))
+    def _clear_range(self) -> None:
+        """Usuń zaznaczenie A–B. Nie dotyka zatwierdzonych wycięć."""
+        self._in_orig = None
+        self._out_orig = None
+        self._in_frame = None
+        self._out_frame = None
+        self._update_inout_labels()
 
+    def _on_clear_selection(self) -> None:
+        self._clear_range()
 
+    def _on_cuts_changed(self) -> None:
+        """Oś czasu zmieniła długość: stare A/B wskazywałyby inne klatki, więc znikają."""
+        self._clear_range()
 
-    def _rebuild_cuts(self) -> None:
-        """Odtwórz cut_regions kontrolera z granic IN/OUT i wycięć środkowych.
+    def apply_export_window(self, start_s: float, end_s: float) -> None:
+        """Programowo ogranicz eksport do ``[start, end)`` czasu oryginalnego.
 
-        Granica nachodząca na wycięcie jest w kontrolerze scalana, więc przy
-        wycięciach środkowych lista jest zawsze budowana od zera.
+        Dla narzędzi/benchmarków (bez GUI): to zwykłe wycięcie początku i końca.
         """
         ctrl = self._controller
         if ctrl is None or not hasattr(ctrl, "add_cut_region"):
             return
+        dur = self._duration_s()
         if hasattr(ctrl, "clear_cut_regions"):
             ctrl.clear_cut_regions()
-        for a, b in list(self._interior_cuts) + list(self._boundary_regions):
-            ctrl.add_cut_region(a, b)
-
-    def _on_cut_range(self) -> None:
-        """Wytnij z filmu fragment IN–OUT (zamiast eksportować tylko ten fragment)."""
-        if self._controller is None:
-            return
-        if self._in_orig is None or self._out_orig is None or self._out_orig <= self._in_orig:
-            self.lbl_cuts.setText("Ustaw najpierw IN i OUT")
-            return
-        cut = (float(self._in_orig), float(self._out_orig))
-        self._boundary_regions.clear()
-        self._in_orig = self._out_orig = None
-        self._in_frame = self._out_frame = None
-        self._interior_cuts.append(cut)
-        self._rebuild_cuts()
+        if start_s > 0:
+            ctrl.add_cut_region(0.0, float(start_s))
+        if dur > 0 and end_s < dur:
+            ctrl.add_cut_region(float(end_s), dur)
         self._update_inout_labels()
-
-    def _on_undo_cut(self) -> None:
-        if not self._interior_cuts:
-            return
-        self._interior_cuts.pop()
-        self._rebuild_cuts()
-        self._update_inout_labels()
-
-    def _remove_boundary(self, a: float, b: float) -> None:
-
-        if self._interior_cuts:
-            if (a, b) in self._boundary_regions:
-                self._boundary_regions.remove((a, b))
-            self._rebuild_cuts()
-            return
-
-        if self._controller is not None and hasattr(self._controller, "remove_cut_region"):
-
-            self._controller.remove_cut_region(a, b)
-
-        if (a, b) in self._boundary_regions:
-
-            self._boundary_regions.remove((a, b))
-
-
-
-    def _clear_range(self) -> None:
-
-        """Usuń graniczne cięcia IN/OUT i zresetuj stan zakresu."""
-
-        for a, b in list(self._boundary_regions):
-
-            self._remove_boundary(a, b)
-
-        self._boundary_regions.clear()
-
-        self._in_orig = None
-
-        self._out_orig = None
-
-        self._in_frame = None
-
-        self._out_frame = None
-
-        self._update_inout_labels()
-
-
-
-    def _on_clear_range(self) -> None:
-
-        had_cuts = bool(self._interior_cuts)
-        self._interior_cuts.clear()
-        if had_cuts:
-            self._boundary_regions.clear()
-            self._rebuild_cuts()
-
-        self._clear_range()
-
-
 
     def _sync_seekbar_marks(self) -> None:
-        """Pokaż zakres IN/OUT i wycięcia na pasku przewijania (tylko w tej zakładce)."""
+        """Pokaż znaczniki A/B na pasku przewijania (tylko w tej zakładce)."""
         sb = getattr(self.video_preview, "seek_bar", None)
-        if sb is None or not hasattr(sb, "set_export_marks"):
+        if sb is None or not hasattr(sb, "set_selection_marks"):
             return
-        dur = self._duration_s()
-        cuts = list(self._interior_cuts)
-        if self._in_orig is not None and self._in_orig > 0:
-            cuts.append((0.0, self._in_orig))
-        if self._out_orig is not None and self._out_orig < dur:
-            cuts.append((self._out_orig, dur))
-        sb.set_export_marks(self._in_orig, self._out_orig, cuts)
+        fps = self._get_fps()
+        sb.set_selection_marks(
+            None if self._in_frame is None else self._in_frame / fps,
+            None if self._out_frame is None else self._out_frame / fps)
 
     def hideEvent(self, event) -> None:
         sb = getattr(self.video_preview, "seek_bar", None)
@@ -5303,119 +5175,78 @@ class RenderTab(QWidget):
         super().hideEvent(event)
 
     def _update_inout_labels(self) -> None:
-
+        fps = self._get_fps()
+        # Czas oryginalny znaczników zawsze wynika z klatki na skróconej osi.
+        if self._in_frame is not None:
+            self._in_orig = self._mark_orig(self._in_frame)
+        if self._out_frame is not None:
+            self._out_orig = self._mark_orig(self._out_frame)
         self._sync_seekbar_marks()
 
+        ctrl = self._controller
+        ranges = self._cut_ranges()
         if hasattr(self, "lbl_cuts"):
-            if self._interior_cuts:
-                total = sum(b - a for a, b in self._interior_cuts)
-                self.lbl_cuts.setText(f"Wycięcia: {len(self._interior_cuts)} ({self._fmt_time(total)})")
-                self.lbl_cuts.setToolTip("\n".join(
-                    f"{self._fmt_time(a)} – {self._fmt_time(b)}" for a, b in sorted(self._interior_cuts)))
+            dur = self._duration_s()
+            if not ranges.is_empty and dur > 0:
+                self.lbl_cuts.setText(
+                    f"Długość: {self._fmt_time(ranges.effective_duration_s())}"
+                    f" · wycięto {self._fmt_time(ranges.removed_duration_s)} ({len(ranges.removed)})")
+                self.lbl_cuts.setToolTip("Wycięte fragmenty (czas oryginalny):\n" + "\n".join(
+                    f"{self._fmt_time(a)} – {self._fmt_time(b)}" for a, b in ranges.removed))
             else:
-                self.lbl_cuts.setText("")
+                self.lbl_cuts.setText(f"Długość: {self._fmt_time(dur)}" if dur > 0 else "")
                 self.lbl_cuts.setToolTip("")
-            self.btn_undo_cut.setEnabled(bool(self._interior_cuts))
+            self.btn_undo_cut.setEnabled(bool(ctrl is not None and hasattr(ctrl, "can_undo_cut") and ctrl.can_undo_cut()))
+            self.btn_redo_cut.setEnabled(bool(ctrl is not None and hasattr(ctrl, "can_redo_cut") and ctrl.can_redo_cut()))
+            self.btn_clear_cuts.setEnabled(not ranges.is_empty)
+            self.btn_cut_range.setEnabled(self._in_frame is not None and self._out_frame is not None
+                                          and self._out_frame > self._in_frame)
+            self.btn_clear_selection.setEnabled(self._in_frame is not None or self._out_frame is not None)
 
-        if self._in_orig is not None:
-
-            self.lbl_in.setText(f"IN: {self._fmt_time(self._in_orig)}")
-
-            if self._in_frame is not None:
-
-                self.lbl_in.setToolTip(f"Punkt IN: {self._fmt_time(self._in_orig)} (klatka: {self._in_frame})")
-
+        if self._in_frame is not None:
+            self.lbl_in.setText(f"A: {self._fmt_time(self._in_frame / fps)}")
+            self.lbl_in.setToolTip(
+                f"Znacznik A: {self._fmt_time(self._in_frame / fps)} (klatka: {self._in_frame}; "
+                f"czas źródłowy: {self._fmt_time(self._in_orig)})")
         else:
-
-            self.lbl_in.setText("IN: --:--")
-
+            self.lbl_in.setText("A: --:--")
             self.lbl_in.setToolTip("")
 
-
-
-        if self._out_orig is not None:
-
-            self.lbl_out.setText(f"OUT: {self._fmt_time(self._out_orig)}")
-
-            if self._out_frame is not None:
-
-                self.lbl_out.setToolTip(f"Punkt OUT: {self._fmt_time(self._out_orig)} (klatka: {self._out_frame})")
-
+        if self._out_frame is not None:
+            self.lbl_out.setText(f"B: {self._fmt_time(self._out_frame / fps)}")
+            self.lbl_out.setToolTip(
+                f"Znacznik B: {self._fmt_time(self._out_frame / fps)} (klatka: {self._out_frame}; "
+                f"czas źródłowy: {self._fmt_time(self._out_orig)})")
         else:
-
-            self.lbl_out.setText("OUT: --:--")
-
+            self.lbl_out.setText("B: --:--")
             self.lbl_out.setToolTip("")
 
-
-
-        if self._in_orig is not None and self._out_orig is not None:
-
+        if self._in_frame is not None and self._out_frame is not None:
             self.lbl_range_len.setText(
-
-                f"Zakres: {self._fmt_time(self._out_orig - self._in_orig - sum(max(0.0, min(b, self._out_orig) - max(a, self._in_orig)) for a, b in self._interior_cuts))}"
-
-            )
-
+                f"Zaznaczenie: {self._fmt_time((self._out_frame - self._in_frame) / fps)}")
         else:
-
-            self.lbl_range_len.setText("Zakres: --:--")
-
-
+            self.lbl_range_len.setText("Zaznaczenie: --:--")
 
     def _on_video_duration_ready(self, _duration: float) -> None:
-
-        """Nowy film — zresetuj zakres IN/OUT (nowa oś czasu)."""
-
-        self._interior_cuts.clear()
-
+        """Nowy film — nowa oś czasu: usuń zaznaczenie A–B."""
         self._clear_range()
-
         self._user_edited_output = False
 
-
-
     def _on_output_text_edited(self, _text: str) -> None:
-
         self._user_edited_output = True
 
-
-
     def _on_default_export_name_ready(self, filename: str) -> None:
-
         if not self._user_edited_output and filename:
-
             self.edit_output.setText(filename)
 
-
-
     def _ensure_range_applied(self) -> None:
+        """Zgodność wsteczna: wycięcia są zatwierdzane od razu w kontrolerze.
 
-        """Upewnij się, że zakres IN/OUT jest odzwierciedlony w cut_regions."""
-
-        if self._controller is None:
-
-            return
-
-        dur = self._duration_s()
-
-        a = self._in_orig if self._in_orig is not None else 0.0
-
-        b = self._out_orig if self._out_orig is not None else dur
-
-        for ra, rb in list(self._boundary_regions):
-
-            self._remove_boundary(ra, rb)
-
-        self._boundary_regions.clear()
-
-        if a > 0:
-
-            self._add_boundary(0.0, a)
-
-        if b < dur:
-
-            self._add_boundary(b, dur)
+        Zaznaczenie A–B nie ogranicza eksportu, więc przed eksportem nie ma
+        czego dopisywać; eksport bierze dokładnie ``controller._cut_regions``.
+        Jedyna praca: po zadaniu kolejki kontroler odzyskuje wycięcia edytora.
+        """
+        self._release_job_cuts_if_idle()
 
 
 
@@ -5905,7 +5736,11 @@ class RenderTab(QWidget):
 
             "encoder_profile": (
 
-                (self.cmb_generic_profile.currentData() if ((self.cmb_encoder.currentText() or "").strip().lower() == "generic" and hasattr(self, "cmb_generic_profile")) else self.cmb_encoder_profile.currentData())
+                (self.cmb_cpu_profile.currentData() if ((self.cmb_encoder.currentText() or "").strip().lower() == "cpu" and hasattr(self, "cmb_cpu_profile")) else
+
+                 self.cmb_generic_profile.currentData() if ((self.cmb_encoder.currentText() or "").strip().lower() == "generic" and hasattr(self, "cmb_generic_profile")) else
+
+                 self.cmb_encoder_profile.currentData())
 
                 if hasattr(self, "cmb_encoder_profile")
 
@@ -7323,7 +7158,9 @@ class RenderTab(QWidget):
 
         power = getattr(self, "_last_power_snapshot", None) or PowerSnapshot()
 
-        power_line = f"\n{format_power(power)}"
+        power_text = format_power(power)
+
+        power_line = f"\n{power_text}" if power_text else ""
 
         msg = (
 
@@ -8513,9 +8350,13 @@ class RenderTab(QWidget):
 
         """Uruchamia asynchroniczny render klatki podglądu w tle (zero backpressure)."""
 
-        if self._intel_preview_channel is not None or getattr(self, "_nvidia_cuda_preview_session", None) is not None or getattr(self, "_export_preview_gpu_tap", False):
-
-            return  # Intel and NVIDIA GPU taps display only the final GPU surface, never a second HUD.
+        if (
+            self._intel_preview_channel is not None
+            or getattr(self, "_nvidia_cuda_preview_session", None) is not None
+            or getattr(self, "_generic_preview_session", None) is not None
+            or getattr(self, "_export_preview_gpu_tap", False)
+        ):
+            return  # Intel, NVIDIA and Generic D3D11 GPU taps display only the final GPU surface, never a second HUD.
 
         if self._export_preview_hevc:
 
@@ -9511,7 +9352,9 @@ class RenderTab(QWidget):
 
             enc = (self.cmb_encoder.currentText() or "").strip().lower()
 
-        slider = self.cmb_generic_profile if (enc == "generic" and hasattr(self, "cmb_generic_profile")) else getattr(self, "cmb_encoder_profile", None)
+        slider = (self.cmb_cpu_profile if enc == "cpu" and hasattr(self, "cmb_cpu_profile") else
+                  self.cmb_generic_profile if enc == "generic" and hasattr(self, "cmb_generic_profile") else
+                  getattr(self, "cmb_encoder_profile", None))
 
         if slider is not None:
 

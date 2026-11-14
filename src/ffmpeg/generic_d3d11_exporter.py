@@ -53,6 +53,7 @@ class GenericPlan:
     # such exports are diagnostics, never production results.
     diagnostic_only: bool = False
     encoder_profile: str = "balanced"
+    segments: list = field(default_factory=list)
 
 
 class GenericFallback(Exception):
@@ -93,10 +94,23 @@ def plan_generic_export(
     clips = ([str(c.path) for c in video_timeline.clips]
              if video_timeline is not None and getattr(video_timeline, "clip_count", 0)
              else ([str(p) for p in input_files] if isinstance(input_files, (list, tuple)) else [str(input_files)]))
-    if len(clips) != 1:
-        raise GenericFallback(f"P0 supports one source clip, got {len(clips)}")
-    if layout.get("cut_regions"):
-        raise GenericFallback("P0 does not support IN/OUT cut regions")
+    segments = []
+    if layout.get("cut_regions") or len(clips) > 1:
+        if video_timeline is None:
+            raise GenericFallback("native segments require the project VideoTimeline")
+        from src.ffmpeg.kept_segments import plan_kept_segments
+        segments = plan_kept_segments(video_timeline, layout.get("cut_regions") or [], target_fps, ffmpeg_exe)
+        if any(abs(float(c.fps) - target_fps) > 0.001 for c in video_timeline.clips):
+            raise GenericFallback("native segments require matching CFR source rates")
+        try:
+            loaded_abi = tg.loaded_generic_abi()
+        except Exception as exc:
+            raise GenericFallback(f"Generic D3D11 DLL niedostępny: {exc}")
+        if loaded_abi < 2:
+            raise GenericFallback(
+                f"Generic D3D11 DLL w wersji ABI {loaded_abi} nie obsługuje natywnych wycięć (wymaga ABI v2) — "
+                "eksport z wycięciami zostanie wykonany ścieżką CPU (x265)."
+            )
     rotation = int(container_rotation or 0) % 360
     if rotation not in (0, 180) or int(rotation_degrees or 0) % 360 not in (0, rotation):
         raise GenericFallback(f"rotation container={container_rotation} user={rotation_degrees} not supported in P0")
@@ -132,7 +146,7 @@ def plan_generic_export(
         encoder=sel.encoder, main10=main10, full_range=full_range, out_w=render_w, out_h=render_h,
         fps_num=fps.numerator, fps_den=fps.denominator, target_kbps=target, max_kbps=peak, buffer_kbits=vbv,
         rotation=rotation, selection=summary, diagnostic_only=diagnostic_only,
-        encoder_profile=encoder_profile)
+        encoder_profile=encoder_profile, segments=segments)
 
 
 def _audio_duration_s(ffprobe: str, path: str) -> Optional[float]:
@@ -168,12 +182,41 @@ def build_mux_cmd(ffmpeg_exe: str, plan: GenericPlan, output_file: str, duration
     from src.ffmpeg.live_av_mux import AudioSegment, build_live_audio_inputs, raw_video_timestamp_args
 
     ffprobe = str(Path(ffmpeg_exe).with_name("ffprobe.exe"))
-    audio = build_live_audio_inputs([AudioSegment(path=plan.input_path)], first_input_index=1,
+    audio_segments = ([AudioSegment(path=s.path, start_s=s.start, duration_s=s.duration) for s in plan.segments]
+                      if plan.segments else [AudioSegment(path=plan.input_path)])
+    audio = build_live_audio_inputs(audio_segments, first_input_index=1,
                                     ffprobe_exe=ffprobe if os.path.exists(ffprobe) else "ffprobe")
+    if plan.segments:
+        from src.ffmpeg.live_mux_common import LiveAudioInputs
+        if any(s.has_audio for s in plan.segments):
+            args, graphs = [], []
+            rate = Fraction(plan.fps_num, plan.fps_den)
+            for i, s in enumerate(plan.segments):
+                samples = round((s.output_first+s.frames)*48000/rate) - round(s.output_first*48000/rate)
+                if s.has_audio:
+                    args += ['-ss', f'{s.start:.9f}', '-t', f'{s.duration:.9f}', '-i', s.path]
+                else:
+                    args += ['-f', 'lavfi', '-t', f'{s.duration:.9f}', '-i', 'anullsrc=r=48000:cl=stereo']
+                graphs.append(f'[{i+1}:a]aresample=48000,aformat=channel_layouts=stereo,'
+                              f'apad,atrim=end_sample={samples},asetpts=N/SR/TB[as{i}]')
+            graphs.append(''.join(f'[as{i}]' for i in range(len(plan.segments))) +
+                          f'concat=n={len(plan.segments)}:v=0:a=1,asettb=1/48000,asetpts=N[aout]')
+            audio = LiveAudioInputs(input_args=args, map_args=['-filter_complex', ';'.join(graphs), '-map', '[aout]'],
+                                    codec_args=['-c:a', 'aac', '-b:a', '192k'], input_count=len(plan.segments),
+                                    mode='retained_segments_live')
+        else:
+            audio = LiveAudioInputs()
     gpmf_inputs, gpmf_maps = inline_gpmf_mux_args(inline_gpmf_plan, 1 + audio.input_count)
     ts_args = raw_video_timestamp_args(ffmpeg_exe, "hevc", plan.fps_num, plan.fps_den, required=True)
     if audio.has_audio and not gpmf_maps and total_frames:
-        ts_args = _last_frame_ts_args(ts_args, plan, total_frames, _audio_duration_s(ffprobe, plan.input_path))
+        if plan.segments:
+            rate = Fraction(plan.fps_num, plan.fps_den)
+            last_seg = plan.segments[-1]
+            total_samples = round((last_seg.output_first + last_seg.frames) * 48000 / rate)
+            seg_audio_dur = total_samples / 48000.0
+            ts_args = _last_frame_ts_args(ts_args, plan, total_frames, seg_audio_dur)
+        else:
+            ts_args = _last_frame_ts_args(ts_args, plan, total_frames, _audio_duration_s(ffprobe, plan.input_path))
     if plan.main10:
         color = ["-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc"]
     else:
@@ -354,9 +397,14 @@ class GenericD3D11Process:
         out_handle = msvcrt.get_osfhandle(self._mux.stdin.fileno())
 
         self._lib = tg.load_generic_dll()
+        dll_abi = self._lib.tg_get_abi_version()
         cfg = tg.TgPipelineConfig()
-        cfg.struct_size = ctypes.sizeof(tg.TgPipelineConfig)
-        cfg.abi_version = tg.ABI_VERSION
+        if dll_abi == 1:
+            cfg.struct_size = 184
+            cfg.abi_version = 1
+        else:
+            cfg.struct_size = ctypes.sizeof(tg.TgPipelineConfig)
+            cfg.abi_version = 2
         cfg.adapter_index = plan.adapter_index
         self._input_b = plan.input_path.encode("utf-8")
         self._encoder_b = plan.encoder.encode()
@@ -385,6 +433,17 @@ class GenericD3D11Process:
         cfg.allow_hw_decode = 0 if os.environ.get("TELEM_GENERIC_HW_DECODE", "1") == "0" else 1
         cfg.max_frames = total_frames
         cfg.quality = self._quality_b
+        if plan.segments and dll_abi >= 2:
+            self._segment_paths = [s.path.encode("utf-8") for s in plan.segments]
+            self._segments = (tg.TgSourceSegment * len(plan.segments))()
+            for i, segment in enumerate(plan.segments):
+                self._segments[i] = tg.TgSourceSegment(ctypes.sizeof(tg.TgSourceSegment), self._segment_paths[i],
+                                                        segment.first, segment.frames)
+            cfg.segment_count = len(plan.segments)
+            cfg.segments = self._segments
+        else:
+            cfg.segment_count = 0
+            cfg.segments = None
         t0 = time.perf_counter()
         rc = self._lib.tg_pipeline_open(ctypes.byref(cfg))
         self.open_ms = (time.perf_counter() - t0) * 1000.0

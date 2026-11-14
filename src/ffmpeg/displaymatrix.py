@@ -17,6 +17,7 @@ import json
 import os
 import struct
 from pathlib import Path
+import subprocess
 from typing import BinaryIO, Optional, Union
 
 _MATRIX_LEN = 36
@@ -34,7 +35,10 @@ def _rot180_matrix_bytes(width: int, height: int) -> bytes:
     z = b"\x00\x00\x00\x00"
     wval = struct.pack(">I", width << 16)
     hval = struct.pack(">I", height << 16)
-    matrix = z + neg1 + z + z + z + neg1 + z + wval + hval
+    w_persp = struct.pack(">I", 0x40000000)
+    # 3x3 transformation matrix in ISO/IEC 14496-12: [a, b, u, c, d, v, x, y, w]
+    # a=-1.0, b=0, u=0, c=0, d=-1.0, v=0, x=width<<16, y=height<<16, w=1.0 (2.30)
+    matrix = neg1 + z + z + z + neg1 + z + wval + hval + w_persp
     assert len(matrix) == _MATRIX_LEN
     return matrix
 
@@ -131,9 +135,9 @@ def find_video_tkhd_matrix_in_file(
                     continue
                 version = ver_b[0]
                 if version == 1:
-                    matrix_off = tkhd_p + 4 + 8 + 8 + 4 + 4 + 8 + 2 + 2 + 2 + 2
+                    matrix_off = tkhd_p + 52
                 elif version == 0:
-                    matrix_off = tkhd_p + 4 + 4 + 4 + 4 + 4 + 8 + 2 + 2 + 2 + 2
+                    matrix_off = tkhd_p + 40
                 else:
                     continue  # unsupported tkhd version -> controlled failure
                 if matrix_off < 0 or matrix_off + _MATRIX_LEN > tkhd_end:
@@ -218,9 +222,66 @@ def verify_rotation_180_displaymatrix(
             mo, me = rng
             f.seek(mo)
             data = f.read(_MATRIX_LEN)
-            return data == expected
+            if data != expected:
+                return False
+            # Independent mathematical verification of matrix components:
+            # [a, b, u, c, d, v, x, y, w]
+            vals = struct.unpack(">9i", data)
+            a, b, u, c, d, v, x, y, w = vals
+            return (
+                a == -65536 and b == 0 and u == 0 and
+                c == 0 and d == -65536 and v == 0 and
+                x == (width << 16) and y == (height << 16) and
+                w == 0x40000000
+            )
     except OSError:
         return False
+
+
+def verify_rotation_180_with_ffprobe(
+    mp4_path: str | Path,
+    width: Optional[int] = None,
+    height: Optional[int] = None,
+    ffprobe_exe: str = "ffprobe",
+) -> tuple[bool, Optional[int], str]:
+    """Independent verification of display matrix using ffprobe.
+
+    Returns (ok, detected_rotation, detail_message).
+    """
+    path = Path(mp4_path)
+    if not path.is_file():
+        return False, None, f"File does not exist: {path}"
+
+    cmd = [
+        str(ffprobe_exe), "-v", "error",
+        "-select_streams", "v:0",
+        "-show_entries", "stream=width,height:stream_side_data_list",
+        "-of", "json", str(path),
+    ]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+        if res.returncode != 0:
+            return False, None, f"ffprobe error (rc={res.returncode}): {res.stderr.strip()}"
+        data = json.loads(res.stdout or "{}")
+        streams = data.get("streams", [])
+        if not streams:
+            return False, None, "No video stream found"
+        vst = streams[0]
+        side_data = vst.get("side_data_list", [])
+        found_rot = None
+        has_display_matrix = False
+        for item in side_data:
+            if item.get("side_data_type") == "Display Matrix":
+                has_display_matrix = True
+                found_rot = item.get("rotation")
+                break
+        if not has_display_matrix:
+            return False, None, "No Display Matrix side data found in video stream"
+        if found_rot not in (-180, 180):
+            return False, found_rot, f"Unexpected rotation: {found_rot}"
+        return True, found_rot, f"Valid 180 display matrix (rotation={found_rot})"
+    except Exception as exc:
+        return False, None, f"ffprobe exception: {exc}"
 
 
 def write_rotation_180_displaymatrix(

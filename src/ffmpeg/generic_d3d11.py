@@ -23,7 +23,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Optional
 
-ABI_VERSION = 1
+ABI_VERSION = 2
 DLL_NAME = "telem_d3d11_generic.dll"
 FFMPEG_RUNTIME = ("avcodec-63.dll", "avformat-63.dll", "avutil-61.dll")
 
@@ -32,7 +32,8 @@ VENDOR_NAMES = {0x10DE: "NVIDIA", 0x1002: "AMD", 0x1022: "AMD", 0x8086: "Intel",
 # (TELEM_GENERIC_ALLOW_MF=1): on AMD 31.0.21925, once AMF had been initialised
 # in the process, hevc_mf opened Main10 with D3D11 input and then blocked on
 # the first encode; a hung native probe cannot be cancelled safely.
-VENDOR_ENCODERS = {0x10DE: ["hevc_nvenc"], 0x1002: ["hevc_amf"], 0x1022: ["hevc_amf"], 0x8086: ["hevc_qsv"]}
+VENDOR_ENCODERS = {0x10DE: ["hevc_nvenc"], 0x1002: ["hevc_amf", "amf_native"],
+                   0x1022: ["hevc_amf", "amf_native"], 0x8086: ["hevc_qsv"]}
 
 
 def optional_encoders() -> list[str]:
@@ -77,6 +78,11 @@ class TgEncoderProbe(ctypes.Structure):
     ]
 
 
+class TgSourceSegment(ctypes.Structure):
+    _fields_ = [("struct_size", ctypes.c_int32), ("input_path", ctypes.c_char_p),
+                ("first_frame", ctypes.c_int64), ("frame_count", ctypes.c_int64)]
+
+
 class TgPipelineConfig(ctypes.Structure):
     _fields_ = [
         ("struct_size", ctypes.c_int32), ("abi_version", ctypes.c_int32), ("adapter_index", ctypes.c_int32),
@@ -90,6 +96,7 @@ class TgPipelineConfig(ctypes.Structure):
         ("gop", ctypes.c_int32), ("fps_num", ctypes.c_int32), ("fps_den", ctypes.c_int32),
         ("allow_hw_decode", ctypes.c_int32), ("max_frames", ctypes.c_int32),
         ("quality", ctypes.c_char_p), ("reserved", ctypes.c_int32 * 16),
+        ("segment_count", ctypes.c_int32), ("segments", ctypes.POINTER(TgSourceSegment)),
     ]
 
 
@@ -358,9 +365,19 @@ def _install_qsv_compatibility_hooks(lib_handle: int) -> None:
         print(f"[GENERIC D3D11] Warning: failed to apply QSV compatibility hooks: {exc}", flush=True)
 
 
+_loaded_abi: int = 0
+
+
+def loaded_generic_abi() -> int:
+    global _loaded_abi
+    if _lib is None:
+        load_generic_dll()
+    return _loaded_abi
+
+
 def load_generic_dll():
     """Load the DLL; refuse when the FFmpeg runtime already comes from elsewhere."""
-    global _lib
+    global _lib, _loaded_abi
     with _lib_lock:
         if _lib is not None:
             return _lib
@@ -406,8 +423,9 @@ def load_generic_dll():
             lib.tg_preview_poll.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(TgPreviewFrame)]
             lib.tg_preview_get_stats.argtypes = [ctypes.POINTER(TgPreviewStats)]
         abi = lib.tg_get_abi_version()
-        if abi != ABI_VERSION:
-            raise RuntimeError(f"Generic D3D11 ABI {abi}, expected {ABI_VERSION}")
+        if abi not in (1, 2):
+            raise RuntimeError(f"Generic D3D11 ABI {abi}, expected 1 or {ABI_VERSION}")
+        _loaded_abi = abi
         _lib = lib
         return lib
 

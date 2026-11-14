@@ -1,0 +1,298 @@
+"""
+Tests for Generic D3D11 ABI compatibility (ABI v1 vs ABI v2), struct layouts,
+and safety guarantees.
+"""
+from __future__ import annotations
+
+import ctypes
+from pathlib import Path
+import pytest
+
+from src.ffmpeg.generic_d3d11 import (
+    ABI_VERSION,
+    TgSourceSegment,
+    TgPipelineConfig,
+    load_generic_dll,
+    loaded_generic_abi,
+)
+from src.ffmpeg.generic_d3d11_exporter import GenericFallback, plan_generic_export
+from src.multifile import VideoClip, VideoTimeline
+
+
+def test_tg_source_segment_layout():
+    """Verify TgSourceSegment size and offsets match C++ struct layout."""
+    assert ctypes.sizeof(TgSourceSegment) == 32
+    assert TgSourceSegment.struct_size.offset == 0
+    assert TgSourceSegment.input_path.offset == 8
+    assert TgSourceSegment.first_frame.offset == 16
+    assert TgSourceSegment.frame_count.offset == 24
+
+
+def test_tg_pipeline_config_layout():
+    """Verify TgPipelineConfig size and offsets for ABI v1 and v2."""
+    assert ctypes.sizeof(TgPipelineConfig) == 200
+    assert TgPipelineConfig.struct_size.offset == 0
+    assert TgPipelineConfig.abi_version.offset == 4
+    # Up to reserved[16], offset is 184 (the ABI v1 size)
+    assert TgPipelineConfig.segment_count.offset == 184
+    assert TgPipelineConfig.segments.offset == 192
+
+
+def test_current_dll_is_abi_v2():
+    """Verify that current production DLL reports ABI version 2."""
+    lib = load_generic_dll()
+    abi = lib.tg_get_abi_version()
+    assert abi == 2
+    assert loaded_generic_abi() == 2
+
+
+def test_backup_dll_is_abi_v1_and_detected():
+    """Verify that the pre-v2 backup DLL reports ABI 1 and is recognized safely."""
+    backup_path = Path("runtime/generic/bin/telem_d3d11_generic.dll.before_segments_20261112")
+    if not backup_path.exists():
+        pytest.skip("Backup DLL not present in working tree")
+    old_lib = ctypes.CDLL(str(backup_path.resolve()))
+    old_lib.tg_get_abi_version.restype = ctypes.c_int
+    assert old_lib.tg_get_abi_version() == 1
+
+
+def test_abi_v1_falls_back_cleanly_on_cuts(monkeypatch):
+    """When an ABI v1 DLL is loaded, plan_generic_export with cuts raises GenericFallback."""
+    monkeypatch.setattr("src.ffmpeg.generic_d3d11.loaded_generic_abi", lambda: 1)
+    monkeypatch.setattr("src.ffmpeg.kept_segments.plan_kept_segments", lambda *a, **k: ["dummy_segment"])
+    clip = VideoClip(Path("dummy.mp4"), duration_s=10.0, fps=30.0)
+    timeline = VideoTimeline([clip])
+    layout = {"cut_regions": [[2.0, 4.0]]}
+    with pytest.raises(GenericFallback) as exc_info:
+        plan_generic_export(
+            ffmpeg_exe="ffmpeg",
+            input_files=[Path("dummy.mp4")],
+            video_timeline=timeline,
+            layout=layout,
+            render_w=1920,
+            render_h=1080,
+            target_fps=30.0,
+            video_bitrate="10M",
+            container_rotation=0,
+            rotation_degrees=0,
+        )
+    assert "ABI 1 nie obsługuje natywnych wycięć" in str(exc_info.value)
+
+
+def test_invalid_abi_raises_runtime_error(monkeypatch):
+    """When DLL reports unsupported ABI (e.g. 0 or 3), load_generic_dll raises RuntimeError."""
+    from unittest.mock import MagicMock
+    monkeypatch.setattr("src.ffmpeg.generic_d3d11._lib", None)
+    mock_lib = MagicMock()
+    mock_lib.tg_get_abi_version.return_value = 99
+    monkeypatch.setattr(ctypes, "CDLL", lambda *a, **k: mock_lib)
+    monkeypatch.setattr("src.ffmpeg.generic_d3d11._module_path", lambda name: str(Path("runtime/generic/bin").resolve() / name))
+    monkeypatch.setattr("src.ffmpeg.generic_d3d11._install_qsv_compatibility_hooks", lambda h: None)
+    monkeypatch.setattr("os.add_dll_directory", lambda p: None)
+    with pytest.raises(RuntimeError) as exc_info:
+        load_generic_dll()
+    assert "Generic D3D11 ABI 99" in str(exc_info.value)
+
+
+def test_abi_v1_allows_uncut_export(monkeypatch):
+    """When an ABI v1 DLL is loaded without cuts, plan_generic_export succeeds without fallback."""
+    from src.ffmpeg.hdr_color import VideoColorInfo
+    dummy_color = VideoColorInfo(
+        path="dummy.mp4",
+        kind="sdr",
+        codec="h264",
+        bit_depth=8,
+        color_range="tv",
+        full_range=False,
+        reason="ok",
+    )
+    monkeypatch.setattr("src.ffmpeg.hdr_color.probe_video_color", lambda *a, **k: dummy_color)
+    monkeypatch.setattr("src.ffmpeg.generic_d3d11.loaded_generic_abi", lambda: 1)
+    clip = VideoClip(Path("dummy.mp4"), duration_s=10.0, fps=30.0)
+    timeline = VideoTimeline([clip])
+    layout = {"cut_regions": []}
+    plan = plan_generic_export(
+        ffmpeg_exe="ffmpeg",
+        input_files=[Path("dummy.mp4")],
+        video_timeline=timeline,
+        layout=layout,
+        render_w=1920,
+        render_h=1080,
+        target_fps=30.0,
+        video_bitrate="10M",
+        container_rotation=0,
+        rotation_degrees=0,
+    )
+    assert plan.segments is None or len(plan.segments) == 0
+
+
+def test_abi_v2_empty_cuts_path(monkeypatch):
+    """Empty cut set with ABI v2 does not generate segments and preserves legacy decode path."""
+    from src.ffmpeg.hdr_color import VideoColorInfo
+    dummy_color = VideoColorInfo(
+        path="dummy.mp4",
+        kind="sdr",
+        codec="h264",
+        bit_depth=8,
+        color_range="tv",
+        full_range=False,
+        reason="ok",
+    )
+    monkeypatch.setattr("src.ffmpeg.hdr_color.probe_video_color", lambda *a, **k: dummy_color)
+    clip = VideoClip(Path("dummy.mp4"), duration_s=10.0, fps=30.0)
+    timeline = VideoTimeline([clip])
+    layout = {"cut_regions": []}
+    plan = plan_generic_export(
+        ffmpeg_exe="ffmpeg",
+        input_files=[Path("dummy.mp4")],
+        video_timeline=timeline,
+        layout=layout,
+        render_w=1920,
+        render_h=1080,
+        target_fps=30.0,
+        video_bitrate="10M",
+        container_rotation=0,
+        rotation_degrees=0,
+    )
+    assert plan.segments is None or len(plan.segments) == 0
+
+
+def test_abi_v2_single_cut_path(monkeypatch):
+    """ABI v2 with a single cut produces 2 segments with correct ctypes layout."""
+    from src.ffmpeg.hdr_color import VideoColorInfo
+    from src.ffmpeg.kept_segments import KeptSegment
+    dummy_color = VideoColorInfo(
+        path="dummy.mp4",
+        kind="sdr",
+        codec="h264",
+        bit_depth=8,
+        color_range="tv",
+        full_range=False,
+        reason="ok",
+    )
+    monkeypatch.setattr("src.ffmpeg.hdr_color.probe_video_color", lambda *a, **k: dummy_color)
+    fake_segments = [
+        KeptSegment(path="dummy.mp4", first=0, frames=60, output_first=0, fps=30.0, has_audio=True),
+        KeptSegment(path="dummy.mp4", first=120, frames=180, output_first=60, fps=30.0, has_audio=True),
+    ]
+    monkeypatch.setattr("src.ffmpeg.kept_segments.plan_kept_segments", lambda *a, **k: fake_segments)
+    clip = VideoClip(Path("dummy.mp4"), duration_s=10.0, fps=30.0)
+    timeline = VideoTimeline([clip])
+    layout = {"cut_regions": [[2.0, 4.0]]}
+    plan = plan_generic_export(
+        ffmpeg_exe="ffmpeg",
+        input_files=[Path("dummy.mp4")],
+        video_timeline=timeline,
+        layout=layout,
+        render_w=1920,
+        render_h=1080,
+        target_fps=30.0,
+        video_bitrate="10M",
+        container_rotation=0,
+        rotation_degrees=0,
+    )
+    assert plan.segments is not None
+    assert len(plan.segments) == 2
+    # Verify conversion to ctypes array
+    paths = [s.path.encode("utf-8") for s in plan.segments]
+    c_segments = (TgSourceSegment * len(plan.segments))()
+    for i, seg in enumerate(plan.segments):
+        c_segments[i] = TgSourceSegment(ctypes.sizeof(TgSourceSegment), paths[i], seg.first, seg.frames)
+        assert c_segments[i].struct_size == 32
+        assert c_segments[i].input_path == b"dummy.mp4"
+        assert c_segments[i].first_frame == seg.first
+        assert c_segments[i].frame_count == seg.frames
+
+
+def test_abi_v2_multiple_cuts_path(monkeypatch):
+    """ABI v2 with multiple cuts produces N segments with valid ctypes structures."""
+    from src.ffmpeg.hdr_color import VideoColorInfo
+    from src.ffmpeg.kept_segments import KeptSegment
+    dummy_color = VideoColorInfo(
+        path="dummy.mp4",
+        kind="sdr",
+        codec="h264",
+        bit_depth=8,
+        color_range="tv",
+        full_range=False,
+        reason="ok",
+    )
+    monkeypatch.setattr("src.ffmpeg.hdr_color.probe_video_color", lambda *a, **k: dummy_color)
+    fake_segments = [
+        KeptSegment(path="dummy.mp4", first=0, frames=30, output_first=0, fps=30.0, has_audio=True),
+        KeptSegment(path="dummy.mp4", first=60, frames=30, output_first=30, fps=30.0, has_audio=True),
+        KeptSegment(path="dummy.mp4", first=120, frames=60, output_first=60, fps=30.0, has_audio=True),
+    ]
+    monkeypatch.setattr("src.ffmpeg.kept_segments.plan_kept_segments", lambda *a, **k: fake_segments)
+    clip = VideoClip(Path("dummy.mp4"), duration_s=10.0, fps=30.0)
+    timeline = VideoTimeline([clip])
+    layout = {"cut_regions": [[1.0, 2.0], [3.0, 4.0]]}
+    plan = plan_generic_export(
+        ffmpeg_exe="ffmpeg",
+        input_files=[Path("dummy.mp4")],
+        video_timeline=timeline,
+        layout=layout,
+        render_w=1920,
+        render_h=1080,
+        target_fps=30.0,
+        video_bitrate="10M",
+        container_rotation=0,
+        rotation_degrees=0,
+    )
+    assert plan.segments is not None
+    assert len(plan.segments) == 3
+    paths = [s.path.encode("utf-8") for s in plan.segments]
+    c_segments = (TgSourceSegment * len(plan.segments))()
+    for i, seg in enumerate(plan.segments):
+        c_segments[i] = TgSourceSegment(ctypes.sizeof(TgSourceSegment), paths[i], seg.first, seg.frames)
+        assert c_segments[i].struct_size == 32
+        assert c_segments[i].frame_count == seg.frames
+
+
+def test_abi_v2_multiple_files_path(monkeypatch):
+    """ABI v2 with multiple files preserves file paths per segment across files."""
+    from src.ffmpeg.hdr_color import VideoColorInfo
+    from src.ffmpeg.kept_segments import KeptSegment
+    dummy_color = VideoColorInfo(
+        path="clip1.mp4",
+        kind="sdr",
+        codec="h264",
+        bit_depth=8,
+        color_range="tv",
+        full_range=False,
+        reason="ok",
+    )
+    monkeypatch.setattr("src.ffmpeg.hdr_color.probe_video_color", lambda *a, **k: dummy_color)
+    fake_segments = [
+        KeptSegment(path="clip1.mp4", first=0, frames=150, output_first=0, fps=30.0, has_audio=True),
+        KeptSegment(path="clip2.mp4", first=0, frames=150, output_first=150, fps=30.0, has_audio=True),
+    ]
+    monkeypatch.setattr("src.ffmpeg.kept_segments.plan_kept_segments", lambda *a, **k: fake_segments)
+    c1 = VideoClip(Path("clip1.mp4"), duration_s=5.0, fps=30.0)
+    c2 = VideoClip(Path("clip2.mp4"), duration_s=5.0, fps=30.0)
+    timeline = VideoTimeline([c1, c2])
+    layout = {"cut_regions": []}
+    plan = plan_generic_export(
+        ffmpeg_exe="ffmpeg",
+        input_files=[Path("clip1.mp4"), Path("clip2.mp4")],
+        video_timeline=timeline,
+        layout=layout,
+        render_w=1920,
+        render_h=1080,
+        target_fps=30.0,
+        video_bitrate="10M",
+        container_rotation=0,
+        rotation_degrees=0,
+    )
+    assert plan.segments is not None
+    assert len(plan.segments) == 2
+    assert plan.segments[0].path == "clip1.mp4"
+    assert plan.segments[1].path == "clip2.mp4"
+    paths = [s.path.encode("utf-8") for s in plan.segments]
+    c_segments = (TgSourceSegment * len(plan.segments))()
+    for i, seg in enumerate(plan.segments):
+        c_segments[i] = TgSourceSegment(ctypes.sizeof(TgSourceSegment), paths[i], seg.first, seg.frames)
+        assert c_segments[i].struct_size == 32
+        assert c_segments[i].input_path == paths[i]
+
+

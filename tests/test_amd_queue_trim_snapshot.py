@@ -39,15 +39,18 @@ def test_amd_queue_snapshot_and_restore_preserves_trim():
     assert len(job.options["_amd_cut_regions"])==2
 
 
-@pytest.mark.parametrize("encoder",["intel","nv"])
-def test_other_encoders_keep_existing_queue_contract(encoder):
+@pytest.mark.parametrize("encoder",["intel","nv","cpu","generic"])
+def test_all_encoders_freeze_and_restore_cuts(encoder):
     tab,ctrl,queue=make_tab(encoder)
     RenderTab._on_add_to_queue(tab)
     job=queue.add_job.call_args.args[0]
-    assert "_amd_cut_regions" not in job.options
-    tab._ensure_range_applied.assert_not_called()
+    assert job.options["_export_ranges"]["removed"]==[[0.0,120.0],[146.7,900.0]]
+    tab._ensure_range_applied.assert_called_once()
+    ctrl._cut_regions[0]=(0.0,999.0)
+    assert job.options["_export_ranges"]["removed"][0]==[0.0,120.0]
+    ctrl._cut_regions=[]
     RenderTab._restore_job_snapshot_onto_controller(tab,job)
-    assert ctrl._cut_regions==[]
+    assert ctrl._cut_regions==[(0.0,120.0),(146.7,900.0)]
 
 
 def test_legacy_amd_job_has_no_implicit_trim():

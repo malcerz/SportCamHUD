@@ -2,7 +2,9 @@
 from __future__ import annotations
 import copy
 import io
+import os
 import pickle
+import threading
 import time
 import traceback
 from multiprocessing import shared_memory
@@ -111,6 +113,97 @@ def _worker(name, size, output):
         # NumPy views may still be held by the child's preparation cache here.
 
 
+_WARM_LOCK = threading.Lock()
+_WARM = None  # {"process", "tasks", "receiver"}: a started model process waiting for its input
+
+
+def _warm_main(tasks, output):
+    """Model process started ahead of its input: import first, then wait for the snapshot."""
+    from src import hud_profile
+    hud_profile.mark("child.warm_started")
+    try:
+        from src.ffmpeg.intel_native_exporter import prepare_intel_hud_data  # noqa: F401
+    except BaseException:
+        pass  # _worker repeats the import and reports the failure through ``output``
+    hud_profile.mark("child.warm_ready")
+    try:
+        task = tasks.recv()
+    except (EOFError, OSError):
+        task = None
+    finally:
+        tasks.close()
+    if task is None:
+        hud_profile.flush()
+        output.close()
+        return
+    _worker(task[0], task[1], output)
+
+
+def _release_warm(warm):
+    for key in ("tasks", "receiver"):
+        try:
+            warm[key].close()
+        except Exception:
+            pass
+    process = warm["process"]
+    if process.is_alive():
+        process.terminate()
+    process.join(2)
+
+
+def prewarm():
+    """Start the model process while the project is still loading (idempotent).
+
+    Process creation and the model imports then run beside the MP4/telemetry
+    read instead of after it.  The process holds no project data until
+    ``prepare_in_process`` hands it a snapshot; an unused one is reused by the
+    next load or released by ``discard_warm``.
+    """
+    global _WARM
+    import multiprocessing as mp
+    with _WARM_LOCK:
+        if _WARM is not None:
+            if _WARM["process"].is_alive():
+                return
+            _release_warm(_WARM)
+            _WARM = None
+        context = mp.get_context("spawn")
+        receiver, sender = context.Pipe(duplex=False)
+        task_receiver, tasks = context.Pipe(duplex=False)
+        process = context.Process(target=_warm_main, args=(task_receiver, sender),
+                                  name="PreparedHUDModel", daemon=True)
+        try:
+            process.start()
+        except Exception:
+            for end in (receiver, sender, task_receiver, tasks):
+                end.close()
+            raise
+        sender.close()
+        task_receiver.close()
+        _WARM = {"process": process, "tasks": tasks, "receiver": receiver, "environ": dict(os.environ)}
+
+
+def discard_warm():
+    """Release a prewarmed model process that no preparation consumed."""
+    global _WARM
+    with _WARM_LOCK:
+        warm, _WARM = _WARM, None
+    if warm is not None:
+        _release_warm(warm)
+
+
+def _take_warm():
+    global _WARM
+    with _WARM_LOCK:
+        warm, _WARM = _WARM, None
+    # A process started under a different environment (e.g. an export changed
+    # it since) is not equivalent to one started now: start a fresh one instead.
+    if warm is not None and (not warm["process"].is_alive() or warm["environ"] != dict(os.environ)):
+        _release_warm(warm)
+        return None
+    return warm
+
+
 def prepare_in_process(ctx, progress_cb=None, cancelled=None):
     import multiprocessing as mp
     from src.prepared_hud_frames import HUDNotReady
@@ -127,15 +220,28 @@ def prepare_in_process(ctx, progress_cb=None, cancelled=None):
         _hp = hud_profile.start("proc.input_snapshot")
         snapshot = InputSnapshot(ctx)
         hud_profile.stop(_hp, bytes=snapshot.size, shared_blocks=len(snapshot.blocks))
-        receiver, sender = mp.get_context("spawn").Pipe(duplex=False)
-        process = mp.get_context("spawn").Process(target=_worker,
-                    args=(snapshot.name, snapshot.size, sender), name="PreparedHUDModel", daemon=True)
+        receiver = sender = process = None
+        warm = _take_warm()
+        if warm is not None:
+            # The process was started during project loading; it only needs its input.
+            try:
+                warm["tasks"].send((snapshot.name, snapshot.size))
+                warm["tasks"].close()
+                process, receiver = warm["process"], warm["receiver"]
+            except Exception:
+                _release_warm(warm)
+        warm_used = process is not None
+        if process is None:
+            receiver, sender = mp.get_context("spawn").Pipe(duplex=False)
+            process = mp.get_context("spawn").Process(target=_worker,
+                        args=(snapshot.name, snapshot.size, sender), name="PreparedHUDModel", daemon=True)
         t0 = time.perf_counter()
         result = None
-        _hp_child = hud_profile.start("proc.child_wall")
+        _hp_child = hud_profile.start("proc.child_wall", prewarmed=warm_used)
         try:
-            process.start()
-            sender.close()
+            if not warm_used:
+                process.start()
+                sender.close()
             while True:
                 if cancelled is not None and cancelled():
                     raise HUDNotReady("NOT READY: zmieniono źródło lub ustawienia HUD")
@@ -175,5 +281,6 @@ def prepare_in_process(ctx, progress_cb=None, cancelled=None):
                 process.terminate()
                 process.join()
             receiver.close()
-            sender.close()
+            if sender is not None:
+                sender.close()
             snapshot.close()

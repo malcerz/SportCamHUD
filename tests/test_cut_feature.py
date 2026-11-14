@@ -74,37 +74,79 @@ class TestSeekBar:
 # Testy skipowania pozycji
 # ---------------------------------------------------------------------------
 
+class _Ctrl:
+    """Real CutMixin on a minimal controller (no player)."""
+
+    def __new__(cls, duration: float = 100.0, fps: float = 30.0):
+        from src.gui.qt._mixins.cut_mixin import CutMixin
+        from src.gui.qt.signals import get_signals
+
+        class Controller(CutMixin):
+            def _render_preview(self, *_a) -> None:
+                pass
+
+        ctrl = Controller()
+        ctrl._cut_regions = []
+        ctrl.signals = get_signals()
+        ctrl.video_duration_s = duration
+        ctrl.fps = fps
+        return ctrl
+
+
 class TestSkipCutRegions:
-    def test_skip_forward(self):
-        """Pozycja wewnątrz cięcia → przeskakuje na koniec."""
-        cuts = [(10.0, 20.0), (30.0, 40.0)]
+    """Pozycja w wycięciu → dokładnie pierwsza klatka za nim (bez marginesu 100 ms)."""
 
-        def skip(s, fwd=True):
-            for cs, ce in cuts:
-                m = 0.1
-                if fwd and cs - m <= s <= ce:
-                    return ce + m
-            return s
+    def test_skip_is_exact(self, qapp):
+        ctrl = _Ctrl()
+        ctrl.add_cut_region(10.0, 20.0)
+        ctrl.add_cut_region(30.0, 40.0)
+        assert ctrl._skip_cut_regions(5.0) == 5.0
+        assert ctrl._skip_cut_regions(9.95) == 9.95      # tuż przed cięciem: nadal widoczne
+        assert ctrl._skip_cut_regions(10.0) == 20.0      # początek cięcia należy do wycięcia
+        assert ctrl._skip_cut_regions(15.0) == 20.0
+        assert ctrl._skip_cut_regions(20.0) == 20.0      # koniec cięcia jest zachowany
+        assert ctrl._skip_cut_regions(25.0) == 25.0
+        assert ctrl._skip_cut_regions(35.0) == 40.0
 
-        assert skip(5.0) == 5.0
-        assert skip(15.0) == 20.1
-        assert skip(25.0) == 25.0
-        assert skip(35.0) == 40.1
+    def test_cut_reaching_the_end_stops_on_last_kept_frame(self, qapp):
+        ctrl = _Ctrl()
+        ctrl.add_cut_region(90.0, 100.0)
+        assert ctrl._skip_cut_regions(95.0) == pytest.approx(90.0 - 1 / 30.0)
+        assert ctrl._skip_cut_regions(100.0) == pytest.approx(90.0 - 1 / 30.0)
 
-    def test_skip_multiple_cuts(self):
-        """Dwa cięcia, drugie też pomija."""
-        cuts = [(5.0, 10.0), (20.0, 25.0)]
+    def test_backward_skip_lands_before_the_cut(self, qapp):
+        ctrl = _Ctrl()
+        ctrl.add_cut_region(10.0, 20.0)
+        assert ctrl._skip_cut_regions(15.0, forward=False) == pytest.approx(10.0 - 1 / 30.0)
 
-        def skip(s, fwd=True):
-            for cs, ce in cuts:
-                m = 0.1
-                if fwd and cs - m <= s <= ce:
-                    return ce + m
-            return s
+    def test_history_undo_redo(self, qapp):
+        ctrl = _Ctrl(600.0)
+        ctrl.cut_effective_range(120.0, 210.0)
+        ctrl.cut_effective_range(300.0, 330.0)
+        assert ctrl._cut_regions == [(120.0, 210.0), (390.0, 420.0)]
+        ctrl.undo_cut_region()
+        assert ctrl._cut_regions == [(120.0, 210.0)]
+        ctrl.redo_cut_region()
+        assert ctrl._cut_regions == [(120.0, 210.0), (390.0, 420.0)]
+        ctrl.undo_cut_region()
+        ctrl.cut_effective_range(0.0, 10.0)          # nowa operacja kasuje „ponów”
+        assert not ctrl.can_redo_cut()
+        ctrl.clear_cut_regions()
+        assert ctrl._cut_regions == []
+        ctrl.undo_cut_region()
+        assert ctrl._cut_regions == [(0.0, 10.0), (120.0, 210.0)]
 
-        assert skip(7.0) == 10.1
-        assert skip(22.0) == 25.1
-        assert skip(15.0) == 15.0
+    def test_queue_job_cuts_do_not_destroy_editor_cuts(self, qapp):
+        ctrl = _Ctrl()
+        ctrl.add_cut_region(10.0, 20.0)
+        ctrl.begin_job_cut_regions([(50.0, 60.0)])
+        assert ctrl._cut_regions == [(50.0, 60.0)]          # render używa migawki zadania
+        assert ctrl.editor_cut_regions() == [(10.0, 20.0)]  # GUI nadal pokazuje swoje
+        ctrl.add_cut_region(30.0, 40.0)                     # edycja w trakcie zadania
+        assert ctrl._cut_regions == [(50.0, 60.0)]
+        ctrl.end_job_cut_regions()
+        assert ctrl._cut_regions == [(10.0, 20.0), (30.0, 40.0)]
+
 
 # ---------------------------------------------------------------------------
 # Testy wstrzykiwania cut_regions do layoutu

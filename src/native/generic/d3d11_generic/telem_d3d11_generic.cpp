@@ -736,6 +736,11 @@ struct Pipeline {
     bool demux_eof, decoder_flushed;
     int src_w, src_h;
     int64_t next_pts;
+    TgSourceSegment* segments;
+    int segment_index;
+    int64_t segment_frame;
+    int64_t seek_target_pts;
+    bool seek_pending;
 
     ID3D11Texture2D* base_tex;
     ID3D11Texture2D* base_staging;
@@ -834,6 +839,11 @@ static void diag_close(Pipeline* p);
 static void pv_release(Pipeline* p);
 
 static void release_pipeline(Pipeline* p) {
+    if (p->segments) {
+        for (int i = 0; i < p->cfg.segment_count; ++i) free((void*)p->segments[i].input_path);
+        free(p->segments);
+        p->segments = nullptr;
+    }
     diag_close(p);
     pv_release(p);
     for (int i = 0; i < 64; ++i) {
@@ -1528,6 +1538,7 @@ static RtvCacheEntry* rtv_for(Pipeline* p, ID3D11Texture2D* tex, int index) {
 
 static void draw_passes(Pipeline* p, RtvCacheEntry* e) {
     ID3D11DeviceContext* c = p->ctx;
+    c->OMSetRenderTargets(0, nullptr, nullptr);
     c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     c->IASetInputLayout(nullptr);
     c->VSSetShader(p->vs, nullptr, 0);
@@ -1729,6 +1740,9 @@ static void pv_collect(Pipeline* p) {
         HRESULT hr = p->ctx->Map(p->pv_stage[i], 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m);
         if (hr == DXGI_ERROR_WAS_STILL_DRAWING) continue;
         if (SUCCEEDED(hr)) {
+            // No content heuristics here: a slot is only read once its copy
+            // query completed, so it holds exactly the composited frame.  A
+            // genuinely black picture (night, tunnel, fade) must reach the GUI.
             AcquireSRWLockExclusive(&g_pv_lock);
             if (g_pv_out) {
                 const size_t row = (size_t)p->pv_w * 4;
@@ -1792,6 +1806,7 @@ static void pv_capture(Pipeline* p, ID3D11Texture2D* tex, int index, int frame) 
         return;
     }
     ID3D11DeviceContext* c = p->ctx;
+    c->OMSetRenderTargets(0, nullptr, nullptr);
     c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     c->IASetInputLayout(nullptr);
     c->VSSetShader(p->vs, nullptr, 0);
@@ -1906,9 +1921,9 @@ static int open_decoder(Pipeline* p) {
         p->hw_decode = false;
     }
     if (!p->dec) return tg_fail(TG_ERR_DECODER, "decoder open failed");
-    p->pkt = av_packet_alloc();
-    p->dec_frame = av_frame_alloc();
-    p->sw_frame = av_frame_alloc();
+    if (!p->pkt) p->pkt = av_packet_alloc();
+    if (!p->dec_frame) p->dec_frame = av_frame_alloc();
+    if (!p->sw_frame) p->sw_frame = av_frame_alloc();
     p->st.t_decoder_open_ms = qpc_ms() - t0;
     tg_log("input %dx%d %s %d-bit, decoder=%s (%.1f ms)", p->src_w, p->src_h, dc->name, depth,
            p->hw_decode ? "D3D11VA" : "SOFTWARE", p->st.t_decoder_open_ms);
@@ -1916,7 +1931,7 @@ static int open_decoder(Pipeline* p) {
 }
 
 // Returns TG_OK with p->dec_frame filled, TG_EOF, or an error.
-static int decode_next(Pipeline* p) {
+static int decode_next_raw(Pipeline* p) {
     for (;;) {
         av_frame_unref(p->dec_frame);
         int r = avcodec_receive_frame(p->dec, p->dec_frame);
@@ -1940,6 +1955,78 @@ static int decode_next(Pipeline* p) {
             }
         }
         av_packet_unref(p->pkt);
+    }
+}
+
+static int seek_segment(Pipeline* p, int index, bool reopen) {
+    double started = qpc_ms();
+    TgSourceSegment* s = &p->segments[index];
+    if (reopen) {
+        int old_w = p->src_w, old_h = p->src_h;
+        av_frame_unref(p->dec_frame);
+        for (int i = 0; i < 64; ++i) {
+            SAFE_RELEASE(p->dec_srv_cache[i][0]);
+            SAFE_RELEASE(p->dec_srv_cache[i][1]);
+        }
+        p->dec_srv_tex = nullptr;
+        avcodec_free_context(&p->dec);
+        avformat_close_input(&p->fmt);
+        p->cfg.input_path = s->input_path;
+        int r = open_decoder(p);
+        p->cfg.input_path = nullptr;
+        if (r != TG_OK) return r;
+        if (p->src_w != old_w || p->src_h != old_h || !p->hw_decode)
+            return tg_fail(TG_ERR_SOURCE_FORMAT, "segment changed dimensions or lost D3D11VA");
+    }
+    AVStream* st = p->fmt->streams[p->vstream];
+    AVRational frame_tb = { p->cfg.fps_den, p->cfg.fps_num };
+    int64_t origin = st->start_time == AV_NOPTS_VALUE ? 0 : st->start_time;
+    p->seek_target_pts = origin + av_rescale_q(s->first_frame, frame_tb, st->time_base);
+    int r = av_seek_frame(p->fmt, p->vstream, p->seek_target_pts, AVSEEK_FLAG_BACKWARD);
+    if (r < 0) return tg_fail(TG_ERR_DECODE, "segment %d seek failed (%d)", index + 1, r);
+    avcodec_flush_buffers(p->dec);
+    av_packet_unref(p->pkt);
+    av_frame_unref(p->dec_frame);
+    p->demux_eof = p->decoder_flushed = false;
+    p->segment_index = index;
+    p->segment_frame = 0;
+    p->seek_pending = true;
+    tg_log("CUT seek segment=%d/%d path=%s source_first=%lld frames=%lld output_first=%d seek_ms=%.3f",
+           index + 1, p->cfg.segment_count, s->input_path, (long long)s->first_frame,
+           (long long)s->frame_count, p->st.frames_encoded, qpc_ms() - started);
+    return TG_OK;
+}
+
+static int decode_next(Pipeline* p) {
+    if (!p->cfg.segment_count) return decode_next_raw(p);
+    TgSourceSegment* s = &p->segments[p->segment_index];
+    if (p->segment_frame == s->frame_count) {
+        int next = p->segment_index + 1;
+        if (next == p->cfg.segment_count) return TG_EOF;
+        bool reopen = strcmp(s->input_path, p->segments[next].input_path) != 0;
+        int r = seek_segment(p, next, reopen);
+        if (r != TG_OK) return r;
+        s = &p->segments[next];
+    }
+    for (;;) {
+        if (p->cancelled) return TG_ERR_CANCELLED;
+        int r = decode_next_raw(p);
+        if (r != TG_OK) return tg_fail(TG_ERR_DECODE, "segment ended before its planned last frame (%d)", r);
+        int64_t pts = p->dec_frame->best_effort_timestamp;
+        if (pts == AV_NOPTS_VALUE) return tg_fail(TG_ERR_DECODE, "segment requires source timestamps");
+        if (p->seek_pending && pts < p->seek_target_pts) continue;  // GOP preroll only
+        AVStream* st = p->fmt->streams[p->vstream];
+        int64_t origin = st->start_time == AV_NOPTS_VALUE ? 0 : st->start_time;
+        AVRational frame_tb = { p->cfg.fps_den, p->cfg.fps_num };
+        if (av_compare_ts(pts - origin, st->time_base, s->first_frame + p->segment_frame, frame_tb) != 0)
+            return tg_fail(TG_ERR_DECODE, "segment CFR frame boundary mismatch: source=%lld pts=%lld",
+                           (long long)(s->first_frame + p->segment_frame), (long long)pts);
+        p->seek_pending = false;
+        if (!p->segment_frame || p->segment_frame == s->frame_count - 1)
+            tg_log("CUT decoded segment=%d source_frame=%lld output_frame=%d", p->segment_index + 1,
+                   (long long)(s->first_frame + p->segment_frame), p->st.frames_encoded);
+        ++p->segment_frame;
+        return TG_OK;
     }
 }
 
@@ -2461,6 +2548,24 @@ TG_EXPORT int tg_pipeline_open(const TgPipelineConfig* cfg) {
     Pipeline* p = &g_pipe;
     memset(p, 0, sizeof(*p));
     p->cfg = *cfg;
+    if (cfg->segment_count < 0 || (cfg->segment_count && !cfg->segments))
+        return tg_fail(TG_ERR_ARGS, "invalid segment list");
+    if (cfg->segment_count) {
+        p->segments = (TgSourceSegment*)calloc(cfg->segment_count, sizeof(TgSourceSegment));
+        if (!p->segments) return tg_fail(TG_ERR_STATE, "segment allocation failed");
+        for (int i = 0; i < cfg->segment_count; ++i) {
+            const TgSourceSegment* s = &cfg->segments[i];
+            if (s->struct_size != sizeof(TgSourceSegment) || !s->input_path ||
+                s->first_frame < 0 || s->frame_count <= 0) {
+                release_pipeline(p);
+                return tg_fail(TG_ERR_ARGS, "invalid segment %d", i);
+            }
+            p->segments[i] = *s;
+            p->segments[i].input_path = _strdup(s->input_path);
+            if (!p->segments[i].input_path) { release_pipeline(p); return TG_ERR_STATE; }
+        }
+        p->cfg.segments = p->segments;
+    }
     p->cfg.input_path = nullptr;  // borrowed strings are used only inside open
     p->st.struct_size = sizeof(TgPipelineStats);
     p->st.main10 = cfg->main10;
@@ -2497,6 +2602,10 @@ TG_EXPORT int tg_pipeline_open(const TgPipelineConfig* cfg) {
         p->cfg.input_path = cfg->input_path;
         r = open_decoder(p);
         p->cfg.input_path = nullptr;
+    }
+    if (r == TG_OK && cfg->segment_count) {
+        if (!p->hw_decode) r = tg_fail(TG_ERR_DECODER, "native cuts require D3D11VA, software decode refused");
+        else r = seek_segment(p, 0, false);
     }
     if (r == TG_OK) r = create_compositor(p, cfg->main10);
     bool no_encoder = strcmp(cfg->encoder_name, "none") == 0;  // diagnostics (composite readback) only

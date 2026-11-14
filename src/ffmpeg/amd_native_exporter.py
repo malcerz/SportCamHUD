@@ -2140,12 +2140,18 @@ def _probe_rotation_degrees(probe: dict[str, Any]) -> int:
     for stream in probe.get("streams", []):
         if stream.get("codec_type") != "video":
             continue
+        rotate_tag = stream.get("tags", {}).get("rotate")
+        if rotate_tag is not None:
+            try:
+                return int(float(str(rotate_tag))) % 360
+            except (TypeError, ValueError):
+                pass
         for side_data in stream.get("side_data_list", []):
             try:
-                rotation = int(round(float(side_data.get("rotation", 0))))
+                r_val = int(round(float(side_data.get("rotation", 0))))
             except (TypeError, ValueError):
                 continue
-            return rotation % 360
+            return 270 if r_val == -270 else (-r_val) % 360
     return 0
 
 

@@ -57,20 +57,27 @@ class RenderMixin:
         re-reading the GPMF JSON and probing the container again.
         """
         path = getattr(self, "video_path", None)
+        if not path:
+            paths = getattr(self, "video_paths", None)
+            if paths:
+                path = paths[0]
         try:
             stamp = (str(path), Path(path).stat().st_mtime_ns) if path else (None, None)
         except OSError:
             stamp = (str(path), None)
         cached = getattr(self, "_export_constants_cache", None)
-        if cached is not None and cached[0] == stamp:
+        if cached is not None and cached[0] == stamp and cached[1].get("ffprobe_valid"):
             return cached[1]
         records = self._export_metadata_records()
+        c_rot = get_container_rotation(ffprobe_exe, path) if (path and ffprobe_exe) else 0
         constants = {
             "records": records,
             "rotation_from_metadata": get_rotation_from_metadata(records) if records else None,
-            "container_rotation": get_container_rotation(ffprobe_exe, path) if path else 0,
+            "container_rotation": c_rot,
+            "ffprobe_valid": bool(ffprobe_exe),
         }
-        self._export_constants_cache = (stamp, constants)
+        if ffprobe_exe:
+            self._export_constants_cache = (stamp, constants)
         return constants
 
     def _export_metadata_records(self) -> list:
@@ -1015,6 +1022,42 @@ class RenderMixin:
                 f"UNSUPPORTED_BACKEND_RENDER_START=BLOCKED: Backend '{encoder}' is not available on this machine ({reason}). SILENT_CROSS_VENDOR_FALLBACK=NO."
             )
 
+        if encoder == "cpu" and options.get("_power_monitor") is None:
+            try:
+                from src.monitoring.cpu_power_monitor import CpuPowerMonitor
+                cpu_mon = CpuPowerMonitor()
+                options["_power_monitor"] = cpu_mon
+                cpu_mon.start()
+            except Exception as exc:
+                print(f"[CPU POWER] monitor start notice: {exc}", flush=True)
+
+        # Cut contract (all backends): refuse BEFORE starting rather than export
+        # uncut material; announce backend re-routes up front.
+        _pre_cuts = list(getattr(self, "_cut_regions", ()) or ())
+        if _pre_cuts:
+            from src.export_ranges import ExportRangeError, ExportRanges, cut_support
+            from src.ffmpeg.render_errors import PreflightError
+            _pre_dur = float(getattr(self, "video_duration_s", 0.0) or 0.0) or None
+            try:
+                ExportRanges.from_removed(_pre_cuts, _pre_dur).validate(_pre_dur)
+            except ExportRangeError as exc:
+                raise PreflightError(
+                    code="CUTS_REMOVE_ALL", stage="preflight_cuts", user_message=str(exc),
+                    recommended_action="Usuń część wycięć („Cofnij” lub „Wyczyść wycięcia”).",
+                )
+            _cut_ok, _cut_msg = cut_support(encoder)
+            if not _cut_ok:
+                raise PreflightError(
+                    code="CUTS_UNSUPPORTED_BACKEND", stage="preflight_cuts", user_message=_cut_msg,
+                    recommended_action="Wybierz backend obsługujący wycięcia lub wyczyść wycięcia.",
+                )
+            if _cut_msg:
+                print(f"[CUT PREFLIGHT] {_cut_msg}", flush=True)
+                try:
+                    self.signals.sig_export_path_warning.emit(_cut_msg)
+                except Exception:
+                    pass
+
         resolution = options.get("resolution", "source")
         raw_output = options.get("output", "output.mp4")
         try:
@@ -1089,7 +1132,8 @@ class RenderMixin:
                     or "hevc"
                 ),
                 profile=str(
-                    (options.get("nvidia_quality") if encoder in ("nv", "nvidia") else None)
+                    (options.get("cpu_profile") if encoder == "cpu" else None)
+                    or (options.get("nvidia_quality") if encoder in ("nv", "nvidia") else None)
                     or (options.get("amd_encoder_quality") if encoder in ("amd", "amd_native") else None)
                     or options.get("encoder_profile")
                     or options.get("nvidia_quality")
@@ -1244,8 +1288,8 @@ class RenderMixin:
             effective_rotation = container_rotation
             container_rotation_arg = container_rotation
         else:
-            effective_rotation = rotation_degrees
-            container_rotation_arg = 0
+            effective_rotation = rotation_degrees or 0
+            container_rotation_arg = rotation_degrees if (int(rotation_degrees or 0) % 360 == 180) else 0
 
         _start_mark("container_rotation_end")
         SMOOTHING_WINDOW = 5
@@ -1441,7 +1485,11 @@ class RenderMixin:
             if _base_prov is not None:
                 from src.prepared_hud_frames import prepare_export_view
                 from src.prepared_native_hud import native_states_ready, prepare_native_states
-                if _cur_cuts and (_exp_prov is _base_prov or getattr(_exp_prov, "frame_index_map", None) is None):
+                # A view built for OTHER cuts (earlier export, undo/redo, another
+                # queue job) would pair HUD frames with the wrong source frames.
+                _want_cuts = tuple((float(a), float(b)) for a, b in _cur_cuts)
+                if _cur_cuts and (_exp_prov is _base_prov or getattr(_exp_prov, "frame_index_map", None) is None
+                                  or getattr(_exp_prov, "export_cut_regions", None) != _want_cuts):
                     _exp_prov = prepare_export_view(_base_prov, _cur_cuts)
                     self._prepared_hud_export_provider = _exp_prov
                 elif not _cur_cuts and _exp_prov is not _base_prov:

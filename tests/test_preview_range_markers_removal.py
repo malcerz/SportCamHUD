@@ -69,13 +69,18 @@ def test_video_preview_has_no_cut_controls_and_export_has_own_controls() -> None
     assert not hasattr(preview, "restore_cut_btn")
 
     export = RenderTab(preview=preview)
-    assert export.btn_in.text() == "IN"
-    assert export.btn_out.text() == "OUT"
-    assert export.btn_clear_range.isEnabled()
-    assert any(button.text() == "IN" for button in export.findChildren(QPushButton))
+    assert export.btn_in.text() == "A"
+    assert export.btn_out.text() == "B"
+    texts = {button.text() for button in export.findChildren(QPushButton)}
+    assert {"A", "B", "✂ Wytnij", "↶ Cofnij", "Wyczyść wycięcia"} <= texts
+    # Nothing to cut / undo / clear until the user selects and cuts.
+    assert not export.btn_cut_range.isEnabled()
+    assert not export.btn_undo_cut.isEnabled()
+    assert not export.btn_clear_cuts.isEnabled()
 
 
-def test_export_cut_state_does_not_change_preview_axis() -> None:
+def test_committed_cuts_shorten_the_shared_preview_axis() -> None:
+    """Avidemux-style editing: removed material disappears from the preview bar."""
     _qapp()
 
     class Controller:
@@ -86,8 +91,37 @@ def test_export_cut_state_does_not_change_preview_axis() -> None:
     preview.on_duration_ready(100.0)
     preview._on_cut_region_changed()
 
-    assert preview.seek_bar.get_effective_duration() == 100.0
-    assert preview.seek_bar.orig_to_eff(50.0) == 50.0
+    assert preview.seek_bar.get_effective_duration() == 90.0
+    assert preview.duration_label.text() == "01:30"
+    assert preview.seek_bar.orig_to_eff(50.0) == 40.0
+    assert preview.seek_bar.eff_to_orig(10.0) == 20.0  # the join shows the frame after the cut
+    # Scrubbing can never reach the removed part.
+    seen: list[float] = []
+    preview.signals.sig_seek_changed.connect(seen.append)
+    for eff in (0.0, 9.99, 10.0, 10.01, 45.0, 90.0):
+        preview._on_seek(eff)
+    preview.signals.sig_seek_changed.disconnect(seen.append)
+    assert all(not (10.0 <= t < 20.0) for t in seen), seen
+
+
+def test_seekbar_shows_ab_marks_only_in_export() -> None:
+    app = _qapp()
+    bar = SeekBar()
+    bar.resize(240, 26)
+    bar.set_duration(100.0)
+    bar.set_selection_marks(20.0, 60.0)
+    bar.show()
+    app.processEvents()
+
+    def marked() -> int:
+        image = bar.grab().toImage()
+        return sum(1 for y in range(image.height()) for x in range(image.width())
+                   if (lambda c: c.red() > 190 and c.green() > 130 and c.blue() < 130)(image.pixelColor(x, y)))
+
+    assert marked() == 0          # Projekt: no A/B artwork
+    bar.set_export_marks_visible(True)
+    app.processEvents()
+    assert marked() > 0           # Eksport: A marker drawn
 
 
 def test_preview_render_has_no_cut_region_overlay() -> None:

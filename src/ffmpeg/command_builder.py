@@ -706,6 +706,7 @@ intel_codec: str = "hevc",
     nvidia_preview_fps: float = 2.0,
     nvidia_preview_w: int = 960,
     nvidia_preview_h: int = 540,
+    cpu_kept_segments: list | None = None,
 ) -> tuple[list[str], str]:
     if overlay_w is not None:
         canvas_w = overlay_w
@@ -726,14 +727,18 @@ intel_codec: str = "hevc",
     """
     target_res = RESOLUTION_MAP.get(resolution_name)
     nv_rot180_cuda = is_nv_rot180_cuda(encoder, rotation_degrees, container_rotation)
+    effective_rotation = container_rotation if container_rotation != 0 else rotation_degrees
+    effective_rotation = int(effective_rotation or 0) % 360
+    cpu_rot180_metadata = encoder == "cpu" and (effective_rotation == 180)
     needs_cpu_rotation = rotation_degrees in (90, 180, 270)
-    if nv_rot180_cuda:
-        # NVIDIA rotation=180: handled on the CUDA path (HUD canvas rotated in
-        # Python), so it is NOT treated as a CPU-rotation case for the NVIDIA branch.
+    if nv_rot180_cuda or cpu_rot180_metadata:
+        # 180 metadata fast path (NVIDIA CUDA or CPU display-matrix injection):
+        # canvas is rotated 180 in Python and displaymatrix is written post-render,
+        # so frames are NOT flipped via CPU filter graphs.
         needs_cpu_rotation = False
     has_cuts = bool(cut_regions and len(cut_regions) > 0)
-    effective_rotation = container_rotation if container_rotation != 0 else rotation_degrees
-    cpu_rot180_metadata = encoder == "cpu" and container_rotation % 360 == 180
+    if encoder == "cpu" and has_cuts and not cpu_kept_segments:
+        raise ValueError("CPU cuts require a frame-accurate kept-segment seek plan; sequential select is disabled")
 
     no_res_change = not target_res or (render_w == canvas_w and render_h == canvas_h)
     if is_no_hud and encoder == "amd" and not needs_cpu_rotation and no_res_change and not has_cuts:
@@ -1082,15 +1087,35 @@ intel_codec: str = "hevc",
 
     # ── Cut region drop (select filter) ────────────────────────────────
     has_cuts = bool(cut_regions and len(cut_regions) > 0)
-    if has_cuts:
+    seek_audio = False
+    if cpu_kept_segments:
+        if encoder != "cpu" or audio_input_args:
+            raise ValueError("Seek segments require CPU and original-source audio")
+        from src.ffmpeg.kept_segments import segment_graph
+        graph, seek_audio = segment_graph(cpu_kept_segments, base_filter, _fps_rational_arg(cpu_kept_segments[0].fps))
+        # HUD is the input immediately after the independently sought ranges.
+        filter_complex = filter_complex.replace('[1:v]', f'[{len(cpu_kept_segments)}:v]')
+        filter_complex = filter_complex.replace(base_filter, graph, 1)
+        v_out_map = '[vtemp]'
+    elif has_cuts:
         # Build select/aselect expression: drop frames in cut regions
         parts = []
         for cs, ce in cut_regions:
             parts.append(f"between(t,{cs},{ce})")
         select_expr = "not(" + "+".join(parts) + ")"
-        filter_complex += (
-            f";[vtemp]select='{select_expr}',setpts=N/FRAME_RATE/TB[vout]"
+        # The HUD stream carries ONLY the retained frames (the prepared export
+        # view skips cut frames before encoding), so the base video must be
+        # reduced to the same retained frames BEFORE the overlay.  Trimming
+        # after the overlay paired HUD frame k with source frame k and then
+        # dropped the wrong ones (wrong output; blocked by output validation).
+        _base_in = filter_complex.find("[0:v]")
+        if _base_in < 0:
+            raise ValueError("cut regions: base video input [0:v] not found in the filter graph")
+        filter_complex = (
+            f"[0:v]select='{select_expr}',setpts=N/FRAME_RATE/TB[v0cut];"
+            + filter_complex[:_base_in] + "[v0cut]" + filter_complex[_base_in + len("[0:v]"):]
         )
+        filter_complex += ";[vtemp]null[vout]"
         # Audio: aselect – tnie ścieżkę audio tak samo jak wideo
         audio_idx = "2" if audio_input_args else "0"
         filter_complex += (
@@ -1123,7 +1148,7 @@ intel_codec: str = "hevc",
         cmd.extend(audio_input_args)
     from src.ffmpeg.gpmf_export import inline_gpmf_mux_args
     gpmf_inputs, gpmf_maps = inline_gpmf_mux_args(
-        inline_gpmf_plan, 2 + bool(audio_input_args),
+        inline_gpmf_plan, (len(cpu_kept_segments) + 1 if cpu_kept_segments else 2 + bool(audio_input_args)),
     )
     cmd.extend(gpmf_inputs)
     # NV1: NVIDIA-only filter_complex_threads override.
@@ -1148,7 +1173,10 @@ intel_codec: str = "hevc",
         "-map", v_out_map,
     ])
 
-    if has_cuts:
+    if cpu_kept_segments:
+        if seek_audio:
+            cmd.extend(["-map", "[aout]"])
+    elif has_cuts:
         # Gdy są cięcia – audio przechodzi przez aselect, potrzebuje re-encoda
         cmd.extend(["-map", "[aout]?"])
     else:
@@ -1273,5 +1301,5 @@ intel_codec: str = "hevc",
             "-pix_fmt", "bgra",
             f"tcp://127.0.0.1:{int(nvidia_preview_port)}",
         ])
-    cmd.extend(["-progress", "pipe:1", "-nostats", "-loglevel", "verbose" if encoder == "intel" else "error"])
+    cmd.extend(["-progress", "pipe:1", "-nostats", "-loglevel", "verbose" if encoder == "intel" or cpu_kept_segments else "error"])
     return cmd, filter_complex
