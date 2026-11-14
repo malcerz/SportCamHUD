@@ -9,3 +9,5 @@
 - Testy AMD i Intel Native na docelowym sprzęcie nie zostały wówczas wykonane.
 
 NVIDIA Native Batch OFF/ON: wcześniejszy krótki test na RTX 5070 Ti zakończył się powodzeniem; MP4 i framemd5 były identyczne, HEVC Main 10 i HLG zachowane. Tryb QP oraz długie przebiegi nie były testowane.
+
+Ponowna weryfikacja: pytest 116 passed, 1 skipped; macierz A–J PASS. Wszystkie wymagane wpisy runtime manifestu i pięć bibliotek FFmpeg Generic zgadzały się z hashami. Wynik całości pozostaje PARTIAL z uwagi na ograniczenia opisane wyżej.
