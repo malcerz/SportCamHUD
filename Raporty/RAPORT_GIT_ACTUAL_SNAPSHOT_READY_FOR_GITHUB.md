@@ -1,0 +1,9 @@
+# Migawka Git i walidacja HUD
+
+Źródła produkcyjne zachowano względem lokalnego snapshotu. Dane identyfikujące nagrania, ścieżki i surowe artefakty testowe pominięto; oryginały są w lokalnym backupie.
+
+- Intel Native: obsługa VBR i rozdzielczości; GPMF, BatchContext, DATA_REBIND i kanał kompasu zachowane.
+- Testy regresyjne: 218 passed, 1 skipped; testy GUI 65 passed, 1 skipped; macierz telemetrii A–J PASS.
+- Batch OFF/ON: stany natywne i dane kanałów zgodne; manifesty kolumn różniły się tylko czasem budowy. Eksport Generic był zgodny bajtowo.
+- Binaria runtime nie są śledzone przez Git. Opcjonalny Pascal DLL nie zgadzał się z manifestem; Generic DLL nie ma wpisu w głównym manifeście.
+- Testy AMD i Intel Native na docelowym sprzęcie nie zostały wówczas wykonane.
