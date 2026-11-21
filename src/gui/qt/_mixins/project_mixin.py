@@ -124,6 +124,69 @@ def _canonical_project_video_paths(paths: list[str | Path]) -> list[Path]:
 
 
 
+def _parallel_load() -> bool:
+    """False with ``SPORTCAMHUD_SEQUENTIAL_LOAD=1``: the former one-after-another
+    project load (diagnostic A/B switch for load-time measurements)."""
+    return os.environ.get("SPORTCAMHUD_SEQUENTIAL_LOAD", "").strip() != "1"
+
+
+class _DeferredResult:
+    """Sequential stand-in for a background result: computed where it is consumed."""
+
+    def __init__(self, fn: Any) -> None:
+        self._fn = fn
+
+    def result(self) -> Any:
+        return self._fn()
+
+
+def _background_result(fn: Any, name: str) -> Any:
+    """Run ``fn`` on its own thread; ``.result()`` returns its value or re-raises.
+
+    Project loading starts the steps that do not depend on each other (FIT
+    parse, ffprobe reads) this way and joins each one where its result is used.
+    """
+    from concurrent.futures import Future
+
+    if not _parallel_load():
+        return _DeferredResult(fn)
+
+    future: Future = Future()
+
+    def run() -> None:
+        try:
+            future.set_result(fn())
+        except BaseException as exc:  # delivered to the consumer
+            future.set_exception(exc)
+
+    threading.Thread(target=run, name=name, daemon=True).start()
+    return future
+
+
+def _lean_indicator_params(layout: Any) -> list:
+    """(key, axis, smoothing_s) of every enabled gyro Lean indicator of the layout."""
+    inds = (layout or {}).get("indicators", {}) if isinstance(layout, dict) else {}
+    result = []
+    for key, cfg in inds.items():
+        if not (isinstance(cfg, dict) and cfg.get("enabled", True)
+                and (cfg.get("form") == "lean" or key == "lean_indicator")
+                and str(cfg.get("source", "gyro")).strip().lower() != "grade"):
+            continue
+        axis = str(cfg.get("axis", "x")).strip().lower()
+        result.append((key, axis if axis in ("x", "y", "z") else "x",
+                       float(cfg.get("lean_smoothing_s", 0.0) or 0.0)))
+    return result
+
+
+def _discard_hud_model_prewarm() -> None:
+    """Release a HUD model process started for a load that no longer needs it."""
+    try:
+        from src.prepared_hud_process import discard_warm
+        discard_warm()
+    except Exception:
+        pass
+
+
 def _same_video_paths(a: list, b: list) -> bool:
 
     """Same video set (order matters), compared as normalized absolute paths."""
@@ -1190,7 +1253,7 @@ class ProjectMixin:
 
             old.close()
 
-        prep = HudPreparation(generation, self.signals.sig_hud_preparation.emit)
+        prep = HudPreparation(generation, self._hud_prep_emit)
 
         self._hud_prep = prep
 
@@ -1202,6 +1265,47 @@ class ProjectMixin:
 
 
 
+    def _hud_prep_emit(self, snapshot: dict) -> None:
+        """Forward a HUD preparation snapshot; drive the Loading screen from it.
+
+        The preparation is part of project loading: while it runs the Loading
+        screen stays up (progress 95..99 from the real stage count) and the
+        project becomes "ready" only when the preparation settled.
+        """
+        self.signals.sig_hud_preparation.emit(snapshot)
+        generation = int(snapshot.get("generation", 0))
+        if generation != getattr(self, "_project_load_generation", 0):
+            return
+        if not getattr(self, "_hud_load_pending", False):
+            return
+        if snapshot.get("cancelled"):
+            return
+        if snapshot.get("active"):
+            stages = snapshot.get("stages") or []
+            total = max(1, len(stages))
+            done = sum(1 for s in stages if s.get("state") in ("done", "error"))
+            label = snapshot.get("stage_label") or "Przygotowywanie HUD"
+            self.signals.sig_progress.emit(min(99, 95 + int(4 * done / total)), f"{label}...")
+        else:
+            self._hud_load_finalize(generation)
+
+    def _hud_load_finalize(self, generation: int) -> None:
+        """HUD ready: publish the single 'ready' state (Loading screen ends, preview shows)."""
+        with self._hud_finalize_lock:
+            if generation != getattr(self, "_project_load_generation", 0):
+                return
+            if not getattr(self, "_hud_load_pending", False):
+                return
+            self._hud_load_pending = False
+        from src import hud_profile
+        hud_profile.mark("load.hud_ready", generation=generation)
+        self._publish_project_load_state("ready", generation)
+        self.signals.sig_progress.emit(100, "Gotowe")
+        # Export readiness is evaluated again now that the project is open.
+        ProjectMixin._notify_readiness_changed(self)
+
+    _hud_finalize_lock = threading.Lock()
+
     def _hud_prep_current(self) -> Any:
 
         # HudPreparation overlay is strictly for the project loading sequence.
@@ -1210,8 +1314,8 @@ class ProjectMixin:
 
         # preparations must never show the modal "Przygotowywanie wskaźników..." overlay.
 
-        if getattr(self, "project_ready", False) and not getattr(self, "_project_loading", False):
-
+        if (getattr(self, "project_ready", False) and not getattr(self, "_project_loading", False)
+                and not getattr(self, "_hud_load_pending", False)):
             return None
 
         prep = getattr(self, "_hud_prep", None)
@@ -1826,6 +1930,117 @@ class ProjectMixin:
 
 
 
+    def _start_export_probe(self) -> None:
+        """ffprobe + metadata read off the GUI thread, once per video (idempotent)."""
+        key = str(getattr(self, "video_path", "") or "")
+        cached = getattr(self, "_export_probe_cache", None)
+        if not key or (cached is not None and cached[0] == key):
+            return
+        with self._export_probe_lock:
+            if getattr(self, "_export_probe_running", False):
+                return
+            self._export_probe_running = True
+
+        def probe() -> None:
+            from src import hud_profile
+            _hp = hud_profile.start("load.export_probe")
+            try:
+                self._export_probe()
+            except Exception as exc:
+                print(f"[PROJECT HUD DATA PREPARE] probe failed: {exc}", flush=True)
+            finally:
+                hud_profile.stop(_hp)
+                self._export_probe_running = False
+                # Completion is a readiness event: waiting queue jobs re-check.
+                self._notify_readiness_changed()
+
+        threading.Thread(target=probe, name="ExportProbe", daemon=True).start()
+
+    _export_probe_lock = threading.Lock()
+
+    def _prewarm_hud_model(self) -> None:
+        """Start the HUD model process beside the MP4 read (see prepared_hud_process.prewarm)."""
+        generation = getattr(self, "_project_load_generation", 0)
+        try:
+            if not self._hud_data_backend_needs_preparation():
+                return
+            from src.prepared_hud_process import prewarm
+            prewarm()
+        except Exception as exc:
+            print(f"[PROJECT HUD DATA PREPARE] prewarm failed: {exc}", flush=True)
+            return
+        # The load was cancelled while the process started (and no newer load
+        # adopted it): release it instead of leaving it idle.
+        if (generation != getattr(self, "_project_load_generation", 0)
+                and not getattr(self, "_project_loading", False)):
+            _discard_hud_model_prewarm()
+
+    def _start_early_hud_inputs(self) -> None:
+        """HUD inputs that depend on the camera telemetry only (called by the load).
+
+        The readiness state machine requests the same preparations after the
+        load; started here they are already running (or finished) by then.
+        Both requests are idempotent, so nothing is computed twice.
+        """
+        telemetry = getattr(self, "telemetry", None)
+        if telemetry is not None:
+            for _key, axis, smoothing in _lean_indicator_params(getattr(self, "layout", None)):
+                try:
+                    telemetry.request_lean_preparation(axis, smoothing, on_done=self._notify_readiness_changed)
+                except Exception as exc:
+                    print(f"[LEAN PREPARE] early request failed: {exc}", flush=True)
+        try:
+            if self._hud_data_backend_needs_preparation():
+                self._start_export_probe()
+        except Exception as exc:
+            print(f"[PROJECT HUD DATA PREPARE] early probe failed: {exc}", flush=True)
+
+    def _maybe_prevalidate_generic_hud_rects(self, ctx: dict) -> None:
+
+        try:
+
+            rt = (
+
+                getattr(self, "render_tab", None)
+
+                or getattr(getattr(self, "ui", None), "_render_tab", None)
+
+                or getattr(getattr(self, "ui", None), "render_tab", None)
+
+            )
+
+            resolution = rt.cmb_resolution.currentText() or "source" if rt is not None else "source"
+
+            src_w = int(getattr(getattr(self, "video_metadata", None), "width", 0) or 3840)
+
+            src_h = int(getattr(getattr(self, "video_metadata", None), "height", 0) or 2160)
+
+            from src.ffmpeg.command_builder import RESOLUTION_MAP
+
+            target_res = RESOLUTION_MAP.get(resolution)
+
+            if target_res:
+
+                out_w, out_h = int(target_res[0]), int(target_res[1])
+
+            else:
+
+                out_w, out_h = src_w, src_h
+
+            if int(ctx.get("effective_rotation") or 0) % 360 in (90, 270):
+
+                out_w, out_h = out_h, out_w
+
+            from src.ffmpeg.generic_d3d11_exporter import maybe_prevalidate_generic_hud_rects_for_ctx
+
+            provider = getattr(self, "_prepared_hud_export_provider", None) or getattr(self, "_prepared_hud_provider", None)
+
+            maybe_prevalidate_generic_hud_rects_for_ctx(ctx, out_w, out_h, provider=provider)
+
+        except Exception:
+
+            pass
+
     def _hud_data_readiness(self) -> tuple:
 
         """(state, reason) of the export HUD data: ready | preparing | failed."""
@@ -1848,33 +2063,7 @@ class ProjectMixin:
 
             # ffprobe + metadata read off the GUI thread, once per video.
 
-            if not getattr(self, "_export_probe_running", False):
-
-                self._export_probe_running = True
-
-
-
-                def probe() -> None:
-
-                    try:
-
-                        self._export_probe()
-
-                    except Exception as exc:
-
-                        print(f"[PROJECT HUD DATA PREPARE] probe failed: {exc}", flush=True)
-
-                    finally:
-
-                        self._export_probe_running = False
-
-                        # Completion is a readiness event: waiting queue jobs re-check.
-
-                        self._notify_readiness_changed()
-
-
-
-                threading.Thread(target=probe, name="ExportProbe", daemon=True).start()
+            self._start_export_probe()
 
             return "preparing", "odczyt parametrów wideo"
 
@@ -1899,6 +2088,10 @@ class ProjectMixin:
             from src.prepared_native_hud import native_states_ready, prepare_native_states
 
             prepared = prepared_intel_hud_data(ctx)
+
+            if not getattr(self, "_project_loading", False):
+
+                _discard_hud_model_prewarm()  # the model already exists: nothing to hand over
 
             provider = prepared["provider"]
 
@@ -1925,6 +2118,8 @@ class ProjectMixin:
                 self._prepared_hud_provider = provider
 
                 self.signals.sig_hud_model_ready.emit()
+
+            self._maybe_prevalidate_generic_hud_rects(ctx)
 
             return "ready", ""
 
@@ -1973,6 +2168,8 @@ class ProjectMixin:
             prep.add("hud_resources", "Gotowe zasoby procesów eksportu")
 
         print(f"[PROJECT HUD DATA PREPARE] start frames={ctx['total_frames']}", flush=True)
+
+        self._maybe_prevalidate_generic_hud_rects(ctx)
 
 
 
@@ -2055,6 +2252,10 @@ class ProjectMixin:
         prep = result['prep']
 
         self._hud_data_state = dict(building=False, fingerprint=state['fingerprint'], error=error)
+
+        if not getattr(self, "_project_loading", False):
+
+            _discard_hud_model_prewarm()  # no-op when this preparation consumed it
 
         if not error:
 
@@ -2172,6 +2373,8 @@ class ProjectMixin:
 
         if telemetry is not None:
 
+            lean_params = {key: (axis, smoothing) for key, axis, smoothing in _lean_indicator_params(getattr(self, "layout", None))}
+
             for key, cfg in inds.items():
 
                 if (getattr(self, "layout", {}) or {}).get("_indicator_availability", {}).get(key) is False:
@@ -2184,19 +2387,11 @@ class ProjectMixin:
 
                     continue
 
-                if not (isinstance(cfg, dict) and cfg.get("enabled", True)
-
-                        and (cfg.get("form") == "lean" or key == "lean_indicator")
-
-                        and str(cfg.get("source", "gyro")).strip().lower() != "grade"):
+                if key not in lean_params:
 
                     continue
 
-                axis = str(cfg.get("axis", "x")).strip().lower()
-
-                lean_axis = axis if axis in ("x", "y", "z") else "x"
-
-                smoothing = float(cfg.get("lean_smoothing_s", 0.0) or 0.0)
+                lean_axis, smoothing = lean_params[key]
 
                 if telemetry.lean_prepared(lean_axis, smoothing):
 
@@ -2248,7 +2443,14 @@ class ProjectMixin:
 
                 export_ok = False
 
-                if hasattr(self, "_project_map_export_target") and hasattr(self, "_project_map_gps_track"):
+                # While the project is still opening no export can start, and
+                # the gate's tile scan (~0.5 s on the GUI thread) only delayed
+                # the HUD model: the map preparation in flight answers it.
+                # A failed map keeps the gate (rare; it may still allow export).
+                opening = (bool(getattr(self, "_hud_load_pending", False)) and state["state"] == "preparing"
+                           and _parallel_load())
+
+                if not opening and hasattr(self, "_project_map_export_target") and hasattr(self, "_project_map_gps_track"):
 
                     try:
 
@@ -2340,7 +2542,11 @@ class ProjectMixin:
 
         widget = getattr(self, "video_preview_widget", None)
 
-        visible = widget is None or (widget.isVisible() and widget.is_geometry_ready())
+        # During project loading the preview is realised off-screen (the Loading
+        # screen stays visible); a composed frame only needs a valid geometry.
+        visible = widget is None or (
+            widget.is_geometry_ready()
+            and (widget.isVisible() or bool(getattr(widget, "_prep_offscreen", False))))
 
         from src.project_preparation import ProjectMapPreparation
 
@@ -2421,8 +2627,9 @@ class ProjectMixin:
             return  # stale size; the resize re-render follows (coalesced)
 
         prep.finish("hud_frame")
-
+        generation = prep.generation
         self._hud_prep_close()
+        self._hud_load_finalize(generation)
 
 
 
@@ -2436,7 +2643,7 @@ class ProjectMixin:
 
             "state": state, "generation": generation,
 
-            "ready": bool(getattr(self, "project_ready", False)),
+            "ready": bool(getattr(self, "project_ready", False)) and not getattr(self, "_hud_load_pending", False),
 
             "paths": [str(p) for p in getattr(self, "video_paths", [])],
 
@@ -2449,13 +2656,11 @@ class ProjectMixin:
         """Clear project state without touching the user's HUD or preferences."""
 
         self._project_load_generation = getattr(self, "_project_load_generation", 0) + 1
-
         cancel = getattr(self, "_load_cancel_event", None)
-
         if cancel is not None:
-
             cancel.set()
-
+        _discard_hud_model_prewarm()
+        self._hud_load_pending = False
         self.project_ready = False
 
         self._project_loading = False
@@ -2496,7 +2701,7 @@ class ProjectMixin:
 
         self._active_preview_clip_index = None
 
-        self._cut_regions = []
+        self.reset_cut_state() if hasattr(self, "reset_cut_state") else setattr(self, "_cut_regions", [])
 
         self.fit_path = self.gpx_path = self.meta_path = None
 
@@ -2573,9 +2778,8 @@ class ProjectMixin:
             telemetry.activity_epoch = activity_epoch
 
         self._project_loading = True
-
         self.project_ready = False
-
+        self._hud_load_pending = False
         self._publish_project_load_state("loading", generation)
 
         # Suppress decoder callbacks until an explicitly selected FIT has
@@ -2613,9 +2817,9 @@ class ProjectMixin:
             def failed() -> None:
 
                 if current():
-
                     prep.close()
-
+                    _discard_hud_model_prewarm()
+                    self._hud_load_pending = False
                     self.project_ready = previous_ready and list(self.video_paths) == previous_paths
 
                     self._project_loading = False
@@ -2714,6 +2918,51 @@ class ProjectMixin:
 
                 hud_profile.mark("load.start", videos=len(candidate_video_paths))
 
+                # ── Independent steps start now and run beside the MP4 read ──
+                # None of them touches committed project state; each result is
+                # joined exactly where the sequential code used to compute it.
+                # * HUD model process: creation + imports need no project data.
+                # * FIT parse: depends on the FIT file only.
+                # * container durations / colour classification: ffprobe reads
+                #   of the candidate files only.
+                if _parallel_load():
+
+                    threading.Thread(target=self._prewarm_hud_model, name="HudModelPrewarm", daemon=True).start()
+
+                fit_parse = None
+
+                if _parallel_load() and effective_fit_path and _FIT_AVAILABLE and Path(effective_fit_path).is_file():
+
+                    def parse_fit_early() -> Any:
+                        from src.gui import telemetry_manager as _telemetry_manager
+                        _hp_fit = hud_profile.start("load.fit_parse_parallel")
+                        try:
+                            return _telemetry_manager.parse_fit(Path(effective_fit_path))
+                        finally:
+                            hud_profile.stop(_hp_fit)
+
+                    fit_parse = _background_result(parse_fit_early, "LoadFitParse")
+
+                def probe_durations() -> list:
+                    _hp_dur = hud_profile.start("load.ffprobe_duration")
+                    try:
+                        return [float(ffprobe_stream_info(ffprobe_exe, p).get("format", {}).get("duration", 0) or 0)
+                                for p in candidate_video_paths]
+                    finally:
+                        hud_profile.stop(_hp_dur)
+
+                def classify_color() -> Any:
+                    from src.ffmpeg.hdr_color import classify_sources
+                    _hp_color = hud_profile.start("load.color_classify")
+                    try:
+                        return classify_sources([str(p) for p in candidate_video_paths], ffprobe_exe)
+                    finally:
+                        hud_profile.stop(_hp_color)
+
+                durations = _background_result(probe_durations, "LoadProbeDurations")
+
+                color_classification = _background_result(classify_color, "LoadColorClassify")
+
                 _hp = hud_profile.start("load.ffprobe_candidate")
 
                 candidate_video_range = self._project_video_time_range(
@@ -2808,29 +3057,16 @@ class ProjectMixin:
 
                 self.video_info["fps"] = self.fps
 
-                _hp = hud_profile.start("load.ffprobe_duration")
+                # The preview gets its Project-tab geometry now (GUI thread), so
+                # the map tiles and the first HUD frame are prepared once, at
+                # the final preview size, while the rest of the load runs.
+                if _parallel_load():
 
-                total_dur = sum(
+                    self._publish_project_load_state("video_ready", generation)
 
-                    float(
-
-                        ffprobe_stream_info(ffprobe_exe, p)
-
-                        .get("format", {})
-
-                        .get("duration", 0)
-
-                        or 0
-
-                    )
-
-                    for p in self.video_paths
-
-                )
+                total_dur = sum(durations.result())  # started beside the candidate probe
 
                 self.video_duration_s = total_dur
-
-                hud_profile.stop(_hp)
 
 
 
@@ -2842,13 +3078,9 @@ class ProjectMixin:
 
                 # ETAP 5Z.2: klasyfikacja HDR/SDR każdego segmentu (HLG tylko z metadanych strumienia).
 
-                _hp = hud_profile.start("load.color_classify")
-
                 try:
 
-                    from src.ffmpeg.hdr_color import classify_sources
-
-                    color_summary = classify_sources([str(p) for p in self.video_paths], ffprobe_exe)
+                    color_summary = color_classification.result()  # started beside the candidate probe
 
                     self.source_color_summary = color_summary.to_dict()
 
@@ -2861,8 +3093,6 @@ class ProjectMixin:
                     self.source_color_summary = {"kind": "unknown", "error": f"Klasyfikacja koloru nieudana: {exc}", "clips": []}
 
                     self.signals.sig_source_color_ready.emit(self.source_color_summary)
-
-                hud_profile.stop(_hp)
 
 
 
@@ -2960,6 +3190,17 @@ class ProjectMixin:
 
                 hud_profile.stop(_hp)
 
+                if not current():
+
+                    return
+
+                # Camera telemetry is final: Lean axes (IMU only) and the export
+                # probe (video + camera metadata) no longer wait for FIT, sync,
+                # compass and the end of the load.
+                if _parallel_load():
+
+                    self._start_early_hud_inputs()
+
                 prep.finish("telemetry")
 
                 if effective_fit_path:
@@ -3016,11 +3257,27 @@ class ProjectMixin:
 
                     _hp = hud_profile.start("load.fit", path=str(effective_fit_path))
 
+                    # Records parsed beside the MP4/GPMF read; a failed early
+                    # parse falls back to load_fit's own (same error path).
+                    fit_records = None
+
+                    if fit_parse is not None:
+
+                        try:
+
+                            fit_records = fit_parse.result()
+
+                        except Exception:
+
+                            fit_records = None
+
                     fit_loaded = self.telemetry.load_fit(
 
                         self.video_path, self.telemetry.start_dt_utc,
 
                         manual_path=Path(effective_fit_path),
+
+                        preparsed=fit_records,
 
                         epoch=activity_epoch,
 
@@ -3230,7 +3487,7 @@ class ProjectMixin:
 
                 # RenderTab manages IN/OUT per-session only.
 
-                self._cut_regions = []
+                self.reset_cut_state() if hasattr(self, "reset_cut_state") else setattr(self, "_cut_regions", [])
 
 
 
@@ -3479,15 +3736,20 @@ class ProjectMixin:
 
                 hud_profile.mark("load.bg_load_done")
 
+                # No preview widget (headless controller) = nothing to compose
+                # a first frame on; readiness is then immediate, as before.
+                self._hud_load_pending = getattr(self, "video_preview_widget", None) is not None
                 self.project_ready = True
-
                 self._loaded_source_key = self._current_source_key()
-
                 self._project_loading = False
-
-                self._publish_project_load_state("ready", generation)
-
-                self.signals.sig_progress.emit(100, "Przygotowywanie HUD...")
+                # The Loading screen stays up until the HUD (data, charts, map
+                # state, first composed frame) is ready; see _hud_load_finalize.
+                if self._hud_load_pending:
+                    self._publish_project_load_state("hud_preparing", generation)
+                    self.signals.sig_progress.emit(95, "Przygotowywanie HUD...")
+                else:
+                    self._publish_project_load_state("ready", generation)
+                    self.signals.sig_progress.emit(100, "Przygotowywanie HUD...")
 
                 try:
 

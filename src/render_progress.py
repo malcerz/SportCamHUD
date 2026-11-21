@@ -87,6 +87,7 @@ class RenderProgressState:
     compression_text: str = ""
     power_text: str = ""
     power_snapshot: object | None = None
+    cpu_power_snapshot: object | None = None
     # HUD preparation state
     prep_phase: str = ""
     prep_done: int = 0

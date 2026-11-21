@@ -235,6 +235,13 @@ class ExportJob:
     power_source: str = ""
     power_samples: int = 0
     power_partial: bool = False  # cancelled / failed run: the figures cover only the part that ran
+    # Separate CPU Package Power snapshot when measured independently from GPU Board Power.
+    cpu_power_avg_w: Optional[float] = None
+    cpu_power_max_w: Optional[float] = None
+    cpu_power_energy_wh: Optional[float] = None
+    cpu_power_source: str = ""
+    cpu_power_samples: int = 0
+    cpu_power_partial: bool = False
     # Analiza QP po eksporcie — snapshot ustawienia z chwili dodania zadania.
     # render_status == "qp_analysis" oznacza końcowy etap tego zadania (MP4 już gotowy).
     qp_analysis_enabled: bool = False
@@ -592,6 +599,12 @@ class ExportQueue:
         job.power_source = ""
         job.power_samples = 0
         job.power_partial = False
+        job.cpu_power_avg_w = None
+        job.cpu_power_max_w = None
+        job.cpu_power_energy_wh = None
+        job.cpu_power_source = ""
+        job.cpu_power_samples = 0
+        job.cpu_power_partial = False
         job.qp_analysis_status = "pending" if job.qp_analysis_enabled else "off"
         job.qp_analysis_progress = 0.0
         job.qp_analysis_frames_done = 0
@@ -684,6 +697,7 @@ class ExportQueue:
         finalization_elapsed_s: float = 0.0,
         effective_fps: float = 0.0,
         power: object | None = None,
+        cpu_power: object | None = None,
     ) -> None:
         """Wywołaj po zakończeniu renderu (z wątku renderu lub GUI)."""
         job = self._find_job(job_id)
@@ -723,6 +737,14 @@ class ExportQueue:
                 job.power_source = str(getattr(power, "source", "") or "")
                 job.power_samples = int(getattr(power, "samples", 0) or 0)
                 job.power_partial = bool(getattr(power, "partial", False)) or not success
+                has_power = True
+        if cpu_power is not None and cpu_power is not power and "CPU Package Power" not in str(job.power_source or ""):
+            c_avg, c_max, c_wh = getattr(cpu_power, "avg_w", None), getattr(cpu_power, "max_w", None), getattr(cpu_power, "energy_wh", None)
+            if any(v is not None for v in (c_avg, c_max, c_wh)):
+                job.cpu_power_avg_w, job.cpu_power_max_w, job.cpu_power_energy_wh = c_avg, c_max, c_wh
+                job.cpu_power_source = str(getattr(cpu_power, "source", "") or "")
+                job.cpu_power_samples = int(getattr(cpu_power, "samples", 0) or 0)
+                job.cpu_power_partial = bool(getattr(cpu_power, "partial", False)) or not success
                 has_power = True
 
         if already_done:

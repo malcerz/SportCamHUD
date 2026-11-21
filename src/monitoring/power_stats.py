@@ -12,6 +12,7 @@ class PowerSnapshot:
     energy_wh: float | None = None
     samples: int = 0
     partial: bool = False
+    reason: str = ''
 
 
 def freeze_power_stats(monitor, partial=False):
@@ -36,6 +37,7 @@ def freeze_power_stats(monitor, partial=False):
         return PowerSnapshot(partial=partial)
     samples = int(stats.get('samples') or 0)
     partial = partial or bool(stats.get('error'))
+    reason = str(stats.get('reason') or '')
     source = stats.get('measurement') or ('NVIDIA NVML' if monitor.__class__.__name__ == 'NvmlPowerMonitor' else 'GPU power')
     def valid(key):
         try:
@@ -44,11 +46,11 @@ def freeze_power_stats(monitor, partial=False):
         except (KeyError, TypeError, ValueError):
             return None
     if samples < 1:
-        return PowerSnapshot(source=source, partial=partial)
+        return PowerSnapshot(source=source, partial=partial, reason=reason)
     return PowerSnapshot(source=source, current_w=valid('current_w'), max_w=valid('max_w'),
                          avg_w=valid('avg_w') if samples >= 2 else None,
                          energy_wh=valid('energy_wh') if samples >= 2 else None,
-                         samples=samples, partial=partial)
+                         samples=samples, partial=partial, reason=reason)
 
 
 def mark_partial(snapshot, partial):
@@ -59,10 +61,37 @@ def _value(number, unit, decimals=1):
     return f'{number:.{decimals}f} {unit}' if number is not None else 'niedostępne'
 
 
+def _format_cpu_power(snapshot, prefix, compact):
+    """CPU package power: an unavailable measurement hides the field entirely
+    (diagnostics stay in the technical log); results measured before a sensor
+    disconnect are still shown."""
+    names = (('', 'śr ', 'max ', '') if compact else
+             ('ostatnia ', 'średnia ', 'maksymalna ', 'energia CPU '))
+    values = ((snapshot.current_w, 'W', 1), (snapshot.avg_w, 'W', 1),
+              (snapshot.max_w, 'W', 1), (snapshot.energy_wh, 'Wh', 3))
+    parts = [f'{name}{value:.{dec}f} {unit}' for name, (value, unit, dec) in zip(names, values)
+             if value is not None]
+    if not parts:
+        return ''
+    if compact:
+        head = 'CPU Package Power (częściowa)' if snapshot.partial else 'CPU Package Power'
+    else:
+        head = f'{prefix} ({snapshot.source})'
+    return f'{head}: ' + ', '.join(parts)
+
+
+def is_cpu_power_snapshot(snapshot):
+    if snapshot is None:
+        return False
+    return 'CPU Package Power' in str(getattr(snapshot, 'source', '') or '')
+
+
 def format_power(snapshot, compact=False):
     if snapshot is None:
         return ''
     prefix = 'Moc częściowa' if snapshot.partial else 'Moc'
+    if is_cpu_power_snapshot(snapshot):
+        return _format_cpu_power(snapshot, prefix, compact)
     if snapshot.current_w is None:
         return f'{prefix}: niedostępne'
     cur = _value(snapshot.current_w, 'W')
@@ -71,7 +100,21 @@ def format_power(snapshot, compact=False):
     energy = _value(snapshot.energy_wh, 'Wh', 3)
     if compact:
         if snapshot.source == 'ADLX GPUPower':
-            prefix = 'ADLX GPUPower częściowa' if snapshot.partial else 'ADLX GPUPower'
-        return f'{prefix}: {cur}, śr {avg}, max {peak}, {energy}'
-    return (f'{prefix} ({snapshot.source}): ostatnia {cur}, średnia {avg}, '
-            f'maksymalna {peak}, energia {energy}')
+            head = 'ADLX GPUPower (GPU) częściowa' if snapshot.partial else 'ADLX GPUPower (GPU)'
+        else:
+            head = 'GPU Board Power (częściowa)' if snapshot.partial else 'GPU Board Power'
+        return f'{head}: {cur}, śr {avg}, max {peak}, {energy}'
+    src_label = f'GPU Board Power — {snapshot.source}' if snapshot.source else 'GPU Board Power'
+    return (f'{prefix} ({src_label}): ostatnia {cur}, średnia {avg}, '
+            f'maksymalna {peak}, energia GPU {energy}')
+
+
+def format_power_pair(primary_snapshot, cpu_snapshot=None, *, compact=False, separator='\n'):
+    """Format primary (GPU or CPU) and optional separate CPU power without summing."""
+    primary_text = format_power(primary_snapshot, compact=compact)
+    if cpu_snapshot is None or cpu_snapshot is primary_snapshot or is_cpu_power_snapshot(primary_snapshot):
+        return primary_text
+    cpu_text = format_power(cpu_snapshot, compact=compact)
+    if primary_text and cpu_text:
+        return f'{primary_text}{separator}{cpu_text}'
+    return primary_text or cpu_text

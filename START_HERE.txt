@@ -1,0 +1,53 @@
+SportCamHUD-generic — Portable Test Package for Intel Core i7-1265U (Surface Laptop 5, Windows 11 x64)
+========================================================================================================
+
+1. JAK ROZPAKOWAC (HOW TO EXTRACT)
+----------------------------------
+- Rozpakuj archiwum SportCamHUD_Intel_Transfer.zip do dowolnego katalogu bez wymogu uprawnien administratora,
+  np. C:\Tools\SportCamHUD lub na Pulpit (unikaj C:\Program Files).
+- Po rozpakowaniu wejdz do katalogu: SportCamHUD\
+
+2. DOKLADNA KOMENDA URUCHOMIENIA (HOW TO RUN)
+---------------------------------------------
+Najprosciej kliknij dwukrotnie:
+  Start_SportCamHUD.cmd
+
+Lub z linii polecen (CMD/PowerShell) wewnatrz katalogu SportCamHUD\:
+  python\python.exe -s -E SportCamHUD.py
+
+Pakiet zawiera pelne srodowisko Python 3.14.7 + wszystkie zaleznosci (PySide6, numpy, Pillow,
+opencv-python, fitparse, orjson, python-mpv, pyopencl, requests, garminconnect, psutil) oraz lokalne
+biblioteki FFmpeg 9.0.1 i VC++ CRT — lokalny Python nie jest potrzebny.
+
+3. JAK SPRAWDZIC GENERIC W GUI
+------------------------------
+1) Otworz film MP4 (opcjonalnie z FIT/GPX) na karcie Projekt.
+2) Przejdz na karte Renderowanie.
+3) Na liscie "Enkoder / Backend" wybierz: generic
+   - Widoczne sa profile enkodera: Szybki (fast) / Zbalansowany (balanced) / Jakosc (quality).
+   - Na Intel Core i7-1265U (Iris Xe) aplikacja automatycznie uruchomi probe QSV dla hevc_qsv.
+   - Domyslny renderer HUD to CPU_PILLOW_RGBA (Pillow) z fallbackiem; opcjonalnie mozna recznie
+     wlaczyc GPU HUD (jesli biblioteka/sterownik wspiera) zmienna srodowiskowa: set TELEM_GENERIC_GPU_HUD=1
+   - Zachowane sa rowniez natywne opcje "intel" oraz "auto" bez zmian.
+4) Rozpocznij eksport i obserwuj log [GENERIC] / [GENERIC D3D11 SELECTION] / [GENERIC PROFILE].
+
+4. JAK ZAPISAC LOGI DIAGNOSTYCZNE
+---------------------------------
+Aby uruchomic aplikacje i automatycznie zapisac caly log konsoli do pliku sportcamhud_intel_diag.log:
+  Start_SportCamHUD_Diag.cmd
+
+Lub recznie w PowerShell (wewnatrz katalogu SportCamHUD\):
+  .\python\python.exe -s -E SportCamHUD.py *>&1 | Tee-Object -FilePath .\sportcamhud_intel_diag.log
+
+5. WERSJA ZRODEL, ABI I SHA-256
+-------------------------------
+- Repo HEAD: e8d1fe5e476f7b488c6a215fda0cb05cbf6d8802 (+ niezacommitowane poprawki robocze, w tym AMD P9.3-P9.5)
+- App version: 1.15
+- Python bundled: 3.14.7
+- FFmpeg: ffmpeg version 2026-08-17-git-426841da9d-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers
+- telem_d3d11_generic.dll: ABI=2, libav=9.0.1-full_build-www.gyan.dev
+  SHA-256: 12bfc1be5adf322a95d3fab70dc419d2a15224b0623e4c0f482c563d9bfb3eca
+- telem_intel_native.dll:
+  SHA-256: fcf2e4450b7c8db60ea72d9e5911449f4fbc95fc2efe058b4904880dc8417106
+- ffmpeg.exe:
+  SHA-256: d95d1567c9865eb935df2da1cc0315004c3ef37e0b983b47af66ab8cf3e1e133

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import time
 import threading
 import warnings
@@ -252,10 +253,14 @@ class ChartSplit:
 
     __slots__ = (
         "static", "cursor_tile", "cursor_local", "value_tile", "value_local",
-        "width", "height",
+        "width", "height", "pad",
     )
 
-    def __init__(self, static, cursor_tile, cursor_local, value_tile, value_local):
+    def __init__(self, static, cursor_tile, cursor_local, value_tile, value_local,
+                 pad=(0, 0, 0, 0)):
+        # (left, top, right, bottom) transparent text margin around the legacy
+        # ``(chart_w + 8) x final_h`` chart image; all locals include it.
+        self.pad = tuple(pad)
         self.static = static
         self.cursor_tile = cursor_tile
         self.cursor_local = cursor_local
@@ -384,56 +389,212 @@ def _clip_tile(tile, local, clip_w, clip_h):
     return cropped, (x0, y0)
 
 
-def _render_value_text_tile(
-    v_str, font, text_color, outline, chart_w, tox, toy,
-):
-    """Render the dynamic current-value text to a tight transparent tile.
+_UNIT_SPLIT_RE = re.compile(r"^(.*[0-9\-])(\s*)([^\d\s][^\d]*)$", re.S)
+_TEXT_PROBE = None
 
-    Returns ``(tile, local_left, local_top)``.  The tile is sized from the
-    stroke-inclusive text bbox; the draw origin is preserved so the glyphs land
-    at the exact chart-image position the full-image render would use.
+
+def _text_probe():
+    global _TEXT_PROBE
+    if _TEXT_PROBE is None:
+        _TEXT_PROBE = ImageDraw.Draw(Image.new("RGBA", (1, 1), (0, 0, 0, 0)))
+    return _TEXT_PROBE
+
+
+def _split_value_unit(v_str, unit, show_units):
+    """Split a formatted value into ``(number, separator, unit)``.
+
+    The unit is only separated when units are shown; an empty unit means the
+    string is drawn as one piece (legacy ink).
     """
+    if not show_units or not v_str:
+        return v_str, "", ""
+    unit = str(unit or "")
+    for cand in (unit, unit.upper()):
+        if cand and v_str.endswith(cand) and len(v_str) > len(cand):
+            head = v_str[:-len(cand)]
+            body = head.rstrip()
+            return body, head[len(body):], cand
+    m = _UNIT_SPLIT_RE.match(v_str)
+    if m:
+        return m.group(1), m.group(2), m.group(3)
+    return v_str, "", ""
+
+
+def _chart_text_parts(v_str, cfg, unit, font, chart_w, chart_h, tox, toy):
+    """Draw origins of the current value text in chart-image coordinates.
+
+    Returns ``[(text, x, y), ...]``.  The value keeps the legacy right-aligned
+    anchor (``chart_w - width + Pos X``, ``Pos Y``).  ``Unit X/Y`` are fractions
+    of the chart width/height (the same scale as ``Pos X/Y``) and move only the
+    unit; with both at zero the value and unit are one string, byte-identical
+    to the legacy render.
+    """
+    show_units = bool(cfg.get("show_units", True))
+    udx = int(round(float(cfg.get("unit_offset_x", 0.0) or 0.0) * chart_w))
+    udy = int(round(float(cfg.get("unit_offset_y", 0.0) or 0.0) * chart_h))
+    probe = _text_probe()
     if not v_str:
-        return None, 0, 0
-    if compose_5q_optimized():
-        # ETAP 5Q: value-keyed tile cache (byte-exact; the tile and the
-        # layout metrics are identical for the same value string).
+        # Value hidden, units shown: the unit stays on its configured position.
+        if cfg.get("show_value", True) or not show_units or not unit:
+            return []
+        unit = str(unit)
+        uw = probe.textbbox((0, 0), unit, font=font)[2]
+        return [(unit, chart_w - uw + tox + udx, toy + udy)]
+    vw = probe.textbbox((0, 0), v_str, font=font)[2]
+    x0, y0 = chart_w - vw + tox, toy
+    if not (udx or udy):
+        return [(v_str, x0, y0)]
+    number, sep, suffix = _split_value_unit(v_str, unit, show_units)
+    if not suffix:
+        return [(v_str, x0, y0)]
+    advance = int(round(probe.textlength(number + sep, font=font)))
+    return [(number, x0, y0), (suffix, x0 + advance + udx, y0 + udy)]
+
+
+def _parts_ink_bbox(parts, font, outline):
+    """Stroke-inclusive union bbox of text parts, or ``None`` when empty."""
+    probe = _text_probe()
+    box = None
+    for text, x, y in parts:
+        if not text:
+            continue
+        l, t, r, b = probe.textbbox((x, y), text, font=font, stroke_width=outline)
+        box = (l, t, r, b) if box is None else (
+            min(box[0], l), min(box[1], t), max(box[2], r), max(box[3], b))
+    return box
+
+
+def _chart_text_padding(v_str, label, cfg, unit, font, outline,
+                        chart_w, chart_h, final_h, tox, toy):
+    """Transparent margin the chart image needs so the title, value and unit
+    are never cut at the chart rectangle.
+
+    Returns ``((left, top, right, bottom), text_in_legacy_zone)``.  The margin
+    is derived from a fixed-width sample of the value (at least six ``8``
+    characters) so it depends on the configuration only and stays constant
+    while the value changes.  All four margins are even so the chart body
+    stays on exactly the same canvas pixels.
+    """
+    number, sep, suffix = _split_value_unit(
+        v_str, unit, bool(cfg.get("show_units", True)))
+    sample = ("8" * max(6, len(number)) + sep + suffix) if v_str else ""
+    key = _static_cache_key(
+        "chart_text_pad_v1", str(getattr(font, "path", "")),
+        int(getattr(font, "size", 0)), outline, chart_w, chart_h, final_h,
+        tox, toy, label, sample, str(unit or ""),
+        bool(cfg.get("show_value", True)), bool(cfg.get("show_units", True)),
+        float(cfg.get("unit_offset_x", 0.0) or 0.0),
+        float(cfg.get("unit_offset_y", 0.0) or 0.0),
+    )
+    cached = _STATIC_CACHE.get(key)
+    if cached is not None:
+        return cached
+    value_parts = _chart_text_parts(
+        sample, cfg, unit, font, chart_w, chart_h, tox, toy)
+    parts = list(value_parts)
+    if label:
+        parts.append((label, 4 + tox, outline + toy))
+    box = _parts_ink_bbox(parts, font, outline)
+    width = chart_w + 8
+    if box is None:
+        pad = (0, 0, 0, 0)
+    else:
+        # Every margin is even: the compositor places the image with
+        # round(centre - size / 2), and only an even shift is immune to
+        # half-pixel (banker's) rounding flips of the chart body.
+        pad = tuple(v + (v % 2) for v in (
+            max(0, -box[0]), max(0, -box[1]),
+            max(0, box[2] - width), max(0, box[3] - final_h)))
+    # Is the value text inside the legacy header restore zone (right half,
+    # above the plot)?  Only then may the worker scratch buffer be reused.
+    vbox = _parts_ink_bbox(value_parts, font, outline)
+    in_zone = vbox is None or (
+        vbox[0] >= width // 2 and vbox[1] >= 0
+        and vbox[2] <= width and vbox[3] <= final_h - chart_h - 4)
+    result = (pad, bool(in_zone and not any(pad)))
+    _STATIC_CACHE[key] = result
+    return result
+
+
+def _draw_value_text_parts(image, parts, font, text_color, outline, dx, dy):
+    """Draw value/unit parts on ``image`` shifted by ``(dx, dy)``.
+
+    One implementation for the full chart image and the split value tile, so
+    preview, CPU and GPU-split exports place the text on identical pixels.
+    """
+    draw = ImageDraw.Draw(image)
+    for text, x, y in parts:
+        if not text:
+            continue
+        if _DYNAMIC_LAYER_CACHE_ENABLED:
+            masks = _render_value_text_masks(text, font, text_color, outline)
+            if masks is None:
+                continue
+            stroke_mask, fill_mask, sl, st, _vw = masks
+            pos = (x + sl + dx, y + st + dy)
+            draw.bitmap(pos, stroke_mask, fill=(0, 0, 0, 255))
+            draw.bitmap(pos, fill_mask, fill=text_color)
+        else:
+            draw.text(
+                (x + dx, y + dy), text, font=font, fill=text_color,
+                stroke_width=outline, stroke_fill=(0, 0, 0, 255),
+            )
+
+
+def _render_value_text_tile(
+    final_static, static_key, parts, font, text_color, outline, pad_l, pad_t,
+):
+    """Current value/unit as a tile pre-composited over the static chart.
+
+    Returns ``(tile, (left, top))`` in (padded) chart-image coordinates.  The
+    GPU *replaces* the tile region, so the tile carries the static pixels under
+    the text - a unit moved over the plot or the title never punches a hole.
+    """
+    box = _parts_ink_bbox(parts, font, outline)
+    if box is None:
+        return None, (0, 0)
+    left = max(0, box[0] + pad_l)
+    top = max(0, box[1] + pad_t)
+    right = min(final_static.width, box[2] + pad_l)
+    bottom = min(final_static.height, box[3] + pad_t)
+    if right <= left or bottom <= top:
+        return None, (0, 0)
+    key = None
+    if compose_5q_optimized() and static_key is not None:
+        # ETAP 5Q: value-keyed tile cache (same static + same text => same tile).
         key = _static_cache_key(
-            "value_text_tile", v_str,
+            "value_text_tile_v2", static_key, tuple(parts),
             str(getattr(font, "path", "")), int(getattr(font, "size", 0)),
-            text_color, outline,
+            text_color, outline, pad_l, pad_t, _DYNAMIC_LAYER_CACHE_ENABLED,
         )
         cached = _STATIC_CACHE.get(key)
         if cached is not None:
-            tile, vw, sl, st = cached
-            px = chart_w + 4 - vw + tox
-            py = max(0, -st) + toy
-            return tile, px + sl, py + st
-        probe = ImageDraw.Draw(Image.new("RGBA", (1, 1), (0, 0, 0, 0)))
-        vw = probe.textbbox((0, 0), v_str, font=font)[2]
-        sl, st, sr, sb = probe.textbbox((0, 0), v_str, font=font, stroke_width=outline)
-        tile = Image.new("RGBA", (max(1, sr - sl), max(1, sb - st)), (0, 0, 0, 0))
-        tdraw = ImageDraw.Draw(tile)
-        tdraw.text(
-            (-sl, -st), v_str, font=font, fill=text_color,
-            stroke_width=outline, stroke_fill=(0, 0, 0, 255),
-        )
-        _STATIC_CACHE[key] = (tile, vw, sl, st)
-        px = chart_w + 4 - vw + tox
-        py = max(0, -st) + toy
-        return tile, px + sl, py + st
-    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1), (0, 0, 0, 0)))
-    vw = probe.textbbox((0, 0), v_str, font=font)[2]
-    sl, st, sr, sb = probe.textbbox((0, 0), v_str, font=font, stroke_width=outline)
-    tile = Image.new("RGBA", (max(1, sr - sl), max(1, sb - st)), (0, 0, 0, 0))
-    tdraw = ImageDraw.Draw(tile)
-    tdraw.text(
-        (-sl, -st), v_str, font=font, fill=text_color,
-        stroke_width=outline, stroke_fill=(0, 0, 0, 255),
-    )
-    px = chart_w + 4 - vw + tox
-    py = max(0, -st) + toy
-    return tile, px + sl, py + st
+            return cached
+    tile = final_static.crop((left, top, right, bottom))
+    _draw_value_text_parts(
+        tile, parts, font, text_color, outline, pad_l - left, pad_t - top)
+    result = (tile, (left, top))
+    if key is not None:
+        _STATIC_CACHE[key] = result
+    return result
+
+
+def _pad_center_shift(pad, rotation):
+    """Centre shift that keeps the chart body in place after padding.
+
+    ``pad`` is in unrotated image space; the compositor rotates the image
+    counter-clockwise (Pillow ``ROTATE_90``) around its centre.
+    """
+    dx = (pad[2] - pad[0]) // 2
+    dy = (pad[3] - pad[1]) // 2
+    rotation = int(rotation or 0) % 360
+    if rotation == 90:
+        return dy, -dx
+    if rotation == 180:
+        return -dx, -dy
+    if rotation == 270:
+        return -dy, dx
+    return dx, dy
 
 
 def _render_value_text_masks(v_str, font, text_color, outline):
@@ -765,16 +926,27 @@ def _render_chart_indicator(
     )
 
     from src.indicators.helpers import _STATIC_CACHE, _static_cache_key, load_font
-    hdr_key = _static_cache_key("chart_hdr", chart_w + 8, final_h, label, font_path, fs, outline, text_color, tox, toy)
+    if font is None:
+        font = load_font(font_path, max(8, int(fs)))
+    # Text geometry: the title/value/unit may be positioned outside the legacy
+    # chart rectangle (Pos X/Y, Unit X/Y).  Grow the image by a transparent
+    # margin instead of clipping the text; the chart body keeps its pixels.
+    (pad_l, pad_t, pad_r, pad_b), text_in_legacy_zone = _chart_text_padding(
+        v_str, label, cfg, unit, font, outline, chart_w, chart_h, final_h, tox, toy)
+    value_parts = _chart_text_parts(
+        v_str, cfg, unit, font, chart_w, chart_h, tox, toy)
+    img_w = chart_w + 8 + pad_l + pad_r
+    img_h = final_h + pad_t + pad_b
+    body_x = 4 + pad_l
+    body_y = margin_top + pad_t
+    hdr_key = _static_cache_key("chart_hdr", img_w, img_h, pad_l, pad_t, label, font_path, fs, outline, text_color, tox, toy)
     hdr_img = _STATIC_CACHE.get(hdr_key)
     if hdr_img is None:
-        hdr_img = Image.new("RGBA", (chart_w + 8, final_h), (0, 0, 0, 0))
+        hdr_img = Image.new("RGBA", (img_w, img_h), (0, 0, 0, 0))
         if label:
-            if font is None:
-                font = load_font(font_path, max(8, int(fs)))
             d_hdr = ImageDraw.Draw(hdr_img)
             d_hdr.text(
-                (4 + tox, outline + toy), label, font=font,
+                (body_x + tox, outline + toy + pad_t), label, font=font,
                 fill=text_color,
                 stroke_width=outline, stroke_fill=(0, 0, 0, 255),
             )
@@ -783,8 +955,8 @@ def _render_chart_indicator(
     assembly_started = time.perf_counter()
     if optimized_static:
         final_key = (
-            "final_static_chart", bg_key, hdr_key, chart_w + 8, final_h,
-            margin_top,
+            "final_static_chart", bg_key, hdr_key, img_w, img_h,
+            body_x, body_y,
         )
         if prefix_dynamic:
             # The chart history is intentionally dynamic in this stage.  Keep
@@ -794,7 +966,7 @@ def _render_chart_indicator(
             static_alpha_bbox = get_chart_static_alpha_bbox(bg_key)
             buffer_key = (
                 "prefix_static_buffer", hdr_key, bg_key,
-                chart_w, chart_h, final_h, margin_top,
+                chart_w, chart_h, img_h, body_x, body_y,
                 static_alpha_bbox,
             )
             prefix_buffers = _prefix_static_buffers()
@@ -809,21 +981,21 @@ def _render_chart_indicator(
                 if static_alpha_bbox is None:
                     final_static.paste(
                         (0, 0, 0, 0),
-                        (4, margin_top, 4 + chart_w, margin_top + chart_h),
+                        (body_x, body_y, body_x + chart_w, body_y + chart_h),
                     )
                 else:
                     bx0, by0, bx1, by1 = static_alpha_bbox
                     final_static.paste(
                         (0, 0, 0, 0),
-                        (4 + bx0, margin_top + by0, 4 + bx1, margin_top + by1),
+                        (body_x + bx0, body_y + by0, body_x + bx1, body_y + by1),
                     )
             if static_alpha_bbox is None:
-                final_static.paste(bg_img, (4, margin_top), bg_img)
+                final_static.paste(bg_img, (body_x, body_y), bg_img)
             else:
                 bx0, by0, bx1, by1 = static_alpha_bbox
                 bg_roi = bg_img.crop(static_alpha_bbox)
                 final_static.paste(
-                    bg_roi, (4 + bx0, margin_top + by0), bg_roi,
+                    bg_roi, (body_x + bx0, body_y + by0), bg_roi,
                 )
             if len(prefix_buffers) > 50:
                 prefix_buffers.clear()
@@ -836,7 +1008,7 @@ def _render_chart_indicator(
             if final_static is None:
                 static_started = time.perf_counter()
                 final_static = hdr_img.copy()
-                final_static.paste(bg_img, (4, margin_top), bg_img)
+                final_static.paste(bg_img, (body_x, body_y), bg_img)
                 if len(_FINAL_STATIC_CHART_CACHE) > 50:
                     _FINAL_STATIC_CHART_CACHE.clear()
                 _FINAL_STATIC_CHART_CACHE[final_key] = final_static
@@ -848,7 +1020,11 @@ def _render_chart_indicator(
             f"{value:.{decimal_places}f} {unit}".strip()
             if value is not None else f"-- {unit}".strip()
         )
-        if split_mode and not prefix_dynamic:
+        # A detached unit (Unit X/Y) makes the value tile the union rectangle
+        # of two far-apart texts.  The GPU *replaces* that rectangle, which
+        # would wipe any other HUD widget lying between them, so such a chart
+        # is handed over as one full image (GPU "over" blend) instead.
+        if split_mode and not prefix_dynamic and len(value_parts) <= 1:
             # ETAP 5K: hand the exporter a static layer + two small dynamic
             # tiles instead of a full per-frame chart image.  No final_static
             # copy, no full tobytes, no full 1160x511 texture upload.
@@ -863,7 +1039,7 @@ def _render_chart_indicator(
             cursor_started = time.perf_counter()
             cursor_bbox = _cursor_tile_bbox(
                 points, ci, plot_y1, plot_y2, calc_thickness,
-                4, margin_top, chart_w, chart_h,
+                body_x, body_y, chart_w, chart_h,
             )
             if cursor_bbox is None:
                 cursor_tile = None
@@ -873,7 +1049,7 @@ def _render_chart_indicator(
                 cursor_tile = final_static.crop((clx, cly, crx, cry))
                 _draw_post_paste_cursor(
                     cursor_tile, points, ci, plot_y1, plot_y2, calc_thickness,
-                    (255, 255, 255), line_clr, 4 - clx, margin_top - cly,
+                    (255, 255, 255), line_clr, body_x - clx, body_y - cly,
                     chart_w, chart_h,
                 )
                 cursor_local = (clx, cly)
@@ -882,8 +1058,9 @@ def _render_chart_indicator(
                 (time.perf_counter() - cursor_started) * 1000.0,
             )
             labels_started = time.perf_counter()
-            value_tile, v_left, v_top = _render_value_text_tile(
-                v_str, font, text_color, outline, chart_w, tox, toy,
+            value_tile, (v_left, v_top) = _render_value_text_tile(
+                final_static, final_key, value_parts, font, text_color,
+                outline, pad_l, pad_t,
             )
             profiler.record(
                 "graph.dynamic_labels",
@@ -893,9 +1070,9 @@ def _render_chart_indicator(
             # writes outside the chart bbox (the legacy render clips the value
             # stroke above the chart top).
             cursor_tile, cursor_local = _clip_tile(
-                cursor_tile, cursor_local, chart_w + 8, final_h)
+                cursor_tile, cursor_local, img_w, img_h)
             value_tile, (v_left, v_top) = _clip_tile(
-                value_tile, (v_left, v_top), chart_w + 8, final_h)
+                value_tile, (v_left, v_top), img_w, img_h)
             profiler.record(
                 "graph.background_and_chart_composite",
                 (time.perf_counter() - assembly_started) * 1000.0,
@@ -904,6 +1081,7 @@ def _render_chart_indicator(
                 final_static,
                 cursor_tile, cursor_local,
                 value_tile, (v_left, v_top),
+                pad=(pad_l, pad_t, pad_r, pad_b),
             )
             _final_w = chart_w + 8
             _min_ry = int(math.ceil(final_h / 2.0))
@@ -912,17 +1090,22 @@ def _render_chart_indicator(
             _min_rx = int(math.ceil(_final_w / 2.0))
             _max_rx = canvas_w - int(math.ceil(_final_w / 2.0))
             _effective_rx = min(_max_rx, max(_min_rx, _center_x)) if _max_rx >= _min_rx else canvas_w // 2
-            return split, _effective_rx, _effective_ry, None
-        if _is_chart_fastpath_enabled(key):
+            _pdx, _pdy = _pad_center_shift(
+                (pad_l, pad_t, pad_r, pad_b), cfg.get("rotation", 0))
+            return split, _effective_rx + _pdx, _effective_ry + _pdy, None
+        # The worker scratch only restores the legacy header text zone; text
+        # positioned elsewhere must start from a clean copy (no ghosting).
+        use_scratch = _is_chart_fastpath_enabled(key) and text_in_legacy_zone
+        if use_scratch:
             final_img = _get_worker_scratch_chart(key, final_static, margin_top)
         else:
             final_img = final_static.copy()
         cursor_started = time.perf_counter()
         _draw_post_paste_cursor(
             final_img, points, ci, plot_y1, plot_y2, calc_thickness,
-            (255, 255, 255), line_clr, 4, margin_top, chart_w, chart_h,
+            (255, 255, 255), line_clr, body_x, body_y, chart_w, chart_h,
         )
-        if _is_chart_fastpath_enabled(key) and ci is not None:
+        if use_scratch and ci is not None:
             _record_worker_scratch_cursor(key, ci[0], calc_thickness, chart_w + 8, final_h)
         profiler.record(
             "graph.current_cursor",
@@ -930,30 +1113,15 @@ def _render_chart_indicator(
         )
     else:
         final_img = hdr_img.copy()
-        final_img.paste(chart_img, (4, margin_top), chart_img)
+        final_img.paste(chart_img, (body_x, body_y), chart_img)
     profiler.record(
         "graph.background_and_chart_composite",
         (time.perf_counter() - assembly_started) * 1000.0,
     )
-    draw = ImageDraw.Draw(final_img)
-
-    if v_str:
+    if value_parts:
         labels_started = time.perf_counter()
-        if _DYNAMIC_LAYER_CACHE_ENABLED:
-            masks = _render_value_text_masks(v_str, font, text_color, outline)
-            if masks is not None:
-                stroke_mask, fill_mask, sl, st, vw = masks
-                text_x = chart_w - vw + tox + sl
-                text_y = toy + st
-                draw.bitmap((text_x, text_y), stroke_mask, fill=(0, 0, 0, 255))
-                draw.bitmap((text_x, text_y), fill_mask, fill=text_color)
-        else:
-            vw = draw.textbbox((0, 0), v_str, font=font)[2] - 0
-            draw.text(
-                (chart_w - vw + tox, toy), v_str, font=font,
-                fill=text_color,
-                stroke_width=outline, stroke_fill=(0, 0, 0, 255),
-            )
+        _draw_value_text_parts(
+            final_img, value_parts, font, text_color, outline, pad_l, pad_t)
         profiler.record(
             "graph.dynamic_labels",
             (time.perf_counter() - labels_started) * 1000.0,
@@ -966,7 +1134,9 @@ def _render_chart_indicator(
     _min_rx = int(math.ceil(_final_w / 2.0))
     _max_rx = canvas_w - int(math.ceil(_final_w / 2.0))
     _effective_rx = min(_max_rx, max(_min_rx, _center_x)) if _max_rx >= _min_rx else canvas_w // 2
-    ret = (final_img, _effective_rx, _effective_ry, None)
+    _pdx, _pdy = _pad_center_shift(
+        (pad_l, pad_t, pad_r, pad_b), cfg.get("rotation", 0))
+    ret = (final_img, _effective_rx + _pdx, _effective_ry + _pdy, None)
     if os.environ.get("TELEM_CHARTS_FROZEN") == "1":
         if not hasattr(_render_chart_indicator, "_frozen_cache"):
             _render_chart_indicator._frozen_cache = {}

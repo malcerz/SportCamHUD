@@ -1,0 +1,25 @@
+SportCamHUD portable — third-party components
+
+FFmpeg (runtime/common/ffmpeg/ffmpeg.exe, ffprobe.exe): gyan.dev "full_build",
+  configured with --enable-gpl --enable-version3 -> GPLv3. Redistribution must
+  be accompanied by an offer of the corresponding source
+  (https://www.gyan.dev/ffmpeg/builds/ and https://ffmpeg.org/download.html).
+FFmpeg shared libraries for the Intel backend (runtime/intel/bin/av*.dll, sw*.dll):
+  FFmpeg project, licence per their build configuration (LGPL/GPL); source at ffmpeg.org.
+libmpv (libmpv-2.dll): mpv project, GPLv2+/LGPLv2.1+ depending on build; source at mpv.io.
+Python (python/): Python Software Foundation License.
+PySide6 / Qt 6 (python/Lib/site-packages/PySide6, shiboken6): LGPLv3 (dynamically
+  linked, unmodified); Qt sources at https://download.qt.io/.
+numpy (BSD), Pillow (MIT-CMU), opencv-python (Apache 2.0, bundled FFmpeg LGPL),
+  fitparse (MIT), orjson (Apache 2.0/MIT), python-mpv (GPLv2+/LGPLv2.1+), pyopencl (MIT),
+  requests/urllib3/idna/certifi/charset-normalizer (Apache 2.0/MIT/BSD/MPL-2.0),
+  garminconnect and dependencies: see each package's dist-info in python/Lib/site-packages.
+telemetry_parser (runtime/common/telemetry/telemetry_parser): MIT OR Apache-2.0.
+Microsoft Visual C++ runtime (msvcp140.dll, vcruntime140*.dll in runtime/amd/bin):
+  Visual Studio redistributable files (Microsoft.VC14x.CRT).
+Fonts: none are shipped. Missing glyphs fall back to Windows system fonts (Segoe UI / Arial).
+
+Additional notices (Generic / Intel transfer bundle):
+- FFmpeg 9.0.1 shared libraries in runtime/generic/bin/ & runtime/intel/bin/: gyan.dev full_build-shared.
+- psutil (BSD-3-Clause): process/memory helper used by Generic HUD worker pool.
+- Digital-7 Mono PL.ttf (third_party/Digital-7 Mono PL.ttf): optional HUD display font.

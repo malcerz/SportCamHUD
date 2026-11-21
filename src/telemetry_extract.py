@@ -1559,7 +1559,8 @@ def get_container_rotation(ffprobe_exe: str, video_path: str | Path) -> int:
             for sd in streams[0].get("side_data_list", []):
                 rot = sd.get("rotation", None)
                 if rot is not None:
-                    return abs(int(float(str(rot)))) % 360
+                    r_val = int(round(float(str(rot))))
+                    return 270 if r_val == -270 else (-r_val) % 360
     except Exception:
         pass
     return 0

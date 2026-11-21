@@ -41,6 +41,40 @@ except ImportError:
 
 
 class PlaybackMixin:
+    def shutdown_playback(self) -> None:
+        """Join preview users while their Qt widgets and native HWND still exist."""
+        if getattr(self, "_playback_shutdown", False):
+            return
+        self._playing = False
+        for timer in self.findChildren(QTimer):
+            timer.stop()
+        for name in ("_mpv_timer", "_cut_jump_timer", "_playback_timer"):
+            timer = getattr(self, name, None)
+            if timer is not None:
+                timer.stop()
+        self._comp_worker_running = False
+        worker = getattr(self, "_comp_thread", None)
+        if worker is not None:
+            worker.join(timeout=5.0)
+            if worker.is_alive():
+                raise RuntimeError("Preview compositing worker did not stop")
+        renderer = getattr(self, "_nv_native_preview_renderer", None)
+        if renderer is not None:
+            renderer.close()
+            self._nv_native_preview_renderer = None
+        player = getattr(self, "mpv_player", None)
+        if player is not None:
+            # python-mpv terminate() waits for its event thread and native core.
+            player.terminate()
+            self.mpv_player = None
+        media = getattr(self, "media_player", None)
+        if media is not None:
+            media.stop()
+            media.setVideoOutput(None)
+            media.setSource(QUrl())
+        self._playback_shutdown = True
+        print("[PROC] playback stopped; MPV and compositing worker joined", flush=True)
+
     def is_using_mpv(self) -> bool:
         return self.mpv_player is not None
 
@@ -182,7 +216,10 @@ class PlaybackMixin:
 
     def _on_seek_changed(self, seconds: float) -> None:
         """Użytkownik przesunął oś czasu (GLOBAL position of the project)."""
+        # Exact frame boundary of the cut (no time margin): a position inside a
+        # removed region shows the first frame after it.
         seconds = self._skip_cut_regions(seconds)
+        self._cancel_cut_jump()
         self._playback_pos = seconds
         self._playback_frame = None
         self.signals.sig_seek_position.emit(seconds)
@@ -264,6 +301,7 @@ class PlaybackMixin:
     def _on_playback_stop(self) -> None:
         """Użytkownik kliknął Stop."""
         self._playing = False
+        self._cancel_cut_jump()
         fps = float(getattr(self, "fps", 30.0) or 30.0)
         curr_s = float(getattr(self, "_playback_pos", 0.0) or 0.0)
         self._playback_frame = int(round(curr_s * fps))
@@ -314,7 +352,17 @@ class PlaybackMixin:
         else:
             current_frame = int(round(curr_s * fps))
 
-        target_frame = max(0, min(current_frame + int(delta), total_frames - 1))
+        ranges = self.export_ranges() if hasattr(self, "export_ranges") else None
+        if ranges is not None and not ranges.is_empty:
+            # Step on the SHORTENED axis, then map back: a step never lands in
+            # (or is swallowed by) a removed region.
+            effective_total = max(1, ranges.effective_frame_count(fps, total_frames))
+            effective_frame = ranges.effective_frame(current_frame, fps, total_frames)
+            effective_frame = max(0, min(effective_frame + int(delta), effective_total - 1))
+            target_frame = ranges.original_frame(effective_frame, fps, total_frames)
+        else:
+            target_frame = max(0, min(current_frame + int(delta), total_frames - 1))
+        self._cancel_cut_jump()
         self._playback_frame = target_frame
 
         if timeline and timeline.clip_count > 0:
@@ -415,7 +463,8 @@ class PlaybackMixin:
                         pending_s = getattr(self, "_mpv_pending_seek_s", None)
                         if pending_s is not None and abs(pos - pending_s) > 0.05:
                             try:
-                                self.mpv_player.seek(pending_s, reference="absolute")
+                                # Exact: a keyframe seek could land inside a removed region.
+                                self.mpv_player.seek(pending_s, reference="absolute+exact")
                             except Exception:
                                 pass
                         self._mpv_pending_seek_s = None
@@ -469,9 +518,16 @@ class PlaybackMixin:
                         next_clip = timeline.clips[next_idx]
                         if _dbg:
                             print(f"[MPV-MULTI] End of clip {clip_idx} ({clip.path.name}), advancing to clip {next_idx} ({next_clip.path.name})", flush=True)
+                        cut_here = self.export_ranges().removed_at(next_clip.global_start_s)
+                        if cut_here is not None:
+                            # The next clip starts inside a removed region
+                            # (a cut across the MP4 boundary): continue after it.
+                            self._jump_over_cut(cut_here)
+                            return
                         self._preview_ensure_active_clip(
                             next_idx, next_clip, 0.0, next_clip.global_start_s
                         )
+                        self._playback_pos = next_clip.global_start_s
                         self.signals.sig_seek_position.emit(next_clip.global_start_s)
                         self._render_preview(next_clip.global_start_s)
                     else:
@@ -488,18 +544,27 @@ class PlaybackMixin:
 
             global_pos = self._local_to_global(local_pos)
 
-            # ── 5. Skip cut regions ──
-            nxt = self._skip_cut_regions(global_pos)
-            if abs(nxt - global_pos) > 0.1:
-                res = self._resolve_preview_time(nxt)
-                self._preview_ensure_active_clip(
-                    res["clip_index"], res["clip"], res["local_time"], nxt
-                )
-                try:
-                    self.mpv_player.seek(res["local_time"], reference="absolute")
-                except Exception:
-                    pass
+            # ── 5. Removed regions: play exactly what will be exported ──
+            settle = getattr(self, "_cut_jump_settle", None)
+            if settle is not None:
+                # The decoder still reports the position from BEFORE the jump:
+                # never show or report it (it lies in/just before the cut).
+                if global_pos < settle[0] - 1e-3 and _time.monotonic() < settle[1]:
+                    return
+                self._cut_jump_settle = None
+            ranges = self.export_ranges()
+            if not ranges.is_empty:
+                frame_s = self._cut_frame_s()
+                inside = ranges.removed_at(global_pos + 1e-3)
+                if inside is not None:
+                    self._jump_over_cut(inside)
+                    return
+                upcoming = ranges.next_removed_after(global_pos)
+                if upcoming is not None and upcoming[0] - global_pos <= 0.070:
+                    # Leave on the LAST kept frame, before a removed frame is shown.
+                    self._schedule_cut_jump(upcoming, (upcoming[0] - frame_s) - global_pos)
             # ── 6. Critical UI & HUD updates (must never be blocked by diagnostics) ──
+            self._playback_pos = global_pos
             self.signals.sig_seek_position.emit(global_pos)
             self._render_preview(global_pos)
 
@@ -525,6 +590,68 @@ class PlaybackMixin:
         except Exception as e:
             print(f"[MPV Tick Error] {e}", flush=True)
 
+
+    # ── Removed regions during playback ──────────────────────────────────
+    def _cancel_cut_jump(self) -> None:
+        self._cut_jump_token = getattr(self, "_cut_jump_token", 0) + 1
+        self._cut_jump_region = None
+        self._cut_jump_settle = None
+
+    def _schedule_cut_jump(self, region: tuple, delay_s: float) -> None:
+        """Jump over ``region`` when its last kept frame is on screen."""
+        if getattr(self, "_cut_jump_region", None) == tuple(region):
+            return  # already scheduled for this region
+        self._cut_jump_token = getattr(self, "_cut_jump_token", 0) + 1
+        self._cut_jump_region = tuple(region)
+        token = self._cut_jump_token
+        delay_ms = max(0, int(round(delay_s * 1000.0)))
+        if delay_ms <= 0:
+            self._jump_over_cut(region, token)
+            return
+        timer = getattr(self, "_cut_jump_timer", None)
+        if timer is None:
+            timer = self._cut_jump_timer = QTimer()
+            timer.setSingleShot(True)
+            timer.setTimerType(Qt.TimerType.PreciseTimer)
+            timer.timeout.connect(self._on_cut_jump_timer)
+        self._cut_jump_pending = (tuple(region), token)
+        timer.start(delay_ms)
+
+    def _on_cut_jump_timer(self) -> None:
+        pending = getattr(self, "_cut_jump_pending", None)
+        self._cut_jump_pending = None
+        if pending is not None:
+            self._jump_over_cut(*pending)
+
+    def _jump_over_cut(self, region: tuple, token: int | None = None) -> None:
+        """Continue playback at the first kept frame after ``region``."""
+        if token is not None and token != getattr(self, "_cut_jump_token", 0):
+            return  # superseded by a seek / step / stop / newer cut
+        if not self._playing or not self.is_using_mpv():
+            return
+        self._cut_jump_region = None
+        duration = float(getattr(self, "video_duration_s", 0.0) or 0.0)
+        ranges = self.export_ranges()
+        current = ranges.removed_at(region[0]) or tuple(region)  # cuts may have changed meanwhile
+        if current[1] >= duration - 1e-6:
+            # The removed region reaches the end: the shortened film ends here.
+            self._on_playback_stop()
+            self._on_seek_changed(ranges.snap_to_kept(0.0, frame_s=self._cut_frame_s()))
+            return
+        target = float(current[1])
+        self._playback_pos = target
+        self._cut_jump_settle = (target, _time.monotonic() + 1.0)
+        res = self._resolve_preview_time(target)
+        switched = self._preview_ensure_active_clip(
+            res["clip_index"], res["clip"], res["local_time"], target
+        )
+        if not switched:
+            try:
+                self.mpv_player.seek(float(res["local_time"]), reference="absolute+exact")
+            except Exception as exc:
+                print(f"[MPV Cut Jump Error] {exc}", flush=True)
+        self.signals.sig_seek_position.emit(target)
+        self._render_preview(target)
 
     def _check_mpv_hwdec(self) -> None:
         """Verify that mpv is actually using hardware decoding.
@@ -590,10 +717,11 @@ class PlaybackMixin:
             else:
                 # Legacy single-file: global == local.
                 self.media_player.setPosition(max(0, int(nxt * 1000)))
-        if nxt >= self.video_duration_s:
+        if nxt >= self.video_duration_s or nxt < raw_next - 1e-9:
+            # End of the material (or a removed tail): stop at the first kept frame.
             self._on_playback_stop()
-            self._playback_pos = 0.0
-            self.signals.sig_seek_position.emit(0.0)
+            self._playback_pos = self._skip_cut_regions(0.0)
+            self.signals.sig_seek_position.emit(self._playback_pos)
             return
         self._playback_pos = nxt
         self.signals.sig_seek_position.emit(nxt)

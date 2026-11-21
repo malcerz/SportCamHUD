@@ -123,6 +123,9 @@ class AppSignals(QObject):
     sig_cut_region_removed = Signal(int)
     # (index: int)
     sig_cut_regions_cleared = Signal()
+    # Zatwierdzone wycięcia (kontroler._cut_regions) zmieniły się: dodanie,
+    # cofnięcie, ponowienie, wyczyszczenie, nowy projekt. GUI przelicza oś czasu.
+    sig_cut_regions_changed = Signal()
 
     # ── Kontroler → GUI ──────────────────────────────────────────────────
 

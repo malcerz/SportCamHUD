@@ -770,6 +770,9 @@ def compose_overlay(
                         "cursor_local": res.cursor_local,
                         "value_tile": res.value_tile,
                         "value_local": res.value_local,
+                        # Transparent text margin (l, t, r, b) included in
+                        # ``static``/``bbox``/locals (Pos X/Y, Unit X/Y).
+                        "pad": getattr(res, "pad", (0, 0, 0, 0)),
                         "bbox": (paste_x, paste_y, _disp_w, _disp_h),
                         "center": (center_x, center_y),
                         "rotation": rotation,

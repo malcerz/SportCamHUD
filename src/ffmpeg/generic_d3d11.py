@@ -23,7 +23,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Optional
 
-ABI_VERSION = 1
+ABI_VERSION = 2
 DLL_NAME = "telem_d3d11_generic.dll"
 FFMPEG_RUNTIME = ("avcodec-63.dll", "avformat-63.dll", "avutil-61.dll")
 
@@ -32,7 +32,8 @@ VENDOR_NAMES = {0x10DE: "NVIDIA", 0x1002: "AMD", 0x1022: "AMD", 0x8086: "Intel",
 # (TELEM_GENERIC_ALLOW_MF=1): on AMD 31.0.21925, once AMF had been initialised
 # in the process, hevc_mf opened Main10 with D3D11 input and then blocked on
 # the first encode; a hung native probe cannot be cancelled safely.
-VENDOR_ENCODERS = {0x10DE: ["hevc_nvenc"], 0x1002: ["hevc_amf"], 0x1022: ["hevc_amf"], 0x8086: ["hevc_qsv"]}
+VENDOR_ENCODERS = {0x10DE: ["hevc_nvenc"], 0x1002: ["hevc_amf", "amf_native"],
+                   0x1022: ["hevc_amf", "amf_native"], 0x8086: ["hevc_qsv"]}
 
 
 def optional_encoders() -> list[str]:
@@ -41,6 +42,28 @@ def optional_encoders() -> list[str]:
 D3D11_FORMAT_SUPPORT_TEXTURE2D = 0x20
 D3D11_FORMAT_SUPPORT_RENDER_TARGET = 0x4000
 D3D11_FORMAT_SUPPORT_SHADER_LOAD = 0x100
+
+TG_HUD_CAP_D3D11_BGRA = 1 << 0
+TG_HUD_CAP_DXGI_DEVICE = 1 << 1
+TG_HUD_CAP_D2D1_DEVICE = 1 << 2
+TG_HUD_CAP_D2D1_CONTEXT = 1 << 3
+TG_HUD_CAP_D2D1_TARGET = 1 << 4
+TG_HUD_CAP_D2D1_EFFECTS = 1 << 5
+TG_HUD_CAP_DWRITE = 1 << 6
+TG_HUD_CAP_WIC = 1 << 7
+TG_HUD_CAP_COMPILED_IN = 1 << 8
+
+TG_HUD_CAP_LABELS = (
+    (TG_HUD_CAP_D3D11_BGRA, "D3D11_BGRA_SUPPORT"),
+    (TG_HUD_CAP_DXGI_DEVICE, "IDXGIDevice"),
+    (TG_HUD_CAP_D2D1_DEVICE, "D2D1CreateDevice"),
+    (TG_HUD_CAP_D2D1_CONTEXT, "ID2D1DeviceContext"),
+    (TG_HUD_CAP_D2D1_TARGET, "D2D1_BGRA_PREMUL_TARGET"),
+    (TG_HUD_CAP_D2D1_EFFECTS, "D2D1_EFFECTS"),
+    (TG_HUD_CAP_DWRITE, "DirectWrite"),
+    (TG_HUD_CAP_WIC, "WIC"),
+    (TG_HUD_CAP_COMPILED_IN, "TG_ENABLE_GPU_HUD"),
+)
 
 
 class TgAdapterInfo(ctypes.Structure):
@@ -59,7 +82,8 @@ class TgAdapterInfo(ctypes.Structure):
         ("dec_hevc_main10_4k", ctypes.c_int32), ("vp_ok", ctypes.c_int32),
         ("vp_p010_in", ctypes.c_int32), ("vp_p010_out", ctypes.c_int32), ("vp_nv12_in", ctypes.c_int32),
         ("vp_nv12_out", ctypes.c_int32), ("vp_bgra_in", ctypes.c_int32), ("d2d_ok", ctypes.c_int32),
-        ("reserved", ctypes.c_int32 * 16),
+        ("d2d11_ok", ctypes.c_int32), ("gpu_hud_ok", ctypes.c_int32), ("gpu_hud_caps", ctypes.c_uint32),
+        ("reserved", ctypes.c_int32 * 13),
     ]
 
 
@@ -77,6 +101,11 @@ class TgEncoderProbe(ctypes.Structure):
     ]
 
 
+class TgSourceSegment(ctypes.Structure):
+    _fields_ = [("struct_size", ctypes.c_int32), ("input_path", ctypes.c_char_p),
+                ("first_frame", ctypes.c_int64), ("frame_count", ctypes.c_int64)]
+
+
 class TgPipelineConfig(ctypes.Structure):
     _fields_ = [
         ("struct_size", ctypes.c_int32), ("abi_version", ctypes.c_int32), ("adapter_index", ctypes.c_int32),
@@ -90,6 +119,7 @@ class TgPipelineConfig(ctypes.Structure):
         ("gop", ctypes.c_int32), ("fps_num", ctypes.c_int32), ("fps_den", ctypes.c_int32),
         ("allow_hw_decode", ctypes.c_int32), ("max_frames", ctypes.c_int32),
         ("quality", ctypes.c_char_p), ("reserved", ctypes.c_int32 * 16),
+        ("segment_count", ctypes.c_int32), ("segments", ctypes.POINTER(TgSourceSegment)),
     ]
 
 
@@ -358,9 +388,19 @@ def _install_qsv_compatibility_hooks(lib_handle: int) -> None:
         print(f"[GENERIC D3D11] Warning: failed to apply QSV compatibility hooks: {exc}", flush=True)
 
 
+_loaded_abi: int = 0
+
+
+def loaded_generic_abi() -> int:
+    global _loaded_abi
+    if _lib is None:
+        load_generic_dll()
+    return _loaded_abi
+
+
 def load_generic_dll():
     """Load the DLL; refuse when the FFmpeg runtime already comes from elsewhere."""
-    global _lib
+    global _lib, _loaded_abi
     with _lib_lock:
         if _lib is not None:
             return _lib
@@ -406,8 +446,9 @@ def load_generic_dll():
             lib.tg_preview_poll.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(TgPreviewFrame)]
             lib.tg_preview_get_stats.argtypes = [ctypes.POINTER(TgPreviewStats)]
         abi = lib.tg_get_abi_version()
-        if abi != ABI_VERSION:
-            raise RuntimeError(f"Generic D3D11 ABI {abi}, expected {ABI_VERSION}")
+        if abi not in (1, 2):
+            raise RuntimeError(f"Generic D3D11 ABI {abi}, expected 1 or {ABI_VERSION}")
+        _loaded_abi = abi
         _lib = lib
         return lib
 
@@ -433,6 +474,101 @@ class AdapterCaps:
         i = self.info
         return bool(i["d3d11_ok"] and i["p010_planar_views"] and i["nv12_planar_views"]
                     and i["feature_level"] >= 0xA000)
+
+    @property
+    def basic_d2d_ok(self) -> bool:
+        return bool(self.info.get("d2d_ok", 0))
+
+    @property
+    def d2d11_ok(self) -> bool:
+        return bool(self.info.get("d2d11_ok", 0))
+
+    @property
+    def gpu_hud_ok(self) -> bool:
+        return bool(self.info.get("gpu_hud_ok", 0))
+
+    @property
+    def gpu_hud_tier(self) -> str:
+        if not self.info.get("d3d11_ok"):
+            return "no_d3d11"
+        if self.gpu_hud_ok:
+            return "full_gpu_hud"
+        if self.d2d11_ok:
+            return "d2d11_incomplete_hud"
+        if self.basic_d2d_ok:
+            return "basic_d2d_only"
+        return "d3d11_only"
+
+    def gpu_hud_missing_caps(self) -> list[str]:
+        caps = int(self.info.get("gpu_hud_caps", 0) or 0)
+        return [label for bit, label in TG_HUD_CAP_LABELS if (caps & bit) == 0]
+
+
+def explain_gpu_hud_support(adapter: AdapterCaps, lib=None) -> tuple[bool, str]:
+    """Return (ready, reason) for Generic GPU HUD on ``adapter``."""
+    if lib is not None and not hasattr(lib, "tg_hud_is_supported"):
+        return False, "loaded Generic D3D11 DLL lacks tg_hud_is_supported (GPU HUD not compiled in)"
+    if not adapter.info.get("d3d11_ok"):
+        return False, f"adapter {adapter.name!r} failed D3D11 device creation"
+    if adapter.gpu_hud_ok:
+        return True, "full Generic GPU HUD ready (D3D11 BGRA + D2D1.1 + effects + DirectWrite + WIC)"
+    missing = adapter.gpu_hud_missing_caps()
+    return False, (
+        f"tier={adapter.gpu_hud_tier} (d3d11_ok={int(bool(adapter.info.get('d3d11_ok')))}, "
+        f"d2d_ok={int(adapter.basic_d2d_ok)}, d2d11_ok={int(adapter.d2d11_ok)}, "
+        f"gpu_hud_ok={int(adapter.gpu_hud_ok)}); missing={','.join(missing)}"
+    )
+
+
+_MS_BASIC_RENDER = (0x1414, 0x008C)   # Microsoft Basic Render Driver (WARP)
+
+
+def is_software_adapter(a: AdapterCaps) -> bool:
+    """WARP is a software rasteriser even when DXGI does not flag it (seen next to virtual displays)."""
+    return bool(a.info.get("is_software")) or (int(a.vendor_id), int(a.device_id)) == _MS_BASIC_RENDER
+
+
+def group_physical_adapters(adapters: list[AdapterCaps], vendor_ids: tuple[int, ...] = ()) -> list[dict]:
+    """Group DXGI adapter entries representing the same physical GPU.
+
+    Windows multi-monitor / virtual-display setups may expose multiple DXGI entries
+    with the same PCI identity (vendor_id, device_id, subsys_id, revision, name,
+    dedicated_video_memory).  Returns one record per distinct physical GPU with
+    the preferred DXGI entry and all matching DXGI indices.
+    """
+    groups: dict[tuple, list[AdapterCaps]] = {}
+    for a in adapters:
+        if is_software_adapter(a):
+            continue
+        if vendor_ids and a.vendor_id not in vendor_ids:
+            continue
+        key = (
+            int(a.vendor_id),
+            int(a.device_id),
+            int(a.info.get("subsys_id", 0)),
+            int(a.info.get("revision", 0)),
+            a.name,
+            int(a.info.get("dedicated_video_memory", 0)),
+        )
+        groups.setdefault(key, []).append(a)
+    out = []
+    for entries in groups.values():
+        best = max(
+            entries,
+            key=lambda a: (
+                int(a.gpu_hud_ok),
+                int(a.compositor_ok),
+                int(bool(a.info.get("d3d11_ok"))),
+                -a.index,
+            ),
+        )
+        out.append({
+            "adapter": best,
+            "dxgi_indices": [a.index for a in entries],
+            "dxgi_luids": [a.luid for a in entries],
+            "dxgi_entry_count": len(entries),
+        })
+    return out
 
 
 def _driver_str(v: int) -> str:

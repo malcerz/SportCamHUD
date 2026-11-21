@@ -515,6 +515,92 @@ def _snap_nvidia_hud_layout(layout: dict[str, Any], canvas_w: int, canvas_h: int
     return snapped
 
 
+class _ProgressWatchdog:
+    """Bound inactivity, not total export time. Heartbeats are not progress."""
+
+    def __init__(self, progress, timeout, label, clock=None):
+        self.progress, self.timeout, self.label = progress, timeout, label
+        self.clock = clock or time.monotonic
+        self.value = progress()
+        self.last_progress = self.clock()
+
+    def check(self):
+        now, value = self.clock(), self.progress()
+        if value != self.value:
+            self.value, self.last_progress = value, now
+        if now - self.last_progress >= self.timeout:
+            raise TimeoutError(f"{self.label}: no progress for {self.timeout:g}s")
+
+
+def _mux_progress_value(counters, path):
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        size = 0
+    return tuple(counters.get(k, 0) for k in ("frame", "out_time_us", "total_size")) + (size,)
+
+
+class _PipeQueueProducer:
+    """Per-export, single-producer FIFO shutdown; never reuse across attempts."""
+
+    def __init__(self, frames, writer, done, failed, discard, stats, cancel=None):
+        self.frames, self.writer = frames, writer
+        self.done, self.failed, self.discard = done, failed, discard
+        self.stats, self.cancel = stats, cancel
+        self.eof_sent = False
+
+    def check_error(self):
+        error = self.stats.get("error")
+        if error is not None:
+            raise error
+        if self.failed.is_set():
+            raise RuntimeError("FFmpeg stdin writer failed")
+
+    def put(self, item, *, watchdog=None):
+        if item is None and self.eof_sent:
+            self.check_error()
+            return True
+        while True:
+            self.check_error()
+            if self.cancel is not None and self.cancel.is_set():
+                return False
+            if self.discard.is_set():
+                return False
+            if self.done.is_set():
+                raise RuntimeError("Frame submission after pipe shutdown")
+            if not self.writer.is_alive():
+                self.check_error()
+                raise RuntimeError("FFmpeg stdin writer exited before EOF")
+            if watchdog is not None:
+                watchdog.check()
+            try:
+                self.frames.put(item, timeout=0.1)
+                if item is None:
+                    self.eof_sent = True
+                    self.done.set()
+                return True
+            except queue.Full:
+                continue
+
+    def finish(self, timeout=60.0):
+        watchdog = _ProgressWatchdog(lambda: self.stats.get("frames_written", 0),
+                                     timeout, "FFmpeg stdin writer drain")
+        if not self.put(None, watchdog=watchdog):
+            self.discard.set()
+            self.done.set()
+            return False
+        while self.writer.is_alive():
+            self.check_error()
+            if self.cancel is not None and self.cancel.is_set():
+                self.discard.set()
+                self.done.set()
+                return False
+            watchdog.check()
+            self.writer.join(timeout=0.1)
+        self.check_error()
+        return True
+
+
 def _pipe_writer_thread(
     write_queue: queue.Queue,
     stdin_buffer: Any,
@@ -608,7 +694,9 @@ def _pipe_writer_thread(
                         writer_stats["frames_written"] += 1
                         if "frame_times" in writer_stats:
                             writer_stats["frame_times"].append(now)
-        except (BrokenPipeError, OSError):
+        except BaseException as exc:
+            if writer_stats is not None:
+                writer_stats["error"] = exc
             if writer_failed is not None:
                 writer_failed.set()
             pass
@@ -648,6 +736,7 @@ def _pipe_writer_thread(
             bt.start_timer("ffmpeg_write")
             write_started_ns = time.perf_counter_ns()
             write_finished_ns: int | None = None
+            frame_index = None
             try:
                 if isinstance(item, tuple):
                     slot, memview = item[:2]
@@ -707,7 +796,9 @@ def _pipe_writer_thread(
                     writer_stats["frames_written"] += 1
                     if "frame_times" in writer_stats:
                         writer_stats["frame_times"].append(now)
-    except (BrokenPipeError, OSError):
+    except BaseException as exc:
+        if writer_stats is not None:
+            writer_stats["error"] = exc
         if writer_failed is not None:
             writer_failed.set()
         pass
@@ -809,6 +900,8 @@ def _acquire_shm_slot(
     slots would never be released and ``acquire`` would block for the full
     timeout before raising ``queue.Empty``. Surface the FFmpeg log instead.
     """
+    wait_started = time.monotonic()
+    next_diagnostic = wait_started + 5.0
     deadline = time.time() + timeout
     while time.time() < deadline:
         if cancel_event is not None and cancel_event.is_set():
@@ -819,15 +912,26 @@ def _acquire_shm_slot(
                 f"FFmpeg log output:\n" + "\n".join(stdout_lines[-30:])
             )
         try:
-            return shm_pool.acquire(timeout=0.1)
+            slot = shm_pool.acquire(timeout=0.1)
+            waited = time.monotonic() - wait_started
+            if waited >= 1.0:
+                print(f"[SHM WAIT] receiver resumed after {waited:.3f}s pid={process.pid}", flush=True)
+            return slot
         except queue.Empty:
+            if time.monotonic() >= next_diagnostic:
+                print(f"[SHM WAIT] HUD producer waiting for receiver {time.monotonic() - wait_started:.1f}s "
+                      f"ffmpeg_pid={process.pid} running={process.poll() is None}; "
+                      f"decoder seek/encode stall or deadlock suspected; recent output:\n" +
+                      "\n".join(stdout_lines[-12:]), flush=True)
+                next_diagnostic += 5.0
             continue
     if process.poll() is not None:
         raise RuntimeError(
             f"FFmpeg process died unexpectedly (exit code {process.returncode}). "
             f"FFmpeg log output:\n" + "\n".join(stdout_lines[-30:])
         )
-    raise queue.Empty("Timed out waiting for free SHM slot")
+    raise queue.Empty("HUD receiver stalled: SHM timeout (possible decoder stall/deadlock). FFmpeg tail:\n" +
+                      "\n".join(stdout_lines[-30:]))
 
 
 def run_ffmpeg_with_progress(
@@ -1123,6 +1227,7 @@ def stream_overlay_to_ffmpeg(
     # Generic D3D11 adapter (see generic_d3d11_exporter).  When the source,
     # adapter or encoder does not qualify, the CPU x265 path runs unchanged.
     generic_plan = None
+    fallback_reason = "none"
     requested_generic = encoder == "generic"
     if requested_generic:
         from src.ffmpeg.generic_d3d11_exporter import GenericFallback, plan_generic_export
@@ -1136,13 +1241,24 @@ def stream_overlay_to_ffmpeg(
             _req_prof = resolve_encoder_profile(encoder_profile)
             _actual_preset = resolve_generic_encoder_preset(generic_plan.encoder, _req_prof)
             _tu = {"veryfast": 7, "medium": 4, "veryslow": 1}.get(_actual_preset, "n/a")
-            print(f"[GENERIC] requested_backend=generic selected_adapter={generic_plan.adapter_name!r} "
-                  f"encoder_actual={generic_plan.encoder} gpu_or_cpu=GPU fallback_reason=none "
-                  f"format=HEVC bit_depth={10 if generic_plan.main10 else 8}", flush=True)
+            _gen_msg = (
+                f"[GENERIC] requested_backend=generic selected_adapter={generic_plan.adapter_name!r} "
+                f"encoder_actual={generic_plan.encoder} gpu_or_cpu=GPU fallback_reason=none "
+                f"format=HEVC bit_depth={10 if generic_plan.main10 else 8}"
+            )
+            print(_gen_msg, flush=True)
+            if export_log_path:
+                from src.export_log import append_export_log
+                append_export_log(export_log_path, _gen_msg)
             print(f"[GENERIC PROFILE] requested_backend=generic; actual_encoder={generic_plan.encoder}; "
                   f"actual_adapter={generic_plan.adapter_name}; actual_profile={_req_prof.value}; "
                   f"target_usage={_tu}; format=HEVC; bit_depth={10 if generic_plan.main10 else 8}; "
                   f"fallback_used=false", flush=True)
+            if active_process_holder is not None:
+                active_process_holder["actual_backend"] = "generic_d3d11"
+                active_process_holder["actual_encoder"] = generic_plan.encoder
+                active_process_holder["actual_adapter"] = generic_plan.adapter_name
+                active_process_holder["fallback_reason"] = "none"
             monitor = kwargs.get("_adlx_power_monitor")
             adapter = generic_plan.selection.get("adapter") or {}
             if monitor is not None and adapter.get("vendor_id") == 0x1002 and generic_plan.encoder in ("hevc_amf", "amf_native"):
@@ -1151,19 +1267,49 @@ def stream_overlay_to_ffmpeg(
                 except Exception as exc:
                     print(f"[ADLX] monitor start failed: {exc}", flush=True)
         except GenericFallback as exc:
+            if os.environ.get("TELEM_GENERIC_ALLOW_CPU_FALLBACK", "1").strip() == "0":
+                print(f"[GENERIC] CPU fallback forbidden: {exc}", flush=True)
+                raise
             from src.ffmpeg.encoder_profile import resolve_encoder_profile
             from src.ffmpeg.cpu_x265 import resolve_cpu_preset
+            fallback_reason = str(exc) or "Generic D3D11 unavailable"
             req_prof = resolve_encoder_profile(encoder_profile)
             actual_cpu_preset = resolve_cpu_preset(req_prof)
-            print(f"[GENERIC] requested_backend=generic selected_adapter=unavailable "
-                  f"encoder_actual=libx265 gpu_or_cpu=CPU fallback_reason={str(exc)!r} "
-                  f"format=HEVC bit_depth=source", flush=True)
+            allow_cpu_fallback = (
+                bool(kwargs.get("allow_cpu_fallback", False))
+                or os.environ.get("TELEM_GENERIC_ALLOW_CPU_FALLBACK", "").strip() == "1"
+            )
+            if active_process_holder is not None:
+                active_process_holder["fallback_reason"] = fallback_reason
+            _fb_msg = (
+                f"[GENERIC] requested_backend=generic selected_adapter=unavailable "
+                f"encoder_actual={'libx265' if allow_cpu_fallback else 'none'} "
+                f"gpu_or_cpu={'CPU' if allow_cpu_fallback else 'BLOCKED'} "
+                f"fallback_reason={fallback_reason!r} "
+                f"format=HEVC bit_depth=source"
+            )
+            print(_fb_msg, flush=True)
+            if export_log_path:
+                from src.export_log import append_export_log
+                append_export_log(export_log_path, _fb_msg)
+            if not allow_cpu_fallback:
+                _block_msg = (
+                    f"[GENERIC] SILENT_CPU_FALLBACK=NO: Generic D3D11 hardware encoding unavailable "
+                    f"(fallback_reason={fallback_reason})."
+                )
+                print(_block_msg, flush=True)
+                if export_log_path:
+                    append_export_log(export_log_path, _block_msg)
+                raise RuntimeError(
+                    f"Generic D3D11 hardware encoding unavailable ({fallback_reason}). "
+                    f"Silent CPU fallback is disabled (SILENT_CPU_FALLBACK=NO)."
+                ) from exc
             print(f"[GENERIC ENCODER PROFILE] requested_profile={req_prof.value} actual_encoder_preset={actual_cpu_preset}", flush=True)
             print(f"[GENERIC PROFILE] requested_backend=generic; actual_encoder=libx265; "
                   f"actual_adapter=none; actual_profile={req_prof.value}; "
                   f"target_usage=none; format=HEVC; bit_depth=source; "
-                  f"fallback_used=true; fallback_reason={str(exc)!r}", flush=True)
-        encoder = "cpu"
+                  f"fallback_used=true; fallback_reason={fallback_reason!r}", flush=True)
+            encoder = "cpu"
 
     if encoder == "intel":
         # INTEL_FORCE: strictly require a usable Intel GPU + QSV.  No silent
@@ -1229,6 +1375,12 @@ def stream_overlay_to_ffmpeg(
 
     phase_t0 = time.time()
     cut_regions = layout.get("cut_regions", [])
+    # FFmpeg-filter cut paths (CPU/QSV/NVENC-FFmpeg) must DECODE a skipped span
+    # before the next kept frame reaches the overlay; the first HUD frame after a
+    # long cut is therefore not consumed for as long as that decode takes.
+    _longest_cut_s = max((max(0.0, float(e) - float(b)) for b, e in (cut_regions or [])), default=0.0)
+    _shm_slot_timeout_s = (30.0 if (encoder == "cpu" or generic_plan is not None) else
+                           30.0 + min(3600.0, 4.0 * _longest_cut_s))
     prepared_export = kwargs.get("prepared_hud_provider")
 
     # AMD native consumes a clip-aware VideoTimeline directly.  Convert the
@@ -1263,7 +1415,7 @@ def stream_overlay_to_ffmpeg(
         )
 
     generation_fps = target_fps / update_rate_step
-    cpu_start_frame = max(0, int(start_frame)) if encoder == "cpu" else 0
+    cpu_start_frame = max(0, int(start_frame)) if (encoder == "cpu" or generic_plan is not None) else 0
     _diag_start = os.environ.get("TELEM_GENERIC_HUD_START_FRAME", "").strip()
     if generic_plan is not None and _diag_start.isdigit():
         # P2.D DIAGNOSTIC ONLY: render the HUD of frames N.. against the unchanged video (HUD cost / state tests);
@@ -1446,6 +1598,11 @@ def stream_overlay_to_ffmpeg(
 
         if codec == "hevc_sdr":
             fallback_reason = "HEVC 8-bit SDR uses FFmpeg QSV; native VP currently outputs HEVC Main10"
+            print(f"[INTEL_NATIVE_FALLBACK_REASON] {fallback_reason}", flush=True)
+        elif cut_regions:
+            # The native DLL decodes sequentially (no seek ABI): honour the cuts
+            # through the FFmpeg QSV hardware pipeline instead of dropping them.
+            fallback_reason = "Intel Native does not support cut regions; using FFmpeg QSV with the cuts applied"
             print(f"[INTEL_NATIVE_FALLBACK_REASON] {fallback_reason}", flush=True)
         elif not native_requested:
             fallback_reason = "TELEM_INTEL_NATIVE_D3D11 environment override disabled native pipeline"
@@ -1858,8 +2015,9 @@ def stream_overlay_to_ffmpeg(
     prep_tracker.start_phase("worker_init", items_total=1)
 
     effective_rotation = container_rotation if container_rotation != 0 else rotation_degrees
+    effective_rotation = int(effective_rotation or 0) % 360
     nv_rot180_cuda = is_nv_rot180_cuda(encoder, rotation_degrees, container_rotation)
-    cpu_rot180_metadata = encoder == "cpu" and container_rotation % 360 == 180
+    cpu_rot180_metadata = (encoder == "cpu" or generic_plan is not None) and (effective_rotation == 180)
     hud_rot180 = nv_rot180_cuda or cpu_rot180_metadata
     t_worker_init_start = time.perf_counter()
     t_prep_end = t_worker_init_start
@@ -1945,12 +2103,16 @@ def stream_overlay_to_ffmpeg(
             for p in input_files:
                 escaped_p = str(Path(p).resolve()).replace("'", "'\\''")
                 f.write(f"file '{escaped_p}'\n")
+        use_noautorotate = (container_rotation != 0 or cpu_rot180_metadata or effective_rotation in (90, 180, 270)) and encoder != "intel"
+        if use_noautorotate:
+            input_args.append("-noautorotate")
         input_args.extend(["-f", "concat", "-safe", "0", "-i", str(concat_txt)])
     else:
         input_file = input_files[0] if isinstance(input_files, list) else input_files
         if cpu_start_frame:
             input_args.extend(["-ss", f"{cpu_start_frame / target_fps:.9f}"])
-        if container_rotation != 0 and encoder != "intel":
+        use_noautorotate = (container_rotation != 0 or cpu_rot180_metadata or effective_rotation in (90, 180, 270)) and encoder != "intel"
+        if use_noautorotate:
             # ETAP 5D rotation contract: the Intel pipeline relies on FFmpeg
             # autorotate (display matrix applied at decode) and does NOT bake
             # manual flips -- baking while the MP4 display matrix is still
@@ -2008,6 +2170,26 @@ def stream_overlay_to_ffmpeg(
     _nv_prev_w = getattr(_nv_preview_session, "width", 960)
     _nv_prev_h = getattr(_nv_preview_session, "height", 540)
 
+    cpu_kept_segments = None
+    if encoder == "cpu" and cut_regions:
+        from src.ffmpeg.kept_segments import plan_kept_segments, segment_inputs
+        if video_timeline is None:
+            raise ValueError("CPU cut export requires the project VideoTimeline for exact HUD/frame mapping")
+        cpu_kept_segments = plan_kept_segments(video_timeline, cut_regions, target_fps, ffmpeg_exe)
+        input_args = segment_inputs(cpu_kept_segments, noautorotate=bool(use_noautorotate))
+
+    phys_frame_rot = 0 if (nv_rot180_cuda or cpu_rot180_metadata) else (effective_rotation if effective_rotation in (90, 270) else 0)
+    req_container_rot = 180 if (nv_rot180_cuda or cpu_rot180_metadata) else 0
+    print(
+        f"[ROTATION CONTRACT] src_ffprobe_rotation={container_rotation} "
+        f"src_metadata_rotation={rotation_degrees} "
+        f"effective_rotation={effective_rotation} "
+        f"noautorotate={bool(use_noautorotate)} "
+        f"physical_frame_rotation={phys_frame_rot} "
+        f"required_container_rotation={req_container_rot}",
+        flush=True,
+    )
+
     cmd, filter_complex = _build_stream_ffmpeg_cmd(
         ffmpeg_exe, input_args, output_file,
         overlay_w, overlay_h, stream_w, stream_h, generation_fps,
@@ -2016,6 +2198,7 @@ def stream_overlay_to_ffmpeg(
         container_rotation, rotation_degrees,
         hwaccel=hwaccel,
         cut_regions=cut_regions,
+        cpu_kept_segments=cpu_kept_segments,
         audio_input_args=audio_input_args,
         inline_gpmf_plan=inline_gpmf_plan,
         hud_x=hud_x,
@@ -2055,6 +2238,16 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
             "-r", _fps_rational_arg(generation_fps), "-i", "pipe:0", "-f", "null", "-",
         ]
 
+    # Many cuts can exceed Windows' command-line limit. Only the filter text
+    # is externalized; original MP4 inputs and the single encoder stay live.
+    cpu_filter_directory = None
+    if cpu_kept_segments and len(subprocess.list2cmdline(cmd)) > 24000:
+        import tempfile
+        cpu_filter_directory = tempfile.TemporaryDirectory(prefix="telem_cut_graph_")
+        graph_path = Path(cpu_filter_directory.name) / "graph.txt"
+        graph_path.write_text(filter_complex, encoding="utf-8")
+        graph_index = cmd.index("-filter_complex")
+        cmd[graph_index:graph_index + 2] = ["-filter_complex_script", str(graph_path)]
     print("FFmpeg streaming cmd:", " ".join(map(str, cmd)), flush=True)
     print(
         f"[STREAM] overlay={stream_w}x{stream_h} at ({hud_x},{hud_y})  render={render_w}x{render_h}  "
@@ -2248,6 +2441,7 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
         return total_overlay_frames
 
     # Start FFmpeg
+    _generic_stage_timer = None
     t_ffmpeg_start = time.perf_counter()
     t_worker_init_pre_end = t_ffmpeg_start
     startupinfo = None
@@ -2256,16 +2450,36 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
         startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
 
     if generic_plan is not None:
-        from src.ffmpeg.generic_d3d11_exporter import GenericD3D11Process, layout_hud_rects
+        from src.ffmpeg.generic_d3d11_exporter import GenericD3D11Process, select_generic_hud_rects
+        from src.ffmpeg.generic_gpu_hud import configure_generic_gpu_hud, generic_gpu_hud_enabled
         print("[GENERIC D3D11] the CPU FFmpeg command above is not started; "
               "decode/composite/encode run in telem_d3d11_generic.dll", flush=True)
-        generic_rects = None
-        # Experimental (P1.B): layout-box upload rectangles miss painted pixels
-        # (per-frame audit), so the whole canvas is uploaded unless asked.
-        if (os.environ.get("TELEM_GENERIC_HUD_RECTS", "0").strip() == "1"
-                and (hud_x, hud_y, stream_w, stream_h) == (0, 0, overlay_w, overlay_h) and not is_no_hud):
-            generic_rects = layout_hud_rects(layout, stream_w, stream_h, rot180=cpu_rot180_metadata,
-                                             font_path=font_path)
+        _generic_gpu_hud_mode = (not is_no_hud) and generic_gpu_hud_enabled()
+        generic_rects, _rects_decision = select_generic_hud_rects(
+            generic_plan,
+            layout,
+            stream_w=stream_w,
+            stream_h=stream_h,
+            overlay_w=overlay_w,
+            overlay_h=overlay_h,
+            hud_x=hud_x,
+            hud_y=hud_y,
+            is_no_hud=is_no_hud,
+            is_gpu_hud=_generic_gpu_hud_mode,
+            rot180=cpu_rot180_metadata,
+            font_path=font_path,
+            provider=provider,
+        )
+        _val_rep = _rects_decision.get("validation") or {}
+        print(
+            f"[GENERIC D3D11 HUD RECTS] selected={_rects_decision.get('selected')} "
+            f"reason={_rects_decision.get('reason')} env={_rects_decision.get('env')} "
+            f"vendor={_rects_decision.get('vendor_id')} encoder={_rects_decision.get('encoder')} "
+            f"rects={_val_rep.get('rect_count', 0)} area={_val_rep.get('area_pct', 100.0):.1f}% "
+            f"probes={_val_rep.get('probe_frames', 0)} violating={_val_rep.get('violating_pixels', 0)} "
+            f"val_ms={_val_rep.get('validation_ms', 0.0)} cached={_val_rep.get('cached', False)}",
+            flush=True,
+        )
         _gen_prev_session = kwargs.get("_generic_preview_session") or kwargs.get("generic_preview_session")
         _gen_prev_tap = _gen_prev_session if getattr(_gen_prev_session, "native_tap", False) else None
         _gen_prev_port = (getattr(_gen_prev_session, "port", None)
@@ -2284,8 +2498,28 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
             generic_plan, ffmpeg_exe, generic_work_path, total_overlay_frames / generation_fps,
             total_overlay_frames, stream_w, stream_h, inline_gpmf_plan, hud_rects=generic_rects,
             preview_port=_gen_prev_port, preview_fps=_gen_prev_fps, preview_w=_gen_prev_w, preview_h=_gen_prev_h,
-            preview_tap=_gen_prev_tap,
+            preview_tap=_gen_prev_tap, gpu_hud=_generic_gpu_hud_mode,
         )
+        if _generic_gpu_hud_mode:
+            try:
+                process.gpu_hud_summary = configure_generic_gpu_hud(
+                    process._lib, provider=kwargs.get("prepared_hud_provider"), layout=layout,
+                    total_frames=total_overlay_frames, start_frame=cpu_start_frame,
+                    rot180=cpu_rot180_metadata, fps=target_fps, telemetry=kwargs.get("telemetry"),
+                )
+            except BaseException:
+                process.terminate()
+                process.wait()
+                raise
+        from src.ffmpeg.generic_stage_timing import (
+            GenericStageTimer,
+            emit_stage_timing as _emit_generic_stage_timing,
+            stage_timing_enabled as _generic_stage_timing_enabled,
+        )
+        if _generic_stage_timing_enabled():
+            _generic_stage_timer = GenericStageTimer(
+                total_overlay_frames, hud_mode=getattr(process, "hud_mode", "full")
+            )
     else:
         process = subprocess.Popen(
             cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -2301,7 +2535,7 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
         active_process_holder["process"] = process
     if export_log_path:
         from src.export_log import append_export_log
-        append_export_log(export_log_path, f"[STAGE] FFmpeg child spawned pid={process.pid} encoder={encoder}")
+        append_export_log(export_log_path, f"[STAGE] Generic D3D11 child spawned pid={process.pid} encoder={generic_plan.encoder} backend=generic adapter={generic_plan.adapter_name!r}") if generic_plan is not None else append_export_log(export_log_path, f"[STAGE] FFmpeg child spawned pid={process.pid} encoder={encoder}")
 
     rate_control_tracker = None
     nv_profile_name = ""
@@ -2327,12 +2561,49 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
 
     # ── Async stdout reader thread (prevents FFmpeg stdout buffer deadlock) ──
     stdout_lines: list[str] = []
+    mux_progress = {}
+    cut_decode_started = time.monotonic()
+    cut_progress_segment = -1
 
     def _stdout_reader() -> None:
+        nonlocal cut_progress_segment
         try:
             for line in process.stdout:
                 line_str = line.strip()
                 stdout_lines.append(line_str)
+                key, sep, val = line_str.partition("=")
+                if sep and key in ("frame", "out_time_us", "total_size"):
+                    try:
+                        mux_progress[key] = max(mux_progress.get(key, 0), int(val))
+                    except ValueError:
+                        pass
+                if cpu_kept_segments and ("frames decoded;" in line_str or
+                                          ("Statistics:" in line_str and "seeks" in line_str)):
+                    print(f"[CUT FFMPEG] {line_str}", flush=True)
+                if cpu_kept_segments and "showinfo@cutseg" in line_str and " n:" in line_str:
+                    import re
+                    boundary = re.search(r"showinfo@cutseg(\d+).*? n:\s*(\d+)", line_str)
+                    if boundary:
+                        segment_id, local_frame = map(int, boundary.groups())
+                        segment = cpu_kept_segments[segment_id]
+                        if local_frame in (0, segment.frames - 1):
+                            print(f"[CUT DECODE] segment={segment_id + 1} "
+                                  f"source_frame={segment.first + local_frame} "
+                                  f"output_frame={segment.output_first + local_frame} "
+                                  f"elapsed={time.monotonic() - cut_decode_started:.3f}s {line_str}", flush=True)
+                if cpu_kept_segments and line_str.startswith("frame="):
+                    try:
+                        encoded = int(line_str.split("=", 1)[1])
+                        segment_index = max((i for i, s in enumerate(cpu_kept_segments)
+                                             if s.output_first < encoded), default=0)
+                        if segment_index != cut_progress_segment:
+                            cut_progress_segment = segment_index
+                            s = cpu_kept_segments[segment_index]
+                            print(f"[CUT PROGRESS] segment={segment_index + 1}/{len(cpu_kept_segments)} "
+                                  f"encoded={encoded} source_frame={s.first + max(0, encoded - 1 - s.output_first)} "
+                                  f"elapsed={time.monotonic() - cut_decode_started:.3f}s", flush=True)
+                    except ValueError:
+                        pass
                 if rate_control_tracker is not None:
                     rate_control_tracker.feed_progress_line(line_str)
         except Exception:
@@ -2360,14 +2631,23 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
         else:
             workers = max(1, cpu_n - 1)
     if generic_plan is not None and not _workers_explicit:
-        # P2.C: Generic D3D11 only, decided once before the pool exists. The other
-        # backends and the CPU x265 fallback (generic_plan is None) keep their counts.
-        from src.ffmpeg.generic_hud_workers import generic_hud_workers_for_this_machine
-        _gw = generic_hud_workers_for_this_machine(overlay_w, overlay_h, base=workers)
-        workers = _gw.workers
-        print(f"[GENERIC D3D11] HUD workers: {workers} ({_gw.reason}; TELEM_CPU_WORKERS overrides)", flush=True)
-    if encoder == "cpu" and os.environ.get("TELEM_CPU_WORKERS", "").strip().isdigit():
+        if getattr(process, "gpu_hud", False):
+            workers = 1
+            print("[GENERIC D3D11] HUD workers: 0 (GPU_D2D1 prototype active, Pillow pool skipped)", flush=True)
+        else:
+            # P2.C: Generic D3D11 only, decided once before the pool exists. The other
+            # backends and the CPU x265 fallback (generic_plan is None) keep their counts.
+            from src.ffmpeg.generic_hud_workers import generic_hud_workers_for_this_machine
+            _gw = generic_hud_workers_for_this_machine(overlay_w, overlay_h)
+            workers = _gw.workers
+            print(f"[GENERIC D3D11] HUD workers: {workers} ({_gw.reason}; TELEM_CPU_WORKERS overrides)", flush=True)
+    if (encoder == "cpu" or generic_plan is not None) and os.environ.get("TELEM_CPU_WORKERS", "").strip().isdigit():
         workers = max(1, int(os.environ["TELEM_CPU_WORKERS"]))  # measurement override
+    _generic_no_hud_mode = generic_plan is not None and (
+        getattr(process, "hud_mode", "full") == "none" or getattr(process, "gpu_hud", False))
+    if _generic_no_hud_mode:
+        workers = 1
+        print("[GENERIC D3D11] HUD workers: 0 (Pillow pool skipped)", flush=True)
     n_workers = min(workers, total_overlay_frames)
 
     # Frame size in bytes: RGBA = 4 bytes per pixel
@@ -2375,7 +2655,7 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
 
     _trackup_fast_prev = _TRACKUP_UNSET = object()
     shm_pool: SharedFramePool | None = None
-    if n_workers > 1:
+    if n_workers > 1 and not _generic_no_hud_mode:
         # Number of SHM slots: enough to keep workers busy + reorder buffer
         MAX_IN_FLIGHT = max(4, n_workers * 2)
         if pipeline_audit is not None:
@@ -2430,23 +2710,38 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
             _cancel_log("requested", cancel_started, process)
         return cancel_started
 
+    pipe_producer = _PipeQueueProducer(
+        pipe_queue, writer_t, pipe_done, writer_failed, writer_discard_pending,
+        writer_stats, cancel_event)
+
     def _put_frame(item: Any) -> bool:
-        """Put one frame without allowing cancellation to wait on a full queue."""
-        while True:
-            if cancel_event is not None and cancel_event.is_set():
-                _note_cancel()
-                return False
-            if writer_failed.is_set():
-                print("[STREAM] FFmpeg stdin writer failed; stopping frame producer", flush=True)
-                return False
-            try:
-                pipe_queue.put(item, timeout=0.1)
-                return True
-            except queue.Full:
-                continue
+        _t_qp0 = time.perf_counter() if _generic_stage_timer is not None else 0.0
+        try:
+            accepted = pipe_producer.put(item)
+        except BaseException:
+            if isinstance(item, tuple):
+                item[1].release()
+                if shm_pool is not None:
+                    shm_pool.release(item[0])
+            raise
+        if accepted and _generic_stage_timer is not None:
+            _generic_stage_timer.record_queue_put_wait((time.perf_counter() - _t_qp0) * 1000.0)
+        if not accepted and cancel_event is not None and cancel_event.is_set():
+            _note_cancel()
+        return accepted
 
     try:
-        if n_workers <= 1:
+        if _generic_no_hud_mode:
+            prep_tracker.finish()
+            for i in range(total_overlay_frames):
+                if cancel_event is not None and cancel_event.is_set():
+                    _note_cancel()
+                    break
+                if not _put_frame(b""):
+                    break
+                total_piped += 1
+                _report_progress_step(total_piped)
+        elif n_workers <= 1:
             # Single worker — no IPC, direct rendering
             prep_tracker.finish()
             for i in range(total_overlay_frames):
@@ -2509,6 +2804,8 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
                 # the switch at start; it is restored in the finally block so it never leaks into other exports.
                 _trackup_fast_prev = os.environ.get("TELEM_HUD_TRACKUP_FAST")
                 os.environ["TELEM_HUD_TRACKUP_FAST"] = "1"
+            if _generic_stage_timer is not None:
+                _generic_stage_timer.mark_worker_pool_start()
             with WorkerInitBlob({"init_args": init_args, "map_seed": export_map_seed(map_reqs)}) as blob, _RenderExecutor(
                 max_workers=n_workers,
                 initializer=_init_worker_with_prepared_blob,
@@ -2532,11 +2829,14 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
                             "shm_used", n_shm_slots - shm_pool._free.qsize()
                         )
                         pipeline_audit.mark(frame_index, "submit_started_ns", time.perf_counter_ns())
-                    future = ex.submit(
-                        render_frame_shm_job,
+                    _job_payload = (
                         (frame_index, slot_index, pipeline_audit is not None,
-                         telemetry_cache.record(frame_index + cpu_start_frame), cpu_start_frame),
+                         telemetry_cache.record(frame_index + cpu_start_frame), cpu_start_frame, True)
+                        if (_generic_stage_timer is not None and pipeline_audit is None)
+                        else (frame_index, slot_index, pipeline_audit is not None,
+                              telemetry_cache.record(frame_index + cpu_start_frame), cpu_start_frame)
                     )
+                    future = ex.submit(render_frame_shm_job, _job_payload)
                     if pipeline_audit is not None:
                         pipeline_audit.mark(frame_index, "job_submitted_ns", time.perf_counter_ns())
                     return future
@@ -2547,15 +2847,23 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
                         pipeline_audit.frame(submitted)
                         pipeline_audit.mark(submitted, "frame_scheduled_ns", time.perf_counter_ns())
                         pipeline_audit.mark(submitted, "in_flight_at_schedule", len(pending) + len(reorder_buf))
-                    slot = _acquire_shm_slot(shm_pool, process, stdout_lines, cancel_event=cancel_event)
+                    _t_slot0 = time.perf_counter() if _generic_stage_timer is not None else 0.0
+                    slot = _acquire_shm_slot(shm_pool, process, stdout_lines, timeout=_shm_slot_timeout_s, cancel_event=cancel_event)
+                    if _generic_stage_timer is not None:
+                        _generic_stage_timer.record_slot_acquire_wait((time.perf_counter() - _t_slot0) * 1000.0)
                     pending.add(_submit_audited(submitted, slot))
                     submitted += 1
 
+                _st_first_wait = True
                 while pending and not (
                     cancel_event is not None and cancel_event.is_set()
                 ):
+                    _t_fw0 = time.perf_counter() if _generic_stage_timer is not None else 0.0
                     done, pending = wait(pending, return_when=FIRST_COMPLETED,
                                          timeout=0.1)
+                    if _generic_stage_timer is not None and done:
+                        _generic_stage_timer.record_future_wait((time.perf_counter() - _t_fw0) * 1000.0, is_first=_st_first_wait)
+                        _st_first_wait = False
                     for fut in done:
                         future_completed_ns = time.perf_counter_ns()
                         result = fut.result()
@@ -2592,6 +2900,10 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
                                 pipeline_audit.mark(idx, "worker_render_started_ns", worker_render_started_ns)
                                 pipeline_audit.mark(idx, "worker_render_finished_ns", worker_render_finished_ns)
                                 pipeline_audit.mark(idx, "shm_copy_finished_ns", shm_copy_finished_ns)
+                        elif len(result) == 4:
+                            idx, slot, _st_compose_ms, _st_shm_ms = result
+                            if _generic_stage_timer is not None:
+                                _generic_stage_timer.record_worker_job(_st_compose_ms, _st_shm_ms)
                         else:
                             idx, slot = result
                         if pipeline_audit is not None:
@@ -2636,13 +2948,20 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
                     while (
                         submitted < total_overlay_frames
                         and len(pending) + len(reorder_buf) < MAX_IN_FLIGHT
+                        # CPU seek graphs may buffer input while initializing.
+                        # Never block top-up waiting for a slot while completed
+                        # HUD futures still need this thread to send them.
+                        and (not cpu_kept_segments or not pending or shm_pool._free.qsize() > 0)
                         and not (cancel_event is not None and cancel_event.is_set())
                     ):
                         if pipeline_audit is not None:
                             pipeline_audit.frame(submitted)
                             pipeline_audit.mark(submitted, "frame_scheduled_ns", time.perf_counter_ns())
                             pipeline_audit.mark(submitted, "in_flight_at_schedule", len(pending) + len(reorder_buf))
-                        slot = _acquire_shm_slot(shm_pool, process, stdout_lines, cancel_event=cancel_event)
+                        _t_slot0 = time.perf_counter() if _generic_stage_timer is not None else 0.0
+                        slot = _acquire_shm_slot(shm_pool, process, stdout_lines, timeout=_shm_slot_timeout_s, cancel_event=cancel_event)
+                        if _generic_stage_timer is not None:
+                            _generic_stage_timer.record_slot_acquire_wait((time.perf_counter() - _t_slot0) * 1000.0)
                         pending.add(_submit_audited(submitted, slot))
                         submitted += 1
 
@@ -2693,7 +3012,8 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
                     _cancel_log("writer stop requested", cancel_started, process)
                     writer_t.join(timeout=1.0)
                     _cancel_log("pipe closing", cancel_started, process)
-                    cancel_rc = _stop_ffmpeg_process(process, cancel_started)
+                    cancel_rc = _stop_ffmpeg_process(
+                        process, cancel_started, graceful_timeout=0.0 if writer_t.is_alive() else 10.0)
                     cancel_mode = getattr(process, "_telem_cancel_mode", "forced")
                     if active_process_holder is not None:
                         active_process_holder["cancel_mode"] = cancel_mode
@@ -2714,19 +3034,16 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
         # Signal pipe writer to finish and close stdin.
         _report_phase(on_render_progress, "finalize", 0.0, "Finalizacja...", time.time() - phase_t0)
         t_drain_start = time.perf_counter()
-        pipe_queue.put_nowait(None)  # sentinel (FIFO after final frames)
-        pipe_done.set()
-        writer_t.join(timeout=60.0)
-        if writer_t.is_alive():
-            print("[STREAM] WARNING: pipe writer still alive after 60s; "
-                  "closing stdin anyway (possible FFmpeg backpressure hang)",
-                  flush=True)
-        try:
+        if pipe_producer.finish():
+            # Writer has drained every accepted frame. Generic close flushes
+            # the native encoder, then closes the muxer's video input.
             process.stdin.close()
-        except Exception:
-            pass
-    except BrokenPipeError:
-        print("[STREAM] FFmpeg pipe closed unexpectedly.", flush=True)
+        else:
+            _note_cancel()
+            _stop_ffmpeg_process(process, cancel_started, graceful_timeout=0.0)
+            writer_t.join(timeout=5.0)
+            if writer_t.is_alive():
+                raise RuntimeError("FFmpeg stdin writer did not stop on cancellation")
     except Exception as e:
         print(f"[STREAM] Error: {e}", flush=True)
         extra = "\n".join(stdout_lines).strip()
@@ -2738,25 +3055,35 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
         writer_discard_pending.set()
         pipe_done.set()
         try:
-            pipe_queue.put_nowait(None)
-        except queue.Full:
-            pass
-        try:
             _stop_ffmpeg_process(process, cancel_started, graceful_timeout=0.0)
         except Exception:
             pass
         raise
     finally:
+        # Never release SHM while its writer can still be reading it. Abort
+        # first to unblock native/OS writes; done+discard needs no sentinel.
+        if writer_t.is_alive():
+            writer_discard_pending.set()
+            pipe_done.set()
+            try:
+                _stop_ffmpeg_process(process, cancel_started, graceful_timeout=0.0)
+            except Exception:
+                pass
+            writer_t.join(timeout=5.0)
+        if writer_t.is_alive():
+            raise RuntimeError("FFmpeg stdin writer did not stop after process abort")
         # Drain pipe_queue and release any pending memoryviews
         while not pipe_queue.empty():
             try:
                 item = pipe_queue.get_nowait()
                 if isinstance(item, tuple):
-                    _, memview = item[:2]
+                    slot, memview = item[:2]
                     try:
                         memview.release()
                     except Exception:
                         pass
+                    if shm_pool is not None:
+                        shm_pool.release(slot)
             except Exception:
                 break
 
@@ -2769,7 +3096,7 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
         if shm_pool is not None:
             shm_pool.close()
 
-        if active_process_holder is not None:
+        if active_process_holder is not None and process.poll() is not None:
             active_process_holder["process"] = None
         if process is not None and process.poll() is not None:
             try:
@@ -2781,7 +3108,16 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
     # Normal EOF is not cancellation: FFmpeg may need substantial time to
     # drain encoder lookahead and finalize the live-muxed MP4. Only apply the
     # bounded termination sequence when cancellation is actually requested.
+    mux_watchdog = _ProgressWatchdog(
+        lambda: _mux_progress_value(mux_progress, generic_work_path if generic_plan is not None else output_file),
+        120.0, "FFmpeg LIVE MUX finalization")
     while process.poll() is None:
+        try:
+            mux_watchdog.check()
+        except TimeoutError:
+            _stop_ffmpeg_process(process, cancel_started, graceful_timeout=0.0)
+            stdout_t.join(timeout=2.0)
+            raise
         if cancel_event is not None and cancel_event.is_set():
             _stop_ffmpeg_process(process, cancel_started)
             break
@@ -2827,14 +3163,34 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
             concat_txt.unlink()
 
     t_postprocess_start = time.perf_counter()
-    if (nv_rot180_cuda or cpu_rot180_metadata) and generic_plan is None:
+    det_out_rot = 0
+    if nv_rot180_cuda or cpu_rot180_metadata or (generic_plan is not None and generic_plan.rotation == 180):
         # (Generic D3D11 writes -display_rotation in its live mux.)
         # The local FFmpeg drops the display-matrix through overlay_cuda and
         # cannot write one via -metadata/-display_rotation, so inject the
         # rotation=180 display matrix into the video track's tkhd and verify it.
         # Raises on failure so the export is never reported as successful with a
         # physically-rotated file that is missing the rotation metadata.
-        _inject_rot180_displaymatrix(output_file, render_w, render_h)
+        backend_lbl = "NVIDIA" if nv_rot180_cuda else ("GENERIC D3D11" if generic_plan is not None else "CPU")
+        _inject_rot180_displaymatrix(output_file, render_w, render_h, ffmpeg_exe=ffmpeg_exe, backend_label=backend_lbl)
+        from src.ffmpeg.displaymatrix import verify_rotation_180_with_ffprobe
+        ffp = str(Path(ffmpeg_exe).with_name("ffprobe.exe")) if ffmpeg_exe else "ffprobe"
+        _, det_out_rot, _ = verify_rotation_180_with_ffprobe(output_file, render_w, render_h, ffprobe_exe=ffp)
+    else:
+        from src.telemetry_extract import get_container_rotation
+        ffp = str(Path(ffmpeg_exe).with_name("ffprobe.exe")) if ffmpeg_exe else "ffprobe"
+        det_out_rot = get_container_rotation(ffp, output_file) if ffp else 0
+
+    print(
+        f"[ROTATION CONTRACT] actual_output_rotation={det_out_rot} "
+        f"src_ffprobe_rotation={container_rotation} "
+        f"src_metadata_rotation={rotation_degrees} "
+        f"effective_rotation={effective_rotation} "
+        f"noautorotate={bool(use_noautorotate)} "
+        f"physical_frame_rotation={phys_frame_rot} "
+        f"required_container_rotation={req_container_rot}",
+        flush=True,
+    )
     t_postprocess_end = time.perf_counter()
     t_postprocess_time = t_postprocess_end - t_postprocess_start
 
@@ -2847,8 +3203,39 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
     frame_pipeline_time = (writer_stats["last_frame_time"] - writer_stats["first_frame_time"]) if (writer_stats["first_frame_time"] and writer_stats["last_frame_time"]) else (t_drain_start - t_ffmpeg_started)
     pipeline_fps = (total_overlay_frames / frame_pipeline_time) if frame_pipeline_time > 0 else 0.0
     real_export_fps = (total_overlay_frames / t_prod_total) if t_prod_total > 0 else 0.0
-    if generic_plan is not None and active_process_holder is not None:
-        active_process_holder["generic_stats"] = getattr(process, "stats", {})
+    if active_process_holder is not None:
+        active_process_holder["stream_metrics"] = {
+            "frames_rendered": int(total_piped or total_overlay_frames),
+            "total_overlay_frames": int(total_overlay_frames),
+            "pipeline_fps": float(pipeline_fps),
+            "real_export_fps": float(real_export_fps),
+            "render_fps": float(real_export_fps),
+            "frame_render_seconds": float(max(0.0, frame_pipeline_time)),
+            "startup_seconds": float(max(0.0, first_frame_lat)),
+            "finalization_seconds": float(max(0.0, t_drain_time + t_postprocess_time)),
+            "stream_wall_seconds": float(max(0.0, t_prod_total)),
+        }
+    if generic_plan is not None:
+        _gen_stats = getattr(process, "stats", {})
+        if active_process_holder is not None:
+            active_process_holder["generic_stats"] = _gen_stats
+        if _generic_stage_timer is not None:
+            _stage_report = _generic_stage_timer.finalize(
+                dll_stats=_gen_stats,
+                step_ms=getattr(process, "step_ms", []),
+                frame_end_ts=getattr(process, "frame_end_ts", []),
+                producer_gap_ms=getattr(process, "producer_gap_ms", []),
+                buf_prep_ms=getattr(process, "buf_prep_ms", []),
+                prep_ms=t_prep_time * 1000.0,
+                export_wall_ms=t_prod_total * 1000.0,
+                mux_drain_ms=t_drain_time * 1000.0,
+                postprocess_ms=t_postprocess_time * 1000.0,
+                first_frame_latency_ms=first_frame_lat * 1000.0,
+                frame_csv_path=os.environ.get("TELEM_GENERIC_FRAME_CSV") or None,
+            )
+            _emit_generic_stage_timing(_stage_report, export_log_path=export_log_path)
+            if active_process_holder is not None:
+                active_process_holder["generic_stage_timing"] = _stage_report
     if encoder == "cpu" and active_process_holder is not None:
         frame_times = writer_stats.get("frame_times", [])
         lower = len(frame_times) // 10
@@ -2927,7 +3314,7 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
 
     if pipeline_audit is not None:
         audit_result = pipeline_audit.finalize({
-            "encoder": encoder,
+            "encoder": generic_plan.encoder if generic_plan is not None else encoder,
             "frames": total_overlay_frames,
             "workers": n_workers,
             "max_in_flight": MAX_IN_FLIGHT,
@@ -3003,16 +3390,20 @@ def _inject_rot180_displaymatrix(
     output_file: str,
     render_w: int,
     render_h: int,
+    ffmpeg_exe: str | None = None,
+    backend_label: str = "CPU",
 ) -> bool:
-    """Inject and verify the rotation=180 display matrix into the output MP4.
+    """Inject and independently verify the rotation=180 display matrix into the output MP4.
 
-    Runs only in NVIDIA ROT180 CUDA mode (the caller guards with nv_rot180_cuda).
-    Raises RuntimeError if the displaymatrix cannot be written or verified, so the
-    export is reported as an error instead of silently producing a physically
-    rotated file marked as done.
+    Raises RuntimeError if the displaymatrix cannot be written or independently
+    verified with ffprobe, so the export is reported as an error instead of silently
+    producing an improperly oriented output.
     """
     try:
-        from src.ffmpeg.displaymatrix import write_rotation_180_displaymatrix
+        from src.ffmpeg.displaymatrix import (
+            write_rotation_180_displaymatrix,
+            verify_rotation_180_with_ffprobe,
+        )
 
         ok = write_rotation_180_displaymatrix(output_file, render_w, render_h)
         if not ok:
@@ -3020,7 +3411,15 @@ def _inject_rot180_displaymatrix(
                 "displaymatrix rotate=180 could not be written/verified "
                 "(unexpected MP4 structure)"
             )
-        print("[NVIDIA] displaymatrix rotate=180 injected and verified", flush=True)
+        ffprobe_exe = str(Path(ffmpeg_exe).with_name("ffprobe.exe")) if ffmpeg_exe else "ffprobe"
+        v_ok, det_rot, v_msg = verify_rotation_180_with_ffprobe(
+            output_file, render_w, render_h, ffprobe_exe=ffprobe_exe
+        )
+        if not v_ok:
+            raise RuntimeError(
+                f"displaymatrix rotate=180 independent ffprobe verification failed: {v_msg}"
+            )
+        print(f"[{backend_label}] displaymatrix rotate=180 injected and verified: {v_msg}", flush=True)
         return True
     except RuntimeError:
         raise

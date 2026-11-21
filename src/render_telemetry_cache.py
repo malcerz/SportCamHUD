@@ -628,13 +628,30 @@ class RenderTelemetryCache:
         # Priority 1: If mmap is requested and channel_files are available, load each channel with mmap_mode="r"
         if mmap and channel_files:
             mmap_mode = "r"
-            for col_name, rel_path in channel_files.items():
+
+            def _open_channel(item):
+                col_name, rel_path = item
                 col_path = cdir / rel_path
-                if col_path.exists():
-                    try:
-                        columns[col_name] = np.load(col_path, mmap_mode=mmap_mode)
-                    except Exception as exc:
-                        print(f"[RENDER TELEM CACHE] Failed to mmap load {col_name}: {exc}", flush=True)
+                if not col_path.exists():
+                    return None
+                try:
+                    return np.load(col_path, mmap_mode=mmap_mode)
+                except Exception as exc:
+                    print(f"[RENDER TELEM CACHE] Failed to mmap load {col_name}: {exc}", flush=True)
+                    return None
+
+            # Opening a channel file is blocking I/O (no GIL): the files are opened
+            # side by side.  Same arrays, same column order as the sequential loop.
+            items = list(channel_files.items())
+            if len(items) > 8 and os.environ.get("SPORTCAMHUD_SEQUENTIAL_LOAD", "").strip() != "1":
+                from concurrent.futures import ThreadPoolExecutor
+                with ThreadPoolExecutor(max_workers=8, thread_name_prefix="TelemCacheOpen") as pool:
+                    opened = list(pool.map(_open_channel, items))
+            else:
+                opened = [_open_channel(item) for item in items]
+            for (col_name, _rel), arr in zip(items, opened):
+                if arr is not None:
+                    columns[col_name] = arr
 
         # Priority 2: Fall back to npz if not mmap or channel_files failed
         if not columns and npz_rel:

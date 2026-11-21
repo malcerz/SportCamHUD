@@ -1,0 +1,18 @@
+SportCamHUD - wersja stabilna Intel (P10.20)
+Komputer: Surface Laptop 5, i7-1265U, Intel Iris Xe (0x8086), Windows 11
+Zrodlo:   C:\_DEV\SportCamHUD_Intel_P10_19_run2  (oryginal SportCamHUD-intel + patch P10.17, bez zmian kodu i DLL w P10.20)
+Status:   zwalidowana w P10.19 (1000/1000 klatek, hevc_qsv) i P10.20 (zwykle GUI + 120 klatek)
+
+URUCHOMIENIE (dwuklik lub z wiersza polecen):
+  C:\_DEV\SportCamHUD_Intel_P10_20_STABLE\Start_SportCamHUD.cmd
+Diagnostyka (log do sportcamhud_intel_diag.log):
+  C:\_DEV\SportCamHUD_Intel_P10_20_STABLE\Start_SportCamHUD_Diag.cmd
+Wprost:
+  C:\_DEV\SportCamHUD_Intel_P10_20_STABLE\python\python.exe -s -E SportCamHUD.py   (katalog roboczy = ten katalog)
+
+Uwaga: uruchomienie bez przekierowania zmiennych (TELEM_CONFIG_DIR, APPDATA) uzywa zwyklego profilu uzytkownika.
+Skroty uzytkownika NIE zostaly przelaczone. Oryginal C:\_DEV\SportCamHUD-intel nie byl zmieniany.
+
+Manifest SHA-256: STABLE_MANIFEST_SHA256.json (wszystkie pliki poza __pycache__/*.pyc, samym manifestem
+oraz raportem P10.20 i potwierdzeniem ntfy P10.20, ktore powstaly po manifescie).
+Raporty: Raporty\ (P10.17 patch, P10.18, P10.19, P10.20, P10_20_evidence).

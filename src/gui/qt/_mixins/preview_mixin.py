@@ -157,7 +157,16 @@ class PreviewMixin:
         if self.is_using_mpv():
             try:
                 self._mpv_pending_seek_s = float(local_time)
-                self.mpv_player.play(str(clip.path))
+                # Open the new file directly AT the target: its first frame
+                # (local 0) may lie in a removed region and must never flash.
+                start_s = max(0.0, float(local_time))
+                try:
+                    if start_s > 0.0:
+                        self.mpv_player.loadfile(str(clip.path), "replace", start=f"{start_s:.6f}")
+                    else:
+                        self.mpv_player.play(str(clip.path))
+                except Exception:
+                    self.mpv_player.play(str(clip.path))
                 # Set pause state matching current playback mode
                 if not self._playing:
                     self.mpv_player.pause = True
@@ -803,11 +812,15 @@ class PreviewMixin:
                     provider = None
                 if provider is not None:
                     from src.ffmpeg.intel_native_exporter import intel_hud_data_layout, is_hud_provider_reusable
+                    # The per-frame HUD model covers the whole ORIGINAL timeline and is
+                    # addressed by original time, so cutting never invalidates it in the
+                    # preview (the export derives its own frame-index view of the cuts).
+                    _prov_cuts = (getattr(provider, "data_layout", None) or {}).get("cut_regions")
                     current_data_layout = intel_hud_data_layout(dict(self.layout,
-                        cut_regions=list(getattr(self, "_cut_regions", []) or [])))
+                        cut_regions=list(_prov_cuts or [])))
                     if current_data_layout == getattr(provider, "data_layout", None):
                         pass
-                    elif is_hud_provider_reusable(provider, current_data_layout, cut_regions=getattr(self, "_cut_regions", [])):
+                    elif is_hud_provider_reusable(provider, current_data_layout):
                         provider.data_layout = current_data_layout
                     else:
                         provider = None
@@ -842,25 +855,9 @@ class PreviewMixin:
                     else 0.0
                 )
 
-                # Sprawdź czy klatka jest w wyciętym fragmencie (GLOBAL axis)
-                if self.is_in_cut_region(global_time):
-                    preview = self.src_img.convert("RGBA").copy()
-                    from PIL import ImageDraw
-                    draw = ImageDraw.Draw(preview)
-                    bar_h = max(4, int(preview.height * 0.02))
-                    draw.rectangle(
-                        [(0, preview.height - bar_h), (preview.width, preview.height)],
-                        fill=(200, 50, 50, 160),
-                    )
-                    draw.text(
-                        (preview.width // 2 - 60, preview.height - bar_h - 16),
-                        "-= WYCIĘTY FRAGMENT =-",
-                        fill=(200, 50, 50, 220),
-                    )
-                    self.indicator_bboxes.clear()
-                    overlay_data = None
-                else:
-                    self.indicator_bboxes.clear()
+                # Cut regions are marked on the Export-tab seek bar only; the
+                # preview frame itself is never replaced by a cut overlay.
+                self.indicator_bboxes.clear()
 
                 bt.start_timer("overlay_rendering")
                 try:

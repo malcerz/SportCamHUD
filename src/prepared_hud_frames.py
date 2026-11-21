@@ -10,6 +10,14 @@ class HUDNotReady(RuntimeError):
     pass
 
 
+class HUDFrameRangeMismatch(HUDNotReady):
+    """The prepared HUD model exists, but its frame range is not the range being exported.
+
+    Unlike a plain HUDNotReady this is not cured by waiting or by reloading the project:
+    the message names the actual source/output frame ranges that disagree.
+    """
+
+
 class PreparedHUDFrameProvider:
     def __init__(self, cache, fps, timeline=None):
         if cache is None or cache.frames < 1:
@@ -183,6 +191,11 @@ def prepare_export_view(provider, cut_regions):
     path = root / "source_frame_indices.npy"
     np.save(path, indices)
     view.frame_index_map = str(path)
-    from src.prepared_native_hud import prepare_native_states
-    prepare_native_states(view)
+    # Which cuts this view was built for: an export with other cuts must rebuild it.
+    view.export_cut_regions = tuple((float(a), float(b)) for a, b in cut_regions)
+    # The view's native states are the source provider's states of the retained frames:
+    # take them from the ready snapshot instead of preparing every HUD frame again.
+    from src.prepared_native_hud import derive_cut_native_states, prepare_native_states
+    if not derive_cut_native_states(provider, view, indices):
+        prepare_native_states(view)
     return view

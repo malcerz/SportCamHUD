@@ -1,0 +1,2441 @@
+diff --git a/src/export_log.py b/src/export_log.py
+--- a/src/export_log.py
++++ b/src/export_log.py
+@@ -421,19 +421,25 @@ def end_export_log_session(
+     if stats and isinstance(stats, dict):
+         lines.append("\n[PERFORMANCE METRICS & SUMMARY]")
+         frames = stats.get("frames_rendered", stats.get("total_frames", "N/A"))
++        p_fps = stats.get("pipeline_fps")
+         r_fps = stats.get("render_fps", stats.get("real_export_fps", "N/A"))
+         eff_fps = stats.get("user_effective_fps", stats.get("effective_fps", "N/A"))
+         wall_s = stats.get("total_wall_seconds", stats.get("elapsed_s", "N/A"))
++        startup_s = stats.get("startup_seconds")
+         render_s = stats.get("frame_render_seconds", "N/A")
+         final_s = stats.get("finalization_seconds", "N/A")
+ 
+         lines.append(f"  Frames Rendered:    {frames}")
++        if isinstance(p_fps, (int, float)) and p_fps > 0:
++            lines.append(f"  Pipeline FPS (Active): {float(p_fps):.2f} FPS")
+         if isinstance(r_fps, (int, float)):
+             lines.append(f"  Render FPS (Loop):  {float(r_fps):.2f} FPS")
+         if isinstance(eff_fps, (int, float)):
+             lines.append(f"  User Effective FPS: {float(eff_fps):.2f} FPS")
+         if isinstance(wall_s, (int, float)):
+             lines.append(f"  Total Wall Time:    {float(wall_s):.2f} s")
++        if isinstance(startup_s, (int, float)) and startup_s >= 0:
++            lines.append(f"  Startup Time:       {float(startup_s):.2f} s")
+         if isinstance(render_s, (int, float)):
+             lines.append(f"  Frame Render Time:  {float(render_s):.2f} s")
+         if isinstance(final_s, (int, float)):
+@@ -453,5 +459,24 @@ def end_export_log_session(
+             if getattr(snap, "reason", ""):
+                 lines.append(f"  Power Diagnostic:   {snap.reason}")
+ 
++        cpu_power = stats.get("cpu_power_monitoring")
++        if isinstance(cpu_power, dict) and cpu_power != power:
++            from src.monitoring.power_stats import PowerSnapshot, format_power
++            cpu_snap = PowerSnapshot(**cpu_power)
++            cpu_text = format_power(cpu_snap)
++            if cpu_text:
++                lines.append(f"  {cpu_text}")
++            if getattr(cpu_snap, "reason", ""):
++                lines.append(f"  CPU Power Diag:     {cpu_snap.reason}")
++
++        if stats.get("requested_encoder") or stats.get("actual_encoder") or stats.get("fallback_reason"):
++            lines.append(
++                f"  Encoder Routing:    requested={stats.get('requested_encoder', '?')} "
++                f"render_mode={stats.get('requested_render_mode', '?')} "
++                f"actual_backend={stats.get('actual_backend', '?')} "
++                f"actual_encoder={stats.get('actual_encoder', '?')} "
++                f"fallback_reason={stats.get('fallback_reason', 'none')}"
++            )
++
+     lines.append(SESSION_SEPARATOR)
+     append_export_log(path, "\n".join(lines))
+diff --git a/src/ffmpeg/generic_d3d11.py b/src/ffmpeg/generic_d3d11.py
+--- a/src/ffmpeg/generic_d3d11.py
++++ b/src/ffmpeg/generic_d3d11.py
+@@ -520,6 +520,14 @@ def explain_gpu_hud_support(adapter: AdapterCaps, lib=None) -> tuple[bool, str]:
+     )
+ 
+ 
++_MS_BASIC_RENDER = (0x1414, 0x008C)   # Microsoft Basic Render Driver (WARP)
++
++
++def is_software_adapter(a: AdapterCaps) -> bool:
++    """WARP is a software rasteriser even when DXGI does not flag it (seen next to virtual displays)."""
++    return bool(a.info.get("is_software")) or (int(a.vendor_id), int(a.device_id)) == _MS_BASIC_RENDER
++
++
+ def group_physical_adapters(adapters: list[AdapterCaps], vendor_ids: tuple[int, ...] = ()) -> list[dict]:
+     """Group DXGI adapter entries representing the same physical GPU.
+ 
+@@ -530,7 +538,7 @@ def group_physical_adapters(adapters: list[AdapterCaps], vendor_ids: tuple[int,
+     """
+     groups: dict[tuple, list[AdapterCaps]] = {}
+     for a in adapters:
+-        if a.info.get("is_software"):
++        if is_software_adapter(a):
+             continue
+         if vendor_ids and a.vendor_id not in vendor_ids:
+             continue
+diff --git a/src/ffmpeg/generic_gpu_hud.py b/src/ffmpeg/generic_gpu_hud.py
+--- a/src/ffmpeg/generic_gpu_hud.py
++++ b/src/ffmpeg/generic_gpu_hud.py
+@@ -214,6 +214,39 @@ class _TgHudDllAdapter:
+         )
+ 
+ 
++def build_output_map_indicator_desc(map_layout: dict, output_width: int, output_height: int):
++    """Reference-space geometry with the exact Pillow output-resolution tile plan."""
++    if output_width <= 0 or output_height <= 0:
++        raise ValueError("GPU HUD output dimensions must be positive")
++    desc = build_map_indicator_desc(map_layout)
++    if desc is not None:
++        output_map = build_map_indicator_desc(map_layout, output_width, output_height)
++        desc.style.map.zoom = output_map.style.map.zoom
++        desc.style.map.track_width = output_map.style.map.track_width
++        desc.style.map.marker_radius = output_map.style.map.marker_radius * 3840.0 / output_width
++    return desc
++
++
++def preload_persistent_map_tiles(adapter, zoom: int, style: str) -> int:
++    """Upload fresh tiles from the active disk cache, including Esri after restart."""
++    import sqlite3
++    from src.moving_map import get_shared_tile_cache
++    cache = get_shared_tile_cache()
++    identity = cache._identity(zoom, 0, 0, style)
++    with sqlite3.connect(cache.db_path.as_uri() + "?mode=ro", uri=True) as conn:
++        rows = conn.execute(
++            "SELECT z,x,y,data,cached_at,expires_at FROM tiles WHERE "
++            "provider=? AND service=? AND version=? AND user_context=? AND style=? AND z=?",
++            (*identity[:5], int(zoom))).fetchall()
++    count = 0
++    for z, x, y, data, cached_at, expires_at in rows:
++        if cache._is_expired(style, cached_at, expires_at):
++            continue
++        payload = (ctypes.c_char * len(data)).from_buffer_copy(data)
++        count += bool(adapter.telem_nvenc_preload_map_tile(None, z, x, y, payload, len(data)))
++    return count
++
++
+ def configure_generic_gpu_hud(
+     lib: Any,
+     *,
+diff --git a/src/ffmpeg/generic_stage_timing.py b/src/ffmpeg/generic_stage_timing.py
+new file mode 100644
+--- /dev/null
++++ b/src/ffmpeg/generic_stage_timing.py
+@@ -0,0 +1,303 @@
++"""Lightweight, OFF-by-default stage timing instrumentation for Generic D3D11 exports.
++
++Enabled only when ``TELEM_GENERIC_STAGE_TIMING`` is set to a truthy value
++(``1``, ``true``, ``yes``, ``on``).  When disabled, callers avoid per-frame
++allocations, locks, and extra syscalls so production FPS is unaffected.
++"""
++from __future__ import annotations
++
++import csv
++import json
++import os
++import time
++from pathlib import Path
++from typing import Any, Optional
++
++
++_TRUTHY = {"1", "true", "yes", "on"}
++
++
++def stage_timing_enabled() -> bool:
++    """Return True only when TELEM_GENERIC_STAGE_TIMING is explicitly enabled."""
++    return os.environ.get("TELEM_GENERIC_STAGE_TIMING", "").strip().lower() in _TRUTHY
++
++
++def summarize_series(values: list[float]) -> dict[str, Any]:
++    """Compute n, mean, p50, p95, and max for a list of float durations (ms)."""
++    if not values:
++        return {"n": 0, "mean": 0.0, "p50": 0.0, "p95": 0.0, "max": 0.0}
++    ordered = sorted(values)
++    n = len(ordered)
++    return {
++        "n": n,
++        "mean": round(sum(ordered) / n, 4),
++        "p50": round(ordered[n // 2], 4),
++        "p95": round(ordered[min(n - 1, int((n - 1) * 0.95))], 4),
++        "max": round(ordered[-1], 4),
++    }
++
++
++def _warmup_cutoff(frame_count: int) -> int:
++    if frame_count > 60:
++        return 30
++    if frame_count >= 12:
++        return max(1, frame_count // 4)
++    return 0
++
++
++def parse_frame_csv(csv_path: str | Path, warmup_frames: Optional[int] = None) -> dict[str, Any]:
++    """Parse optional TELEM_GENERIC_FRAME_CSV output into warmup and steady summaries."""
++    path = Path(csv_path)
++    if not path.is_file():
++        return {}
++    cols = (
++        "step_ms",
++        "decode_ms",
++        "base_ms",
++        "hud_upload_ms",
++        "composite_ms",
++        "gpu_base_ms",
++        "gpu_hud_ms",
++        "gpu_lanczos_ms",
++        "gpu_comp_ms",
++        "gpu_total_ms",
++    )
++    rows: list[dict[str, float]] = []
++    with path.open("r", encoding="utf-8", errors="replace", newline="") as handle:
++        reader = csv.DictReader(handle)
++        for row in reader:
++            parsed: dict[str, float] = {}
++            for k in cols:
++                try:
++                    parsed[k] = float(row.get(k, 0.0) or 0.0)
++                except ValueError:
++                    parsed[k] = 0.0
++            try:
++                parsed["gpu_valid"] = float(row.get("gpu_valid", 0) or 0)
++            except ValueError:
++                parsed["gpu_valid"] = 0.0
++            rows.append(parsed)
++    if not rows:
++        return {}
++    skip = warmup_frames if warmup_frames is not None else _warmup_cutoff(len(rows))
++    steady_rows = rows[skip:] if skip < len(rows) else rows
++    warmup_rows = rows[:skip] if skip > 0 else []
++
++    def _agg(subset: list[dict[str, float]]) -> dict[str, Any]:
++        if not subset:
++            return {}
++        out: dict[str, Any] = {}
++        for k in cols:
++            if k.startswith("gpu_"):
++                vals = [r[k] for r in subset if r.get("gpu_valid", 0.0) > 0.5]
++            else:
++                vals = [r[k] for r in subset]
++            if vals:
++                out[k] = summarize_series(vals)
++        return out
++
++    return {
++        "path": str(path),
++        "total_rows": len(rows),
++        "warmup_cutoff": skip,
++        "warmup": _agg(warmup_rows),
++        "steady": _agg(steady_rows),
++        "all": _agg(rows),
++    }
++
++
++class GenericStageTimer:
++    """Collects Python-side and DLL-side stage timings for one Generic D3D11 export."""
++
++    def __init__(self, expected_frames: int, hud_mode: str = "full") -> None:
++        self.expected_frames = max(0, int(expected_frames))
++        self.hud_mode = hud_mode
++        self.t_init = time.perf_counter()
++        self.t_worker_pool_start: Optional[float] = None
++        self.t_first_worker_result: Optional[float] = None
++
++        self.hud_compose_ms: list[float] = []
++        self.shm_copy_ms: list[float] = []
++        self.slot_acquire_wait_ms: list[float] = []
++        self.future_wait_ms: list[float] = []
++        self.queue_put_wait_ms: list[float] = []
++        self.first_worker_wait_ms: Optional[float] = None
++
++    def mark_worker_pool_start(self) -> None:
++        self.t_worker_pool_start = time.perf_counter()
++
++    def record_worker_job(self, compose_ms: float, shm_copy_ms: float) -> None:
++        if self.t_first_worker_result is None:
++            self.t_first_worker_result = time.perf_counter()
++        self.hud_compose_ms.append(float(compose_ms))
++        self.shm_copy_ms.append(float(shm_copy_ms))
++
++    def record_slot_acquire_wait(self, wait_ms: float) -> None:
++        self.slot_acquire_wait_ms.append(float(wait_ms))
++
++    def record_future_wait(self, wait_ms: float, is_first: bool = False) -> None:
++        if is_first and self.first_worker_wait_ms is None:
++            self.first_worker_wait_ms = float(wait_ms)
++            return
++        self.future_wait_ms.append(float(wait_ms))
++
++    def record_queue_put_wait(self, wait_ms: float) -> None:
++        self.queue_put_wait_ms.append(float(wait_ms))
++
++    def finalize(
++        self,
++        *,
++        dll_stats: dict[str, Any],
++        step_ms: list[float],
++        frame_end_ts: list[float],
++        producer_gap_ms: list[float],
++        buf_prep_ms: list[float],
++        prep_ms: float,
++        export_wall_ms: float,
++        mux_drain_ms: float,
++        postprocess_ms: float,
++        first_frame_latency_ms: float,
++        frame_csv_path: Optional[str] = None,
++    ) -> dict[str, Any]:
++        frames_done = max(1, int(dll_stats.get("frames_encoded") or len(step_ms) or self.expected_frames or 1))
++        warmup_n = _warmup_cutoff(frames_done)
++        steady_steps = step_ms[warmup_n:] if warmup_n < len(step_ms) else step_ms
++        warmup_steps = step_ms[:warmup_n] if warmup_n > 0 else []
++
++        steady_wall_fps = 0.0
++        if len(frame_end_ts) >= 2:
++            idx0 = min(warmup_n, len(frame_end_ts) - 2)
++            dt_steady = frame_end_ts[-1] - frame_end_ts[idx0]
++            if dt_steady > 0:
++                steady_wall_fps = (len(frame_end_ts) - 1 - idx0) / dt_steady
++        steady_step_mean = (sum(steady_steps) / len(steady_steps)) if steady_steps else 0.0
++        steady_step_fps = (1000.0 / steady_step_mean) if steady_step_mean > 0 else 0.0
++        total_wall_fps = (frames_done / (export_wall_ms / 1000.0)) if export_wall_ms > 0 else 0.0
++
++        csv_summary = parse_frame_csv(frame_csv_path, warmup_frames=warmup_n) if frame_csv_path else {}
++        csv_steady = csv_summary.get("steady", {}) if isinstance(csv_summary, dict) else {}
++
++        sum_decode = float(dll_stats.get("sum_decode_ms", 0.0) or 0.0)
++        sum_base = float(dll_stats.get("sum_upload_base_ms", 0.0) or 0.0)
++        sum_hud_up = float(dll_stats.get("sum_hud_upload_ms", 0.0) or 0.0)
++        sum_comp = float(dll_stats.get("sum_composite_ms", 0.0) or 0.0)
++        sum_enc_send = float(dll_stats.get("sum_encode_send_ms", 0.0) or 0.0)
++        sum_enc_recv = float(dll_stats.get("sum_encode_receive_ms", 0.0) or 0.0)
++        sum_amf_wait = float(dll_stats.get("sum_amf_wait_ms", 0.0) or 0.0)
++        sum_write = float(dll_stats.get("sum_write_ms", 0.0) or 0.0)
++        t_finish_ms = float(dll_stats.get("t_finish_ms", 0.0) or 0.0)
++
++        compose_summary = summarize_series(self.hud_compose_ms)
++        compose_steady = summarize_series(self.hud_compose_ms[warmup_n:] if warmup_n < len(self.hud_compose_ms) else self.hud_compose_ms)
++        shm_copy_summary = summarize_series(self.shm_copy_ms)
++        buf_prep_summary = summarize_series(buf_prep_ms)
++        gap_summary = summarize_series(producer_gap_ms)
++        gap_steady = summarize_series(producer_gap_ms[warmup_n:] if warmup_n < len(producer_gap_ms) else producer_gap_ms)
++        slot_wait_summary = summarize_series(self.slot_acquire_wait_ms)
++        fut_wait_summary = summarize_series(self.future_wait_ms)
++        qput_summary = summarize_series(self.queue_put_wait_ms)
++
++        gpu_comp_mean = float((csv_steady.get("gpu_comp_ms") or {}).get("mean", 0.0))
++        gpu_hud_mean = float((csv_steady.get("gpu_hud_ms") or {}).get("mean", 0.0))
++        gpu_base_mean = float((csv_steady.get("gpu_base_ms") or {}).get("mean", 0.0))
++
++        worker_startup_ms = 0.0
++        if self.t_worker_pool_start is not None and self.t_first_worker_result is not None:
++            worker_startup_ms = max(0.0, (self.t_first_worker_result - self.t_worker_pool_start) * 1000.0)
++
++        stages_ms = {
++            "decode_ms": {
++                "dll_mean_ms": round(sum_decode / frames_done, 4),
++                "dll_steady": csv_steady.get("decode_ms"),
++                "gpu_base_copy_steady": csv_steady.get("gpu_base_ms"),
++            },
++            "hud_compose_ms": {
++                "worker_render_all": compose_summary,
++                "worker_render_steady": compose_steady,
++                "hud_mode": self.hud_mode,
++            },
++            "transfer_ms": {
++                "hud_upload_dll_mean_ms": round(sum_hud_up / frames_done, 4),
++                "hud_upload_dll_steady": csv_steady.get("hud_upload_ms"),
++                "base_copy_dll_mean_ms": round(sum_base / frames_done, 4),
++                "base_copy_dll_steady": csv_steady.get("base_ms"),
++                "worker_shm_copy_all": shm_copy_summary,
++                "python_buf_prep": buf_prep_summary,
++                "gpu_hud_upload_ms": round(gpu_hud_mean, 4),
++                "hud_upload_bytes_per_frame": round(float(dll_stats.get("hud_upload_bytes", 0) or 0) / frames_done, 1),
++            },
++            "colorspace_ms": {
++                "note": "D3D11 PS_Y/PS_UV fuses RGB->BT.709/BT.2020 YUV conversion with HUD alpha composite",
++                "shader_submit_cpu_mean_ms": round(sum_comp / frames_done, 4),
++                "shader_submit_cpu_steady": csv_steady.get("composite_ms"),
++                "gpu_shader_steady": csv_steady.get("gpu_comp_ms"),
++                "gpu_lanczos_steady": csv_steady.get("gpu_lanczos_ms"),
++                "gpu_total_steady": csv_steady.get("gpu_total_ms"),
++            },
++            "encode_submit_ms": {
++                "dll_mean_ms": round(sum_enc_send / frames_done, 4),
++            },
++            "encode_wait_ms": {
++                "dll_receive_mean_ms": round(sum_enc_recv / frames_done, 4),
++                "dll_amf_wait_mean_ms": round(sum_amf_wait / frames_done, 4),
++                "dll_finish_drain_amortized_ms": round(t_finish_ms / frames_done, 4),
++                "dll_finish_drain_total_ms": round(t_finish_ms, 2),
++            },
++            "mux_ms": {
++                "pipe_write_dll_mean_ms": round(sum_write / frames_done, 4),
++                "mux_drain_total_ms": round(mux_drain_ms, 2),
++                "mux_drain_amortized_ms": round(mux_drain_ms / frames_done, 4),
++            },
++            "queue_wait_ms": {
++                "producer_gap_all": gap_summary,
++                "producer_gap_steady": gap_steady,
++                "slot_acquire_wait": slot_wait_summary,
++                "future_wait_steady": fut_wait_summary,
++                "first_worker_wait_ms": round(self.first_worker_wait_ms, 2) if self.first_worker_wait_ms is not None else None,
++                "pipe_queue_put_wait": qput_summary,
++            },
++        }
++
++        report = {
++            "frames_done": frames_done,
++            "hud_mode": self.hud_mode,
++            "phases": {
++                "project_prep_ms": round(prep_ms, 2),
++                "dll_open_ms": round(float(dll_stats.get("t_open_total_ms", 0.0) or 0.0), 2),
++                "python_open_ms": round(float(dll_stats.get("python_open_ms", 0.0) or 0.0), 2),
++                "worker_pool_startup_ms": round(worker_startup_ms, 2),
++                "t_first_decoded_ms": round(float(dll_stats.get("t_first_decoded_ms", 0.0) or 0.0), 2),
++                "t_first_encoded_ms": round(float(dll_stats.get("t_first_encoded_ms", 0.0) or 0.0), 2),
++                "first_frame_latency_ms": round(first_frame_latency_ms, 2),
++                "export_wall_ms": round(export_wall_ms, 2),
++                "mux_drain_ms": round(mux_drain_ms, 2),
++                "postprocess_ms": round(postprocess_ms, 2),
++            },
++            "fps": {
++                "warmup_cutoff_frame": warmup_n,
++                "warmup_step_ms": summarize_series(warmup_steps),
++                "steady_step_ms": summarize_series(steady_steps),
++                "steady_wall_fps": round(steady_wall_fps, 2),
++                "steady_step_fps": round(steady_step_fps, 2),
++                "total_wall_fps": round(total_wall_fps, 2),
++            },
++            "stages_ms": stages_ms,
++        }
++        return report
++
++
++def emit_stage_timing(report: dict[str, Any], export_log_path: Optional[str] = None) -> None:
++    """Emit stage timing summary line and optional JSON artifact."""
++    line = f"[GENERIC STAGE TIMING] {json.dumps(report, ensure_ascii=False, default=str)}"
++    print(line, flush=True)
++    if export_log_path:
++        try:
++            from src.export_log import append_export_log
++            append_export_log(export_log_path, line)
++        except Exception:
++            pass
++    out_path = os.environ.get("TELEM_GENERIC_STAGE_TIMING_JSON", "").strip()
++    if out_path:
++        p = Path(out_path)
++        p.parent.mkdir(parents=True, exist_ok=True)
++        p.write_text(json.dumps(report, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+diff --git a/src/ffmpeg/nvidia_child_process.py b/src/ffmpeg/nvidia_child_process.py
+--- a/src/ffmpeg/nvidia_child_process.py
++++ b/src/ffmpeg/nvidia_child_process.py
+@@ -95,6 +95,7 @@ def run_nvidia_render_child(
+         "layout": layout,
+         "telemetry": telemetry if os.environ.get("TELEM_DUMP_PAYLOAD") == "1" else None,
+         "video_timeline": video_timeline,
++        "source_video_timeline": kwargs.get("source_video_timeline"),
+         "inline_gpmf_plan": inline_gpmf_plan,
+         "codec": codec,
+         "quality_profile": quality_profile,
+@@ -399,6 +400,7 @@ def _child_main() -> None:
+         layout=job_args["layout"],
+         telemetry=job_args["telemetry"],
+         video_timeline=job_args.get("video_timeline"),
++        source_video_timeline=job_args.get("source_video_timeline"),
+         inline_gpmf_plan=job_args.get("inline_gpmf_plan"),
+         codec=job_args.get("codec", "HEVC"),
+         quality_profile=job_args.get("quality_profile", "Fast"),
+diff --git a/src/ffmpeg/nvidia_cut_plan.py b/src/ffmpeg/nvidia_cut_plan.py
+new file mode 100644
+--- /dev/null
++++ b/src/ffmpeg/nvidia_cut_plan.py
+@@ -0,0 +1,177 @@
++"""Frame-index contract of a NVIDIA Native D3D11 export (with or without removed regions).
++
++Two frame axes exist and must never be mixed:
++
++* SOURCE frame ``s``  - index on the uncut project timeline (all clips concatenated).
++  The DLL decodes by it (``telem_nvenc_start_export(start_frame=s, ...)``) and reads the
++  telemetry row ``table[s]`` for the frame it has just decoded.
++* OUTPUT frame ``o``  - index of the frame in the exported MP4 (the timeline left after
++  the cuts).  The prepared HUD view (``prepare_export_view``) has exactly one record per
++  output frame; its ``frame_index_map`` gives ``s = map[o]``.
++
++The DLL has no cut ABI: one ``start_export`` renders one contiguous SOURCE range.  An export
++with cuts is therefore a list of contiguous segments, each rendered by its own
++``start_export`` into the same live-mux pipe.  The telemetry table handed to the DLL is
++addressed by SOURCE frame and carries the OUTPUT record: ``table[map[o]] = view_state[o]``.
++``view_state[o].frame_index == o`` selects the per-frame channels (``<key>#value``,
++``compass#heading``, chart cursors), which are uploaded from the view in OUTPUT order.
++"""
++from __future__ import annotations
++
++import ctypes
++from dataclasses import dataclass
++from typing import Any, Optional, Sequence
++
++import numpy as np
++
++from src.prepared_hud_frames import HUDFrameRangeMismatch
++
++
++@dataclass(frozen=True)
++class NativeSegment:
++    """``count`` consecutive frames: OUTPUT ``out_start..`` == SOURCE ``src_start..``."""
++
++    out_start: int
++    src_start: int
++    count: int
++
++
++@dataclass(frozen=True)
++class NativeExportPlan:
++    segments: tuple[NativeSegment, ...]
++    out_start: int          # first exported OUTPUT frame (== provider record index)
++    export_frames: int      # frames written to the MP4
++    provider_frames: int    # records of the prepared HUD model
++    source_frames: int      # frames of the uncut source timeline
++    cut: bool               # True when the provider is a cut view (frame_index_map)
++
++    @property
++    def table_rows(self) -> int:
++        """Rows of the SOURCE-addressed telemetry table the DLL needs."""
++        return max((seg.src_start + seg.count for seg in self.segments), default=0)
++
++    def describe(self) -> str:
++        segs = " ".join(f"[out {s.out_start}..{s.out_start + s.count - 1} <- src {s.src_start}..{s.src_start + s.count - 1}]"
++                        for s in self.segments[:8])
++        more = f" (+{len(self.segments) - 8} more)" if len(self.segments) > 8 else ""
++        return (f"cut={int(self.cut)} source_frames={self.source_frames} provider_frames={self.provider_frames} "
++                f"out_start={self.out_start} export_frames={self.export_frames} segments={len(self.segments)} {segs}{more}")
++
++
++def provider_index_map(provider: Any) -> Optional[np.ndarray]:
++    """OUTPUT->SOURCE frame map of a cut view, or None for an uncut provider."""
++    path = getattr(provider, "frame_index_map", None)
++    if not path:
++        return None
++    return np.asarray(np.load(path, mmap_mode="r"), dtype=np.int64)
++
++
++def provider_source_frames(provider: Any) -> Optional[int]:
++    """Frames of the uncut prepared model a cut view points into (None if unknown)."""
++    source = getattr(getattr(provider, "cache", None), "source", None)
++    frames = getattr(source, "frames", None)
++    return int(frames) if frames else None
++
++
++def plan_native_export(*, provider_frames: int, source_frames: int, index_map: Optional[Sequence[int]] = None,
++                       start_frame: int = 0, max_frames: Optional[int] = None) -> NativeExportPlan:
++    """Resolve ``start_frame``/``max_frames`` to contiguous SOURCE segments.
++
++    ``start_frame`` and ``max_frames`` are on the OUTPUT axis (what the user sees and what
++    the MP4 contains).  Without cuts both axes are identical.
++    Raises ``HUDFrameRangeMismatch`` naming the actual ranges when the prepared model,
++    the frame map and the source timeline do not describe the same export.
++    """
++    provider_frames, source_frames, start = int(provider_frames), int(source_frames), int(start_frame)
++    if provider_frames < 1 or source_frames < 1:
++        raise HUDFrameRangeMismatch(
++            f"FRAME RANGE MISMATCH: pusty zakres (model HUD: {provider_frames} klatek, źródło: {source_frames} klatek)")
++    if start < 0:
++        raise HUDFrameRangeMismatch(f"FRAME RANGE MISMATCH: start_frame={start} jest ujemny")
++    limit = None if max_frames is None else int(max_frames)
++
++    if index_map is None:
++        count = source_frames - start if limit is None else min(limit, source_frames - start)
++        if count <= 0:
++            raise HUDFrameRangeMismatch(
++                f"FRAME RANGE MISMATCH: start_frame={start} leży poza źródłem ({source_frames} klatek)")
++        if start + count > provider_frames:
++            raise HUDFrameRangeMismatch(
++                f"FRAME RANGE MISMATCH: eksport wymaga klatek {start}..{start + count - 1} osi źródłowej "
++                f"({source_frames} klatek), a model HUD ma {provider_frames} klatek i nie ma mapy klatek "
++                f"(frame_index_map). Model HUD opisuje inną oś czasu niż dekodowane wideo "
++                f"- np. widok po wycięciach podany jako model pełnego filmu.")
++        return NativeExportPlan((NativeSegment(start, start, count),), start, count, provider_frames, source_frames, False)
++
++    mapping = np.asarray(index_map, dtype=np.int64)
++    if mapping.ndim != 1 or len(mapping) != provider_frames:
++        raise HUDFrameRangeMismatch(
++            f"FRAME RANGE MISMATCH: mapa klatek po wycięciach ma {mapping.size} pozycji, "
++            f"a model HUD {provider_frames} klatek")
++    lo, hi = int(mapping.min()), int(mapping.max())
++    if lo < 0 or hi >= source_frames:
++        raise HUDFrameRangeMismatch(
++            f"FRAME RANGE MISMATCH: mapa klatek po wycięciach wskazuje klatki źródłowe {lo}..{hi}, "
++            f"a źródło ma {source_frames} klatek (0..{source_frames - 1})")
++    steps = np.diff(mapping)
++    if len(steps) and int(steps.min()) < 0:
++        at = int(np.argmin(steps))
++        raise HUDFrameRangeMismatch(
++            f"FRAME RANGE MISMATCH: mapa klatek po wycięciach cofa się w czasie "
++            f"(klatka wynikowa {at} -> źródłowa {int(mapping[at])}, {at + 1} -> {int(mapping[at + 1])})")
++    available = provider_frames - start
++    if available <= 0:
++        raise HUDFrameRangeMismatch(
++            f"FRAME RANGE MISMATCH: start_frame={start} leży poza materiałem po wycięciach ({provider_frames} klatek)")
++    count = available if limit is None else min(limit, available)
++    if count <= 0:
++        raise HUDFrameRangeMismatch(f"FRAME RANGE MISMATCH: max_frames={limit} nie zostawia żadnej klatki")
++    window = mapping[start:start + count]
++    breaks = np.flatnonzero(np.diff(window) != 1) + 1
++    bounds = [0, *breaks.tolist(), count]
++    segments = tuple(NativeSegment(start + a, int(window[a]), b - a) for a, b in zip(bounds[:-1], bounds[1:]))
++    return NativeExportPlan(segments, start, count, provider_frames, source_frames, True)
++
++
++def build_state_table(plan: NativeExportPlan, output_states: Any, state_type: Any) -> Any:
++    """SOURCE-addressed telemetry table: ``table[src] = output_states[out - plan.out_start]``.
++
++    ``output_states`` holds the provider records ``[plan.out_start, plan.out_start + export_frames)``.
++    Rows of removed regions stay zero; the DLL never reads them (it only decodes the segments).
++    """
++    size = ctypes.sizeof(state_type)
++    records = np.frombuffer(output_states, dtype=np.uint8)
++    if records.size != plan.export_frames * size:
++        raise HUDFrameRangeMismatch(
++            f"FRAME RANGE MISMATCH: odczytano {records.size // size} stanów HUD, plan eksportu ma {plan.export_frames} klatek")
++    records = records.reshape(plan.export_frames, size)
++    table = np.zeros((plan.table_rows, size), dtype=np.uint8)
++    for seg in plan.segments:
++        first = seg.out_start - plan.out_start
++        table[seg.src_start:seg.src_start + seg.count] = records[first:first + seg.count]
++    return (state_type * plan.table_rows).from_buffer_copy(table.tobytes())
++
++
++def plan_audio_segments(plan: NativeExportPlan, clips: Sequence[Any], fps: float) -> list:
++    """Source-local audio ranges of exactly the frames in ``plan`` (frame domain, like the video).
++
++    ``clips`` are the SOURCE clip descriptors (``path``, ``global_start_frame``, ``frame_count``,
++    ``duration_sec``) the DLL decodes.
++    """
++    from src.ffmpeg.live_mux_common import AudioSegment
++
++    out: list = []
++    for seg in plan.segments:
++        seg_end = seg.src_start + seg.count
++        for clip in clips:
++            clip_start = int(clip.global_start_frame)
++            clip_end = clip_start + int(clip.frame_count)
++            first, last = max(seg.src_start, clip_start), min(seg_end, clip_end)
++            if first >= last:
++                continue
++            local_start_s = (first - clip_start) / fps
++            local_end_s = (last - clip_start) / fps
++            reaches_end = last == clip_end and local_end_s >= float(clip.duration_sec) - 1e-6
++            out.append(AudioSegment(path=str(clip.path), start_s=local_start_s,
++                                    duration_s=None if reaches_end else local_end_s - local_start_s))
++    return out
+diff --git a/src/ffmpeg/render_errors.py b/src/ffmpeg/render_errors.py
+--- a/src/ffmpeg/render_errors.py
++++ b/src/ffmpeg/render_errors.py
+@@ -349,6 +349,17 @@ def coerce_render_error(
+             scope=ErrorScope.JOB_ONLY.value,
+             **context,
+         )
++    if type(exc).__name__ == "HUDFrameRangeMismatch" or "FRAME RANGE MISMATCH:" in message:
++        # The HUD model is ready; its frame range is not the exported one. Waiting or
++        # reloading the project does not change that, so do not suggest it.
++        return PreflightError(
++            code="HUD_FRAME_RANGE_MISMATCH",
++            user_message=f"Zakres klatek eksportu nie zgadza się z przygotowanym modelem HUD:\n{message}",
++            recommended_action="To niezgodność mapowania klatek (wycięcia / zakres eksportu), a nie brak danych. "
++                               "Zmień lub usuń wycięcia i ponów eksport; do zgłoszenia dołącz log eksportu.",
++            scope=ErrorScope.JOB_ONLY.value,
++            **context,
++        )
+     if type(exc).__name__ == "HUDNotReady" or "NOT READY:" in message:
+         return PreflightError(
+             code="HUD_NOT_READY",
+diff --git a/src/ffmpeg/shared_memory.py b/src/ffmpeg/shared_memory.py
+--- a/src/ffmpeg/shared_memory.py
++++ b/src/ffmpeg/shared_memory.py
+@@ -382,6 +382,7 @@ def render_frame_shm_job(job: tuple) -> tuple[int, int]:
+     if os.environ.get("TELEM_INTEL_FROZEN_HUD") == "1" and index > 0:
+         return output_index, slot
+     audit_enabled = len(job) >= 3 and bool(job[2])
++    stage_timing_enabled = (not audit_enabled) and len(job) >= 6 and bool(job[5])
+     # Optional 4th element: this frame's precomputed telemetry record, for a
+     # worker cache initialised without records (progressive Intel cache).
+     job_record_cache = None
+@@ -476,6 +477,7 @@ def render_frame_shm_job(job: tuple) -> tuple[int, int]:
+         start_profiler.enable()
+     if audit_enabled:
+         worker_render_started_ns = time.perf_counter_ns()
++    _st_render_t0 = time.perf_counter_ns() if stage_timing_enabled else 0
+     _profile_t0 = time.perf_counter_ns() if hud_profile else 0
+     if hud_profile:
+         _hud_profile.cprofile_begin(index)
+@@ -506,6 +508,7 @@ def render_frame_shm_job(job: tuple) -> tuple[int, int]:
+         )
+     if audit_enabled:
+         worker_render_finished_ns = time.perf_counter_ns()
++    _st_render_t1 = time.perf_counter_ns() if stage_timing_enabled else 0
+     if hud_profile:
+         _hud_profile.cprofile_end(index)
+         _hud_profile.record(index, (time.perf_counter_ns() - _profile_t0) / 1e6, breakdown)
+@@ -569,4 +572,12 @@ def render_frame_shm_job(job: tuple) -> tuple[int, int]:
+         )
+     if paint_bounds is not None:
+         return output_index, slot, paint_bounds
++    if stage_timing_enabled:
++        _st_shm_t2 = time.perf_counter_ns()
++        return (
++            output_index,
++            slot,
++            (_st_render_t1 - _st_render_t0) / 1_000_000.0,
++            (_st_shm_t2 - _st_render_t1) / 1_000_000.0,
++        )
+     return output_index, slot
+diff --git a/src/ffmpeg/streaming.py b/src/ffmpeg/streaming.py
+--- a/src/ffmpeg/streaming.py
++++ b/src/ffmpeg/streaming.py
+@@ -1227,6 +1227,7 @@ def stream_overlay_to_ffmpeg(
+     # Generic D3D11 adapter (see generic_d3d11_exporter).  When the source,
+     # adapter or encoder does not qualify, the CPU x265 path runs unchanged.
+     generic_plan = None
++    fallback_reason = "none"
+     requested_generic = encoder == "generic"
+     if requested_generic:
+         from src.ffmpeg.generic_d3d11_exporter import GenericFallback, plan_generic_export
+@@ -1240,13 +1241,24 @@ def stream_overlay_to_ffmpeg(
+             _req_prof = resolve_encoder_profile(encoder_profile)
+             _actual_preset = resolve_generic_encoder_preset(generic_plan.encoder, _req_prof)
+             _tu = {"veryfast": 7, "medium": 4, "veryslow": 1}.get(_actual_preset, "n/a")
+-            print(f"[GENERIC] requested_backend=generic selected_adapter={generic_plan.adapter_name!r} "
+-                  f"encoder_actual={generic_plan.encoder} gpu_or_cpu=GPU fallback_reason=none "
+-                  f"format=HEVC bit_depth={10 if generic_plan.main10 else 8}", flush=True)
++            _gen_msg = (
++                f"[GENERIC] requested_backend=generic selected_adapter={generic_plan.adapter_name!r} "
++                f"encoder_actual={generic_plan.encoder} gpu_or_cpu=GPU fallback_reason=none "
++                f"format=HEVC bit_depth={10 if generic_plan.main10 else 8}"
++            )
++            print(_gen_msg, flush=True)
++            if export_log_path:
++                from src.export_log import append_export_log
++                append_export_log(export_log_path, _gen_msg)
+             print(f"[GENERIC PROFILE] requested_backend=generic; actual_encoder={generic_plan.encoder}; "
+                   f"actual_adapter={generic_plan.adapter_name}; actual_profile={_req_prof.value}; "
+                   f"target_usage={_tu}; format=HEVC; bit_depth={10 if generic_plan.main10 else 8}; "
+                   f"fallback_used=false", flush=True)
++            if active_process_holder is not None:
++                active_process_holder["actual_backend"] = "generic_d3d11"
++                active_process_holder["actual_encoder"] = generic_plan.encoder
++                active_process_holder["actual_adapter"] = generic_plan.adapter_name
++                active_process_holder["fallback_reason"] = "none"
+             monitor = kwargs.get("_adlx_power_monitor")
+             adapter = generic_plan.selection.get("adapter") or {}
+             if monitor is not None and adapter.get("vendor_id") == 0x1002 and generic_plan.encoder in ("hevc_amf", "amf_native"):
+@@ -1260,17 +1272,44 @@ def stream_overlay_to_ffmpeg(
+                 raise
+             from src.ffmpeg.encoder_profile import resolve_encoder_profile
+             from src.ffmpeg.cpu_x265 import resolve_cpu_preset
++            fallback_reason = str(exc) or "Generic D3D11 unavailable"
+             req_prof = resolve_encoder_profile(encoder_profile)
+             actual_cpu_preset = resolve_cpu_preset(req_prof)
+-            print(f"[GENERIC] requested_backend=generic selected_adapter=unavailable "
+-                  f"encoder_actual=libx265 gpu_or_cpu=CPU fallback_reason={str(exc)!r} "
+-                  f"format=HEVC bit_depth=source", flush=True)
++            allow_cpu_fallback = (
++                bool(kwargs.get("allow_cpu_fallback", False))
++                or os.environ.get("TELEM_GENERIC_ALLOW_CPU_FALLBACK", "").strip() == "1"
++            )
++            if active_process_holder is not None:
++                active_process_holder["fallback_reason"] = fallback_reason
++            _fb_msg = (
++                f"[GENERIC] requested_backend=generic selected_adapter=unavailable "
++                f"encoder_actual={'libx265' if allow_cpu_fallback else 'none'} "
++                f"gpu_or_cpu={'CPU' if allow_cpu_fallback else 'BLOCKED'} "
++                f"fallback_reason={fallback_reason!r} "
++                f"format=HEVC bit_depth=source"
++            )
++            print(_fb_msg, flush=True)
++            if export_log_path:
++                from src.export_log import append_export_log
++                append_export_log(export_log_path, _fb_msg)
++            if not allow_cpu_fallback:
++                _block_msg = (
++                    f"[GENERIC] SILENT_CPU_FALLBACK=NO: Generic D3D11 hardware encoding unavailable "
++                    f"(fallback_reason={fallback_reason})."
++                )
++                print(_block_msg, flush=True)
++                if export_log_path:
++                    append_export_log(export_log_path, _block_msg)
++                raise RuntimeError(
++                    f"Generic D3D11 hardware encoding unavailable ({fallback_reason}). "
++                    f"Silent CPU fallback is disabled (SILENT_CPU_FALLBACK=NO)."
++                ) from exc
+             print(f"[GENERIC ENCODER PROFILE] requested_profile={req_prof.value} actual_encoder_preset={actual_cpu_preset}", flush=True)
+             print(f"[GENERIC PROFILE] requested_backend=generic; actual_encoder=libx265; "
+                   f"actual_adapter=none; actual_profile={req_prof.value}; "
+                   f"target_usage=none; format=HEVC; bit_depth=source; "
+-                  f"fallback_used=true; fallback_reason={str(exc)!r}", flush=True)
+-        encoder = "cpu"
++                  f"fallback_used=true; fallback_reason={fallback_reason!r}", flush=True)
++            encoder = "cpu"
+ 
+     if encoder == "intel":
+         # INTEL_FORCE: strictly require a usable Intel GPU + QSV.  No silent
+@@ -1340,7 +1379,7 @@ def stream_overlay_to_ffmpeg(
+     # before the next kept frame reaches the overlay; the first HUD frame after a
+     # long cut is therefore not consumed for as long as that decode takes.
+     _longest_cut_s = max((max(0.0, float(e) - float(b)) for b, e in (cut_regions or [])), default=0.0)
+-    _shm_slot_timeout_s = (30.0 if encoder == "cpu" else
++    _shm_slot_timeout_s = (30.0 if (encoder == "cpu" or generic_plan is not None) else
+                            30.0 + min(3600.0, 4.0 * _longest_cut_s))
+     prepared_export = kwargs.get("prepared_hud_provider")
+ 
+@@ -1376,7 +1415,7 @@ def stream_overlay_to_ffmpeg(
+         )
+ 
+     generation_fps = target_fps / update_rate_step
+-    cpu_start_frame = max(0, int(start_frame)) if encoder == "cpu" else 0
++    cpu_start_frame = max(0, int(start_frame)) if (encoder == "cpu" or generic_plan is not None) else 0
+     _diag_start = os.environ.get("TELEM_GENERIC_HUD_START_FRAME", "").strip()
+     if generic_plan is not None and _diag_start.isdigit():
+         # P2.D DIAGNOSTIC ONLY: render the HUD of frames N.. against the unchanged video (HUD cost / state tests);
+@@ -1978,7 +2017,7 @@ def stream_overlay_to_ffmpeg(
+     effective_rotation = container_rotation if container_rotation != 0 else rotation_degrees
+     effective_rotation = int(effective_rotation or 0) % 360
+     nv_rot180_cuda = is_nv_rot180_cuda(encoder, rotation_degrees, container_rotation)
+-    cpu_rot180_metadata = encoder == "cpu" and (effective_rotation == 180)
++    cpu_rot180_metadata = (encoder == "cpu" or generic_plan is not None) and (effective_rotation == 180)
+     hud_rot180 = nv_rot180_cuda or cpu_rot180_metadata
+     t_worker_init_start = time.perf_counter()
+     t_prep_end = t_worker_init_start
+@@ -2402,6 +2441,7 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
+         return total_overlay_frames
+ 
+     # Start FFmpeg
++    _generic_stage_timer = None
+     t_ffmpeg_start = time.perf_counter()
+     t_worker_init_pre_end = t_ffmpeg_start
+     startupinfo = None
+@@ -2471,6 +2511,15 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
+                 process.terminate()
+                 process.wait()
+                 raise
++        from src.ffmpeg.generic_stage_timing import (
++            GenericStageTimer,
++            emit_stage_timing as _emit_generic_stage_timing,
++            stage_timing_enabled as _generic_stage_timing_enabled,
++        )
++        if _generic_stage_timing_enabled():
++            _generic_stage_timer = GenericStageTimer(
++                total_overlay_frames, hud_mode=getattr(process, "hud_mode", "full")
++            )
+     else:
+         process = subprocess.Popen(
+             cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+@@ -2486,7 +2535,7 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
+         active_process_holder["process"] = process
+     if export_log_path:
+         from src.export_log import append_export_log
+-        append_export_log(export_log_path, f"[STAGE] FFmpeg child spawned pid={process.pid} encoder={encoder}")
++        append_export_log(export_log_path, f"[STAGE] Generic D3D11 child spawned pid={process.pid} encoder={generic_plan.encoder} backend=generic adapter={generic_plan.adapter_name!r}") if generic_plan is not None else append_export_log(export_log_path, f"[STAGE] FFmpeg child spawned pid={process.pid} encoder={encoder}")
+ 
+     rate_control_tracker = None
+     nv_profile_name = ""
+@@ -2582,13 +2631,17 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
+         else:
+             workers = max(1, cpu_n - 1)
+     if generic_plan is not None and not _workers_explicit:
+-        # P2.C: Generic D3D11 only, decided once before the pool exists. The other
+-        # backends and the CPU x265 fallback (generic_plan is None) keep their counts.
+-        from src.ffmpeg.generic_hud_workers import generic_hud_workers_for_this_machine
+-        _gw = generic_hud_workers_for_this_machine(overlay_w, overlay_h, base=workers)
+-        workers = _gw.workers
+-        print(f"[GENERIC D3D11] HUD workers: {workers} ({_gw.reason}; TELEM_CPU_WORKERS overrides)", flush=True)
+-    if encoder == "cpu" and os.environ.get("TELEM_CPU_WORKERS", "").strip().isdigit():
++        if getattr(process, "gpu_hud", False):
++            workers = 1
++            print("[GENERIC D3D11] HUD workers: 0 (GPU_D2D1 prototype active, Pillow pool skipped)", flush=True)
++        else:
++            # P2.C: Generic D3D11 only, decided once before the pool exists. The other
++            # backends and the CPU x265 fallback (generic_plan is None) keep their counts.
++            from src.ffmpeg.generic_hud_workers import generic_hud_workers_for_this_machine
++            _gw = generic_hud_workers_for_this_machine(overlay_w, overlay_h)
++            workers = _gw.workers
++            print(f"[GENERIC D3D11] HUD workers: {workers} ({_gw.reason}; TELEM_CPU_WORKERS overrides)", flush=True)
++    if (encoder == "cpu" or generic_plan is not None) and os.environ.get("TELEM_CPU_WORKERS", "").strip().isdigit():
+         workers = max(1, int(os.environ["TELEM_CPU_WORKERS"]))  # measurement override
+     _generic_no_hud_mode = generic_plan is not None and (
+         getattr(process, "hud_mode", "full") == "none" or getattr(process, "gpu_hud", False))
+@@ -2602,7 +2655,7 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
+ 
+     _trackup_fast_prev = _TRACKUP_UNSET = object()
+     shm_pool: SharedFramePool | None = None
+-    if n_workers > 1:
++    if n_workers > 1 and not _generic_no_hud_mode:
+         # Number of SHM slots: enough to keep workers busy + reorder buffer
+         MAX_IN_FLIGHT = max(4, n_workers * 2)
+         if pipeline_audit is not None:
+@@ -2662,6 +2715,7 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
+         writer_stats, cancel_event)
+ 
+     def _put_frame(item: Any) -> bool:
++        _t_qp0 = time.perf_counter() if _generic_stage_timer is not None else 0.0
+         try:
+             accepted = pipe_producer.put(item)
+         except BaseException:
+@@ -2670,6 +2724,8 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
+                 if shm_pool is not None:
+                     shm_pool.release(item[0])
+             raise
++        if accepted and _generic_stage_timer is not None:
++            _generic_stage_timer.record_queue_put_wait((time.perf_counter() - _t_qp0) * 1000.0)
+         if not accepted and cancel_event is not None and cancel_event.is_set():
+             _note_cancel()
+         return accepted
+@@ -2748,6 +2804,8 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
+                 # the switch at start; it is restored in the finally block so it never leaks into other exports.
+                 _trackup_fast_prev = os.environ.get("TELEM_HUD_TRACKUP_FAST")
+                 os.environ["TELEM_HUD_TRACKUP_FAST"] = "1"
++            if _generic_stage_timer is not None:
++                _generic_stage_timer.mark_worker_pool_start()
+             with WorkerInitBlob({"init_args": init_args, "map_seed": export_map_seed(map_reqs)}) as blob, _RenderExecutor(
+                 max_workers=n_workers,
+                 initializer=_init_worker_with_prepared_blob,
+@@ -2771,11 +2829,14 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
+                             "shm_used", n_shm_slots - shm_pool._free.qsize()
+                         )
+                         pipeline_audit.mark(frame_index, "submit_started_ns", time.perf_counter_ns())
+-                    future = ex.submit(
+-                        render_frame_shm_job,
++                    _job_payload = (
+                         (frame_index, slot_index, pipeline_audit is not None,
+-                         telemetry_cache.record(frame_index + cpu_start_frame), cpu_start_frame),
++                         telemetry_cache.record(frame_index + cpu_start_frame), cpu_start_frame, True)
++                        if (_generic_stage_timer is not None and pipeline_audit is None)
++                        else (frame_index, slot_index, pipeline_audit is not None,
++                              telemetry_cache.record(frame_index + cpu_start_frame), cpu_start_frame)
+                     )
++                    future = ex.submit(render_frame_shm_job, _job_payload)
+                     if pipeline_audit is not None:
+                         pipeline_audit.mark(frame_index, "job_submitted_ns", time.perf_counter_ns())
+                     return future
+@@ -2786,15 +2847,23 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
+                         pipeline_audit.frame(submitted)
+                         pipeline_audit.mark(submitted, "frame_scheduled_ns", time.perf_counter_ns())
+                         pipeline_audit.mark(submitted, "in_flight_at_schedule", len(pending) + len(reorder_buf))
++                    _t_slot0 = time.perf_counter() if _generic_stage_timer is not None else 0.0
+                     slot = _acquire_shm_slot(shm_pool, process, stdout_lines, timeout=_shm_slot_timeout_s, cancel_event=cancel_event)
++                    if _generic_stage_timer is not None:
++                        _generic_stage_timer.record_slot_acquire_wait((time.perf_counter() - _t_slot0) * 1000.0)
+                     pending.add(_submit_audited(submitted, slot))
+                     submitted += 1
+ 
++                _st_first_wait = True
+                 while pending and not (
+                     cancel_event is not None and cancel_event.is_set()
+                 ):
++                    _t_fw0 = time.perf_counter() if _generic_stage_timer is not None else 0.0
+                     done, pending = wait(pending, return_when=FIRST_COMPLETED,
+                                          timeout=0.1)
++                    if _generic_stage_timer is not None and done:
++                        _generic_stage_timer.record_future_wait((time.perf_counter() - _t_fw0) * 1000.0, is_first=_st_first_wait)
++                        _st_first_wait = False
+                     for fut in done:
+                         future_completed_ns = time.perf_counter_ns()
+                         result = fut.result()
+@@ -2831,6 +2900,10 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
+                                 pipeline_audit.mark(idx, "worker_render_started_ns", worker_render_started_ns)
+                                 pipeline_audit.mark(idx, "worker_render_finished_ns", worker_render_finished_ns)
+                                 pipeline_audit.mark(idx, "shm_copy_finished_ns", shm_copy_finished_ns)
++                        elif len(result) == 4:
++                            idx, slot, _st_compose_ms, _st_shm_ms = result
++                            if _generic_stage_timer is not None:
++                                _generic_stage_timer.record_worker_job(_st_compose_ms, _st_shm_ms)
+                         else:
+                             idx, slot = result
+                         if pipeline_audit is not None:
+@@ -2885,7 +2958,10 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
+                             pipeline_audit.frame(submitted)
+                             pipeline_audit.mark(submitted, "frame_scheduled_ns", time.perf_counter_ns())
+                             pipeline_audit.mark(submitted, "in_flight_at_schedule", len(pending) + len(reorder_buf))
++                        _t_slot0 = time.perf_counter() if _generic_stage_timer is not None else 0.0
+                         slot = _acquire_shm_slot(shm_pool, process, stdout_lines, timeout=_shm_slot_timeout_s, cancel_event=cancel_event)
++                        if _generic_stage_timer is not None:
++                            _generic_stage_timer.record_slot_acquire_wait((time.perf_counter() - _t_slot0) * 1000.0)
+                         pending.add(_submit_audited(submitted, slot))
+                         submitted += 1
+ 
+@@ -3127,8 +3203,39 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
+     frame_pipeline_time = (writer_stats["last_frame_time"] - writer_stats["first_frame_time"]) if (writer_stats["first_frame_time"] and writer_stats["last_frame_time"]) else (t_drain_start - t_ffmpeg_started)
+     pipeline_fps = (total_overlay_frames / frame_pipeline_time) if frame_pipeline_time > 0 else 0.0
+     real_export_fps = (total_overlay_frames / t_prod_total) if t_prod_total > 0 else 0.0
+-    if generic_plan is not None and active_process_holder is not None:
+-        active_process_holder["generic_stats"] = getattr(process, "stats", {})
++    if active_process_holder is not None:
++        active_process_holder["stream_metrics"] = {
++            "frames_rendered": int(total_piped or total_overlay_frames),
++            "total_overlay_frames": int(total_overlay_frames),
++            "pipeline_fps": float(pipeline_fps),
++            "real_export_fps": float(real_export_fps),
++            "render_fps": float(real_export_fps),
++            "frame_render_seconds": float(max(0.0, frame_pipeline_time)),
++            "startup_seconds": float(max(0.0, first_frame_lat)),
++            "finalization_seconds": float(max(0.0, t_drain_time + t_postprocess_time)),
++            "stream_wall_seconds": float(max(0.0, t_prod_total)),
++        }
++    if generic_plan is not None:
++        _gen_stats = getattr(process, "stats", {})
++        if active_process_holder is not None:
++            active_process_holder["generic_stats"] = _gen_stats
++        if _generic_stage_timer is not None:
++            _stage_report = _generic_stage_timer.finalize(
++                dll_stats=_gen_stats,
++                step_ms=getattr(process, "step_ms", []),
++                frame_end_ts=getattr(process, "frame_end_ts", []),
++                producer_gap_ms=getattr(process, "producer_gap_ms", []),
++                buf_prep_ms=getattr(process, "buf_prep_ms", []),
++                prep_ms=t_prep_time * 1000.0,
++                export_wall_ms=t_prod_total * 1000.0,
++                mux_drain_ms=t_drain_time * 1000.0,
++                postprocess_ms=t_postprocess_time * 1000.0,
++                first_frame_latency_ms=first_frame_lat * 1000.0,
++                frame_csv_path=os.environ.get("TELEM_GENERIC_FRAME_CSV") or None,
++            )
++            _emit_generic_stage_timing(_stage_report, export_log_path=export_log_path)
++            if active_process_holder is not None:
++                active_process_holder["generic_stage_timing"] = _stage_report
+     if encoder == "cpu" and active_process_holder is not None:
+         frame_times = writer_stats.get("frame_times", [])
+         lower = len(frame_times) // 10
+@@ -3207,7 +3314,7 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
+ 
+     if pipeline_audit is not None:
+         audit_result = pipeline_audit.finalize({
+-            "encoder": encoder,
++            "encoder": generic_plan.encoder if generic_plan is not None else encoder,
+             "frames": total_overlay_frames,
+             "workers": n_workers,
+             "max_in_flight": MAX_IN_FLIGHT,
+diff --git a/src/gui/export_queue.py b/src/gui/export_queue.py
+--- a/src/gui/export_queue.py
++++ b/src/gui/export_queue.py
+@@ -235,6 +235,13 @@ class ExportJob:
+     power_source: str = ""
+     power_samples: int = 0
+     power_partial: bool = False  # cancelled / failed run: the figures cover only the part that ran
++    # Separate CPU Package Power snapshot when measured independently from GPU Board Power.
++    cpu_power_avg_w: Optional[float] = None
++    cpu_power_max_w: Optional[float] = None
++    cpu_power_energy_wh: Optional[float] = None
++    cpu_power_source: str = ""
++    cpu_power_samples: int = 0
++    cpu_power_partial: bool = False
+     # Analiza QP po eksporcie — snapshot ustawienia z chwili dodania zadania.
+     # render_status == "qp_analysis" oznacza końcowy etap tego zadania (MP4 już gotowy).
+     qp_analysis_enabled: bool = False
+@@ -592,6 +599,12 @@ class ExportQueue:
+         job.power_source = ""
+         job.power_samples = 0
+         job.power_partial = False
++        job.cpu_power_avg_w = None
++        job.cpu_power_max_w = None
++        job.cpu_power_energy_wh = None
++        job.cpu_power_source = ""
++        job.cpu_power_samples = 0
++        job.cpu_power_partial = False
+         job.qp_analysis_status = "pending" if job.qp_analysis_enabled else "off"
+         job.qp_analysis_progress = 0.0
+         job.qp_analysis_frames_done = 0
+@@ -684,6 +697,7 @@ class ExportQueue:
+         finalization_elapsed_s: float = 0.0,
+         effective_fps: float = 0.0,
+         power: object | None = None,
++        cpu_power: object | None = None,
+     ) -> None:
+         """Wywołaj po zakończeniu renderu (z wątku renderu lub GUI)."""
+         job = self._find_job(job_id)
+@@ -724,6 +738,14 @@ class ExportQueue:
+                 job.power_samples = int(getattr(power, "samples", 0) or 0)
+                 job.power_partial = bool(getattr(power, "partial", False)) or not success
+                 has_power = True
++        if cpu_power is not None and cpu_power is not power and "CPU Package Power" not in str(job.power_source or ""):
++            c_avg, c_max, c_wh = getattr(cpu_power, "avg_w", None), getattr(cpu_power, "max_w", None), getattr(cpu_power, "energy_wh", None)
++            if any(v is not None for v in (c_avg, c_max, c_wh)):
++                job.cpu_power_avg_w, job.cpu_power_max_w, job.cpu_power_energy_wh = c_avg, c_max, c_wh
++                job.cpu_power_source = str(getattr(cpu_power, "source", "") or "")
++                job.cpu_power_samples = int(getattr(cpu_power, "samples", 0) or 0)
++                job.cpu_power_partial = bool(getattr(cpu_power, "partial", False)) or not success
++                has_power = True
+ 
+         if already_done:
+             # Already finalized state machine, but persist updated stats if any
+diff --git a/src/gui/qt/_mixins/playback_mixin.py b/src/gui/qt/_mixins/playback_mixin.py
+--- a/src/gui/qt/_mixins/playback_mixin.py
++++ b/src/gui/qt/_mixins/playback_mixin.py
+@@ -41,6 +41,40 @@ except ImportError:
+ 
+ 
+ class PlaybackMixin:
++    def shutdown_playback(self) -> None:
++        """Join preview users while their Qt widgets and native HWND still exist."""
++        if getattr(self, "_playback_shutdown", False):
++            return
++        self._playing = False
++        for timer in self.findChildren(QTimer):
++            timer.stop()
++        for name in ("_mpv_timer", "_cut_jump_timer", "_playback_timer"):
++            timer = getattr(self, name, None)
++            if timer is not None:
++                timer.stop()
++        self._comp_worker_running = False
++        worker = getattr(self, "_comp_thread", None)
++        if worker is not None:
++            worker.join(timeout=5.0)
++            if worker.is_alive():
++                raise RuntimeError("Preview compositing worker did not stop")
++        renderer = getattr(self, "_nv_native_preview_renderer", None)
++        if renderer is not None:
++            renderer.close()
++            self._nv_native_preview_renderer = None
++        player = getattr(self, "mpv_player", None)
++        if player is not None:
++            # python-mpv terminate() waits for its event thread and native core.
++            player.terminate()
++            self.mpv_player = None
++        media = getattr(self, "media_player", None)
++        if media is not None:
++            media.stop()
++            media.setVideoOutput(None)
++            media.setSource(QUrl())
++        self._playback_shutdown = True
++        print("[PROC] playback stopped; MPV and compositing worker joined", flush=True)
++
+     def is_using_mpv(self) -> bool:
+         return self.mpv_player is not None
+ 
+diff --git a/src/gui/qt/_mixins/render_mixin.py b/src/gui/qt/_mixins/render_mixin.py
+--- a/src/gui/qt/_mixins/render_mixin.py
++++ b/src/gui/qt/_mixins/render_mixin.py
+@@ -608,10 +608,25 @@ class RenderMixin:
+             if signal is not None:
+                 signal.emit(snapshot)
+ 
+-        def emit_terminal_state(kind: str, *, error: bool = False) -> None:
++        def emit_terminal_state(
++            kind: str,
++            *,
++            error: bool = False,
++            final_fps: Optional[float] = None,
++        ) -> None:
+             from src.monitoring.power_stats import PowerSnapshot, mark_partial
+             latest = getattr(self, "_render_latest_state", RenderProgressState(generation_id=generation_id, state=kind))
+             now_elapsed = max(latest.elapsed_s, time.monotonic() - self._render_session_start)
++            terminal_fps = (
++                float(final_fps)
++                if kind == "completed" and final_fps is not None and float(final_fps) > 0.0
++                else latest.fps
++            )
++            terminal_avg_fps = (
++                float(final_fps)
++                if kind == "completed" and final_fps is not None and float(final_fps) > 0.0
++                else getattr(latest, "fps_average", latest.fps)
++            )
+ 
+             snapshot = replace(
+                 latest,
+@@ -619,12 +634,18 @@ class RenderMixin:
+                 state=kind,
+                 phase="complete" if kind == "completed" else kind,
+                 elapsed_s=now_elapsed,
++                fps=terminal_fps,
++                fps_average=terminal_avg_fps,
+                 eta_s=0.0 if kind == "completed" else latest.eta_s,
+                 cancel_requested=bool(self.render_cancel_event.is_set()),
+                 cancelled=kind == "cancelled",
+                 failed=error,
+                 completed=kind == "completed",
+                 power_snapshot=mark_partial(options.get("_final_power_snapshot") or PowerSnapshot(), kind != "completed"),
++                cpu_power_snapshot=(
++                    mark_partial(options.get("_final_cpu_power_snapshot"), kind != "completed")
++                    if options.get("_final_cpu_power_snapshot") is not None else None
++                ),
+                 percent=100.0 if kind == "completed" else latest.percent,
+                 global_percent=100.0 if kind == "completed" else latest.global_percent,
+                 progress_mode="determinate",
+@@ -692,6 +713,7 @@ class RenderMixin:
+                         finalization_elapsed_s=fin_s,
+                         effective_fps=eff_fps,
+                         power=options.get("_final_power_snapshot"),
++                        cpu_power=options.get("_final_cpu_power_snapshot"),
+                     )
+                 except Exception as _qe:
+                     print(f"[Queue] notify_render_done error: {_qe}", flush=True)
+@@ -716,7 +738,13 @@ class RenderMixin:
+                     stats = self._render_pipeline(options)
+                 finally:
+                     from src.monitoring.power_stats import freeze_power_stats
+-                    options["_final_power_snapshot"] = freeze_power_stats(options.get("_power_monitor"))
++                    p_mon = options.get("_power_monitor")
++                    options["_final_power_snapshot"] = freeze_power_stats(p_mon)
++                    c_mon = options.get("_cpu_power_monitor")
++                    if c_mon is not None and c_mon is not p_mon:
++                        options["_final_cpu_power_snapshot"] = freeze_power_stats(c_mon)
++                    else:
++                        options["_final_cpu_power_snapshot"] = None
+                     if start_profiler is not None:
+                         start_profiler.disable()
+                         start_profiler.dump_stats(os.path.join(start_profile_dir, "render_thread.prof"))
+@@ -790,9 +818,40 @@ class RenderMixin:
+                     stats["_queue_job_id"] = options.get("_queue_job_id")
+                     from dataclasses import asdict
+                     stats["power_monitoring"] = asdict(options["_final_power_snapshot"])
+-
++                    if options.get("_final_cpu_power_snapshot") is not None:
++                        stats["cpu_power_monitoring"] = asdict(options["_final_cpu_power_snapshot"])
++                    _holder = getattr(self, "render_process_holder", None) or {}
++                    _routing = options.get("_routing_info")
++                    if isinstance(_routing, dict):
++                        _routing.update({k: v for k, v in _holder.items() if k in ("requested_encoder", "requested_render_mode", "actual_backend", "actual_encoder", "actual_adapter", "fallback_reason")})
++                    for _rk in ("requested_encoder", "requested_render_mode", "actual_backend", "actual_encoder", "actual_adapter", "fallback_reason"):
++                        if _rk in _holder and _rk not in stats:
++                            stats[_rk] = _holder[_rk]
++
++                    session_wall_s = (
++                        max(0.0, time.monotonic() - float(self._render_session_start))
++                        if getattr(self, "_render_session_start", 0.0)
++                        else 0.0
++                    )
++                    frames_done = int(stats.get("frames_rendered") or stats.get("total_overlay_frames") or 0)
++                    if frames_done > 0:
++                        stats.setdefault("frames_rendered", frames_done)
++                    if session_wall_s > 0.0:
++                        stats.setdefault("total_wall_seconds", session_wall_s)
++                    wall_for_eff = float(stats.get("total_wall_seconds") or session_wall_s or 0.0)
++                    if not stats.get("user_effective_fps") and frames_done > 0 and wall_for_eff > 0.0:
++                        stats["user_effective_fps"] = frames_done / wall_for_eff
++                    final_loop_fps = (
++                        stats.get("real_export_fps")
++                        or stats.get("true_fps")
++                        or stats.get("render_fps")
++                        or stats.get("user_effective_fps")
++                        or 0.0
++                    )
++                    if final_loop_fps and not stats.get("render_fps"):
++                        stats["render_fps"] = float(final_loop_fps)
+                     self._finish_export_log(options, "completed", f"output={output}", stats=stats)
+-                    emit_terminal_state("completed")
++                    emit_terminal_state("completed", final_fps=float(final_loop_fps) if final_loop_fps else None)
+                     self.signals.sig_render_finished.emit(stats, output)
+                     _notify_queue(success=True, stats=stats)
+                 else:
+@@ -961,6 +1020,13 @@ class RenderMixin:
+         summary = dict(stats or {})
+         snapshot = options.get("_final_power_snapshot") or PowerSnapshot()
+         summary["power_monitoring"] = asdict(mark_partial(snapshot, status != "completed"))
++        cpu_snapshot = options.get("_final_cpu_power_snapshot")
++        if cpu_snapshot is not None:
++            summary["cpu_power_monitoring"] = asdict(mark_partial(cpu_snapshot, status != "completed"))
++        _routing = options.get("_routing_info") or {}
++        for _rk in ("requested_encoder", "requested_render_mode", "actual_backend", "actual_encoder", "actual_adapter", "fallback_reason"):
++            if _rk in _routing and _rk not in summary:
++                summary[_rk] = _routing[_rk]
+         end_export_log_session(log_path, status, detail=detail, stats=summary)
+ 
+     @staticmethod
+@@ -1022,11 +1088,40 @@ class RenderMixin:
+                 f"UNSUPPORTED_BACKEND_RENDER_START=BLOCKED: Backend '{encoder}' is not available on this machine ({reason}). SILENT_CROSS_VENDOR_FALLBACK=NO."
+             )
+ 
+-        if encoder == "cpu" and options.get("_power_monitor") is None:
++        _routing_defaults = {
++            "requested_encoder": str(requested_encoder),
++            "requested_render_mode": str(requested_render_mode.value),
++            "actual_backend": str(encoder),
++            "actual_encoder": "libx265" if encoder == "cpu" else str(encoder),
++            "fallback_reason": "none",
++        }
++        options["_routing_info"] = dict(_routing_defaults)
++        if isinstance(getattr(self, "render_process_holder", None), dict):
++            self.render_process_holder.update(_routing_defaults)
++
++        if encoder == "cpu":
++            # CPU software encoding must report CPU Package Power, never GPU NVML/Intel GPU power.
++            _prev_mon = options.get("_power_monitor")
++            if _prev_mon is not None and _prev_mon.__class__.__name__ != "CpuPowerMonitor":
++                try:
++                    _prev_mon.stop()
++                except Exception:
++                    pass
++                options["_power_monitor"] = None
++            if options.get("_power_monitor") is None:
++                try:
++                    from src.monitoring.cpu_power_monitor import CpuPowerMonitor
++                    cpu_mon = CpuPowerMonitor(interval=0.5)
++                    options["_power_monitor"] = cpu_mon
++                    options["_cpu_power_monitor"] = cpu_mon
++                    cpu_mon.start()
++                except Exception as exc:
++                    print(f"[CPU POWER] monitor start notice: {exc}", flush=True)
++        elif options.get("_cpu_power_monitor") is None:
+             try:
+                 from src.monitoring.cpu_power_monitor import CpuPowerMonitor
+-                cpu_mon = CpuPowerMonitor()
+-                options["_power_monitor"] = cpu_mon
++                cpu_mon = CpuPowerMonitor(interval=0.5)
++                options["_cpu_power_monitor"] = cpu_mon
+                 cpu_mon.start()
+             except Exception as exc:
+                 print(f"[CPU POWER] monitor start notice: {exc}", flush=True)
+@@ -1865,6 +1960,9 @@ active_process_holder=getattr(self, "render_process_holder", {}),
+                 or bisect_mode == "clean_child_exact_good330"
+             )
+             prepared_export = stream_kwargs["prepared_hud_provider"]
++            # Uncut project timeline: the NVIDIA DLL decodes the source clips and renders the
++            # retained fragments as source-frame segments (src/ffmpeg/nvidia_cut_plan.py).
++            source_timeline = effective_timeline
+             if getattr(prepared_export, "frame_index_map", None):
+                 effective_timeline = prepared_export.timeline
+                 effective_layout = dict(effective_layout, cut_regions=[])
+@@ -1878,6 +1976,7 @@ active_process_holder=getattr(self, "render_process_holder", {}),
+                     telemetry=effective_telemetry,
+                     prepared_hud_provider=(getattr(self, "_prepared_hud_export_provider", None) or getattr(self, "_prepared_hud_provider", None)),
+                     video_timeline=effective_timeline,
++                    source_video_timeline=source_timeline,
+                     inline_gpmf_plan=inline_gpmf_plan,
+                     codec=options.get("nvidia_codec", "HEVC"),
+                     quality_profile=options.get("nvidia_quality", "Quality"),
+@@ -1907,6 +2006,7 @@ active_process_holder=getattr(self, "render_process_holder", {}),
+                     telemetry=effective_telemetry,
+                     prepared_hud_provider=(getattr(self, "_prepared_hud_export_provider", None) or getattr(self, "_prepared_hud_provider", None)),
+                     video_timeline=effective_timeline,
++                    source_video_timeline=source_timeline,
+                     inline_gpmf_plan=inline_gpmf_plan,
+                     codec=options.get("nvidia_codec", "HEVC"),
+                     quality_profile=options.get("nvidia_quality", "Quality"),
+@@ -2183,7 +2283,7 @@ active_process_holder=getattr(self, "render_process_holder", {}),
+                 )
+             return stats
+         else:
+-            stream_overlay_to_ffmpeg(**stream_kwargs)
++            stream_frames = stream_overlay_to_ffmpeg(**stream_kwargs)
+ 
+         if amd_hud_records is not None:
+             from src.export_hud_report import log_hud_summary
+@@ -2192,7 +2292,24 @@ active_process_holder=getattr(self, "render_process_holder", {}),
+                 renderer="AMD Native D3D11 (AMF)", submission_reported=False,
+             )
+ 
+-        ret_stats = {"total_overlay_frames": 0, "png_duration": 0}
++        holder_metrics = (getattr(self, "render_process_holder", None) or {}).get("stream_metrics") or {}
++        resolved_frames = int(holder_metrics.get("frames_rendered") or stream_frames or 0)
++        ret_stats = {
++            "total_overlay_frames": resolved_frames,
++            "frames_rendered": resolved_frames,
++            "png_duration": 0,
++        }
++        for _mk in (
++            "pipeline_fps",
++            "real_export_fps",
++            "render_fps",
++            "frame_render_seconds",
++            "startup_seconds",
++            "finalization_seconds",
++            "stream_wall_seconds",
++        ):
++            if holder_metrics.get(_mk) is not None:
++                ret_stats[_mk] = float(holder_metrics[_mk])
+         if encoder == "intel":
+             try:
+                 from src.ffmpeg.intel_native_exporter import get_last_intel_export_stats
+diff --git a/src/gui/qt/main_window.py b/src/gui/qt/main_window.py
+--- a/src/gui/qt/main_window.py
++++ b/src/gui/qt/main_window.py
+@@ -587,6 +587,9 @@ class MainWindow(QMainWindow):
+             if not cleaned_up:
+                 print("[PROC] GUI closeEvent: timeout waiting for render cleanup; force terminating registry...", flush=True)
+                 RenderProcessRegistry.get_instance().terminate_all_render_children(timeout=1.5)
++                if not controller.cancel_render_and_wait(timeout=1.0):
++                    print("[PROC] GUI close deferred: render worker still owns resources", flush=True)
++                    return
+ 
+             event.accept()
+         else:
+@@ -606,15 +609,36 @@ class MainWindow(QMainWindow):
+             pass
+         try:
+             from src.project_preparation import ProjectMapPreparation
+-            ProjectMapPreparation.instance().cancel()
++            preparation = ProjectMapPreparation.instance()
++            preparation.cancel()
++            preparation.wait(timeout=5.0)
++            if preparation.is_busy():
++                event.ignore()
++                return
+         except Exception:
+             pass
+         try:
+             from src.gui.map_viewport_prefetch import preview_viewport_prefetch
+-            preview_viewport_prefetch.stop(timeout=0.5)
++            if not preview_viewport_prefetch.stop(timeout=0.5):
++                event.ignore()
++                return
+         except Exception:
+             pass
+ 
++        self._render_tab._stop_export_preview("app_shutdown", wait=True)
++        preview_worker = getattr(self._render_tab, "_preview_worker_thread", None)
++        if preview_worker is not None and preview_worker.is_alive():
++            print("[PROC] GUI close deferred: preview worker still owns resources", flush=True)
++            event.ignore()
++            return
++        if controller is not None:
++            try:
++                controller.shutdown_playback()
++            except Exception as exc:
++                print(f"[PROC] GUI close deferred: {exc}", flush=True)
++                event.ignore()
++                return
++
+         super().closeEvent(event)
+         print("[PROC] GUI closeEvent complete", flush=True)
+ 
+diff --git a/src/gui/qt/tabs/render_tab.py b/src/gui/qt/tabs/render_tab.py
+--- a/src/gui/qt/tabs/render_tab.py
++++ b/src/gui/qt/tabs/render_tab.py
+@@ -307,6 +307,10 @@ class RenderTab(QWidget):
+ 
+         self._last_power_snapshot = None
+ 
++        self._last_cpu_power_snapshot = None
++
++        self._cpu_power_monitor = None
++
+         self._export_preview_native = False
+ 
+         self._export_preview_hevc = False
+@@ -562,6 +566,16 @@ class RenderTab(QWidget):
+ 
+         form.addRow("Encoder:", self.cmb_encoder)
+ 
++        self.lbl_cpu_mode_warning = QLabel("")
++
++        self.lbl_cpu_mode_warning.setWordWrap(True)
++
++        self.lbl_cpu_mode_warning.setStyleSheet("color: #e6a700; font-size: 11px; font-weight: bold;")
++
++        self.lbl_cpu_mode_warning.setVisible(False)
++
++        form.addRow("", self.lbl_cpu_mode_warning)
++
+ 
+ 
+         self.widget_amd_options = QWidget()
+@@ -1260,8 +1274,44 @@ class RenderTab(QWidget):
+ 
+         self._update_backend_visibility = _update_backend_visibility
+ 
++        def _update_cpu_mode_warning() -> None:
++
++            if not hasattr(self, "lbl_cpu_mode_warning"):
++
++                return
++
++            rm = str(self.cmb_render_mode.currentData() or "gpu").strip().lower()
++
++            enc = (self.cmb_encoder.currentText() or "").strip().lower()
++
++            if rm == "cpu":
++
++                self.lbl_cpu_mode_warning.setText("Tryb CPU (programowy libx265): znacznie wolniejszy niż GPU, wysokie obciążenie CPU.")
++
++                self.lbl_cpu_mode_warning.setVisible(True)
++
++            elif enc == "cpu":
++
++                self.lbl_cpu_mode_warning.setText("Wybrano jawnie Encoder=cpu (kodowanie programowe CPU libx265 zamiast GPU).")
++
++                self.lbl_cpu_mode_warning.setVisible(True)
++
++            else:
++
++                self.lbl_cpu_mode_warning.setText("")
++
++                self.lbl_cpu_mode_warning.setVisible(False)
++
++        self._update_cpu_mode_warning = _update_cpu_mode_warning
++
++        self.cmb_render_mode.currentIndexChanged.connect(lambda _: self._update_cpu_mode_warning())
++
++        self.cmb_encoder.currentIndexChanged.connect(lambda _: self._update_cpu_mode_warning())
++
+         self.cmb_encoder.currentIndexChanged.connect(lambda _: self._update_backend_visibility())
+ 
++        self._update_cpu_mode_warning()
++
+         # Prepare-on-load: the export backend/resolution decides the map tiles
+ 
+         # to prepare; a change re-prepares only what is missing.
+@@ -2912,7 +2962,11 @@ class RenderTab(QWidget):
+ 
+         self._last_power_snapshot = None
+ 
+-        for key in ("_power_monitor", "_adlx_power_monitor", "_final_power_snapshot"):
++        self._last_cpu_power_snapshot = None
++
++        self._cpu_power_monitor = None
++
++        for key in ("_power_monitor", "_cpu_power_monitor", "_adlx_power_monitor", "_final_power_snapshot", "_final_cpu_power_snapshot"):
+ 
+             options.pop(key, None)
+ 
+@@ -3041,6 +3095,10 @@ class RenderTab(QWidget):
+ 
+                     pass
+ 
++        if str(options.get("render_mode", "")).strip().lower() == "cpu":
++
++            resolved_encoder = "cpu"
++
+         resolved_amd = resolved_encoder == "amd"
+ 
+         is_nv_selected = resolved_encoder in ("nv", "nvidia")
+@@ -3468,9 +3526,23 @@ class RenderTab(QWidget):
+ 
+                     self._power_monitor.start()
+ 
+-            else:
++            elif is_cpu:
++
++                from src.monitoring.cpu_power_monitor import CpuPowerMonitor
++
++                cpu_mon = CpuPowerMonitor(interval=0.5)
++
++                self._power_monitor = cpu_mon
++
++                self._cpu_power_monitor = cpu_mon
++
++                options["_power_monitor"] = cpu_mon
+ 
+-                # CPU or generic fallback: try Intel Level Zero first if Intel CPU, else NVML
++                options["_cpu_power_monitor"] = cpu_mon
++
++                cpu_mon.start()
++
++            else:
+ 
+                 from src.monitoring.intel_power_monitor import IntelPowerMonitor
+ 
+@@ -3500,17 +3572,23 @@ class RenderTab(QWidget):
+ 
+                         self._power_monitor.start()
+ 
+-                    elif is_cpu:
++            if not is_cpu:
++
++                try:
++
++                    from src.monitoring.cpu_power_monitor import CpuPowerMonitor
++
++                    cpu_mon = CpuPowerMonitor(interval=0.5)
+ 
+-                        from src.monitoring.cpu_power_monitor import CpuPowerMonitor
++                    self._cpu_power_monitor = cpu_mon
+ 
+-                        cpu_mon = CpuPowerMonitor()
++                    options["_cpu_power_monitor"] = cpu_mon
+ 
+-                        self._power_monitor = cpu_mon
++                    cpu_mon.start()
+ 
+-                        options["_power_monitor"] = cpu_mon
++                except Exception as _cpu_exc:
+ 
+-                        cpu_mon.start()
++                    print(f"[CPU POWER] monitor notice: {_cpu_exc}", flush=True)
+ 
+         except Exception as exc:
+ 
+@@ -4183,19 +4261,37 @@ class RenderTab(QWidget):
+ 
+                 power_extra = ""
+ 
+-                if any(getattr(job, k, None) is not None for k in ("power_avg_w", "power_max_w", "power_energy_wh")):
++                def _pv(v, unit, d=1):
+ 
+-                    def _pv(v, unit, d=1):
++                    return f"{v:.{d}f} {unit}" if v is not None else "niedostępne"
+ 
+-                        return f"{v:.{d}f} {unit}" if v is not None else "niedostępne"
++                if any(getattr(job, k, None) is not None for k in ("power_avg_w", "power_max_w", "power_energy_wh")):
+ 
+                     tag = " (częściowa)" if getattr(job, "power_partial", False) else ""
+ 
+-                    src = f" [{job.power_source}]" if getattr(job, "power_source", "") else ""
++                    psrc = str(getattr(job, "power_source", "") or "")
++
++                    is_cpu_src = "CPU Package Power" in psrc
++
++                    lbl = "CPU Package Power" if is_cpu_src else "GPU Board Power"
++
++                    en_lbl = "energia CPU" if is_cpu_src else "energia GPU"
++
++                    src = f" [{psrc}]" if psrc else ""
++
++                    power_extra += (f"\n   |_ {lbl}{tag}{src}: śr {_pv(job.power_avg_w, 'W')}, max {_pv(job.power_max_w, 'W')}, "
+ 
+-                    power_extra = (f"\n   |_ Moc{tag}{src}: śr {_pv(job.power_avg_w, 'W')}, max {_pv(job.power_max_w, 'W')}, "
++                                    f"{en_lbl} {_pv(job.power_energy_wh, 'Wh', 3)}")
+ 
+-                                   f"energia {_pv(job.power_energy_wh, 'Wh', 3)}")
++                if any(getattr(job, k, None) is not None for k in ("cpu_power_avg_w", "cpu_power_max_w", "cpu_power_energy_wh")):
++
++                    ctag = " (częściowa)" if getattr(job, "cpu_power_partial", False) else ""
++
++                    csrc = f" [{job.cpu_power_source}]" if getattr(job, "cpu_power_source", "") else ""
++
++                    power_extra += (f"\n   |_ CPU Package Power{ctag}{csrc}: śr {_pv(job.cpu_power_avg_w, 'W')}, max {_pv(job.cpu_power_max_w, 'W')}, "
++
++                                    f"energia CPU {_pv(job.cpu_power_energy_wh, 'Wh', 3)}")
+ 
+ 
+ 
+@@ -6325,6 +6421,22 @@ class RenderTab(QWidget):
+ 
+             self._power_monitor = None
+ 
++        if getattr(snapshot, "cpu_power_snapshot", None) is not None:
++
++            self._last_cpu_power_snapshot = snapshot.cpu_power_snapshot
++
++        elif snapshot.completed or snapshot.cancelled or snapshot.failed:
++
++            c_mon = getattr(self, "_cpu_power_monitor", None)
++
++            if c_mon is not None and c_mon is not getattr(self, "_power_monitor", None):
++
++                from src.monitoring.power_stats import freeze_power_stats
++
++                self._last_cpu_power_snapshot = freeze_power_stats(c_mon, partial=not snapshot.completed)
++
++            self._cpu_power_monitor = None
++
+         self._render_total = max(self._render_total, snapshot.total_frames)
+ 
+         if snapshot.global_percent > self._render_target:
+@@ -6402,7 +6514,13 @@ class RenderTab(QWidget):
+ 
+             monitor = getattr(self, "_power_monitor", None)
+ 
+-            power = monitor.format_status() if monitor is not None else ""
++            c_mon = getattr(self, "_cpu_power_monitor", None)
++
++            p1 = monitor.format_status() if monitor is not None else ""
++
++            p2 = c_mon.format_status() if (c_mon is not None and c_mon is not monitor) else ""
++
++            power = "   |   ".join(p for p in (p1, p2) if p)
+ 
+             self.lbl_stats.setText(text + (f"   |   {power}" if power else ""))
+ 
+@@ -6736,7 +6854,13 @@ class RenderTab(QWidget):
+ 
+         monitor = getattr(self, "_power_monitor", None)
+ 
+-        power = monitor.format_status() if monitor is not None else ""
++        c_mon = getattr(self, "_cpu_power_monitor", None)
++
++        p1 = monitor.format_status() if monitor is not None else ""
++
++        p2 = c_mon.format_status() if (c_mon is not None and c_mon is not monitor) else ""
++
++        power = "   |   ".join(p for p in (p1, p2) if p)
+ 
+         self.lbl_stats.setText(text + (f"   |   {power}" if power else ""))
+ 
+@@ -6924,15 +7048,33 @@ class RenderTab(QWidget):
+ 
+         # (Fixed + wordWrap=False) → brak przeskakiwania layoutu.
+ 
+-        from src.monitoring.power_stats import format_power
++        from src.monitoring.power_stats import format_power_pair
+ 
+         p_mon = getattr(self, "_power_monitor", None)
+ 
++        c_mon = getattr(self, "_cpu_power_monitor", None)
++
+         saved_power = getattr(self, "_last_power_snapshot", None)
+ 
+-        p_txt = format_power(saved_power, compact=True) if saved_power is not None else (p_mon.format_status() if p_mon is not None else "")
++        saved_cpu_power = getattr(self, "_last_cpu_power_snapshot", None)
++
++        if saved_power is not None:
+ 
+-        self.lbl_stats.setToolTip(format_power(saved_power) if saved_power is not None else p_txt)
++            p_txt = format_power_pair(saved_power, saved_cpu_power, compact=True, separator="   |   ")
++
++            tip_txt = format_power_pair(saved_power, saved_cpu_power, compact=False, separator="\n")
++
++        else:
++
++            p1 = p_mon.format_status() if p_mon is not None else ""
++
++            p2 = c_mon.format_status() if (c_mon is not None and c_mon is not p_mon) else ""
++
++            p_txt = "   |   ".join(p for p in (p1, p2) if p)
++
++            tip_txt = "\n".join(p for p in (p1, p2) if p)
++
++        self.lbl_stats.setToolTip(tip_txt)
+ 
+         power_part = f"   |   {p_txt}" if p_txt else ""
+ 
+@@ -6968,6 +7110,18 @@ class RenderTab(QWidget):
+ 
+             self._power_monitor = None
+ 
++        if getattr(self, "_last_cpu_power_snapshot", None) is None:
++
++            c_mon = getattr(self, "_cpu_power_monitor", None)
++
++            if c_mon is not None and c_mon is not getattr(self, "_power_monitor", None):
++
++                from src.monitoring.power_stats import freeze_power_stats
++
++                self._last_cpu_power_snapshot = freeze_power_stats(c_mon)
++
++            self._cpu_power_monitor = None
++
+         is_queue_job = bool(
+ 
+             getattr(self, "_active_queue_job_id", None)
+@@ -7014,6 +7168,14 @@ class RenderTab(QWidget):
+ 
+             self._power_monitor = None
+ 
++        if self._last_cpu_power_snapshot is None and getattr(self, "_cpu_power_monitor", None) is not None:
++
++            from src.monitoring.power_stats import freeze_power_stats
++
++            self._last_cpu_power_snapshot = freeze_power_stats(self._cpu_power_monitor)
++
++            self._cpu_power_monitor = None
++
+         if is_queue_job:
+ 
+             # QUEUE JOB: ZERO POPUPS! Record isolated stats directly to the queue job.
+@@ -7052,6 +7214,8 @@ class RenderTab(QWidget):
+ 
+                     power=self._last_power_snapshot,
+ 
++                    cpu_power=getattr(self, "_last_cpu_power_snapshot", None),
++
+                 )
+ 
+                 from src.gui.export_queue import ExportQueue
+@@ -7133,32 +7297,36 @@ class RenderTab(QWidget):
+         
+ 
+         avg_fps = (
+-
+             stats.get("real_export_fps")
+-
+             or stats.get("true_fps")
+-
+             or stats.get("render_fps")
+-
+-            or (self._render_total / elapsed if elapsed > 0 and self._render_total else 0.0)
+-
+         )
+-
++        used_wall_fallback = False
++        if not avg_fps and elapsed > 0 and self._render_total:
++            avg_fps = self._render_total / elapsed
++            used_wall_fallback = True
+         fps_str = f"{avg_fps:.1f} FPS" if (avg_fps and avg_fps > 0) else "brak danych"
+ 
+-        
+-
+-        self._last_export_fps = avg_fps
+-
++        self._last_export_fps = avg_fps or 0.0
+ 
++        fps_label = "Średnia wydajność (całkowita)" if used_wall_fallback else "Średnia wydajność (potok)"
++        extra_fps_lines = ""
++        pipe_fps = stats.get("pipeline_fps") if stats else None
++        if pipe_fps and pipe_fps > 0 and (not avg_fps or abs(float(pipe_fps) - float(avg_fps)) >= 0.5):
++            extra_fps_lines += f"\nAktywny potok klatek: {float(pipe_fps):.1f} FPS"
++        eff_fps = stats.get("user_effective_fps") if stats else None
++        if eff_fps and eff_fps > 0 and not used_wall_fallback and (not avg_fps or abs(float(eff_fps) - float(avg_fps)) >= 0.5):
++            extra_fps_lines += f"\nEfektywna sesji (całkowita): {float(eff_fps):.1f} FPS"
+ 
+         quality_line = f"\nŚrednie QP: {float(stats['avg_qp']):.1f}" if stats and stats.get("avg_qp") is not None else ""
+ 
+-        from src.monitoring.power_stats import PowerSnapshot, format_power
++        from src.monitoring.power_stats import PowerSnapshot, format_power_pair
+ 
+         power = getattr(self, "_last_power_snapshot", None) or PowerSnapshot()
+ 
+-        power_text = format_power(power)
++        cpu_power = getattr(self, "_last_cpu_power_snapshot", None)
++
++        power_text = format_power_pair(power, cpu_power, compact=False, separator="\n")
+ 
+         power_line = f"\n{power_text}" if power_text else ""
+ 
+@@ -7168,7 +7336,9 @@ class RenderTab(QWidget):
+ 
+             f"Czas eksportu: {time_str}\n"
+ 
+-            f"Średnia wydajność: {fps_str}"
++            f"{fps_label}: {fps_str}"
++
++            f"{extra_fps_lines}"
+ 
+             f"{quality_line}\n"
+ 
+@@ -7254,6 +7424,18 @@ class RenderTab(QWidget):
+ 
+             self._power_monitor = None
+ 
++        c_mon = getattr(self, "_cpu_power_monitor", None)
++
++        if c_mon is not None:
++
++            if getattr(self, "_last_cpu_power_snapshot", None) is None and c_mon is not p_mon:
++
++                from src.monitoring.power_stats import freeze_power_stats
++
++                self._last_cpu_power_snapshot = freeze_power_stats(c_mon, partial=True)
++
++            self._cpu_power_monitor = None
++
+         active_q_job = getattr(self, "_active_queue_job_id", None)
+ 
+         self._active_queue_job_id = None
+@@ -7300,6 +7482,8 @@ class RenderTab(QWidget):
+ 
+                 power=self._last_power_snapshot,
+ 
++                cpu_power=getattr(self, "_last_cpu_power_snapshot", None),
++
+             )
+ 
+         self._stop_export_preview("render_end")
+@@ -9755,6 +9939,10 @@ class RenderTab(QWidget):
+ 
+         self.cmb_encoder.blockSignals(False)
+ 
++        if hasattr(self, "_update_cpu_mode_warning"):
++
++            self._update_cpu_mode_warning()
++
+ 
+ 
+         if hasattr(self, "widget_amd_options"):
+diff --git a/src/monitoring/cpu_power_monitor.py b/src/monitoring/cpu_power_monitor.py
+--- a/src/monitoring/cpu_power_monitor.py
++++ b/src/monitoring/cpu_power_monitor.py
+@@ -16,7 +16,11 @@ import time
+ PACKAGE_NAMES = {'cpu package', 'cpu package power', 'cpu package power (smu)'}
+ 
+ CORETEMP_MAPPING = 'CoreTempMappingObjectEx'  # session-local name, as created by Core Temp
+-CORETEMP_STALE_S = 30.0
++CORETEMP_STALE_S = 10.0
++
++
++class StaleCpuPowerError(RuntimeError):
++    """Raised when a CPU power shared-memory source stops refreshing fPower[0]."""
+ 
+ 
+ class CoreTempSharedDataEx(C.Structure):
+@@ -37,6 +41,165 @@ class CoreTempSharedDataEx(C.Structure):
+ 
+ assert C.sizeof(CoreTempSharedDataEx) == 4740
+ _coretemp_seen = [b'', 0.0]  # last raw snapshot, monotonic time it first appeared
++_CORETEMP_POWER_OFFSET = CoreTempSharedDataEx.fPower.offset  # 3204
++_CORETEMP_POWER_SLICE = slice(_CORETEMP_POWER_OFFSET, _CORETEMP_POWER_OFFSET + 4)
++
++
++def parse_coretemp_telemetry(raw):
++    """Extract validated fPower[0] and companion CPU telemetry used to verify freshness."""
++    watts = parse_coretemp_package_power(raw)
++    data = CoreTempSharedDataEx.from_buffer_copy(raw[:C.sizeof(CoreTempSharedDataEx)])
++    n_cores = max(1, min(int(data.uiCoreCnt), 256))
++    loads = tuple(int(data.uiLoad[i]) for i in range(n_cores))
++    temps = tuple(round(float(data.fTemp[i]), 3) for i in range(n_cores))
++    vid = round(float(data.fVID), 5)
++    cpu_speed = round(float(data.fCPUSpeed), 2)
++    return {
++        'watts': watts,
++        'power_raw': bytes(raw[_CORETEMP_POWER_SLICE]),
++        'loads': loads,
++        'avg_load': sum(loads) / len(loads),
++        'temps': temps,
++        'avg_temp': sum(temps) / len(temps),
++        'vid': vid,
++        'cpu_speed': cpu_speed,
++        'telemetry_sig': (loads, temps, vid, cpu_speed),
++    }
++
++
++class _CoreTempFreshnessTracker:
++    """Tracks Core Temp SHM and fPower[0] freshness without assuming constant watts = fault.
++
++    Whole-struct silence beyond ``CORETEMP_STALE_S`` indicates a frozen publisher.
++    If non-power telemetry (loads, temperatures, VID, frequency) actively changes across
++    publisher refreshes while ``fPower[0]`` remains bit-identical, ``fPower[0]`` is stale.
++    """
++
++    def __init__(self):
++        self.reset()
++
++    def reset(self):
++        self.last_raw = b''
++        self.last_raw_ts = 0.0
++        self.last_power_raw = b''
++        self.last_power_ts = 0.0
++        self.last_tel_sig = None
++        self.power_changed = False
++        self.clean_shm_updates = 0
++        self.stale_telemetry_polls = 0
++        self.stale_telemetry_since = None
++        self.load_min = self.load_max = None
++        self.temp_min = self.temp_max = None
++        self.vid_min = self.vid_max = None
++        self.speed_min = self.speed_max = None
++        self.stale_detected = False
++
++    def _reset_spans(self, info):
++        self.load_min = self.load_max = info['avg_load']
++        self.temp_min = self.temp_max = info['avg_temp']
++        self.vid_min = self.vid_max = info['vid']
++        self.speed_min = self.speed_max = info['cpu_speed']
++
++    def _update_spans(self, info):
++        self.load_min = min(self.load_min, info['avg_load'])
++        self.load_max = max(self.load_max, info['avg_load'])
++        self.temp_min = min(self.temp_min, info['avg_temp'])
++        self.temp_max = max(self.temp_max, info['avg_temp'])
++        self.vid_min = min(self.vid_min, info['vid'])
++        self.vid_max = max(self.vid_max, info['vid'])
++        self.speed_min = min(self.speed_min, info['cpu_speed'])
++        self.speed_max = max(self.speed_max, info['cpu_speed'])
++
++    def has_telemetry_divergence(self):
++        if self.load_min is None:
++            return False
++        return (
++            (self.load_max - self.load_min) >= 4.0
++            or (self.temp_max - self.temp_min) >= 1.2
++            or (self.vid_max - self.vid_min) >= 0.02
++            or (self.speed_max - self.speed_min) >= 100.0
++        )
++
++    def is_confirmed(self):
++        if self.stale_detected or not self.last_raw:
++            return False
++        if self.power_changed:
++            return True
++        if self.has_telemetry_divergence() or self.stale_telemetry_polls >= 4:
++            return False
++        return self.clean_shm_updates >= 2
++
++    def check(self, raw, now, stale_s=None):
++        if not _coretemp_seen[0] and self.last_raw:
++            self.reset()
++        info = parse_coretemp_telemetry(raw)
++        limit_s = CORETEMP_STALE_S if stale_s is None else stale_s
++        if not self.last_raw:
++            self.last_raw = raw
++            self.last_raw_ts = now
++            self.last_power_raw = info['power_raw']
++            self.last_power_ts = now
++            self.last_tel_sig = info['telemetry_sig']
++            self.stale_detected = False
++            self._reset_spans(info)
++            _coretemp_seen[:] = [raw, now]
++            return info['watts']
++
++        if raw == self.last_raw:
++            if self.stale_detected:
++                raise StaleCpuPowerError('Core Temp: fPower[0] nie jest aktualizowane')
++            if now - self.last_raw_ts > limit_s:
++                self.stale_detected = True
++                raise StaleCpuPowerError('Core Temp: dane nie są odświeżane')
++            return info['watts']
++
++        self.last_raw = raw
++        self.last_raw_ts = now
++        _coretemp_seen[:] = [raw, now]
++
++        if info['power_raw'] != self.last_power_raw:
++            self.last_power_raw = info['power_raw']
++            self.last_power_ts = now
++            self.power_changed = True
++            self.stale_detected = False
++            self.stale_telemetry_polls = 0
++            self.stale_telemetry_since = None
++            self.clean_shm_updates += 1
++            self._reset_spans(info)
++            self.last_tel_sig = info['telemetry_sig']
++            return info['watts']
++
++        # fPower[0] bit-identical while shared-memory snapshot changed.
++        self._update_spans(info)
++        if info['telemetry_sig'] != self.last_tel_sig:
++            self.stale_telemetry_polls += 1
++            if self.stale_telemetry_since is None:
++                self.stale_telemetry_since = now
++            self.last_tel_sig = info['telemetry_sig']
++            diverged = self.has_telemetry_divergence()
++            elapsed_tel = now - self.stale_telemetry_since
++            if (self.stale_telemetry_polls >= 2 and diverged) or (
++                self.stale_telemetry_polls >= 4 and elapsed_tel >= 3.0
++            ) or self.stale_detected:
++                self.stale_detected = True
++                raise StaleCpuPowerError(
++                    'Core Temp: fPower[0] nie jest aktualizowane mimo zmian telemetrii CPU'
++                )
++            if not diverged:
++                self.clean_shm_updates += 1
++        else:
++            if self.stale_detected:
++                raise StaleCpuPowerError(
++                    'Core Temp: fPower[0] nie jest aktualizowane mimo zmian telemetrii CPU'
++                )
++            # Non-power update with steady load/temp: counts as clean heartbeat only when
++            # there has been no load/temperature divergence with frozen fPower[0].
++            if not self.has_telemetry_divergence():
++                self.clean_shm_updates += 1
++        return info['watts']
++
++
++_coretemp_tracker = _CoreTempFreshnessTracker()
+ 
+ 
+ def is_elevated():
+@@ -87,6 +250,7 @@ def coretemp_package_power():
+     handle = k.OpenFileMappingW(4, False, CORETEMP_MAPPING)
+     if not handle:
+         _coretemp_seen[0] = b''
++        _coretemp_tracker.reset()
+         raise RuntimeError('Core Temp: brak pamięci CoreTempMappingObjectEx (program nie działa)')
+     view = None
+     try:
+@@ -98,15 +262,10 @@ def coretemp_package_power():
+         if view:
+             k.UnmapViewOfFile(view)
+         k.CloseHandle(handle)
+-    watts = parse_coretemp_package_power(raw)
+-    # The structure carries no timestamp; loads/temperatures change on every
+-    # Core Temp poll, so a byte-identical snapshot for a long time is a hung publisher.
+-    now = time.monotonic()
+-    if raw != _coretemp_seen[0]:
+-        _coretemp_seen[:] = [raw, now]
+-    elif now-_coretemp_seen[1] > CORETEMP_STALE_S:
+-        raise RuntimeError('Core Temp: dane nie są odświeżane')
+-    return watts
++    return _coretemp_tracker.check(raw, time.monotonic())
++
++
++coretemp_package_power._uses_coretemp_tracker = True
+ 
+ 
+ def hwinfo_package_power():
+@@ -197,19 +356,23 @@ def ohm_package_power():
+ 
+ 
+ class CpuPowerMonitor:
+-    def __init__(self, interval=2.0, enabled=None):
+-        # CPU power is measured and shown only when the user started the
+-        # application as administrator; the application never elevates itself.
+-        self.enabled = is_elevated() if enabled is None else bool(enabled)
++    def __init__(self, interval=0.5, enabled=None):
++        # Safe user-mode probes (Core Temp / HWiNFO shared memory) work without
++        # administrator rights; LHM/OHM WMI is queried read-only if already
++        # active. The application never elevates itself or installs drivers.
++        self.enabled = True if enabled is None else bool(enabled)
+         self.interval = interval
+         self.active = False
+         self.reason = ('Oczekiwanie na sensor CPU Package Power' if self.enabled else
+-                       'Pomiar mocy CPU pominięty: aplikacja nie działa jako administrator')
++                       'Pomiar mocy CPU wyłączony')
+         self.source = 'CPU Package Power'
+         self.samples = 0
+         self.current_w = self.max_w = None
+         self.energy_wh = self.duration_s = 0.0
+         self._last = None
++        self._pending_samples = []
++        self._saw_varying_power = False
++        self._first_reader_w = None
+         self._stop = threading.Event()
+         self._lock = threading.Lock()
+         self._thread = None
+@@ -229,14 +392,66 @@ class CpuPowerMonitor:
+                 elapsed = now-self._last[0]
+                 self.energy_wh += (watts+self._last[1])/2*elapsed/3600
+                 self.duration_s += elapsed
++            if self._first_reader_w is None:
++                self._first_reader_w = watts
++            elif abs(watts - self._first_reader_w) > 1e-6:
++                self._saw_varying_power = True
+             self._last = (now, watts)
+             self.current_w = watts
+             self.max_w = max(self.max_w or 0, watts)
+             self.samples += 1
+             self.active, self.reason = True, ''
+ 
++    def _discard_unconfirmed(self, reason):
++        with self._lock:
++            self._pending_samples.clear()
++            if not self._saw_varying_power:
++                self.samples = 0
++                self.current_w = None
++                self.max_w = None
++                self.energy_wh = 0.0
++                self.duration_s = 0.0
++                self._last = None
++                self._first_reader_w = None
++                self.active = False
++            else:
++                self.current_w = None
++                self._last = None
++            self.reason = str(reason)
++
++    def _submit_sample(self, reader, source, watts, now, announce=False):
++        if not math.isfinite(watts) or not 0 <= watts < 1000:
++            raise ValueError('Nieprawidłowy odczyt mocy CPU')
++        uses_tracker = getattr(reader, '_uses_coretemp_tracker', False) is True
++        if not uses_tracker:
++            self.source = source
++            self._accept(watts, now)
++            if announce:
++                print(f'[CPU POWER] podłączono sensor: {source} ({watts:.1f} W)', flush=True)
++            return
++        with self._lock:
++            self._pending_samples.append((now, watts))
++            w0 = self._pending_samples[0][1]
++            varied = any(abs(w - w0) > 1e-6 for _, w in self._pending_samples[1:])
++            confirmed = varied or _coretemp_tracker.is_confirmed()
++            if not confirmed:
++                self.source = source
++                self.reason = 'Core Temp: oczekiwanie na potwierdzenie aktualności fPower[0]'
++                return
++            to_commit = list(self._pending_samples)
++            self._pending_samples.clear()
++        self.source = source
++        for ts, w in to_commit:
++            self._accept(w, ts)
++        if varied or abs(watts - (self._first_reader_w if self._first_reader_w is not None else watts)) > 1e-6:
++            with self._lock:
++                self._saw_varying_power = True
++        if announce:
++            print(f'[CPU POWER] podłączono sensor: {source} ({watts:.1f} W)', flush=True)
++
+     def _run(self):
+         reader = None
++        reader_source = 'CPU Package Power'
+         candidates = [
+             ('Core Temp CPU Package Power', coretemp_package_power),
+             ('HWiNFO CPU Package Power', hwinfo_package_power),
+@@ -244,6 +459,7 @@ class CpuPowerMonitor:
+             ('OpenHardwareMonitor CPU Package Power', ohm_package_power),
+         ]
+         printed_diag = False
++        printed_stale = ''
+         while not self._stop.is_set():
+             if reader is None:
+                 errors = []
+@@ -252,10 +468,10 @@ class CpuPowerMonitor:
+                         return
+                     try:
+                         watts = candidate()
+-                        self.source = source
+-                        self._accept(watts, time.monotonic())
+                         reader = candidate
+-                        print(f'[CPU POWER] podłączono sensor: {source} ({watts:.1f} W)', flush=True)
++                        reader_source = source
++                        printed_stale = ''
++                        self._submit_sample(reader, reader_source, watts, time.monotonic(), announce=True)
+                         break
+                     except Exception as exc:
+                         errors.append(str(exc))
+@@ -274,9 +490,18 @@ class CpuPowerMonitor:
+             if self._stop.wait(self.interval):
+                 return
+             try:
+-                self._accept(reader(), time.monotonic())
++                watts = reader()
++                announced = bool(self.samples == 0)
++                self._submit_sample(reader, reader_source, watts, time.monotonic(), announce=announced)
++            except StaleCpuPowerError as exc:
++                self._discard_unconfirmed(str(exc))
++                if str(exc) != printed_stale:
++                    printed_stale = str(exc)
++                    print(f'[CPU POWER] pominięto nieaktualny odczyt: {exc}', flush=True)
++                reader = None
+             except Exception as exc:
+                 with self._lock:
++                    self._pending_samples.clear()
+                     self.reason, self.current_w, self._last = str(exc), None, None
+                 reader = None
+ 
+diff --git a/src/monitoring/power_stats.py b/src/monitoring/power_stats.py
+--- a/src/monitoring/power_stats.py
++++ b/src/monitoring/power_stats.py
+@@ -66,22 +66,31 @@ def _format_cpu_power(snapshot, prefix, compact):
+     (diagnostics stay in the technical log); results measured before a sensor
+     disconnect are still shown."""
+     names = (('', 'śr ', 'max ', '') if compact else
+-             ('ostatnia ', 'średnia ', 'maksymalna ', 'energia '))
++             ('ostatnia ', 'średnia ', 'maksymalna ', 'energia CPU '))
+     values = ((snapshot.current_w, 'W', 1), (snapshot.avg_w, 'W', 1),
+               (snapshot.max_w, 'W', 1), (snapshot.energy_wh, 'Wh', 3))
+     parts = [f'{name}{value:.{dec}f} {unit}' for name, (value, unit, dec) in zip(names, values)
+              if value is not None]
+     if not parts:
+         return ''
+-    head = prefix if compact else f'{prefix} ({snapshot.source})'
++    if compact:
++        head = 'CPU Package Power (częściowa)' if snapshot.partial else 'CPU Package Power'
++    else:
++        head = f'{prefix} ({snapshot.source})'
+     return f'{head}: ' + ', '.join(parts)
+ 
+ 
++def is_cpu_power_snapshot(snapshot):
++    if snapshot is None:
++        return False
++    return 'CPU Package Power' in str(getattr(snapshot, 'source', '') or '')
++
++
+ def format_power(snapshot, compact=False):
+     if snapshot is None:
+         return ''
+     prefix = 'Moc częściowa' if snapshot.partial else 'Moc'
+-    if 'CPU Package Power' in (snapshot.source or ''):
++    if is_cpu_power_snapshot(snapshot):
+         return _format_cpu_power(snapshot, prefix, compact)
+     if snapshot.current_w is None:
+         return f'{prefix}: niedostępne'
+@@ -91,7 +100,21 @@ def format_power(snapshot, compact=False):
+     energy = _value(snapshot.energy_wh, 'Wh', 3)
+     if compact:
+         if snapshot.source == 'ADLX GPUPower':
+-            prefix = 'ADLX GPUPower częściowa' if snapshot.partial else 'ADLX GPUPower'
+-        return f'{prefix}: {cur}, śr {avg}, max {peak}, {energy}'
+-    return (f'{prefix} ({snapshot.source}): ostatnia {cur}, średnia {avg}, '
+-            f'maksymalna {peak}, energia {energy}')
++            head = 'ADLX GPUPower (GPU) częściowa' if snapshot.partial else 'ADLX GPUPower (GPU)'
++        else:
++            head = 'GPU Board Power (częściowa)' if snapshot.partial else 'GPU Board Power'
++        return f'{head}: {cur}, śr {avg}, max {peak}, {energy}'
++    src_label = f'GPU Board Power — {snapshot.source}' if snapshot.source else 'GPU Board Power'
++    return (f'{prefix} ({src_label}): ostatnia {cur}, średnia {avg}, '
++            f'maksymalna {peak}, energia GPU {energy}')
++
++
++def format_power_pair(primary_snapshot, cpu_snapshot=None, *, compact=False, separator='\n'):
++    """Format primary (GPU or CPU) and optional separate CPU power without summing."""
++    primary_text = format_power(primary_snapshot, compact=compact)
++    if cpu_snapshot is None or cpu_snapshot is primary_snapshot or is_cpu_power_snapshot(primary_snapshot):
++        return primary_text
++    cpu_text = format_power(cpu_snapshot, compact=compact)
++    if primary_text and cpu_text:
++        return f'{primary_text}{separator}{cpu_text}'
++    return primary_text or cpu_text
+diff --git a/src/moving_map.py b/src/moving_map.py
+--- a/src/moving_map.py
++++ b/src/moving_map.py
+@@ -500,23 +500,37 @@ class TileCache:
+             c.execute('CREATE INDEX IF NOT EXISTS idx_tiles_context_cached ON tiles(cached_at)')
+             c.commit()
+ 
+-    def _handle_db_corruption(self, exc: Exception) -> None:
++    @staticmethod
++    def _is_corruption_error(exc: Exception) -> bool:
+         msg = str(exc).lower()
+-        if any(err in msg for err in ("corrupt", "malformed", "not a database", "disk i/o error")):
+-            print(f"[MAP TILE CACHE] Wykryto uszkodzenie bazy SQLite ({exc}). Próba bezpiecznej naprawy...", flush=True)
+-            with self._lock:
+-                try:
+-                    corrupt_backup = self._db.with_name(f"tilecache.sqlite.corrupt.{int(time.time())}")
+-                    if self._db.exists():
+-                        self._db.replace(corrupt_backup)
+-                    for suffix in ("-wal", "-shm"):
+-                        p = self._db.with_name(self._db.name + suffix)
+-                        if p.exists():
+-                            p.unlink(missing_ok=True)
+-                    self._init_db()
+-                    print(f"[MAP TILE CACHE] Utworzono nową bazę SQLite. Kopia zapasowa: {corrupt_backup}", flush=True)
+-                except Exception as e:
+-                    print(f"[MAP TILE CACHE] Błąd podczas naprawy bazy: {e}", flush=True)
++        return any(err in msg for err in ("corrupt", "malformed", "not a database", "disk i/o error"))
++
++    def _repair_corrupt_db_locked(self, exc: Exception) -> None:
++        """Replace a corrupt SQLite cache with a fresh DB while caller already holds ``self._lock``."""
++        if not self._is_corruption_error(exc):
++            return
++        print(f"[MAP TILE CACHE] Wykryto uszkodzenie bazy SQLite ({exc}). Próba bezpiecznej naprawy...", flush=True)
++        try:
++            corrupt_backup = self._db.with_name(f"tilecache.sqlite.corrupt.{int(time.time())}")
++            if corrupt_backup.exists():
++                import uuid
++                corrupt_backup = self._db.with_name(f"tilecache.sqlite.corrupt.{int(time.time())}.{uuid.uuid4().hex[:8]}")
++            if self._db.exists():
++                self._db.replace(corrupt_backup)
++            for suffix in ("-wal", "-shm"):
++                p = self._db.with_name(self._db.name + suffix)
++                if p.exists():
++                    p.unlink(missing_ok=True)
++            self._init_db()
++            print(f"[MAP TILE CACHE] Utworzono nową bazę SQLite. Kopia zapasowa: {corrupt_backup}", flush=True)
++        except Exception as e:
++            print(f"[MAP TILE CACHE] Błąd podczas naprawy bazy: {e}", flush=True)
++
++    def _handle_db_corruption(self, exc: Exception) -> None:
++        if not self._is_corruption_error(exc):
++            return
++        with self._lock:
++            self._repair_corrupt_db_locked(exc)
+ 
+     @staticmethod
+     def _is_expired(style: str, cached_at: float | None, expires_at: float | None) -> bool:
+@@ -682,7 +696,7 @@ class TileCache:
+                     except Exception:
+                         pass
+                     c = None
+-                self._handle_db_corruption(exc)
++                self._repair_corrupt_db_locked(exc)
+             except Exception:
+                 pass
+             finally:
+@@ -691,12 +705,13 @@ class TileCache:
+                         c.close()
+                     except Exception:
+                         pass
+-            try:
+-                from src.integrations.esri import esri_client
+-                esri_client.clear_ram()
+-            except Exception:
+-                pass
+-            return {"deleted_tiles": deleted_count}
++        # Acquire the Esri client lock only after releasing TileCache._lock.
++        try:
++            from src.integrations.esri import esri_client
++            esri_client.clear_ram()
++        except Exception:
++            pass
++        return {"deleted_tiles": deleted_count}
+ 
+     def set_cache_dir(self, new_dir: Path | str) -> None:
+         with self._lock:
+@@ -803,7 +818,7 @@ class TileCache:
+                     except Exception:
+                         pass
+                     c = None
+-                self._handle_db_corruption(exc)
++                self._repair_corrupt_db_locked(exc)
+             except Exception:
+                 pass
+             finally:
+diff --git a/src/prepared_hud_frames.py b/src/prepared_hud_frames.py
+--- a/src/prepared_hud_frames.py
++++ b/src/prepared_hud_frames.py
+@@ -10,6 +10,14 @@ class HUDNotReady(RuntimeError):
+     pass
+ 
+ 
++class HUDFrameRangeMismatch(HUDNotReady):
++    """The prepared HUD model exists, but its frame range is not the range being exported.
++
++    Unlike a plain HUDNotReady this is not cured by waiting or by reloading the project:
++    the message names the actual source/output frame ranges that disagree.
++    """
++
++
+ class PreparedHUDFrameProvider:
+     def __init__(self, cache, fps, timeline=None):
+         if cache is None or cache.frames < 1:
+@@ -185,6 +193,9 @@ def prepare_export_view(provider, cut_regions):
+     view.frame_index_map = str(path)
+     # Which cuts this view was built for: an export with other cuts must rebuild it.
+     view.export_cut_regions = tuple((float(a), float(b)) for a, b in cut_regions)
+-    from src.prepared_native_hud import prepare_native_states
+-    prepare_native_states(view)
++    # The view's native states are the source provider's states of the retained frames:
++    # take them from the ready snapshot instead of preparing every HUD frame again.
++    from src.prepared_native_hud import derive_cut_native_states, prepare_native_states
++    if not derive_cut_native_states(provider, view, indices):
++        prepare_native_states(view)
+     return view
+diff --git a/src/prepared_native_hud.py b/src/prepared_native_hud.py
+--- a/src/prepared_native_hud.py
++++ b/src/prepared_native_hud.py
+@@ -204,6 +204,38 @@ def derive_native_states(source_provider, provider, speed_changed: bool, alt_cha
+     return True
+ 
+ 
++def derive_cut_native_states(source_provider, view, indices) -> bool:
++    """nvidia_states.bin of a cut view, taken from the uncut provider's states.
++
++    Record ``o`` of the view is record ``indices[o]`` of the source (the same prepared frame),
++    with ``frame_index``/``timestamp_sec`` rewritten to the OUTPUT axis exactly as
++    prepare_native_states(view) writes them.  Nothing is resolved or formatted again.
++    Returns False when the source has no complete states file; the caller then prepares the view.
++    """
++    src = getattr(source_provider, "native_states_path", None)
++    size = ctypes.sizeof(TelemFrameState)
++    indices = np.asarray(indices, dtype=np.int64)
++    source_frames = int(getattr(source_provider, "frames", 0) or 0)
++    if (not src or not Path(src).is_file() or source_frames < 1 or not len(indices)
++            or Path(src).stat().st_size < source_frames * size
++            or int(indices.min()) < 0 or int(indices.max()) >= source_frames):
++        return False
++    rows = np.memmap(src, dtype=np.uint8, mode="r", shape=(source_frames, size))
++    out = np.ascontiguousarray(rows[indices])
++    del rows
++    head = np.dtype({"names": ["frame_index", "timestamp_sec"], "formats": ["<u4", "<f8"],
++                     "offsets": [TelemFrameState.frame_index.offset, TelemFrameState.timestamp_sec.offset],
++                     "itemsize": size})
++    fields = out.reshape(-1).view(head)
++    order = np.arange(len(indices), dtype=np.int64)
++    fields["frame_index"] = order
++    fields["timestamp_sec"] = order / float(view.fps)
++    path = Path(view.prepare_snapshot()).with_name("nvidia_states.bin")
++    out.tofile(path)
++    view.native_states_path = str(path)
++    return True
++
++
+ def native_states_ready(provider, required_frames: int | None = None) -> tuple[bool, str]:
+     """Check whether provider has a valid, complete nvidia_states.bin file on disk."""
+     if provider is None:
+@@ -238,9 +270,13 @@ def native_states(provider, start, count):
+     if not path or not Path(path).is_file():
+         raise HUDNotReady(f"NOT READY: brak przygotowanego snapshotu NVIDIA (native_states_path={path})")
+     if start < 0 or start + count > provider.frames:
+-        raise HUDNotReady(
+-            f"NOT READY: brak przygotowanego snapshotu NVIDIA "
+-            f"(start={start}, count={count}, wymagane={start + count} > provider.frames={provider.frames}, path={path})"
++        from src.prepared_hud_frames import HUDFrameRangeMismatch
++        cut_view = bool(getattr(provider, "frame_index_map", None))
++        raise HUDFrameRangeMismatch(
++            f"FRAME RANGE MISMATCH: zażądano stanów HUD klatek {start}..{start + count - 1}, "
++            f"a przygotowany snapshot NVIDIA ma {provider.frames} klatek (0..{provider.frames - 1}); "
++            f"model HUD {'po wycięciach (oś klatek wynikowych)' if cut_view else 'pełnego materiału (oś klatek źródłowych)'}, "
++            f"path={path}"
+         )
+     size = ctypes.sizeof(TelemFrameState)
+     with Path(path).open("rb") as source:
+diff --git a/src/render_progress.py b/src/render_progress.py
+--- a/src/render_progress.py
++++ b/src/render_progress.py
+@@ -87,6 +87,7 @@ class RenderProgressState:
+     compression_text: str = ""
+     power_text: str = ""
+     power_snapshot: object | None = None
++    cpu_power_snapshot: object | None = None
+     # HUD preparation state
+     prep_phase: str = ""
+     prep_done: int = 0

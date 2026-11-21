@@ -943,10 +943,10 @@ def main() -> None:
             rt._user_edited_output = True
 
             if test_args.start_seconds > 0:
-                rt._in_orig = test_args.start_seconds
-                rt._out_orig = test_args.start_seconds + test_args.frames / max(0.001, float(_controller.fps))
-                rt._ensure_range_applied()
-                rt._update_inout_labels()
+                # A/B only mark a selection now; a benchmark window is a head+tail cut.
+                rt.apply_export_window(
+                    test_args.start_seconds,
+                    test_args.start_seconds + test_args.frames / max(0.001, float(_controller.fps)))
             bench_result["range_start_seconds"] = test_args.start_seconds
             bench_result["preview_hud"] = bool(test_args.preview_hud)
 

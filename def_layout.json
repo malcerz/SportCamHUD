@@ -82,7 +82,9 @@
       "x": 3.07,
       "y": 81.95,
       "zero_tick_color": "#FFFFFF",
-      "value_position": "top"
+      "value_position": "top",
+      "_resolved_source": "fit",
+      "_source_fallback": false
     },
     "exposure_text": {
       "chart_color": "#00AAFF",
@@ -129,7 +131,9 @@
       "ticks": 0,
       "unit": "",
       "x": 1.0,
-      "y": 45.16
+      "y": 45.16,
+      "_resolved_source": "gpmf",
+      "_source_fallback": false
     },
     "fit_K1_text": {
       "enabled": false,
@@ -825,7 +829,9 @@
       "ticks": 0,
       "unit": "",
       "x": 1.0,
-      "y": 47.8
+      "y": 47.8,
+      "_resolved_source": "gpmf",
+      "_source_fallback": false
     },
     "lean_indicator": {
       "axis": "y",
@@ -962,7 +968,9 @@
       "text_distance": 24.0,
       "unit_offset_x": 0.03,
       "unit_offset_y": -0.02,
-      "needle_tip_width": 1
+      "needle_tip_width": 1,
+      "_resolved_source": "fit",
+      "_source_fallback": false
     },
     "temp_text": {
       "chart_color": "#00AAFF",
@@ -1014,7 +1022,9 @@
       "ticks": 0,
       "unit": "C",
       "x": 1.04,
-      "y": 50.7
+      "y": 50.7,
+      "_resolved_source": "gpmf",
+      "_source_fallback": false
     },
     "time_display": {
       "avg_speed_color": "#FFFFFF",
@@ -1224,6 +1234,38 @@
       "compass_subticks": 5,
       "compass_geometry_version": 2,
       "compass_heading_mode": "gps_imu"
+    },
+    "fit_speed_3d_text": {
+      "enabled": false,
+      "label": "Speed 3D",
+      "x": 50.0,
+      "y": 8.0,
+      "rotation": 0,
+      "form": "text",
+      "font_size": 2.5,
+      "size": 2.5,
+      "thickness": 1,
+      "min_val": 0.0,
+      "max_val": 42.81742129367438,
+      "ticks": 0,
+      "source": "fit",
+      "unit": ""
+    },
+    "fit_track_3d_text": {
+      "enabled": false,
+      "label": "Track 3D",
+      "x": 50.0,
+      "y": 8.0,
+      "rotation": 0,
+      "form": "text",
+      "font_size": 2.5,
+      "size": 2.5,
+      "thickness": 1,
+      "min_val": 0.0,
+      "max_val": 8149.382648665238,
+      "ticks": 0,
+      "source": "fit",
+      "unit": ""
     }
   },
   "smoothing": {
