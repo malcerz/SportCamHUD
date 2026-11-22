@@ -285,13 +285,19 @@ def rebind_prepared_hud_data(data: dict, ctx: dict) -> Optional[dict]:
         columns=columns, string_tables=string_tables,
         static=replace(static, indicator_availability=avail, auto_ranges=ranges),
         build_ms=cache.build_ms, memory_bytes=sum(getattr(v, "nbytes", 0) for v in columns.values()))
-    derived = PreparedHUDFrameProvider(new_cache, provider.fps, provider.timeline)
-    derived.data_layout = req_layout
-    derived.prepared_data_layout = copy.deepcopy(req_layout)
-    root = Path(derived.prepare_snapshot()).parent / "columns"
-    derived.columnar_manifest = _save_derived_columns(manifest, new_cache, written, root)
-    from src.prepared_native_hud import derive_native_states
-    derive_native_states(provider, derived, "speed" in written, "alt" in written, "dist" in written)
-    print(f"[HUD DATA] DATA_REBIND: {sorted(changed)} columns={sorted(written)} "
-          f"ms={(time.perf_counter() - t0) * 1000:.1f}", flush=True)
-    return dict(data, provider=derived, export_provider=derived, telemetry_cache=new_cache)
+    derived = None
+    try:
+        derived = PreparedHUDFrameProvider(new_cache, provider.fps, provider.timeline)
+        derived.data_layout = req_layout
+        derived.prepared_data_layout = copy.deepcopy(req_layout)
+        root = Path(derived.prepare_snapshot()).parent / "columns"
+        derived.columnar_manifest = _save_derived_columns(manifest, new_cache, written, root)
+        from src.prepared_native_hud import derive_native_states
+        derive_native_states(provider, derived, "speed" in written, "alt" in written, "dist" in written)
+        print(f"[HUD DATA] DATA_REBIND: {sorted(changed)} columns={sorted(written)} "
+              f"ms={(time.perf_counter() - t0) * 1000:.1f}", flush=True)
+        return dict(data, provider=derived, export_provider=derived, telemetry_cache=new_cache)
+    except Exception:
+        if derived is not None and hasattr(derived, "cleanup"):
+            derived.cleanup()
+        raise

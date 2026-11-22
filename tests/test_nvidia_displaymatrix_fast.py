@@ -129,10 +129,12 @@ def test_real_ffmpeg_4k_stream_integrity_and_ffprobe(tmp_path):
     root = Path(__file__).resolve().parent.parent
     candidate_ffmpegs = [
         str(root / "runtime" / "common" / "ffmpeg" / "ffmpeg.exe"),
+        r"C:\_DEV\SportCamHUD\runtime\nvidia\ffmpeg\ffmpeg.exe",
         shutil.which("ffmpeg") or "",
     ]
     candidate_ffprobes = [
         str(root / "runtime" / "common" / "ffmpeg" / "ffprobe.exe"),
+        r"C:\_DEV\SportCamHUD\runtime\nvidia\ffmpeg\ffprobe.exe",
         shutil.which("ffprobe") or "",
     ]
     ffmpeg = next((p for p in candidate_ffmpegs if p and os.path.isfile(p)), "")

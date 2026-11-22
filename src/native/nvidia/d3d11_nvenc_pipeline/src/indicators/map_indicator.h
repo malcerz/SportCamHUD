@@ -53,6 +53,10 @@ public:
         return true;
     }
 
+#ifdef TG_ENABLE_GPU_HUD
+    // Generic renders a reference HUD while selecting tiles at output resolution.
+    void SetWorldScale(float scale) { m_world_scale = scale; }
+#endif
     void SetRoute(const double* lats, const double* lons, uint32_t count);
     bool PreloadTile(int32_t z, int32_t x, int32_t y, const void* data, uint32_t size_bytes);
     void GetCacheStats(TelemMapCacheStats& out_stats) const;
@@ -85,6 +89,9 @@ private:
                         float cx, float cy, float w, float h, bool overscan);
 
 private:
+#ifdef TG_ENABLE_GPU_HUD
+    float m_world_scale = 1.0f;
+#endif
     TelemIndicatorDesc m_desc;
     std::string        m_key;
 

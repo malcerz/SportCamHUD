@@ -307,6 +307,10 @@ class RenderTab(QWidget):
 
         self._last_power_snapshot = None
 
+        self._last_cpu_power_snapshot = None
+
+        self._cpu_power_monitor = None
+
         self._export_preview_native = False
 
         self._export_preview_hevc = False
@@ -561,6 +565,16 @@ class RenderTab(QWidget):
         self._populate_encoders(preserve_selection=False)
 
         form.addRow("Encoder:", self.cmb_encoder)
+
+        self.lbl_cpu_mode_warning = QLabel("")
+
+        self.lbl_cpu_mode_warning.setWordWrap(True)
+
+        self.lbl_cpu_mode_warning.setStyleSheet("color: #e6a700; font-size: 11px; font-weight: bold;")
+
+        self.lbl_cpu_mode_warning.setVisible(False)
+
+        form.addRow("", self.lbl_cpu_mode_warning)
 
 
 
@@ -1260,7 +1274,43 @@ class RenderTab(QWidget):
 
         self._update_backend_visibility = _update_backend_visibility
 
+        def _update_cpu_mode_warning() -> None:
+
+            if not hasattr(self, "lbl_cpu_mode_warning"):
+
+                return
+
+            rm = str(self.cmb_render_mode.currentData() or "gpu").strip().lower()
+
+            enc = (self.cmb_encoder.currentText() or "").strip().lower()
+
+            if rm == "cpu":
+
+                self.lbl_cpu_mode_warning.setText("Tryb CPU (programowy libx265): znacznie wolniejszy niż GPU, wysokie obciążenie CPU.")
+
+                self.lbl_cpu_mode_warning.setVisible(True)
+
+            elif enc == "cpu":
+
+                self.lbl_cpu_mode_warning.setText("Wybrano jawnie Encoder=cpu (kodowanie programowe CPU libx265 zamiast GPU).")
+
+                self.lbl_cpu_mode_warning.setVisible(True)
+
+            else:
+
+                self.lbl_cpu_mode_warning.setText("")
+
+                self.lbl_cpu_mode_warning.setVisible(False)
+
+        self._update_cpu_mode_warning = _update_cpu_mode_warning
+
+        self.cmb_render_mode.currentIndexChanged.connect(lambda _: self._update_cpu_mode_warning())
+
+        self.cmb_encoder.currentIndexChanged.connect(lambda _: self._update_cpu_mode_warning())
+
         self.cmb_encoder.currentIndexChanged.connect(lambda _: self._update_backend_visibility())
+
+        self._update_cpu_mode_warning()
 
         # Prepare-on-load: the export backend/resolution decides the map tiles
 
@@ -2912,7 +2962,11 @@ class RenderTab(QWidget):
 
         self._last_power_snapshot = None
 
-        for key in ("_power_monitor", "_adlx_power_monitor", "_final_power_snapshot"):
+        self._last_cpu_power_snapshot = None
+
+        self._cpu_power_monitor = None
+
+        for key in ("_power_monitor", "_cpu_power_monitor", "_adlx_power_monitor", "_final_power_snapshot", "_final_cpu_power_snapshot"):
 
             options.pop(key, None)
 
@@ -3040,6 +3094,10 @@ class RenderTab(QWidget):
                 except Exception:
 
                     pass
+
+        if str(options.get("render_mode", "")).strip().lower() == "cpu":
+
+            resolved_encoder = "cpu"
 
         resolved_amd = resolved_encoder == "amd"
 
@@ -3468,9 +3526,23 @@ class RenderTab(QWidget):
 
                     self._power_monitor.start()
 
-            else:
+            elif is_cpu:
 
-                # CPU or generic fallback: try Intel Level Zero first if Intel CPU, else NVML
+                from src.monitoring.cpu_power_monitor import CpuPowerMonitor
+
+                cpu_mon = CpuPowerMonitor(interval=0.5)
+
+                self._power_monitor = cpu_mon
+
+                self._cpu_power_monitor = cpu_mon
+
+                options["_power_monitor"] = cpu_mon
+
+                options["_cpu_power_monitor"] = cpu_mon
+
+                cpu_mon.start()
+
+            else:
 
                 from src.monitoring.intel_power_monitor import IntelPowerMonitor
 
@@ -3500,17 +3572,23 @@ class RenderTab(QWidget):
 
                         self._power_monitor.start()
 
-                    elif is_cpu:
+            if not is_cpu:
 
-                        from src.monitoring.cpu_power_monitor import CpuPowerMonitor
+                try:
 
-                        cpu_mon = CpuPowerMonitor()
+                    from src.monitoring.cpu_power_monitor import CpuPowerMonitor
 
-                        self._power_monitor = cpu_mon
+                    cpu_mon = CpuPowerMonitor(interval=0.5)
 
-                        options["_power_monitor"] = cpu_mon
+                    self._cpu_power_monitor = cpu_mon
 
-                        cpu_mon.start()
+                    options["_cpu_power_monitor"] = cpu_mon
+
+                    cpu_mon.start()
+
+                except Exception as _cpu_exc:
+
+                    print(f"[CPU POWER] monitor notice: {_cpu_exc}", flush=True)
 
         except Exception as exc:
 
@@ -4183,19 +4261,37 @@ class RenderTab(QWidget):
 
                 power_extra = ""
 
+                def _pv(v, unit, d=1):
+
+                    return f"{v:.{d}f} {unit}" if v is not None else "niedostępne"
+
                 if any(getattr(job, k, None) is not None for k in ("power_avg_w", "power_max_w", "power_energy_wh")):
-
-                    def _pv(v, unit, d=1):
-
-                        return f"{v:.{d}f} {unit}" if v is not None else "niedostępne"
 
                     tag = " (częściowa)" if getattr(job, "power_partial", False) else ""
 
-                    src = f" [{job.power_source}]" if getattr(job, "power_source", "") else ""
+                    psrc = str(getattr(job, "power_source", "") or "")
 
-                    power_extra = (f"\n   |_ Moc{tag}{src}: śr {_pv(job.power_avg_w, 'W')}, max {_pv(job.power_max_w, 'W')}, "
+                    is_cpu_src = "CPU Package Power" in psrc
 
-                                   f"energia {_pv(job.power_energy_wh, 'Wh', 3)}")
+                    lbl = "CPU Package Power" if is_cpu_src else "GPU Board Power"
+
+                    en_lbl = "energia CPU" if is_cpu_src else "energia GPU"
+
+                    src = f" [{psrc}]" if psrc else ""
+
+                    power_extra += (f"\n   |_ {lbl}{tag}{src}: śr {_pv(job.power_avg_w, 'W')}, max {_pv(job.power_max_w, 'W')}, "
+
+                                    f"{en_lbl} {_pv(job.power_energy_wh, 'Wh', 3)}")
+
+                if any(getattr(job, k, None) is not None for k in ("cpu_power_avg_w", "cpu_power_max_w", "cpu_power_energy_wh")):
+
+                    ctag = " (częściowa)" if getattr(job, "cpu_power_partial", False) else ""
+
+                    csrc = f" [{job.cpu_power_source}]" if getattr(job, "cpu_power_source", "") else ""
+
+                    power_extra += (f"\n   |_ CPU Package Power{ctag}{csrc}: śr {_pv(job.cpu_power_avg_w, 'W')}, max {_pv(job.cpu_power_max_w, 'W')}, "
+
+                                    f"energia CPU {_pv(job.cpu_power_energy_wh, 'Wh', 3)}")
 
 
 
@@ -6325,6 +6421,22 @@ class RenderTab(QWidget):
 
             self._power_monitor = None
 
+        if getattr(snapshot, "cpu_power_snapshot", None) is not None:
+
+            self._last_cpu_power_snapshot = snapshot.cpu_power_snapshot
+
+        elif snapshot.completed or snapshot.cancelled or snapshot.failed:
+
+            c_mon = getattr(self, "_cpu_power_monitor", None)
+
+            if c_mon is not None and c_mon is not getattr(self, "_power_monitor", None):
+
+                from src.monitoring.power_stats import freeze_power_stats
+
+                self._last_cpu_power_snapshot = freeze_power_stats(c_mon, partial=not snapshot.completed)
+
+            self._cpu_power_monitor = None
+
         self._render_total = max(self._render_total, snapshot.total_frames)
 
         if snapshot.global_percent > self._render_target:
@@ -6402,7 +6514,13 @@ class RenderTab(QWidget):
 
             monitor = getattr(self, "_power_monitor", None)
 
-            power = monitor.format_status() if monitor is not None else ""
+            c_mon = getattr(self, "_cpu_power_monitor", None)
+
+            p1 = monitor.format_status() if monitor is not None else ""
+
+            p2 = c_mon.format_status() if (c_mon is not None and c_mon is not monitor) else ""
+
+            power = "   |   ".join(p for p in (p1, p2) if p)
 
             self.lbl_stats.setText(text + (f"   |   {power}" if power else ""))
 
@@ -6736,7 +6854,13 @@ class RenderTab(QWidget):
 
         monitor = getattr(self, "_power_monitor", None)
 
-        power = monitor.format_status() if monitor is not None else ""
+        c_mon = getattr(self, "_cpu_power_monitor", None)
+
+        p1 = monitor.format_status() if monitor is not None else ""
+
+        p2 = c_mon.format_status() if (c_mon is not None and c_mon is not monitor) else ""
+
+        power = "   |   ".join(p for p in (p1, p2) if p)
 
         self.lbl_stats.setText(text + (f"   |   {power}" if power else ""))
 
@@ -6924,15 +7048,33 @@ class RenderTab(QWidget):
 
         # (Fixed + wordWrap=False) → brak przeskakiwania layoutu.
 
-        from src.monitoring.power_stats import format_power
+        from src.monitoring.power_stats import format_power_pair
 
         p_mon = getattr(self, "_power_monitor", None)
 
+        c_mon = getattr(self, "_cpu_power_monitor", None)
+
         saved_power = getattr(self, "_last_power_snapshot", None)
 
-        p_txt = format_power(saved_power, compact=True) if saved_power is not None else (p_mon.format_status() if p_mon is not None else "")
+        saved_cpu_power = getattr(self, "_last_cpu_power_snapshot", None)
 
-        self.lbl_stats.setToolTip(format_power(saved_power) if saved_power is not None else p_txt)
+        if saved_power is not None:
+
+            p_txt = format_power_pair(saved_power, saved_cpu_power, compact=True, separator="   |   ")
+
+            tip_txt = format_power_pair(saved_power, saved_cpu_power, compact=False, separator="\n")
+
+        else:
+
+            p1 = p_mon.format_status() if p_mon is not None else ""
+
+            p2 = c_mon.format_status() if (c_mon is not None and c_mon is not p_mon) else ""
+
+            p_txt = "   |   ".join(p for p in (p1, p2) if p)
+
+            tip_txt = "\n".join(p for p in (p1, p2) if p)
+
+        self.lbl_stats.setToolTip(tip_txt)
 
         power_part = f"   |   {p_txt}" if p_txt else ""
 
@@ -6967,6 +7109,18 @@ class RenderTab(QWidget):
             self._last_power_snapshot = freeze_power_stats(getattr(self, "_power_monitor", None))
 
             self._power_monitor = None
+
+        if getattr(self, "_last_cpu_power_snapshot", None) is None:
+
+            c_mon = getattr(self, "_cpu_power_monitor", None)
+
+            if c_mon is not None and c_mon is not getattr(self, "_power_monitor", None):
+
+                from src.monitoring.power_stats import freeze_power_stats
+
+                self._last_cpu_power_snapshot = freeze_power_stats(c_mon)
+
+            self._cpu_power_monitor = None
 
         is_queue_job = bool(
 
@@ -7014,6 +7168,14 @@ class RenderTab(QWidget):
 
             self._power_monitor = None
 
+        if self._last_cpu_power_snapshot is None and getattr(self, "_cpu_power_monitor", None) is not None:
+
+            from src.monitoring.power_stats import freeze_power_stats
+
+            self._last_cpu_power_snapshot = freeze_power_stats(self._cpu_power_monitor)
+
+            self._cpu_power_monitor = None
+
         if is_queue_job:
 
             # QUEUE JOB: ZERO POPUPS! Record isolated stats directly to the queue job.
@@ -7051,6 +7213,8 @@ class RenderTab(QWidget):
                     effective_fps=eff_fps,
 
                     power=self._last_power_snapshot,
+
+                    cpu_power=getattr(self, "_last_cpu_power_snapshot", None),
 
                 )
 
@@ -7133,32 +7297,36 @@ class RenderTab(QWidget):
         
 
         avg_fps = (
-
             stats.get("real_export_fps")
-
             or stats.get("true_fps")
-
             or stats.get("render_fps")
-
-            or (self._render_total / elapsed if elapsed > 0 and self._render_total else 0.0)
-
         )
-
+        used_wall_fallback = False
+        if not avg_fps and elapsed > 0 and self._render_total:
+            avg_fps = self._render_total / elapsed
+            used_wall_fallback = True
         fps_str = f"{avg_fps:.1f} FPS" if (avg_fps and avg_fps > 0) else "brak danych"
 
-        
+        self._last_export_fps = avg_fps or 0.0
 
-        self._last_export_fps = avg_fps
-
-
+        fps_label = "Średnia wydajność (całkowita)" if used_wall_fallback else "Średnia wydajność (potok)"
+        extra_fps_lines = ""
+        pipe_fps = stats.get("pipeline_fps") if stats else None
+        if pipe_fps and pipe_fps > 0 and (not avg_fps or abs(float(pipe_fps) - float(avg_fps)) >= 0.5):
+            extra_fps_lines += f"\nAktywny potok klatek: {float(pipe_fps):.1f} FPS"
+        eff_fps = stats.get("user_effective_fps") if stats else None
+        if eff_fps and eff_fps > 0 and not used_wall_fallback and (not avg_fps or abs(float(eff_fps) - float(avg_fps)) >= 0.5):
+            extra_fps_lines += f"\nEfektywna sesji (całkowita): {float(eff_fps):.1f} FPS"
 
         quality_line = f"\nŚrednie QP: {float(stats['avg_qp']):.1f}" if stats and stats.get("avg_qp") is not None else ""
 
-        from src.monitoring.power_stats import PowerSnapshot, format_power
+        from src.monitoring.power_stats import PowerSnapshot, format_power_pair
 
         power = getattr(self, "_last_power_snapshot", None) or PowerSnapshot()
 
-        power_text = format_power(power)
+        cpu_power = getattr(self, "_last_cpu_power_snapshot", None)
+
+        power_text = format_power_pair(power, cpu_power, compact=False, separator="\n")
 
         power_line = f"\n{power_text}" if power_text else ""
 
@@ -7168,7 +7336,9 @@ class RenderTab(QWidget):
 
             f"Czas eksportu: {time_str}\n"
 
-            f"Średnia wydajność: {fps_str}"
+            f"{fps_label}: {fps_str}"
+
+            f"{extra_fps_lines}"
 
             f"{quality_line}\n"
 
@@ -7254,6 +7424,18 @@ class RenderTab(QWidget):
 
             self._power_monitor = None
 
+        c_mon = getattr(self, "_cpu_power_monitor", None)
+
+        if c_mon is not None:
+
+            if getattr(self, "_last_cpu_power_snapshot", None) is None and c_mon is not p_mon:
+
+                from src.monitoring.power_stats import freeze_power_stats
+
+                self._last_cpu_power_snapshot = freeze_power_stats(c_mon, partial=True)
+
+            self._cpu_power_monitor = None
+
         active_q_job = getattr(self, "_active_queue_job_id", None)
 
         self._active_queue_job_id = None
@@ -7299,6 +7481,8 @@ class RenderTab(QWidget):
                 average_fps=fps,
 
                 power=self._last_power_snapshot,
+
+                cpu_power=getattr(self, "_last_cpu_power_snapshot", None),
 
             )
 
@@ -9754,6 +9938,10 @@ class RenderTab(QWidget):
             self.cmb_encoder.setCurrentIndex(0)
 
         self.cmb_encoder.blockSignals(False)
+
+        if hasattr(self, "_update_cpu_mode_warning"):
+
+            self._update_cpu_mode_warning()
 
 
 

@@ -47,13 +47,22 @@ def make_import_lib(dll: Path, gendef: str, dlltool: str) -> Path:
 
 
 def main() -> int:
+    global OUT_DIR
     ap = argparse.ArgumentParser()
     ap.add_argument("--clang", default="")
     ap.add_argument("--cxx", default="", help="explicit clang++ or MinGW g++ executable")
     ap.add_argument("--ffmpeg-include", default=str(msvc.DEFAULT_INCLUDE))
     ap.add_argument("--install", action="store_true", help="replace runtime/generic/bin/telem_d3d11_generic.dll")
     ap.add_argument("--no-verify", action="store_true")
+    ap.add_argument("--output-dir", type=Path, help="isolated prototype build directory")
+    ap.add_argument("--gpu-hud", action="store_true", help="compile experimental Direct2D HUD; requires --output-dir")
     args = ap.parse_args()
+    if args.gpu_hud and not args.output_dir:
+        ap.error("--gpu-hud requires isolated --output-dir")
+    if args.output_dir:
+        OUT_DIR = args.output_dir.resolve()
+        if OUT_DIR.is_relative_to(msvc.ROOT / "runtime") or args.install:
+            ap.error("--output-dir must be isolated and cannot be combined with --install")
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     msvc.stage_runtime(None)  # the pinned FFmpeg runtime must already be staged and match the manifest
@@ -62,11 +71,19 @@ def main() -> int:
     gendef, dlltool = tool("gendef"), tool("dlltool")
     libs = [make_import_lib(msvc.OUT_DIR / name, gendef, dlltool) for name in msvc.LINK_DLLS]
     out_dll = OUT_DIR / "telem_d3d11_generic.dll"
+    generic_dir = msvc.SRC.parent
+    nv_dir = msvc.ROOT / "src" / "native" / "nvidia" / "d3d11_nvenc_pipeline"
+    ind_dir = nv_dir / "src" / "indicators"
+    hud_sources = msvc.gpu_hud_sources() if args.gpu_hud else []
     cmd = [
-        clangxx, "-O2", "-std=c++17", "-shared", "-D_CRT_SECURE_NO_WARNINGS", "-Wno-everything",
-        "-I", args.ffmpeg_include, "-I", str(msvc.AMF_INCLUDE), "-I", str(msvc.SRC.parent), str(msvc.SRC),
+        clangxx, "-O2", "-std=c++17", "-shared", "-D_CRT_SECURE_NO_WARNINGS",
+        *(["-DTG_ENABLE_GPU_HUD=1", "-DTELEM_NVENC_ENABLE_ROUTE_CULL=1"] if args.gpu_hud else []),
+        "-Wno-everything",
+        "-I", args.ffmpeg_include, "-I", str(msvc.AMF_INCLUDE), "-I", str(generic_dir),
+        "-I", str(nv_dir / "include"), "-I", str(nv_dir / "src"), "-I", str(ind_dir),
+        str(msvc.SRC), *map(str, hud_sources),
         "-o", str(out_dll), *map(str, libs),
-        "-ld3d11", "-ldxgi", "-ld2d1", "-ldxguid", "-lole32",
+        "-ld3d11", "-ldxgi", "-ld2d1", "-ldwrite", "-lwindowscodecs", "-ldxguid", "-lole32", "-luuid", "-lgdi32",
         "-static-libgcc", *(["-static-libstdc++"] if is_gcc else ["-nostdlib++"]),
         "-Wl,-Bstatic", "-lstdc++", "-lwinpthread", "-Wl,-Bdynamic",
     ]
@@ -81,6 +98,7 @@ def main() -> int:
     if not args.no_verify and msvc.verify_abi(out_dll) != 0:
         print("ABI VERIFICATION FAILED")
         return 2
+    msvc.write_build_manifest(out_dll, "clang-mingw" if not is_gcc else "gcc-mingw", args.gpu_hud)
     if args.install:
         dst = msvc.OUT_DIR / "telem_d3d11_generic.dll"
         if dst.exists():

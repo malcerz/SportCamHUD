@@ -500,23 +500,37 @@ class TileCache:
             c.execute('CREATE INDEX IF NOT EXISTS idx_tiles_context_cached ON tiles(cached_at)')
             c.commit()
 
-    def _handle_db_corruption(self, exc: Exception) -> None:
+    @staticmethod
+    def _is_corruption_error(exc: Exception) -> bool:
         msg = str(exc).lower()
-        if any(err in msg for err in ("corrupt", "malformed", "not a database", "disk i/o error")):
-            print(f"[MAP TILE CACHE] Wykryto uszkodzenie bazy SQLite ({exc}). Próba bezpiecznej naprawy...", flush=True)
-            with self._lock:
-                try:
-                    corrupt_backup = self._db.with_name(f"tilecache.sqlite.corrupt.{int(time.time())}")
-                    if self._db.exists():
-                        self._db.replace(corrupt_backup)
-                    for suffix in ("-wal", "-shm"):
-                        p = self._db.with_name(self._db.name + suffix)
-                        if p.exists():
-                            p.unlink(missing_ok=True)
-                    self._init_db()
-                    print(f"[MAP TILE CACHE] Utworzono nową bazę SQLite. Kopia zapasowa: {corrupt_backup}", flush=True)
-                except Exception as e:
-                    print(f"[MAP TILE CACHE] Błąd podczas naprawy bazy: {e}", flush=True)
+        return any(err in msg for err in ("corrupt", "malformed", "not a database", "disk i/o error"))
+
+    def _repair_corrupt_db_locked(self, exc: Exception) -> None:
+        """Replace a corrupt SQLite cache with a fresh DB while caller already holds ``self._lock``."""
+        if not self._is_corruption_error(exc):
+            return
+        print(f"[MAP TILE CACHE] Wykryto uszkodzenie bazy SQLite ({exc}). Próba bezpiecznej naprawy...", flush=True)
+        try:
+            corrupt_backup = self._db.with_name(f"tilecache.sqlite.corrupt.{int(time.time())}")
+            if corrupt_backup.exists():
+                import uuid
+                corrupt_backup = self._db.with_name(f"tilecache.sqlite.corrupt.{int(time.time())}.{uuid.uuid4().hex[:8]}")
+            if self._db.exists():
+                self._db.replace(corrupt_backup)
+            for suffix in ("-wal", "-shm"):
+                p = self._db.with_name(self._db.name + suffix)
+                if p.exists():
+                    p.unlink(missing_ok=True)
+            self._init_db()
+            print(f"[MAP TILE CACHE] Utworzono nową bazę SQLite. Kopia zapasowa: {corrupt_backup}", flush=True)
+        except Exception as e:
+            print(f"[MAP TILE CACHE] Błąd podczas naprawy bazy: {e}", flush=True)
+
+    def _handle_db_corruption(self, exc: Exception) -> None:
+        if not self._is_corruption_error(exc):
+            return
+        with self._lock:
+            self._repair_corrupt_db_locked(exc)
 
     @staticmethod
     def _is_expired(style: str, cached_at: float | None, expires_at: float | None) -> bool:
@@ -682,7 +696,7 @@ class TileCache:
                     except Exception:
                         pass
                     c = None
-                self._handle_db_corruption(exc)
+                self._repair_corrupt_db_locked(exc)
             except Exception:
                 pass
             finally:
@@ -691,12 +705,13 @@ class TileCache:
                         c.close()
                     except Exception:
                         pass
-            try:
-                from src.integrations.esri import esri_client
-                esri_client.clear_ram()
-            except Exception:
-                pass
-            return {"deleted_tiles": deleted_count}
+        # Acquire the Esri client lock only after releasing TileCache._lock.
+        try:
+            from src.integrations.esri import esri_client
+            esri_client.clear_ram()
+        except Exception:
+            pass
+        return {"deleted_tiles": deleted_count}
 
     def set_cache_dir(self, new_dir: Path | str) -> None:
         with self._lock:
@@ -803,7 +818,7 @@ class TileCache:
                     except Exception:
                         pass
                     c = None
-                self._handle_db_corruption(exc)
+                self._repair_corrupt_db_locked(exc)
             except Exception:
                 pass
             finally:

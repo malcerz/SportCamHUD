@@ -106,6 +106,19 @@ def _worker(name, size, output):
         hud_profile.stop(_hp, bytes=len(provider_bytes))
     except BaseException:
         output.send(("error", traceback.format_exc()))
+        if "data" in locals() and isinstance(data, dict):
+            p = data.get("provider")
+            e = data.get("export_provider")
+            if e is not None and e is not p and hasattr(e, "cleanup"):
+                try:
+                    e.cleanup()
+                except Exception:
+                    pass
+            if p is not None and hasattr(p, "cleanup"):
+                try:
+                    p.cleanup()
+                except Exception:
+                    pass
     finally:
         hud_profile.flush()  # spawned children exit without running atexit
         output.close()
@@ -272,11 +285,21 @@ def prepare_in_process(ctx, progress_cb=None, cancelled=None):
             if process.exitcode != 0:
                 raise HUDNotReady(f"NOT READY: błąd finalizacji przygotowania HUD {process.exitcode}")
             with model._HUD_DATA_LOCK:
-                model._HUD_DATA_STORE.clear()
+                model.clear_hud_data_store()
                 model._HUD_DATA_STORE[fingerprint] = {"data": result, "ctx": dict(ctx),
                                                      "build_s": time.perf_counter() - t0}
             return result
         finally:
+            if result is None:
+                if "result" in locals() and isinstance(result, dict):
+                    p = result.get("provider")
+                    e = result.get("export_provider")
+                    if e is not None and e is not p and hasattr(e, "cleanup"):
+                        e.cleanup()
+                    if p is not None and hasattr(p, "cleanup"):
+                        p.cleanup()
+                elif "provider" in locals() and provider is not None and hasattr(provider, "cleanup"):
+                    provider.cleanup()
             if process.is_alive():
                 process.terminate()
                 process.join()

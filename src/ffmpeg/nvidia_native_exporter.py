@@ -1962,6 +1962,12 @@ def apply_ref_charts_to_native(dll: ctypes.CDLL, handle: Any, layout: dict, prov
             continue
         static = c["static"].convert("RGBA")
         px, py0 = int(c["bbox"][0]), int(c["bbox"][1])
+        # The shared chart renderer may add a transparent text margin around the
+        # chart; native draws its own value text, so keep the legacy rectangle.
+        _pl, _pt, _pr, _pb = c.get("pad", (0, 0, 0, 0))
+        if _pl or _pt or _pr or _pb:
+            static = static.crop((_pl, _pt, static.width - _pr, static.height - _pb))
+            px, py0 = px + _pl, py0 + _pt
         chart_w, chart_h = int(g["chart_w"]), int(g["chart_h"])
         margin_top = static.height - 4 - chart_h
         points = g["points"]

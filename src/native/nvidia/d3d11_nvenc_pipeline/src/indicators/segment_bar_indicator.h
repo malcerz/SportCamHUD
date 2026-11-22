@@ -20,7 +20,13 @@ public:
     virtual TelemIndicatorType GetType() const override { return TELEM_IND_BAR_SEGMENTS; }
     virtual int32_t GetZOrder() const override { return m_z_order; }
 
+    // Opt-in (reference path only): PIL ImageDraw.rounded_rectangle REPLACES pixels, so an inactive segment
+    // overwrites its own (0,0,0,75) shadow instead of blending over it.  Never called by NVIDIA Native: without
+    // this call the segments keep the source-over blend.
+    void SetPilReplaceFill(bool on) { m_pil_replace = on; }
+
 private:
+    bool                    m_pil_replace = false;
     std::string             m_key;
     TelemSegmentBarStyle    m_style;
     float                   m_cx;

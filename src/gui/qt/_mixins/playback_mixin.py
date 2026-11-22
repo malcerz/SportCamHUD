@@ -41,6 +41,40 @@ except ImportError:
 
 
 class PlaybackMixin:
+    def shutdown_playback(self) -> None:
+        """Join preview users while their Qt widgets and native HWND still exist."""
+        if getattr(self, "_playback_shutdown", False):
+            return
+        self._playing = False
+        for timer in self.findChildren(QTimer):
+            timer.stop()
+        for name in ("_mpv_timer", "_cut_jump_timer", "_playback_timer"):
+            timer = getattr(self, name, None)
+            if timer is not None:
+                timer.stop()
+        self._comp_worker_running = False
+        worker = getattr(self, "_comp_thread", None)
+        if worker is not None:
+            worker.join(timeout=5.0)
+            if worker.is_alive():
+                raise RuntimeError("Preview compositing worker did not stop")
+        renderer = getattr(self, "_nv_native_preview_renderer", None)
+        if renderer is not None:
+            renderer.close()
+            self._nv_native_preview_renderer = None
+        player = getattr(self, "mpv_player", None)
+        if player is not None:
+            # python-mpv terminate() waits for its event thread and native core.
+            player.terminate()
+            self.mpv_player = None
+        media = getattr(self, "media_player", None)
+        if media is not None:
+            media.stop()
+            media.setVideoOutput(None)
+            media.setSource(QUrl())
+        self._playback_shutdown = True
+        print("[PROC] playback stopped; MPV and compositing worker joined", flush=True)
+
     def is_using_mpv(self) -> bool:
         return self.mpv_player is not None
 

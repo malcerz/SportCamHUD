@@ -18,8 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 os.chdir(str(ROOT))
 
-VIDEO_SRC = Path("EXAMPLE/sample.mp4")
-FIT_SRC = Path("EXAMPLE/sample.fit")
+VIDEO_SRC = Path("D:/GoPro/TEST/GX010305.MP4")
+FIT_SRC = Path("D:/GoPro/TEST/Poranna_jazda_na_rowerze.fit")
 OUT_DIR = ROOT / "scratch/cpu_benchmarks"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 

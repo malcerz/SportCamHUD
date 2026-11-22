@@ -639,11 +639,43 @@ void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameStat
         heading = state.map_heading_deg;
     }
 
+    float world_scale = 1.0f;
+#ifdef TG_ENABLE_GPU_HUD
+    world_scale = m_world_scale;
+#endif
     D2D1_MATRIX_3X2_F mapTransform =
         D2D1::Matrix3x2F::Translation((float)-cpx, (float)-cpy) *
+        D2D1::Matrix3x2F::Scale(world_scale, world_scale) *
         D2D1::Matrix3x2F::Rotation(-heading) *
         D2D1::Matrix3x2F::Translation(cx, cy);
     pD2D->SetTransform(mapTransform * base);
+
+#if defined(TG_ENABLE_GPU_HUD) && defined(TELEM_NVENC_ENABLE_ROUTE_CULL)
+    // Generic D3D11 only (TG_ENABLE_GPU_HUD is not defined by the NVIDIA build, whose output stays unchanged).
+    // The culled route keeps the segments at the convex-hull vertices, so the recorded command list spans the
+    // whole route (e.g. 8k x 15k px at zoom 18). Direct2D then rasterises an intermediate of that extent for the
+    // 3D-transform effect on every frame: ~2 GB and ~150 ms per frame on an AMD APU, D2DERR_INTERMEDIATE_TOO_LARGE
+    // at some headings. The homography samples only the preimage of the box (disc of PitchSourceRadius around the
+    // position), so clip the recorded tiles/route to a fixed pixel-aligned rect that contains that disc and the
+    // overscan background: constant extent on every frame. Measured: tile pixels are then bit-identical to a
+    // recording without a far-reaching route (the oversized intermediate itself shifted them).
+    bool pitch_src_clip = false;
+    if (overscan && m_desc.style.map.has_pitch) {
+        const double pr = PitchSourceRadius(cx, cy, w, h);
+        if (pr > 0.0) {
+            const float box_left = cx - w * 0.5f, box_top = cy - h * 0.5f;
+            const float ex = std::max(1.5f * w, (float)pr + 64.0f);
+            const float ey = std::max(1.5f * h, (float)pr + 64.0f);
+            const D2D1_RECT_F clip = D2D1::RectF(
+                box_left + std::floor(w * 0.5f - ex), box_top + std::floor(h * 0.5f - ey),
+                box_left + std::ceil(w * 0.5f + ex), box_top + std::ceil(h * 0.5f + ey));
+            pD2D->SetTransform(base);
+            pD2D->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_ALIASED);
+            pD2D->SetTransform(mapTransform * base);
+            pitch_src_clip = true;
+        }
+    }
+#endif
 
     // 3. Tile selection & drawing (overscan covers the pitched source beyond the box)
     float span = overscan ? 3.0f : 1.0f;
@@ -652,8 +684,8 @@ void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameStat
 
     int center_tile_x = (int)std::floor(cpx / 256.0);
     int center_tile_y = (int)std::floor(cpy / 256.0);
-    int half_w = (int)std::ceil(render_w / 2.0f / 256.0f) + 1;
-    int half_h = (int)std::ceil(render_h / 2.0f / 256.0f) + 1;
+    int half_w = (int)std::ceil(render_w / world_scale / 2.0f / 256.0f) + 1;
+    int half_h = (int)std::ceil(render_h / world_scale / 2.0f / 256.0f) + 1;
     // Pitched map: the homography samples only the preimage of the box, which lies inside the disc of radius
     // PitchSourceRadius() around the current position (rotation/translation keep world-pixel distances). Tiles
     // completely outside that disc (+32 px: linear taps, AA) are never sampled; the overscan background above still
@@ -664,7 +696,7 @@ void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameStat
         const char* tc_env = getenv("TELEM_NV_MAP_TILE_CULL");
         if (!(tc_env && tc_env[0] == '0')) {
             const double pr = PitchSourceRadius(cx, cy, w, h);
-            if (pr > 0.0) tile_cull_r = pr + 32.0;
+            if (pr > 0.0) tile_cull_r = (pr + 32.0) / world_scale;
         }
     }
 #endif
@@ -702,7 +734,7 @@ void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameStat
             const double pr = PitchSourceRadius(cx, cy, w, h);
             if (pr > 0.0) geo_r = pr + 24.0;   // exact visible source region (+24 px: bilinear taps, AA, stroke overhang)
         }
-        const double need_r = geo_r + (double)m_desc.style.map.track_width + 4.0;
+        const double need_r = geo_r / world_scale + (double)m_desc.style.map.track_width + 4.0;
         sec.Next(MT_REC_CULL_UPDATE);
         D2D1_POINT_2F quad[4];
         D2D1_MATRIX_3X2_F inv = mapTransform;
@@ -710,7 +742,7 @@ void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameStat
             D2D1InvertMatrix(&inv)) {
             // canvas -> world (mapTransform maps world pixels to canvas coordinates; rotation keeps distances)
             for (auto& pt : quad) pt = D2D1::Point2F(pt.x * inv.m11 + pt.y * inv.m21 + inv.dx, pt.x * inv.m12 + pt.y * inv.m22 + inv.dy);
-            UpdateRouteCullQuad(pFactory, quad, 24.0 + (double)m_desc.style.map.track_width + 4.0);
+            UpdateRouteCullQuad(pFactory, quad, 24.0 / world_scale + (double)m_desc.style.map.track_width + 4.0);
         } else if (cull_kind == 'D' || cull_kind == 'Q') {
             UpdateRouteCullDisc(pFactory, cpx, cpy, need_r);
         } else {
@@ -736,6 +768,10 @@ void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameStat
     if (m_pRouteGeometry && m_pTrackBrush) {
         pD2D->DrawGeometry(m_pRouteGeometry, m_pTrackBrush, m_desc.style.map.track_width, m_pTrackStrokeStyle);
     }
+#endif
+
+#if defined(TG_ENABLE_GPU_HUD) && defined(TELEM_NVENC_ENABLE_ROUTE_CULL)
+    if (pitch_src_clip) pD2D->PopAxisAlignedClip();
 #endif
 
     // 5. Current position marker at widget centre (screen space)

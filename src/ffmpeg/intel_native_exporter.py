@@ -2222,11 +2222,32 @@ def build_intel_hud_data(ctx: dict, *, complete: bool = False, progress_cb=None)
 
 # timeline and scalars. A Start with unmatched inputs is blocked until READY.
 
-_HUD_DATA_LOCK = threading.Lock()
+_HUD_DATA_LOCK = threading.RLock()
 
 _HUD_BUILD_LOCK = threading.Lock()
 
-_HUD_DATA_STORE: dict = {}
+_HUD_DATA_STORE: dict = {}
+
+
+def clear_hud_data_store(force: bool = False) -> None:
+    """Clear _HUD_DATA_STORE and clean up temporary directories of evicted providers."""
+    with _HUD_DATA_LOCK:
+        for fp, entry in list(_HUD_DATA_STORE.items()):
+            data = entry.get("data")
+            if isinstance(data, dict):
+                exp = data.get("export_provider")
+                base = data.get("provider")
+                if exp is not None and exp is not base and hasattr(exp, "cleanup"):
+                    try:
+                        exp.cleanup(force=force)
+                    except Exception:
+                        pass
+                if base is not None and hasattr(base, "cleanup"):
+                    try:
+                        base.cleanup(force=force)
+                    except Exception:
+                        pass
+        _HUD_DATA_STORE.clear()
 
 _TIMELINE_SIG: dict = {}
 
@@ -2498,63 +2519,72 @@ def prepare_intel_hud_data(ctx: dict, progress_cb=None) -> dict:
         provider.data_layout = intel_hud_data_layout(ctx["layout"])
         provider.prepared_data_layout = copy.deepcopy(provider.data_layout)
 
-        resource_total = 4 if ctx["layout"].get("cut_regions") and ctx["video_timeline"] is not None else 3
+        try:
+            resource_total = 4 if ctx["layout"].get("cut_regions") and ctx["video_timeline"] is not None else 3
 
-        if progress_cb:
+            if progress_cb:
 
-            progress_cb(0, resource_total, "export_resources")
+                progress_cb(0, resource_total, "export_resources")
 
-        _hp = hud_profile.start("model.prepare_snapshot")
+            _hp = hud_profile.start("model.prepare_snapshot")
 
-        provider.prepare_snapshot()
+            provider.prepare_snapshot()
 
-        hud_profile.stop(_hp)
+            hud_profile.stop(_hp)
 
-        if progress_cb:
+            if progress_cb:
 
-            progress_cb(1, resource_total, "export_resources")
+                progress_cb(1, resource_total, "export_resources")
 
-        _hp = hud_profile.start("model.prepare_columnar")
+            _hp = hud_profile.start("model.prepare_columnar")
 
-        provider.prepare_columnar(source_ctx=ctx)
+            provider.prepare_columnar(source_ctx=ctx)
 
-        hud_profile.stop(_hp)
+            hud_profile.stop(_hp)
 
-        if progress_cb:
+            if progress_cb:
 
-            progress_cb(2, resource_total, "export_resources")
+                progress_cb(2, resource_total, "export_resources")
 
-        from src.prepared_native_hud import prepare_native_states
+            from src.prepared_native_hud import prepare_native_states
 
-        _hp = hud_profile.start("model.native_states")
+            _hp = hud_profile.start("model.native_states")
 
-        prepare_native_states(provider)
+            prepare_native_states(provider)
 
-        hud_profile.stop(_hp)
+            hud_profile.stop(_hp)
 
-        if progress_cb:
+            if progress_cb:
 
-            progress_cb(3, resource_total, "export_resources")
+                progress_cb(3, resource_total, "export_resources")
 
-        from src.prepared_hud_frames import prepare_export_view
+            from src.prepared_hud_frames import prepare_export_view
 
-        _hp = hud_profile.start("model.export_view")
+            _hp = hud_profile.start("model.export_view")
 
-        data["export_provider"] = prepare_export_view(provider, ctx["layout"].get("cut_regions"))
+            data["export_provider"] = prepare_export_view(provider, ctx["layout"].get("cut_regions"))
 
-        hud_profile.stop(_hp)
+            hud_profile.stop(_hp)
 
-        if progress_cb and resource_total == 4:
+            if progress_cb and resource_total == 4:
 
-            progress_cb(4, 4, "export_resources")
+                progress_cb(4, 4, "export_resources")
 
-        data["provider"] = provider
+            data["provider"] = provider
+
+        except Exception:
+            if provider is not None and hasattr(provider, "cleanup"):
+                try:
+                    provider.cleanup()
+                except Exception:
+                    pass
+            raise
 
         hud_profile.stop(_hp_total)
 
         with _HUD_DATA_LOCK:
 
-            _HUD_DATA_STORE.clear()
+            clear_hud_data_store()
 
             _HUD_DATA_STORE[fingerprint] = {"data": data, "ctx": dict(ctx), "build_s": time.perf_counter() - t0}
 

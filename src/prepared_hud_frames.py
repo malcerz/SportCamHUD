@@ -10,6 +10,48 @@ class HUDNotReady(RuntimeError):
     pass
 
 
+class HUDFrameRangeMismatch(HUDNotReady):
+    """The prepared HUD model exists, but its frame range is not the range being exported.
+
+    Unlike a plain HUDNotReady this is not cured by waiting or by reloading the project:
+    the message names the actual source/output frame ranges that disagree.
+    """
+
+
+def _close_array_mmap(arr):
+    if arr is None:
+        return
+    try:
+        m = getattr(arr, "_mmap", None)
+        if m is not None and hasattr(m, "close"):
+            m.close()
+    except Exception:
+        pass
+    try:
+        base = getattr(arr, "base", None)
+        while base is not None:
+            m = getattr(base, "_mmap", None)
+            if m is not None and hasattr(m, "close"):
+                m.close()
+            base = getattr(base, "base", None)
+    except Exception:
+        pass
+
+
+def _close_cache_mmaps(cache):
+    if cache is None:
+        return
+    if hasattr(cache, "indices"):
+        _close_array_mmap(getattr(cache, "indices", None))
+    if hasattr(cache, "source"):
+        _close_cache_mmaps(getattr(cache, "source", None))
+    cols = getattr(cache, "columns", None)
+    if isinstance(cols, dict):
+        for arr in list(cols.values()):
+            _close_array_mmap(arr)
+        cols.clear()
+
+
 class PreparedHUDFrameProvider:
     def __init__(self, cache, fps, timeline=None):
         if cache is None or cache.frames < 1:
@@ -19,6 +61,10 @@ class PreparedHUDFrameProvider:
         self.cache, self.fps, self.timeline = cache, float(fps), timeline
         self.frames = int(cache.frames)
         self._snapshot = None
+        self._temp_dir = None
+        self._consumers = set()
+        self._source_provider = None
+        self._closed = False
 
     def frame_index(self, seconds):
         seconds = max(0.0, float(seconds))
@@ -46,6 +92,7 @@ class PreparedHUDFrameProvider:
         # a small descriptor, not another pickle of all frame records in its job.
         if self._snapshot is None:
             root = Path(tempfile.mkdtemp(prefix="SportCamHUD_prepared_"))
+            self._temp_dir = root
             path = root / "hud_frames.pickle"
             with path.open("wb") as output:
                 # Never pickle the full FrameRec graph: the C pickler holds the
@@ -54,6 +101,87 @@ class PreparedHUDFrameProvider:
                 pickle.dump((self.fps, self.timeline), output, protocol=5)
             self._snapshot = str(path)
         return self._snapshot
+
+    def retain(self, consumer_id: str = "") -> None:
+        """Register an active consumer that requires this provider's data."""
+        self._consumers.add(str(consumer_id or id(self)))
+
+    def release(self, consumer_id: str = "") -> None:
+        """Release an active consumer registration."""
+        self._consumers.discard(str(consumer_id or id(self)))
+
+    def is_consumed(self) -> bool:
+        """Return True if active consumers are currently registered."""
+        return len(self._consumers) > 0
+
+    def cleanup(self, force: bool = False) -> bool:
+        """Safely release resources and delete the temporary directory owned by this provider.
+
+        If consumers are active and force=False, cleanup is deferred and diagnostic info is logged.
+        Idempotent: safe to call multiple times.
+        """
+        if self._closed and self._temp_dir is None:
+            return True
+
+        if force:
+            for v in list(getattr(self, "_derived_views", ())):
+                try:
+                    v.cleanup(force=True)
+                except Exception:
+                    pass
+            if hasattr(self, "_derived_views"):
+                self._derived_views.clear()
+
+        if not force and self.is_consumed():
+            print(f"[HUD TEMP] cleanup deferred for {self._temp_dir}: active consumers {self._consumers}", flush=True)
+            return False
+
+        # Release source provider dependency if this was an export view
+        if self._source_provider is not None:
+            try:
+                self._source_provider.release(f"view_{id(self)}")
+                if hasattr(self._source_provider, "_derived_views"):
+                    try:
+                        self._source_provider._derived_views.remove(self)
+                    except ValueError:
+                        pass
+            except Exception:
+                pass
+            self._source_provider = None
+
+        # Close all mmap handles to unlock Windows files
+        if hasattr(self, "cache") and self.cache is not None:
+            _close_cache_mmaps(self.cache)
+            self.cache = None
+
+        target_dir = self._temp_dir
+        if target_dir is None and self._snapshot:
+            try:
+                target_dir = Path(self._snapshot).parent
+            except Exception:
+                target_dir = None
+
+        if target_dir is not None and target_dir.is_dir():
+            import gc
+            import shutil
+            gc.collect()
+            try:
+                shutil.rmtree(target_dir)
+                print(f"[HUD TEMP] cleaned up {target_dir}", flush=True)
+            except (PermissionError, OSError) as exc:
+                print(f"[HUD TEMP] cleanup error/deferred for {target_dir}: {exc}", flush=True)
+                return False
+
+        self._temp_dir = None
+        self._snapshot = None
+        self._closed = True
+        return True
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        self.cleanup()
 
     def prepare_columnar(self, source_ctx=None):
         from dataclasses import fields
@@ -103,11 +231,13 @@ class PreparedHUDFrameProvider:
     def __getstate__(self):
         if self._snapshot is None or not getattr(self, "columnar_manifest", None):
             raise HUDNotReady("NOT READY: przygotowany snapshot procesu potomnego nie istnieje")
+        temp_dir_str = str(self._temp_dir) if getattr(self, "_temp_dir", None) else (str(Path(self._snapshot).parent) if self._snapshot else None)
         return {"snapshot": self._snapshot, "native_states_path": getattr(self, "native_states_path", None),
                 "columnar_manifest": getattr(self, "columnar_manifest", None),
                 "frame_index_map": getattr(self, "frame_index_map", None),
                 "data_layout": getattr(self, "data_layout", {}),
-                "prepared_data_layout": getattr(self, "prepared_data_layout", None)}
+                "prepared_data_layout": getattr(self, "prepared_data_layout", None),
+                "temp_dir": temp_dir_str}
 
     def __setstate__(self, state):
         self.data_layout = state.get("data_layout", {})
@@ -115,6 +245,11 @@ class PreparedHUDFrameProvider:
         self.prepared_data_layout = state.get("prepared_data_layout")
         self.columnar_manifest = state.get("columnar_manifest")
         self.frame_index_map = state.get("frame_index_map")
+        self._consumers = set()
+        self._source_provider = None
+        self._closed = False
+        t_dir = state.get("temp_dir")
+        self._temp_dir = Path(t_dir) if t_dir else (Path(state["snapshot"]).parent if state.get("snapshot") else None)
         if not self.columnar_manifest:
             raise HUDNotReady("NOT READY: brak gotowych kolumn HUD")
         self.cache = self.columnar_cache()
@@ -179,12 +314,21 @@ def prepare_export_view(provider, cut_regions):
     view.data_layout = getattr(provider, "data_layout", {})
     view.prepared_data_layout = getattr(provider, "prepared_data_layout", None)
     view.columnar_manifest = provider.columnar_manifest
-    root = Path(view.prepare_snapshot()).parent
-    path = root / "source_frame_indices.npy"
-    np.save(path, indices)
-    view.frame_index_map = str(path)
-    # Which cuts this view was built for: an export with other cuts must rebuild it.
-    view.export_cut_regions = tuple((float(a), float(b)) for a, b in cut_regions)
-    from src.prepared_native_hud import prepare_native_states
-    prepare_native_states(view)
-    return view
+    view._source_provider = provider
+    provider.retain(f"view_{id(view)}")
+    try:
+        root = Path(view.prepare_snapshot()).parent
+        path = root / "source_frame_indices.npy"
+        np.save(path, indices)
+        view.frame_index_map = str(path)
+        # Which cuts this view was built for: an export with other cuts must rebuild it.
+        view.export_cut_regions = tuple((float(a), float(b)) for a, b in cut_regions)
+        # The view's native states are the source provider's states of the retained frames:
+        # take them from the ready snapshot instead of preparing every HUD frame again.
+        from src.prepared_native_hud import derive_cut_native_states, prepare_native_states
+        if not derive_cut_native_states(provider, view, indices):
+            prepare_native_states(view)
+        return view
+    except Exception:
+        view.cleanup()
+        raise

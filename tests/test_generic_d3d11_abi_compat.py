@@ -296,3 +296,25 @@ def test_abi_v2_multiple_files_path(monkeypatch):
         assert c_segments[i].input_path == paths[i]
 
 
+def test_generic_direct2d_prototype_not_activated_by_default(monkeypatch):
+    """Verify that experimental Direct2D HUD is not activated by default and production DLL lacks it."""
+    from src.ffmpeg.generic_d3d11 import load_generic_dll, enumerate_adapters
+    from src.ffmpeg.generic_gpu_hud import generic_gpu_hud_enabled, dll_supports_gpu_hud
+
+    # 1. Environment flag is OFF by default
+    monkeypatch.delenv("TELEM_GENERIC_GPU_HUD", raising=False)
+    assert generic_gpu_hud_enabled() is False
+
+    # 2. Production DLL does not expose Direct2D HUD entrypoints
+    lib = load_generic_dll()
+    assert dll_supports_gpu_hud(lib) is False
+    assert not hasattr(lib, "tg_hud_is_supported")
+
+    # 3. Adapter probe confirms gpu_hud_ok is False
+    adapters = enumerate_adapters()
+    assert len(adapters) > 0
+    for a in adapters:
+        assert a.gpu_hud_ok is False
+
+
+

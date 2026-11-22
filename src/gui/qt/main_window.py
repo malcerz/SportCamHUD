@@ -587,6 +587,9 @@ class MainWindow(QMainWindow):
             if not cleaned_up:
                 print("[PROC] GUI closeEvent: timeout waiting for render cleanup; force terminating registry...", flush=True)
                 RenderProcessRegistry.get_instance().terminate_all_render_children(timeout=1.5)
+                if not controller.cancel_render_and_wait(timeout=1.0):
+                    print("[PROC] GUI close deferred: render worker still owns resources", flush=True)
+                    return
 
             event.accept()
         else:
@@ -606,14 +609,39 @@ class MainWindow(QMainWindow):
             pass
         try:
             from src.project_preparation import ProjectMapPreparation
-            ProjectMapPreparation.instance().cancel()
+            preparation = ProjectMapPreparation.instance()
+            preparation.cancel()
+            preparation.wait(timeout=5.0)
+            if preparation.is_busy():
+                event.ignore()
+                return
         except Exception:
             pass
         try:
             from src.gui.map_viewport_prefetch import preview_viewport_prefetch
-            preview_viewport_prefetch.stop(timeout=0.5)
+            if not preview_viewport_prefetch.stop(timeout=0.5):
+                event.ignore()
+                return
         except Exception:
             pass
+
+        self._render_tab._stop_export_preview("app_shutdown", wait=True)
+        preview_worker = getattr(self._render_tab, "_preview_worker_thread", None)
+        if preview_worker is not None and preview_worker.is_alive():
+            print("[PROC] GUI close deferred: preview worker still owns resources", flush=True)
+            event.ignore()
+            return
+        if controller is not None:
+            try:
+                controller.shutdown_playback()
+            except Exception as exc:
+                print(f"[PROC] GUI close deferred: {exc}", flush=True)
+                event.ignore()
+                return
+            try:
+                controller.cleanup_temporary_resources()
+            except Exception as exc:
+                print(f"[PROC] GUI cleanup_temporary_resources error: {exc}", flush=True)
 
         super().closeEvent(event)
         print("[PROC] GUI closeEvent complete", flush=True)

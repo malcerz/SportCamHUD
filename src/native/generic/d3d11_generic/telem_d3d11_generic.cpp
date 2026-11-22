@@ -19,6 +19,11 @@
 #include <dxgi1_4.h>
 #include <d3dcompiler.h>
 #include <d2d1_1.h>
+#include <d2d1effects.h>
+#include <dwrite.h>
+#include <dwrite_3.h>
+#include <wincodec.h>
+#include <objbase.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stddef.h>
@@ -36,6 +41,9 @@ extern "C" {
 }
 
 #include "telem_d3d11_generic.h"
+#ifdef TG_ENABLE_GPU_HUD
+#include "tg_gpu_hud.h"
+#endif
 
 // AMF SDK headers (header-only; the runtime is the display driver's
 // amfrt64.dll).  Used only by the explicit "amf_native" encoder (P2.A).
@@ -158,30 +166,167 @@ static int test_planar_views(ID3D11Device* dev, DXGI_FORMAT fmt) {
     return ok;
 }
 
-static int test_d2d(ID3D11Device* dev) {
+static void probe_d2d_capabilities(ID3D11Device* dev, TgAdapterInfo* info) {
+    if (!dev || !info) return;
+    uint32_t caps = 0;
+
     D3D11_TEXTURE2D_DESC td = {};
     td.Width = 64; td.Height = 64; td.MipLevels = 1; td.ArraySize = 1; td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
     td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_DEFAULT;
     td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
     ID3D11Texture2D* tex = nullptr;
-    if (FAILED(dev->CreateTexture2D(&td, nullptr, &tex))) return 0;
-    IDXGISurface* surf = nullptr;
-    ID2D1Factory* factory = nullptr;
-    ID2D1RenderTarget* rt = nullptr;
-    int ok = 0;
-    if (SUCCEEDED(tex->QueryInterface(__uuidof(IDXGISurface), (void**)&surf)) &&
-        SUCCEEDED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory), nullptr,
-                                    (void**)&factory))) {
-        D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
-            D2D1_RENDER_TARGET_TYPE_HARDWARE,
-            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-        ok = SUCCEEDED(factory->CreateDxgiSurfaceRenderTarget(surf, &props, &rt)) ? 1 : 0;
+    IDXGISurface1* surf = nullptr;
+    if ((dev->GetCreationFlags() & D3D11_CREATE_DEVICE_BGRA_SUPPORT) != 0 &&
+        SUCCEEDED(dev->CreateTexture2D(&td, nullptr, &tex)) &&
+        SUCCEEDED(tex->QueryInterface(__uuidof(IDXGISurface1), (void**)&surf))) {
+        caps |= TG_HUD_CAP_D3D11_BGRA;
     }
-    SAFE_RELEASE(rt);
-    SAFE_RELEASE(factory);
+
+    // 1) Basic Direct2D 1.0 (DXGI surface render target)
+    if (surf) {
+        ID2D1Factory* factory = nullptr;
+        ID2D1RenderTarget* rt = nullptr;
+        if (SUCCEEDED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory), nullptr,
+                                        (void**)&factory))) {
+            D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
+                D2D1_RENDER_TARGET_TYPE_HARDWARE,
+                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+            info->d2d_ok = SUCCEEDED(factory->CreateDxgiSurfaceRenderTarget(surf, &props, &rt)) ? 1 : 0;
+        }
+        SAFE_RELEASE(rt);
+        SAFE_RELEASE(factory);
+    }
+
+    // Explicit diagnostic fault injection for D2D 1.1 / GPU HUD probe tests.
+    char fail_probe[16] = {};
+    const bool inject_fail =
+        GetEnvironmentVariableA("TELEM_GENERIC_TEST_D2D_FAIL", fail_probe, sizeof(fail_probe)) && fail_probe[0] == '1';
+
+    // 2) Direct2D 1.1 (IDXGIDevice -> D2D1CreateDevice -> ID2D1DeviceContext -> BGRA premultiplied target -> Effects)
+    IDXGIDevice* dxgi_dev = nullptr;
+    if (!inject_fail && SUCCEEDED(dev->QueryInterface(__uuidof(IDXGIDevice), (void**)&dxgi_dev))) {
+        caps |= TG_HUD_CAP_DXGI_DEVICE;
+    }
+
+    typedef HRESULT(WINAPI* PFN_D2D1CreateDevice)(IDXGIDevice*, const D2D1_CREATION_PROPERTIES*, ID2D1Device**);
+    HMODULE hD2D = LoadLibraryW(L"d2d1.dll");
+    PFN_D2D1CreateDevice pfnCreateDevice =
+        hD2D ? (PFN_D2D1CreateDevice)GetProcAddress(hD2D, "D2D1CreateDevice") : nullptr;
+    ID2D1Device* d2d_dev = nullptr;
+    ID2D1DeviceContext* d2d_ctx = nullptr;
+    ID2D1Bitmap1* d2d_target = nullptr;
+    if (!inject_fail && dxgi_dev && pfnCreateDevice &&
+        SUCCEEDED(pfnCreateDevice(dxgi_dev, nullptr, &d2d_dev)) && d2d_dev) {
+        caps |= TG_HUD_CAP_D2D1_DEVICE;
+        if (SUCCEEDED(d2d_dev->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &d2d_ctx)) && d2d_ctx) {
+            caps |= TG_HUD_CAP_D2D1_CONTEXT;
+            if (surf) {
+                D2D1_BITMAP_PROPERTIES1 bp = {};
+                bp.pixelFormat.format = DXGI_FORMAT_B8G8R8A8_UNORM;
+                bp.pixelFormat.alphaMode = D2D1_ALPHA_MODE_PREMULTIPLIED;
+                bp.dpiX = 96.0f;
+                bp.dpiY = 96.0f;
+                bp.bitmapOptions = D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW;
+                if (SUCCEEDED(d2d_ctx->CreateBitmapFromDxgiSurface(surf, &bp, &d2d_target)) && d2d_target) {
+                    d2d_ctx->SetTarget(d2d_target);
+                    d2d_ctx->SetTarget(nullptr);
+                    caps |= TG_HUD_CAP_D2D1_TARGET;
+                }
+            }
+            const IID req_fx[] = {
+                CLSID_D2D1Shadow,
+                CLSID_D2D12DAffineTransform,
+                CLSID_D2D1ColorMatrix,
+                CLSID_D2D13DTransform,
+            };
+            bool fx_ok = true;
+            for (const IID& clsid : req_fx) {
+                ID2D1Effect* fx = nullptr;
+                if (FAILED(d2d_ctx->CreateEffect(clsid, &fx)) || !fx) {
+                    fx_ok = false;
+                }
+                SAFE_RELEASE(fx);
+            }
+            if (fx_ok) caps |= TG_HUD_CAP_D2D1_EFFECTS;
+        }
+    }
+    if (d2d_ctx) d2d_ctx->SetTarget(nullptr);
+    SAFE_RELEASE(d2d_target);
+    SAFE_RELEASE(d2d_ctx);
+    SAFE_RELEASE(d2d_dev);
+    SAFE_RELEASE(dxgi_dev);
+    if (hD2D) FreeLibrary(hD2D);
+
+    // 3) DirectWrite (isolated factory + IDWriteFactory3 for FontCache)
+    typedef HRESULT(WINAPI* PFN_DWriteCreateFactory)(DWRITE_FACTORY_TYPE, REFIID, IUnknown**);
+    HMODULE hDWrite = LoadLibraryW(L"dwrite.dll");
+    PFN_DWriteCreateFactory pfnDW =
+        hDWrite ? (PFN_DWriteCreateFactory)GetProcAddress(hDWrite, "DWriteCreateFactory") : nullptr;
+    IDWriteFactory* dw_factory = nullptr;
+    IDWriteFactory3* dw_factory3 = nullptr;
+    if (pfnDW &&
+        SUCCEEDED(pfnDW(DWRITE_FACTORY_TYPE_ISOLATED, __uuidof(IDWriteFactory), (IUnknown**)&dw_factory)) &&
+        dw_factory &&
+        SUCCEEDED(dw_factory->QueryInterface(__uuidof(IDWriteFactory3), (void**)&dw_factory3)) &&
+        dw_factory3) {
+        caps |= TG_HUD_CAP_DWRITE;
+    }
+    SAFE_RELEASE(dw_factory3);
+    SAFE_RELEASE(dw_factory);
+    if (hDWrite) FreeLibrary(hDWrite);
+
+    // 4) WIC (CLSID_WICImagingFactory + IWICFormatConverter under MTA)
+    typedef HRESULT(WINAPI* PFN_CoIncrementMTAUsage)(void**);
+    typedef HRESULT(WINAPI* PFN_CoDecrementMTAUsage)(void*);
+    HMODULE hOle32 = LoadLibraryW(L"ole32.dll");
+    PFN_CoIncrementMTAUsage pfnIncMTA =
+        hOle32 ? (PFN_CoIncrementMTAUsage)GetProcAddress(hOle32, "CoIncrementMTAUsage") : nullptr;
+    PFN_CoDecrementMTAUsage pfnDecMTA =
+        hOle32 ? (PFN_CoDecrementMTAUsage)GetProcAddress(hOle32, "CoDecrementMTAUsage") : nullptr;
+    void* mta_cookie = nullptr;
+    bool com_mta_ok = false;
+    bool com_inited = false;
+    if (pfnIncMTA && pfnDecMTA && SUCCEEDED(pfnIncMTA(&mta_cookie))) {
+        com_mta_ok = true;
+    } else {
+        const HRESULT com_hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        com_inited = SUCCEEDED(com_hr);
+        // RPC_E_CHANGED_MODE means the caller already owns an STA. Do not
+        // initialize it a second time: that would add an unbalanced COM ref.
+        com_mta_ok = com_inited || com_hr == RPC_E_CHANGED_MODE;
+    }
+    if (com_mta_ok) {
+        static const GUID kClsidWicImagingFactory = {
+            0xcacaf262, 0x9370, 0x4615, { 0xa1, 0x3b, 0x9f, 0x55, 0x39, 0xda, 0x4c, 0x0a }
+        };
+        IWICImagingFactory* wic = nullptr;
+        IWICFormatConverter* conv = nullptr;
+        if (SUCCEEDED(CoCreateInstance(kClsidWicImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                                       __uuidof(IWICImagingFactory), (void**)&wic)) &&
+            wic && SUCCEEDED(wic->CreateFormatConverter(&conv)) && conv) {
+            caps |= TG_HUD_CAP_WIC;
+        }
+        SAFE_RELEASE(conv);
+        SAFE_RELEASE(wic);
+        if (mta_cookie && pfnDecMTA) pfnDecMTA(mta_cookie);
+        if (com_inited) CoUninitialize();
+    }
+    if (hOle32) FreeLibrary(hOle32);
+
+#ifdef TG_ENABLE_GPU_HUD
+    caps |= TG_HUD_CAP_COMPILED_IN;
+#endif
+
+    const uint32_t d2d11_req = TG_HUD_CAP_D3D11_BGRA | TG_HUD_CAP_DXGI_DEVICE | TG_HUD_CAP_D2D1_DEVICE |
+                               TG_HUD_CAP_D2D1_CONTEXT | TG_HUD_CAP_D2D1_TARGET;
+    const uint32_t hud_req = d2d11_req | TG_HUD_CAP_D2D1_EFFECTS | TG_HUD_CAP_DWRITE |
+                             TG_HUD_CAP_WIC | TG_HUD_CAP_COMPILED_IN;
+    info->d2d11_ok = ((caps & d2d11_req) == d2d11_req) ? 1 : 0;
+    info->gpu_hud_caps = caps;
+    info->gpu_hud_ok = ((caps & hud_req) == hud_req) ? 1 : 0;
+
     SAFE_RELEASE(surf);
-    tex->Release();
-    return ok;
+    SAFE_RELEASE(tex);
 }
 
 static void probe_video(ID3D11Device* dev, TgAdapterInfo* info) {
@@ -413,7 +558,9 @@ TG_EXPORT int tg_enumerate_adapters(TgAdapterInfo* out, int max_count) {
             info->nv12_planar_views = test_planar_views(dev, DXGI_FORMAT_NV12);
             info->p010_planar_views = test_planar_views(dev, DXGI_FORMAT_P010);
             probe_video(dev, info);
-            info->d2d_ok = test_d2d(dev);
+            probe_d2d_capabilities(dev, info);
+            ctx->ClearState();
+            ctx->Flush();
             ctx->Release();
             dev->Release();
         }
@@ -493,6 +640,10 @@ float4 hud_at(int2 p) {
     } else {
         v = Hud.Load(int3(c, 0));
     }
+#if TG_HUD_PREMUL
+    if (v.a > (0.5 / 255.0)) v.rgb = saturate(v.rgb / v.a);
+    else v.rgb = float3(0.0, 0.0, 0.0);
+#endif
     return round(v * 255.0);
 }
 
@@ -513,6 +664,9 @@ float src_pos(int d, float src_len, float dst_len) { return (d + 0.5) * src_len 
 // conversion passes without any HUD sampling or blending.
 #ifndef TG_NO_HUD
 #define TG_NO_HUD 0
+#endif
+#ifndef TG_HUD_PREMUL
+#define TG_HUD_PREMUL 0
 #endif
 
 float base_y(int2 p, float2 uv) {
@@ -646,7 +800,7 @@ typedef HRESULT(WINAPI* PFN_D3DCompile)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADE
 static bool g_base_array;  // TG_BASE_ARRAY for the pipeline being opened (O1)
 
 static HRESULT compile(const char* entry, const char* target, ID3DBlob** blob, bool lanczos = false,
-                       bool no_hud = false) {
+                       bool no_hud = false, bool premul_hud = false) {
     static PFN_D3DCompile fn = nullptr;
     if (!fn) {
         HMODULE m = LoadLibraryW(L"d3dcompiler_47.dll");
@@ -655,8 +809,13 @@ static HRESULT compile(const char* entry, const char* target, ID3DBlob** blob, b
         if (!fn) return E_FAIL;
     }
     ID3DBlob* err = nullptr;
-    const D3D_SHADER_MACRO defines[] = { { "TG_LANCZOS", lanczos ? "1" : "0" }, { "TG_NO_HUD", no_hud ? "1" : "0" },
-                                         { "TG_BASE_ARRAY", g_base_array ? "1" : "0" }, { nullptr, nullptr } };
+    const D3D_SHADER_MACRO defines[] = {
+        { "TG_LANCZOS", lanczos ? "1" : "0" },
+        { "TG_NO_HUD", no_hud ? "1" : "0" },
+        { "TG_BASE_ARRAY", g_base_array ? "1" : "0" },
+        { "TG_HUD_PREMUL", premul_hud ? "1" : "0" },
+        { nullptr, nullptr },
+    };
     HRESULT hr = fn(kShaderSrc, strlen(kShaderSrc), "tg_compositor", defines, nullptr, entry, target,
                     D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, blob, &err);
     if (FAILED(hr) && err) tg_log("shader %s: %s", entry, (const char*)err->GetBufferPointer());
@@ -781,7 +940,14 @@ struct Pipeline {
     double t_open0;
 
     bool hud_none;                      // TELEM_GENERIC_HUD_MODE=none
-    FrameTiming* ft;                    // per-frame timings, NULL unless requested
+    bool gpu_hud;                       // TELEM_GENERIC_GPU_HUD=1 (prototype Direct2D HUD)
+    struct TgGpuHud* gpu_hud_ctx;
+    // TELEM_GENERIC_DEBUG_DUMP_DIR + TELEM_GENERIC_DEBUG_DUMP_FRAMES="0,59,60" (diagnostic, off by default):
+    // pre-encode readback of the HUD texture and of the composited encoder surface of those OUTPUT frames.
+    char dbg_dump_dir[512];
+    int dbg_dump_frames[64];
+    int dbg_dump_n;
+    FrameTiming* ft;                   // per-frame timings, NULL unless requested
     int ft_cap;
     FrameTiming* cur_ft;                // record of the step in progress
     GpuTimer* gt;
@@ -864,6 +1030,9 @@ static void release_pipeline(Pipeline* p) {
     SAFE_RELEASE(p->base_srv[1]);
     SAFE_RELEASE(p->base_tex);
     SAFE_RELEASE(p->base_staging);
+#ifdef TG_ENABLE_GPU_HUD
+    tg_gpu_hud_destroy(&p->gpu_hud_ctx);
+#endif
     SAFE_RELEASE(p->hud_srv);
     SAFE_RELEASE(p->hud_tex);
     SAFE_RELEASE(p->vs);
@@ -1431,18 +1600,33 @@ static int create_compositor(Pipeline* p, int main10) {
         hr = p->dev->CreateShaderResourceView(p->base_tex, &sd, &p->base_srv[i]);
         if (FAILED(hr)) return tg_fail(TG_ERR_PLANAR_VIEWS, "planar SRV %d hr=0x%08lx", i, (unsigned long)hr);
     }
-    td.Width = p->cfg.hud_width; td.Height = p->cfg.hud_height; td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    td.Width = p->cfg.hud_width; td.Height = p->cfg.hud_height;
+    td.Format = p->gpu_hud ? DXGI_FORMAT_B8G8R8A8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE | (p->gpu_hud ? D3D11_BIND_RENDER_TARGET : 0);
     hr = p->dev->CreateTexture2D(&td, nullptr, &p->hud_tex);
     if (FAILED(hr)) return tg_fail(TG_ERR_PLANAR_VIEWS, "HUD texture hr=0x%08lx", (unsigned long)hr);
     hr = p->dev->CreateShaderResourceView(p->hud_tex, nullptr, &p->hud_srv);
     if (FAILED(hr)) return tg_fail(TG_ERR_PLANAR_VIEWS, "HUD SRV hr=0x%08lx", (unsigned long)hr);
+#ifdef TG_ENABLE_GPU_HUD
+    if (p->gpu_hud) {
+        p->gpu_hud_ctx = tg_gpu_hud_create(p->dev, p->hud_tex, p->cfg.hud_width, p->cfg.hud_height,
+                                           p->cfg.out_width, p->cfg.out_height);
+        if (!p->gpu_hud_ctx) {
+            const char* detail = tg_gpu_hud_last_error();
+            return tg_fail(TG_ERR_SHADERS, "GPU HUD Direct2D initialization failed: %s",
+                           (detail && detail[0]) ? detail : "unknown");
+        }
+        tg_log("GPU HUD Direct2D initialized (%dx%d B8G8R8A8_UNORM)", p->cfg.hud_width, p->cfg.hud_height);
+    }
+#endif
 
     ID3DBlob *bvs = nullptr, *by = nullptr, *buv = nullptr;
     bool scaled = p->src_w != p->cfg.out_width || p->src_h != p->cfg.out_height;
     const char* scaler = getenv("TELEM_GENERIC_SCALER");
     p->lanczos = scaled && !(scaler && strcmp(scaler, "bilinear") == 0);
-    if (FAILED(compile("VS", "vs_4_0", &bvs)) || FAILED(compile("PS_Y", "ps_4_0", &by, p->lanczos, p->hud_none)) ||
-        FAILED(compile("PS_UV", "ps_4_0", &buv, p->lanczos, p->hud_none))) {
+    if (FAILED(compile("VS", "vs_4_0", &bvs)) ||
+        FAILED(compile("PS_Y", "ps_4_0", &by, p->lanczos, p->hud_none, p->gpu_hud)) ||
+        FAILED(compile("PS_UV", "ps_4_0", &buv, p->lanczos, p->hud_none, p->gpu_hud))) {
         SAFE_RELEASE(bvs); SAFE_RELEASE(by); SAFE_RELEASE(buv);
         return tg_fail(TG_ERR_SHADERS, "compositor shader compilation failed");
     }
@@ -2534,6 +2718,52 @@ static void hud_upload_tile_diff(Pipeline* p, const uint8_t* hud, int stride) {
     }
 }
 
+// Diagnostic pre-encode readback (TELEM_GENERIC_DEBUG_DUMP_DIR).  Called with the hw lock held, after the
+// composite pass.  Reads only: the encoder input and the HUD texture are untouched.
+static void dbg_dump_tex(Pipeline* p, ID3D11Texture2D* tex, int sub, const char* tag, const char* ext, int frame) {
+    if (!tex) return;
+    D3D11_TEXTURE2D_DESC td = {};
+    tex->GetDesc(&td);
+    D3D11_TEXTURE2D_DESC sd = td;
+    sd.ArraySize = 1; sd.MipLevels = 1; sd.BindFlags = 0; sd.MiscFlags = 0;
+    sd.Usage = D3D11_USAGE_STAGING; sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ID3D11Texture2D* staging = nullptr;
+    HRESULT hr = p->dev->CreateTexture2D(&sd, nullptr, &staging);
+    if (FAILED(hr)) { tg_log("debug dump %s f=%d: staging hr=0x%08lx", tag, frame, (unsigned long)hr); return; }
+    p->ctx->CopySubresourceRegion(staging, 0, 0, 0, 0, tex, (UINT)sub, nullptr);
+    D3D11_MAPPED_SUBRESOURCE m;
+    hr = p->ctx->Map(staging, 0, D3D11_MAP_READ, 0, &m);
+    if (SUCCEEDED(hr)) {
+        bool planar = td.Format == DXGI_FORMAT_P010 || td.Format == DXGI_FORMAT_NV12;
+        size_t bpp = td.Format == DXGI_FORMAT_P010 ? 2 : (td.Format == DXGI_FORMAT_NV12 ? 1 : 4);
+        size_t row = (size_t)td.Width * bpp;
+        size_t rows = planar ? (size_t)td.Height * 3 / 2 : td.Height;
+        char path[768];
+        snprintf(path, sizeof(path), "%s\\%s_f%05d_%ux%u.%s", p->dbg_dump_dir, tag, frame, td.Width, td.Height, ext);
+        FILE* f = fopen(path, "wb");
+        if (f) {
+            for (size_t y = 0; y < rows; ++y) fwrite((const uint8_t*)m.pData + y * m.RowPitch, 1, row, f);
+            fclose(f);
+            tg_log("debug dump frame=%d %s", frame, path);
+        } else {
+            tg_log("debug dump %s f=%d: cannot write %s", tag, frame, path);
+        }
+        p->ctx->Unmap(staging, 0);
+    } else {
+        tg_log("debug dump %s f=%d: map hr=0x%08lx", tag, frame, (unsigned long)hr);
+    }
+    SAFE_RELEASE(staging);
+}
+
+static void dbg_dump(Pipeline* p, ID3D11Texture2D* composite, int sub, int frame) {
+    if (!p->dbg_dump_n) return;
+    bool hit = false;
+    for (int i = 0; i < p->dbg_dump_n && !hit; ++i) hit = p->dbg_dump_frames[i] == frame;
+    if (!hit) return;
+    dbg_dump_tex(p, composite, sub, "composite", p->frame_fmt == DXGI_FORMAT_P010 ? "p010" : "nv12", frame);
+    if (!p->hud_none) dbg_dump_tex(p, p->hud_tex, 0, "hud", p->gpu_hud ? "bgra_premul" : "rgba", frame);
+}
+
 TG_EXPORT int tg_pipeline_open(const TgPipelineConfig* cfg) {
     ApiLock lock;
     if (!cfg || cfg->struct_size < (int)sizeof(TgPipelineConfig) || cfg->abi_version != TG_ABI_VERSION)
@@ -2586,6 +2816,26 @@ TG_EXPORT int tg_pipeline_open(const TgPipelineConfig* cfg) {
     // TELEM_GENERIC_HUD_MODE=none (P2.B diagnostic): no HUD sampling/blending at all.
     p->hud_none = env_is("TELEM_GENERIC_HUD_MODE", "none");
     if (p->hud_none) tg_log("HUD mode NONE (diagnostic): video conversion only, HUD ignored");
+    {
+        const char* dd = getenv("TELEM_GENERIC_DEBUG_DUMP_DIR");
+        const char* df = getenv("TELEM_GENERIC_DEBUG_DUMP_FRAMES");
+        if (dd && *dd && df && *df && strlen(dd) < sizeof(p->dbg_dump_dir)) {
+            snprintf(p->dbg_dump_dir, sizeof(p->dbg_dump_dir), "%s", dd);
+            for (const char* s = df; *s && p->dbg_dump_n < 64;) {
+                char* end = nullptr;
+                long v = strtol(s, &end, 10);
+                if (end == s) break;
+                if (v >= 0) p->dbg_dump_frames[p->dbg_dump_n++] = (int)v;
+                s = (*end == ',') ? end + 1 : end;
+                if (*end && *end != ',') break;
+            }
+            if (p->dbg_dump_n) tg_log("DEBUG DUMP (diagnostic): %d pre-encode frames -> %s", p->dbg_dump_n, p->dbg_dump_dir);
+        }
+    }
+#ifdef TG_ENABLE_GPU_HUD
+    p->gpu_hud = !p->hud_none && env_is("TELEM_GENERIC_GPU_HUD", "1");
+    if (p->gpu_hud) tg_log("HUD mode GPU (Direct2D prototype): TELEM_GENERIC_GPU_HUD=1");
+#endif
     // P2.B O1: composite straight from the decoder surface.  Default for
     // amf_native (validated bit-exact on AMD, P2.B report); other encoders
     // opt in with TELEM_GENERIC_DECODE_SRV=1, =0 always disables it.
@@ -2679,6 +2929,15 @@ TG_EXPORT int tg_pipeline_step(const uint8_t* hud, int hud_stride, const TgRect*
 
     t0 = qpc_ms();
     int64_t hud_bytes0 = p->st.hud_upload_bytes;
+#ifdef TG_ENABLE_GPU_HUD
+    if (p->gpu_hud && p->gpu_hud_ctx && !p->hud_none) {
+        double draw_ms = 0.0, flush_ms = 0.0;
+        if (!tg_gpu_hud_render_frame(p->gpu_hud_ctx, (uint32_t)fi, &draw_ms, &flush_ms)) {
+            hw_unlock(p);
+            return tg_fail(TG_ERR_SHADERS, "GPU HUD render failed at frame %d", fi);
+        }
+    } else
+#endif
     if (hud && !p->hud_none) {
         // The first frame is always uploaded whole: the texture's initial
         // content is undefined, rectangles only refresh what can change.
@@ -2716,6 +2975,7 @@ TG_EXPORT int tg_pipeline_step(const uint8_t* hud, int hud_stride, const TgRect*
         double tc = qpc_ms();
         draw_passes(p, ae);
         pv_capture(p, tex, 0, fi);
+        dbg_dump(p, tex, 0, fi);
         gt_mark(p, 4);
         gt_end(p);
         hw_unlock(p);
@@ -2749,6 +3009,7 @@ TG_EXPORT int tg_pipeline_step(const uint8_t* hud, int hud_stride, const TgRect*
     double tc = qpc_ms();
     draw_passes(p, e);
     pv_capture(p, (ID3D11Texture2D*)out->data[0], (int)(intptr_t)out->data[1], fi);
+    dbg_dump(p, (ID3D11Texture2D*)out->data[0], (int)(intptr_t)out->data[1], fi);
     gt_mark(p, 4);
     gt_end(p);
     hw_unlock(p);
@@ -3028,3 +3289,99 @@ TG_EXPORT int tg_probe_encoder(int adapter_index, const char* encoder_name, int 
     release_pipeline(p);
     return r;
 }
+
+#ifdef TG_ENABLE_GPU_HUD
+// ---- Isolated Direct2D GPU HUD prototype exports (opt-in via TELEM_GENERIC_GPU_HUD=1) ----
+// Offscreen HUD (tg_hud_offscreen_*): diagnostics/tests only, never used by an export.
+static TgHudOffscreen* g_hud_offscreen = nullptr;
+// The setters address the open pipeline's HUD, else the offscreen test HUD.
+static TgGpuHud* hud_target() {
+    return g_pipe.gpu_hud_ctx ? g_pipe.gpu_hud_ctx : tg_gpu_hud_offscreen_hud(g_hud_offscreen);
+}
+TG_EXPORT int tg_hud_is_supported(void) { return 1; }
+TG_EXPORT int tg_hud_metric_values_version(void) { return 2; }
+
+TG_EXPORT int tg_hud_set_rotation(int rotate_180) {
+    ApiLock lock;
+    TgGpuHud* h = hud_target();
+    return h ? tg_gpu_hud_set_rotation(h, rotate_180) : 0;
+}
+
+TG_EXPORT int tg_hud_add_font(const wchar_t* path) {
+    ApiLock lock;
+    TgGpuHud* h = hud_target();
+    return h ? tg_gpu_hud_add_font(h, path) : 0;
+}
+
+TG_EXPORT int tg_hud_set_telemetry(const void* states, uint32_t count, uint32_t state_size) {
+    ApiLock lock;
+    TgGpuHud* h = hud_target();
+    return h ? tg_gpu_hud_set_telemetry(h, states, count, state_size) : 0;
+}
+
+TG_EXPORT int tg_hud_set_indicators(const void* indicators, uint32_t count, uint32_t desc_size) {
+    ApiLock lock;
+    TgGpuHud* h = hud_target();
+    return h ? tg_gpu_hud_set_indicators(h, indicators, count, desc_size) : 0;
+}
+
+TG_EXPORT int tg_hud_set_chart_samples(const char* key, const float* samples, uint32_t count) {
+    ApiLock lock;
+    TgGpuHud* h = hud_target();
+    return h ? tg_gpu_hud_set_chart_samples(h, key, samples, count) : 0;
+}
+
+TG_EXPORT int tg_hud_set_text_values(const char* key, const char* blob, uint32_t count, uint32_t stride) {
+    ApiLock lock;
+    TgGpuHud* h = hud_target();
+    return h ? tg_gpu_hud_set_text_values(h, key, blob, count, stride) : 0;
+}
+
+TG_EXPORT int tg_hud_set_chart_static(const char* key, const void* rgba, uint32_t width, uint32_t height,
+                                      float x, float y) {
+    ApiLock lock;
+    TgGpuHud* h = hud_target();
+    return h ? tg_gpu_hud_set_chart_static(h, key, rgba, width, height, x, y) : 0;
+}
+
+TG_EXPORT int tg_hud_set_map_route(const double* lats, const double* lons, uint32_t count) {
+    ApiLock lock;
+    TgGpuHud* h = hud_target();
+    return h ? tg_gpu_hud_set_map_route(h, lats, lons, count) : 0;
+}
+
+TG_EXPORT int tg_hud_preload_map_tile(int32_t z, int32_t x, int32_t y, const void* data, uint32_t size_bytes) {
+    ApiLock lock;
+    TgGpuHud* h = hud_target();
+    return h ? tg_gpu_hud_preload_map_tile(h, z, x, y, data, size_bytes) : 0;
+}
+
+TG_EXPORT int tg_hud_get_indicator_count(void) {
+    ApiLock lock;
+    return tg_gpu_hud_get_indicator_count(hud_target());
+}
+
+TG_EXPORT int tg_hud_set_gauge_needle_style(const char* key, float tip_width_px, float marker_radius_px,
+                                            uint32_t marker_argb) {
+    ApiLock lock;
+    TgGpuHud* h = hud_target();
+    return h ? tg_gpu_hud_set_gauge_needle_style(h, key, tip_width_px, marker_radius_px, marker_argb) : 0;
+}
+
+TG_EXPORT int tg_hud_offscreen_open(int width, int height) {
+    ApiLock lock;
+    if (g_pipe.open || g_hud_offscreen) return 0;
+    g_hud_offscreen = tg_gpu_hud_offscreen_create(width, height);
+    return g_hud_offscreen ? 1 : 0;
+}
+
+TG_EXPORT int tg_hud_offscreen_render(uint32_t frame_index, uint8_t* out, uint32_t out_size) {
+    ApiLock lock;
+    return g_hud_offscreen ? tg_gpu_hud_offscreen_render(g_hud_offscreen, frame_index, out, out_size) : 0;
+}
+
+TG_EXPORT void tg_hud_offscreen_close(void) {
+    ApiLock lock;
+    tg_gpu_hud_offscreen_destroy(&g_hud_offscreen);
+}
+#endif

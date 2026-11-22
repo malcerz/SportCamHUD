@@ -349,6 +349,17 @@ def coerce_render_error(
             scope=ErrorScope.JOB_ONLY.value,
             **context,
         )
+    if type(exc).__name__ == "HUDFrameRangeMismatch" or "FRAME RANGE MISMATCH:" in message:
+        # The HUD model is ready; its frame range is not the exported one. Waiting or
+        # reloading the project does not change that, so do not suggest it.
+        return PreflightError(
+            code="HUD_FRAME_RANGE_MISMATCH",
+            user_message=f"Zakres klatek eksportu nie zgadza się z przygotowanym modelem HUD:\n{message}",
+            recommended_action="To niezgodność mapowania klatek (wycięcia / zakres eksportu), a nie brak danych. "
+                               "Zmień lub usuń wycięcia i ponów eksport; do zgłoszenia dołącz log eksportu.",
+            scope=ErrorScope.JOB_ONLY.value,
+            **context,
+        )
     if type(exc).__name__ == "HUDNotReady" or "NOT READY:" in message:
         return PreflightError(
             code="HUD_NOT_READY",

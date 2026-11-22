@@ -1995,6 +1995,52 @@ class ProjectMixin:
         except Exception as exc:
             print(f"[PROJECT HUD DATA PREPARE] early probe failed: {exc}", flush=True)
 
+    def _maybe_prevalidate_generic_hud_rects(self, ctx: dict) -> None:
+
+        try:
+
+            rt = (
+
+                getattr(self, "render_tab", None)
+
+                or getattr(getattr(self, "ui", None), "_render_tab", None)
+
+                or getattr(getattr(self, "ui", None), "render_tab", None)
+
+            )
+
+            resolution = rt.cmb_resolution.currentText() or "source" if rt is not None else "source"
+
+            src_w = int(getattr(getattr(self, "video_metadata", None), "width", 0) or 3840)
+
+            src_h = int(getattr(getattr(self, "video_metadata", None), "height", 0) or 2160)
+
+            from src.ffmpeg.command_builder import RESOLUTION_MAP
+
+            target_res = RESOLUTION_MAP.get(resolution)
+
+            if target_res:
+
+                out_w, out_h = int(target_res[0]), int(target_res[1])
+
+            else:
+
+                out_w, out_h = src_w, src_h
+
+            if int(ctx.get("effective_rotation") or 0) % 360 in (90, 270):
+
+                out_w, out_h = out_h, out_w
+
+            from src.ffmpeg.generic_d3d11_exporter import maybe_prevalidate_generic_hud_rects_for_ctx
+
+            provider = getattr(self, "_prepared_hud_export_provider", None) or getattr(self, "_prepared_hud_provider", None)
+
+            maybe_prevalidate_generic_hud_rects_for_ctx(ctx, out_w, out_h, provider=provider)
+
+        except Exception:
+
+            pass
+
     def _hud_data_readiness(self) -> tuple:
 
         """(state, reason) of the export HUD data: ready | preparing | failed."""
@@ -2065,13 +2111,22 @@ class ProjectMixin:
 
                     prepare_native_states(export_provider)
 
-            self._prepared_hud_export_provider = export_provider
+            old_export = getattr(self, "_prepared_hud_export_provider", None)
+            if export_provider is not provider:
+                if old_export is not None and old_export is not provider and old_export is not export_provider:
+                    if hasattr(old_export, "cleanup"):
+                        old_export.cleanup()
+                self._prepared_hud_export_provider = export_provider
+            elif old_export is None:
+                self._prepared_hud_export_provider = provider
 
             if getattr(self, "_prepared_hud_provider", None) is not provider:
 
                 self._prepared_hud_provider = provider
 
                 self.signals.sig_hud_model_ready.emit()
+
+            self._maybe_prevalidate_generic_hud_rects(ctx)
 
             return "ready", ""
 
@@ -2120,6 +2175,8 @@ class ProjectMixin:
             prep.add("hud_resources", "Gotowe zasoby procesów eksportu")
 
         print(f"[PROJECT HUD DATA PREPARE] start frames={ctx['total_frames']}", flush=True)
+
+        self._maybe_prevalidate_generic_hud_rects(ctx)
 
 
 

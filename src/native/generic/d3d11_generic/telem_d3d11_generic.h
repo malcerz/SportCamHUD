@@ -61,9 +61,22 @@ typedef struct TgAdapterInfo {
     int32_t dec_hevc_main10_4k;     /* a decoder config exists for 3840x2160 P010 */
     int32_t vp_ok;                  /* D3D11 VideoProcessor enumerator 4K */
     int32_t vp_p010_in, vp_p010_out, vp_nv12_in, vp_nv12_out, vp_bgra_in;
-    int32_t d2d_ok;                 /* Direct2D render target on a BGRA D3D11 texture */
-    int32_t reserved[16];
+    int32_t d2d_ok;                 /* Direct2D 1.0 render target on a BGRA D3D11 texture */
+    int32_t d2d11_ok;               /* Direct2D 1.1: IDXGIDevice + D2D1CreateDevice + ID2D1DeviceContext + BGRA premul target */
+    int32_t gpu_hud_ok;             /* Full Generic GPU HUD ready (D3D11 BGRA_SUPPORT + D2D1.1 + effects + DWrite + WIC + compiled in) */
+    uint32_t gpu_hud_caps;          /* Bitmask TG_HUD_CAP_* of verified GPU HUD capabilities */
+    int32_t reserved[13];
 } TgAdapterInfo;
+
+#define TG_HUD_CAP_D3D11_BGRA       (1u << 0)
+#define TG_HUD_CAP_DXGI_DEVICE      (1u << 1)
+#define TG_HUD_CAP_D2D1_DEVICE      (1u << 2)
+#define TG_HUD_CAP_D2D1_CONTEXT     (1u << 3)
+#define TG_HUD_CAP_D2D1_TARGET      (1u << 4)
+#define TG_HUD_CAP_D2D1_EFFECTS     (1u << 5)
+#define TG_HUD_CAP_DWRITE           (1u << 6)
+#define TG_HUD_CAP_WIC              (1u << 7)
+#define TG_HUD_CAP_COMPILED_IN      (1u << 8)
 
 typedef struct TgEncoderProbe {
     int32_t struct_size;

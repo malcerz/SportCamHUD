@@ -16,7 +16,11 @@ import time
 PACKAGE_NAMES = {'cpu package', 'cpu package power', 'cpu package power (smu)'}
 
 CORETEMP_MAPPING = 'CoreTempMappingObjectEx'  # session-local name, as created by Core Temp
-CORETEMP_STALE_S = 30.0
+CORETEMP_STALE_S = 10.0
+
+
+class StaleCpuPowerError(RuntimeError):
+    """Raised when a CPU power shared-memory source stops refreshing fPower[0]."""
 
 
 class CoreTempSharedDataEx(C.Structure):
@@ -37,6 +41,165 @@ class CoreTempSharedDataEx(C.Structure):
 
 assert C.sizeof(CoreTempSharedDataEx) == 4740
 _coretemp_seen = [b'', 0.0]  # last raw snapshot, monotonic time it first appeared
+_CORETEMP_POWER_OFFSET = CoreTempSharedDataEx.fPower.offset  # 3204
+_CORETEMP_POWER_SLICE = slice(_CORETEMP_POWER_OFFSET, _CORETEMP_POWER_OFFSET + 4)
+
+
+def parse_coretemp_telemetry(raw):
+    """Extract validated fPower[0] and companion CPU telemetry used to verify freshness."""
+    watts = parse_coretemp_package_power(raw)
+    data = CoreTempSharedDataEx.from_buffer_copy(raw[:C.sizeof(CoreTempSharedDataEx)])
+    n_cores = max(1, min(int(data.uiCoreCnt), 256))
+    loads = tuple(int(data.uiLoad[i]) for i in range(n_cores))
+    temps = tuple(round(float(data.fTemp[i]), 3) for i in range(n_cores))
+    vid = round(float(data.fVID), 5)
+    cpu_speed = round(float(data.fCPUSpeed), 2)
+    return {
+        'watts': watts,
+        'power_raw': bytes(raw[_CORETEMP_POWER_SLICE]),
+        'loads': loads,
+        'avg_load': sum(loads) / len(loads),
+        'temps': temps,
+        'avg_temp': sum(temps) / len(temps),
+        'vid': vid,
+        'cpu_speed': cpu_speed,
+        'telemetry_sig': (loads, temps, vid, cpu_speed),
+    }
+
+
+class _CoreTempFreshnessTracker:
+    """Tracks Core Temp SHM and fPower[0] freshness without assuming constant watts = fault.
+
+    Whole-struct silence beyond ``CORETEMP_STALE_S`` indicates a frozen publisher.
+    If non-power telemetry (loads, temperatures, VID, frequency) actively changes across
+    publisher refreshes while ``fPower[0]`` remains bit-identical, ``fPower[0]`` is stale.
+    """
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.last_raw = b''
+        self.last_raw_ts = 0.0
+        self.last_power_raw = b''
+        self.last_power_ts = 0.0
+        self.last_tel_sig = None
+        self.power_changed = False
+        self.clean_shm_updates = 0
+        self.stale_telemetry_polls = 0
+        self.stale_telemetry_since = None
+        self.load_min = self.load_max = None
+        self.temp_min = self.temp_max = None
+        self.vid_min = self.vid_max = None
+        self.speed_min = self.speed_max = None
+        self.stale_detected = False
+
+    def _reset_spans(self, info):
+        self.load_min = self.load_max = info['avg_load']
+        self.temp_min = self.temp_max = info['avg_temp']
+        self.vid_min = self.vid_max = info['vid']
+        self.speed_min = self.speed_max = info['cpu_speed']
+
+    def _update_spans(self, info):
+        self.load_min = min(self.load_min, info['avg_load'])
+        self.load_max = max(self.load_max, info['avg_load'])
+        self.temp_min = min(self.temp_min, info['avg_temp'])
+        self.temp_max = max(self.temp_max, info['avg_temp'])
+        self.vid_min = min(self.vid_min, info['vid'])
+        self.vid_max = max(self.vid_max, info['vid'])
+        self.speed_min = min(self.speed_min, info['cpu_speed'])
+        self.speed_max = max(self.speed_max, info['cpu_speed'])
+
+    def has_telemetry_divergence(self):
+        if self.load_min is None:
+            return False
+        return (
+            (self.load_max - self.load_min) >= 4.0
+            or (self.temp_max - self.temp_min) >= 1.2
+            or (self.vid_max - self.vid_min) >= 0.02
+            or (self.speed_max - self.speed_min) >= 100.0
+        )
+
+    def is_confirmed(self):
+        if self.stale_detected or not self.last_raw:
+            return False
+        if self.power_changed:
+            return True
+        if self.has_telemetry_divergence() or self.stale_telemetry_polls >= 4:
+            return False
+        return self.clean_shm_updates >= 2
+
+    def check(self, raw, now, stale_s=None):
+        if not _coretemp_seen[0] and self.last_raw:
+            self.reset()
+        info = parse_coretemp_telemetry(raw)
+        limit_s = CORETEMP_STALE_S if stale_s is None else stale_s
+        if not self.last_raw:
+            self.last_raw = raw
+            self.last_raw_ts = now
+            self.last_power_raw = info['power_raw']
+            self.last_power_ts = now
+            self.last_tel_sig = info['telemetry_sig']
+            self.stale_detected = False
+            self._reset_spans(info)
+            _coretemp_seen[:] = [raw, now]
+            return info['watts']
+
+        if raw == self.last_raw:
+            if self.stale_detected:
+                raise StaleCpuPowerError('Core Temp: fPower[0] nie jest aktualizowane')
+            if now - self.last_raw_ts > limit_s:
+                self.stale_detected = True
+                raise StaleCpuPowerError('Core Temp: dane nie są odświeżane')
+            return info['watts']
+
+        self.last_raw = raw
+        self.last_raw_ts = now
+        _coretemp_seen[:] = [raw, now]
+
+        if info['power_raw'] != self.last_power_raw:
+            self.last_power_raw = info['power_raw']
+            self.last_power_ts = now
+            self.power_changed = True
+            self.stale_detected = False
+            self.stale_telemetry_polls = 0
+            self.stale_telemetry_since = None
+            self.clean_shm_updates += 1
+            self._reset_spans(info)
+            self.last_tel_sig = info['telemetry_sig']
+            return info['watts']
+
+        # fPower[0] bit-identical while shared-memory snapshot changed.
+        self._update_spans(info)
+        if info['telemetry_sig'] != self.last_tel_sig:
+            self.stale_telemetry_polls += 1
+            if self.stale_telemetry_since is None:
+                self.stale_telemetry_since = now
+            self.last_tel_sig = info['telemetry_sig']
+            diverged = self.has_telemetry_divergence()
+            elapsed_tel = now - self.stale_telemetry_since
+            if (self.stale_telemetry_polls >= 2 and diverged) or (
+                self.stale_telemetry_polls >= 4 and elapsed_tel >= 3.0
+            ) or self.stale_detected:
+                self.stale_detected = True
+                raise StaleCpuPowerError(
+                    'Core Temp: fPower[0] nie jest aktualizowane mimo zmian telemetrii CPU'
+                )
+            if not diverged:
+                self.clean_shm_updates += 1
+        else:
+            if self.stale_detected:
+                raise StaleCpuPowerError(
+                    'Core Temp: fPower[0] nie jest aktualizowane mimo zmian telemetrii CPU'
+                )
+            # Non-power update with steady load/temp: counts as clean heartbeat only when
+            # there has been no load/temperature divergence with frozen fPower[0].
+            if not self.has_telemetry_divergence():
+                self.clean_shm_updates += 1
+        return info['watts']
+
+
+_coretemp_tracker = _CoreTempFreshnessTracker()
 
 
 def is_elevated():
@@ -87,6 +250,7 @@ def coretemp_package_power():
     handle = k.OpenFileMappingW(4, False, CORETEMP_MAPPING)
     if not handle:
         _coretemp_seen[0] = b''
+        _coretemp_tracker.reset()
         raise RuntimeError('Core Temp: brak pamięci CoreTempMappingObjectEx (program nie działa)')
     view = None
     try:
@@ -98,15 +262,10 @@ def coretemp_package_power():
         if view:
             k.UnmapViewOfFile(view)
         k.CloseHandle(handle)
-    watts = parse_coretemp_package_power(raw)
-    # The structure carries no timestamp; loads/temperatures change on every
-    # Core Temp poll, so a byte-identical snapshot for a long time is a hung publisher.
-    now = time.monotonic()
-    if raw != _coretemp_seen[0]:
-        _coretemp_seen[:] = [raw, now]
-    elif now-_coretemp_seen[1] > CORETEMP_STALE_S:
-        raise RuntimeError('Core Temp: dane nie są odświeżane')
-    return watts
+    return _coretemp_tracker.check(raw, time.monotonic())
+
+
+coretemp_package_power._uses_coretemp_tracker = True
 
 
 def hwinfo_package_power():
@@ -197,19 +356,23 @@ def ohm_package_power():
 
 
 class CpuPowerMonitor:
-    def __init__(self, interval=2.0, enabled=None):
-        # CPU power is measured and shown only when the user started the
-        # application as administrator; the application never elevates itself.
-        self.enabled = is_elevated() if enabled is None else bool(enabled)
+    def __init__(self, interval=0.5, enabled=None):
+        # Safe user-mode probes (Core Temp / HWiNFO shared memory) work without
+        # administrator rights; LHM/OHM WMI is queried read-only if already
+        # active. The application never elevates itself or installs drivers.
+        self.enabled = True if enabled is None else bool(enabled)
         self.interval = interval
         self.active = False
         self.reason = ('Oczekiwanie na sensor CPU Package Power' if self.enabled else
-                       'Pomiar mocy CPU pominięty: aplikacja nie działa jako administrator')
+                       'Pomiar mocy CPU wyłączony')
         self.source = 'CPU Package Power'
         self.samples = 0
         self.current_w = self.max_w = None
         self.energy_wh = self.duration_s = 0.0
         self._last = None
+        self._pending_samples = []
+        self._saw_varying_power = False
+        self._first_reader_w = None
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._thread = None
@@ -229,14 +392,66 @@ class CpuPowerMonitor:
                 elapsed = now-self._last[0]
                 self.energy_wh += (watts+self._last[1])/2*elapsed/3600
                 self.duration_s += elapsed
+            if self._first_reader_w is None:
+                self._first_reader_w = watts
+            elif abs(watts - self._first_reader_w) > 1e-6:
+                self._saw_varying_power = True
             self._last = (now, watts)
             self.current_w = watts
             self.max_w = max(self.max_w or 0, watts)
             self.samples += 1
             self.active, self.reason = True, ''
 
+    def _discard_unconfirmed(self, reason):
+        with self._lock:
+            self._pending_samples.clear()
+            if not self._saw_varying_power:
+                self.samples = 0
+                self.current_w = None
+                self.max_w = None
+                self.energy_wh = 0.0
+                self.duration_s = 0.0
+                self._last = None
+                self._first_reader_w = None
+                self.active = False
+            else:
+                self.current_w = None
+                self._last = None
+            self.reason = str(reason)
+
+    def _submit_sample(self, reader, source, watts, now, announce=False):
+        if not math.isfinite(watts) or not 0 <= watts < 1000:
+            raise ValueError('Nieprawidłowy odczyt mocy CPU')
+        uses_tracker = getattr(reader, '_uses_coretemp_tracker', False) is True
+        if not uses_tracker:
+            self.source = source
+            self._accept(watts, now)
+            if announce:
+                print(f'[CPU POWER] podłączono sensor: {source} ({watts:.1f} W)', flush=True)
+            return
+        with self._lock:
+            self._pending_samples.append((now, watts))
+            w0 = self._pending_samples[0][1]
+            varied = any(abs(w - w0) > 1e-6 for _, w in self._pending_samples[1:])
+            confirmed = varied or _coretemp_tracker.is_confirmed()
+            if not confirmed:
+                self.source = source
+                self.reason = 'Core Temp: oczekiwanie na potwierdzenie aktualności fPower[0]'
+                return
+            to_commit = list(self._pending_samples)
+            self._pending_samples.clear()
+        self.source = source
+        for ts, w in to_commit:
+            self._accept(w, ts)
+        if varied or abs(watts - (self._first_reader_w if self._first_reader_w is not None else watts)) > 1e-6:
+            with self._lock:
+                self._saw_varying_power = True
+        if announce:
+            print(f'[CPU POWER] podłączono sensor: {source} ({watts:.1f} W)', flush=True)
+
     def _run(self):
         reader = None
+        reader_source = 'CPU Package Power'
         candidates = [
             ('Core Temp CPU Package Power', coretemp_package_power),
             ('HWiNFO CPU Package Power', hwinfo_package_power),
@@ -244,6 +459,7 @@ class CpuPowerMonitor:
             ('OpenHardwareMonitor CPU Package Power', ohm_package_power),
         ]
         printed_diag = False
+        printed_stale = ''
         while not self._stop.is_set():
             if reader is None:
                 errors = []
@@ -252,10 +468,10 @@ class CpuPowerMonitor:
                         return
                     try:
                         watts = candidate()
-                        self.source = source
-                        self._accept(watts, time.monotonic())
                         reader = candidate
-                        print(f'[CPU POWER] podłączono sensor: {source} ({watts:.1f} W)', flush=True)
+                        reader_source = source
+                        printed_stale = ''
+                        self._submit_sample(reader, reader_source, watts, time.monotonic(), announce=True)
                         break
                     except Exception as exc:
                         errors.append(str(exc))
@@ -274,9 +490,18 @@ class CpuPowerMonitor:
             if self._stop.wait(self.interval):
                 return
             try:
-                self._accept(reader(), time.monotonic())
+                watts = reader()
+                announced = bool(self.samples == 0)
+                self._submit_sample(reader, reader_source, watts, time.monotonic(), announce=announced)
+            except StaleCpuPowerError as exc:
+                self._discard_unconfirmed(str(exc))
+                if str(exc) != printed_stale:
+                    printed_stale = str(exc)
+                    print(f'[CPU POWER] pominięto nieaktualny odczyt: {exc}', flush=True)
+                reader = None
             except Exception as exc:
                 with self._lock:
+                    self._pending_samples.clear()
                     self.reason, self.current_w, self._last = str(exc), None, None
                 reader = None
 

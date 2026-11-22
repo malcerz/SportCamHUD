@@ -204,6 +204,38 @@ def derive_native_states(source_provider, provider, speed_changed: bool, alt_cha
     return True
 
 
+def derive_cut_native_states(source_provider, view, indices) -> bool:
+    """nvidia_states.bin of a cut view, taken from the uncut provider's states.
+
+    Record ``o`` of the view is record ``indices[o]`` of the source (the same prepared frame),
+    with ``frame_index``/``timestamp_sec`` rewritten to the OUTPUT axis exactly as
+    prepare_native_states(view) writes them.  Nothing is resolved or formatted again.
+    Returns False when the source has no complete states file; the caller then prepares the view.
+    """
+    src = getattr(source_provider, "native_states_path", None)
+    size = ctypes.sizeof(TelemFrameState)
+    indices = np.asarray(indices, dtype=np.int64)
+    source_frames = int(getattr(source_provider, "frames", 0) or 0)
+    if (not src or not Path(src).is_file() or source_frames < 1 or not len(indices)
+            or Path(src).stat().st_size < source_frames * size
+            or int(indices.min()) < 0 or int(indices.max()) >= source_frames):
+        return False
+    rows = np.memmap(src, dtype=np.uint8, mode="r", shape=(source_frames, size))
+    out = np.ascontiguousarray(rows[indices])
+    del rows
+    head = np.dtype({"names": ["frame_index", "timestamp_sec"], "formats": ["<u4", "<f8"],
+                     "offsets": [TelemFrameState.frame_index.offset, TelemFrameState.timestamp_sec.offset],
+                     "itemsize": size})
+    fields = out.reshape(-1).view(head)
+    order = np.arange(len(indices), dtype=np.int64)
+    fields["frame_index"] = order
+    fields["timestamp_sec"] = order / float(view.fps)
+    path = Path(view.prepare_snapshot()).with_name("nvidia_states.bin")
+    out.tofile(path)
+    view.native_states_path = str(path)
+    return True
+
+
 def native_states_ready(provider, required_frames: int | None = None) -> tuple[bool, str]:
     """Check whether provider has a valid, complete nvidia_states.bin file on disk."""
     if provider is None:
@@ -238,9 +270,13 @@ def native_states(provider, start, count):
     if not path or not Path(path).is_file():
         raise HUDNotReady(f"NOT READY: brak przygotowanego snapshotu NVIDIA (native_states_path={path})")
     if start < 0 or start + count > provider.frames:
-        raise HUDNotReady(
-            f"NOT READY: brak przygotowanego snapshotu NVIDIA "
-            f"(start={start}, count={count}, wymagane={start + count} > provider.frames={provider.frames}, path={path})"
+        from src.prepared_hud_frames import HUDFrameRangeMismatch
+        cut_view = bool(getattr(provider, "frame_index_map", None))
+        raise HUDFrameRangeMismatch(
+            f"FRAME RANGE MISMATCH: zażądano stanów HUD klatek {start}..{start + count - 1}, "
+            f"a przygotowany snapshot NVIDIA ma {provider.frames} klatek (0..{provider.frames - 1}); "
+            f"model HUD {'po wycięciach (oś klatek wynikowych)' if cut_view else 'pełnego materiału (oś klatek źródłowych)'}, "
+            f"path={path}"
         )
     size = ctypes.sizeof(TelemFrameState)
     with Path(path).open("rb") as source:

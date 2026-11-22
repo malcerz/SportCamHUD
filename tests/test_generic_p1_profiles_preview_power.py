@@ -38,8 +38,14 @@ def test_generic_profile_slider_visibility_and_choices(qapp):
     tab.cmb_encoder.setCurrentText("generic")
     assert not tab.widget_generic_options.isHidden()
 
-    # When encoder is changed to intel, generic options become hidden
-    tab.cmb_encoder.setCurrentText("intel")
+    # When encoder is changed to any available non-generic backend, generic options become hidden
+    non_generic = [
+        tab.cmb_encoder.itemText(i)
+        for i in range(tab.cmb_encoder.count())
+        if tab.cmb_encoder.itemText(i).strip().lower() != "generic"
+    ]
+    assert non_generic, "Expected at least one non-generic encoder option"
+    tab.cmb_encoder.setCurrentText(non_generic[0])
     assert tab.widget_generic_options.isHidden()
 
     # Profile getter

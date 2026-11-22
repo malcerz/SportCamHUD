@@ -1,0 +1,35 @@
+# P10.27 — źródło temperatury i sonda gotowości HUD
+
+Data: 2026-11-22. **Wynik: PARTIAL (BLOCKED dla rozstrzygnięcia historycznej przyczyny zawieszenia P10.26)**. Naprawa testu źródeł i cyklu życia sondy działa w sprawdzonych przebiegach; bez oryginalnego logu potomka z P10.26 nie da się udowodnić dokładnego miejsca tamtego zawieszenia. Pełny PASS byłby nieuprawniony.
+
+## Stan wejściowy i bezpieczeństwo
+GMCTECR7, AMD Ryzen 7 7730U i AMD Radeon, lokalny C:/_DEV/SportCamHUD-generic. main, HEAD 04f1c776797e0d27114340f6d0448d6a2f3596a4, istnieją liczne wcześniejsze zmiany i pliki nieśledzone wymienione w P10.26. Brak index.lock, brak innego procesu agenta pracującego w repo oraz brak python/ffmpeg na starcie. Odczytano AGENTS.md i raport P10.26. Przed zmianą trzech plików wykonano osobne kopie scratch/p1027_backup_export_test.py, p1027_backup_hud_test.py, p1027_backup_hud_probe.py i sprawdzono SHA256. Nie wykonano reset/clean/restore/checkout/stash, commit, push, przebudowy lub podmiany DLL/FFmpeg. Nie aktywowano eksperymentalnego GPU HUD. def_layout.json i źródła produkcyjne pozostawiono bez zmian.
+
+## temp_text — rozstrzygnięcie
+canonical_telemetry_field('temp_text') = 'temperature'. Test podaje jawne source='gpx', wyłącznie fit_data.temperature=[1,2,3] w pokrewnym teście i [1,2] dla temp_text, bez GPX i GPMF. resolve_indicator_source domyślnie allow_fallback=True: GPX nie ma próbek, FIT ma temperaturę, więc wynik to True, source=fit (fallback from gpx), _resolved_source=fit, _source_fallback=True; konfiguracja pozostaje gpx. Nie jest to automatycznie skonfigurowane źródło, lecz jawny wybór z dozwolonym fallbackiem. Istniejący test test_preset_fit_source_fallback_to_gpmf potwierdza ten kontrakt; test test_explicit_gpmf_choice_preserved_when_fit_present potwierdza pierwszeństwo dostępnego jawnego źródła. Przy allow_fallback=False niedostępny GPX pozostaje niedostępny. Auto wybiera dostępne FIT → GPX → GPMF. Dynamiczne fit_*_text mają osobną wcześniejszą ścieżkę FIT. Asercja P10.26 była niezgodna z kontraktem; poprawiono test i dodano osobne przypadki auto, jawnego GPX/GPMF, fallbacku i zakazu fallbacku. Logika produkcyjna ani semantyka innych metryk nie zmienione.
+
+## Sonda HUD
+Poprzednia sonda po zapisaniu JSON używała os._exit(0), omijając zwykłe zamknięcie okna, MPV i workerów; test używał capture_output=True i nie sprawdzał returncode, a potomkowie mogą utrzymać potoki otwarte. W P10.26 log z capture_output nie został zachowany, więc związek tej konstrukcji z konkretnym historycznym oczekiwaniem jest hipotezą, nie dowodem. W dwóch kontrolowanych próbach starej sondy, zarówno offscreen jak i w oknie Windows, HUD osiągnął ready około 3,1–3,4 s i JSON został zapisany, po czym proces zakończył się 0xC0000005 (3221225477) około 18 s od startu. Przyczyna natywnego wyjątku także nie ma stacku i nie jest ustalona. Nie stwierdzono blokady gotowości samego HUD w tych próbach.
+
+W tools/hud_load_probe.py zastąpiono os._exit zamknięciem window.close(), usunięciem obiektów Qt i obsługą DeferredDelete, zakończeniem pętli Qt, z finally także na błędzie; timeout braku gotowości zwraca błąd. Pomiar klatki dla MPV sprawdza hud_overlay.hud_pixmap zamiast nieużywanego QLabel. W tests/test_hud_loading_real_gate.py użyto niezależnego pliku logu zamiast rury, zewnętrznego limitu 45 s (PROBE_DEADLINE=25), sprawdzenia kodu wyjścia i zamknięcia drzewa przez taskkill w razie timeoutu; dodano test limitu i asercję pierwszego pixmap HUD. Nie zmieniono kolejności przygotowania w aplikacji ani nie dodano modalnego ekranu.
+
+W oknie Windows: ready HUD 3.422 s, przejście do Projekt 3.501 s, w tej chwili HUD pixmap obecny, przygotowanie nieaktywne; bez kolejnej aktywnej fazy, wymiary 1115x627 zgodne, overlay przygotowania ukryty. Przy MPV pixmap oznacza gotowy obraz warstwy HUD, nie jest dowodem wzrokowej jakości wszystkich wskaźników ani pierwszej klatki wideo. Realna ścieżka MPV zgłosiła D3D11VA; offscreen zgłosił brak hardware decode. Test nie zastępuje wizualnego przeglądu. Anulowanie po 0.4 s: loading→cleared, brak ready i zakładki Projekt, brak workerów, exit 0. Powtórzenie sondy po zmianie kończy się normalnym shutdown, exit 0.
+
+## Testy (Python 3.14, pytest 9.1.1)
+Każdy potencjalnie blokujący proces obejmował osobny zewnętrzny limit i zapis logu do pliku, łącznie z uruchomieniami pytest. Wyniki terminalne:
+- Deterministyczne źródła/FIT-GPX-GPMF, HUD gate, parallel load, bezpieczne zakończenie workera i test timeoutu: 46 passed, exit 0 (2.73 s).
+- Pełny zestaw P10.26: 147 passed, exit 0 (11.58 s; wzrost liczby testów o 4 względem 143). W tym źródło temperatury, mapa, workery i kolejka.
+- Pozostały pakiet tests/test_*generic*.py: 134 passed, 21 skipped, exit 0 (21.76 s). Skippy nie oznaczają walidacji sprzętu Intel/NVIDIA.
+- test_hud_loading_real_gate.py po końcowej zmianie: offscreen 2 passed, exit 0 (12.34 s); rzeczywiste okno 2 passed, exit 0 (13.34 s). Zewnętrzny timeout 70 s; wewnętrzny timeout procesu potomnego 45 s. Test sprawdza HUD przy przełączeniu i na końcu, a nie subiektywną czytelność obrazu.
+- Rzeczywiste anulowanie sondy w oknie: exit 0, 10.98 s; brak aktywnych potomków w wyniku sondy. Poprzednie dwa kontrolowane uruchomienia starej sondy: exit 0xC0000005, NIE PASS. Test limitu potwierdził wymuszone zatrzymanie utworzonego dziecka; test nie dowodzi zachowania każdej możliwej awarii systemowego taskkill.
+- git diff --check z core.whitespace=cr-at-eol: exit 0. Standardowy diff --check traktuje istniejące CRLF w tools/hud_load_probe.py jako trailing whitespace.
+
+Test sprzętowy 120 klatek: NIE URUCHAMIANO, ponieważ nie zmieniono produkcyjnego wyboru źródeł ani logiki przygotowania HUD; zachowano wynik P10.26 bez przedstawiania go jako nowego eksportu. Brak benchmarków.
+
+## LuaJIT i ryzyko
+Raport P10.26 ma tylko kod 0xe24c4a02 i komunikat przy zamykaniu bez natywnego stacku. Historyczny raport RAPORT_GENERIC_GPU_HUD_LIFECYCLE_AND_QT_CRASH_FIX opisuje ten kod z Python stackiem mpv._event_generator i mpv.terminate, zaś komentarz tools/cut_export_probe.py wskazuje na first-chance SEH LuaJIT w libmpv. To mocna wskazówka co do komponentu w tamtej próbie, lecz nie dowód natywnego stacku konkretnego komunikatu P10.26; odróżniać go od rzeczywistego 0xC0000005. Dalsze dochodzenie LuaJIT/MPV pozostaje otwarte, bez przebudowy.
+
+## Zakres zmian, procesy i artefakty
+Zmodyfikowano wyłącznie tests/test_export_hud_report_backends.py, tests/test_hud_loading_real_gate.py i tools/hud_load_probe.py w zakresie opisanym wyżej; zapisano ten raport i potwierdzenie ntfy. Istniejące zmiany tych plików zachowano; kopie wejściowe są w scratch. Logi i JSON przebiegów scratch/p1027_* zachowano jako dowody, mogą zawierać dane prywatne i nie powinny trafić do Git. Wszystkie uruchomione testy zakończyły się; na końcu brak procesów python/ffmpeg/ffprobe. Automatyczna kontrola uprawnień odrzuciła usunięcie odtwarzalnego scratch/p1027_bounded_runner.py bez podania szczegółowego powodu, więc plik pozostaje; historycznych plików nie usuwano.
+
+Powiadomienie ntfy MalcerzPOP: SENT; potwierdzenie P10_27_NTFY_CONFIRMATION.txt.

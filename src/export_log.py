@@ -421,19 +421,25 @@ def end_export_log_session(
     if stats and isinstance(stats, dict):
         lines.append("\n[PERFORMANCE METRICS & SUMMARY]")
         frames = stats.get("frames_rendered", stats.get("total_frames", "N/A"))
+        p_fps = stats.get("pipeline_fps")
         r_fps = stats.get("render_fps", stats.get("real_export_fps", "N/A"))
         eff_fps = stats.get("user_effective_fps", stats.get("effective_fps", "N/A"))
         wall_s = stats.get("total_wall_seconds", stats.get("elapsed_s", "N/A"))
+        startup_s = stats.get("startup_seconds")
         render_s = stats.get("frame_render_seconds", "N/A")
         final_s = stats.get("finalization_seconds", "N/A")
 
         lines.append(f"  Frames Rendered:    {frames}")
+        if isinstance(p_fps, (int, float)) and p_fps > 0:
+            lines.append(f"  Pipeline FPS (Active): {float(p_fps):.2f} FPS")
         if isinstance(r_fps, (int, float)):
             lines.append(f"  Render FPS (Loop):  {float(r_fps):.2f} FPS")
         if isinstance(eff_fps, (int, float)):
             lines.append(f"  User Effective FPS: {float(eff_fps):.2f} FPS")
         if isinstance(wall_s, (int, float)):
             lines.append(f"  Total Wall Time:    {float(wall_s):.2f} s")
+        if isinstance(startup_s, (int, float)) and startup_s >= 0:
+            lines.append(f"  Startup Time:       {float(startup_s):.2f} s")
         if isinstance(render_s, (int, float)):
             lines.append(f"  Frame Render Time:  {float(render_s):.2f} s")
         if isinstance(final_s, (int, float)):
@@ -452,6 +458,25 @@ def end_export_log_session(
                 lines.append(f"  {power_text}")
             if getattr(snap, "reason", ""):
                 lines.append(f"  Power Diagnostic:   {snap.reason}")
+
+        cpu_power = stats.get("cpu_power_monitoring")
+        if isinstance(cpu_power, dict) and cpu_power != power:
+            from src.monitoring.power_stats import PowerSnapshot, format_power
+            cpu_snap = PowerSnapshot(**cpu_power)
+            cpu_text = format_power(cpu_snap)
+            if cpu_text:
+                lines.append(f"  {cpu_text}")
+            if getattr(cpu_snap, "reason", ""):
+                lines.append(f"  CPU Power Diag:     {cpu_snap.reason}")
+
+        if stats.get("requested_encoder") or stats.get("actual_encoder") or stats.get("fallback_reason"):
+            lines.append(
+                f"  Encoder Routing:    requested={stats.get('requested_encoder', '?')} "
+                f"render_mode={stats.get('requested_render_mode', '?')} "
+                f"actual_backend={stats.get('actual_backend', '?')} "
+                f"actual_encoder={stats.get('actual_encoder', '?')} "
+                f"fallback_reason={stats.get('fallback_reason', 'none')}"
+            )
 
     lines.append(SESSION_SEPARATOR)
     append_export_log(path, "\n".join(lines))

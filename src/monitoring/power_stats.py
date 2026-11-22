@@ -66,22 +66,31 @@ def _format_cpu_power(snapshot, prefix, compact):
     (diagnostics stay in the technical log); results measured before a sensor
     disconnect are still shown."""
     names = (('', 'śr ', 'max ', '') if compact else
-             ('ostatnia ', 'średnia ', 'maksymalna ', 'energia '))
+             ('ostatnia ', 'średnia ', 'maksymalna ', 'energia CPU '))
     values = ((snapshot.current_w, 'W', 1), (snapshot.avg_w, 'W', 1),
               (snapshot.max_w, 'W', 1), (snapshot.energy_wh, 'Wh', 3))
     parts = [f'{name}{value:.{dec}f} {unit}' for name, (value, unit, dec) in zip(names, values)
              if value is not None]
     if not parts:
         return ''
-    head = prefix if compact else f'{prefix} ({snapshot.source})'
+    if compact:
+        head = 'CPU Package Power (częściowa)' if snapshot.partial else 'CPU Package Power'
+    else:
+        head = f'{prefix} ({snapshot.source})'
     return f'{head}: ' + ', '.join(parts)
+
+
+def is_cpu_power_snapshot(snapshot):
+    if snapshot is None:
+        return False
+    return 'CPU Package Power' in str(getattr(snapshot, 'source', '') or '')
 
 
 def format_power(snapshot, compact=False):
     if snapshot is None:
         return ''
     prefix = 'Moc częściowa' if snapshot.partial else 'Moc'
-    if 'CPU Package Power' in (snapshot.source or ''):
+    if is_cpu_power_snapshot(snapshot):
         return _format_cpu_power(snapshot, prefix, compact)
     if snapshot.current_w is None:
         return f'{prefix}: niedostępne'
@@ -91,7 +100,21 @@ def format_power(snapshot, compact=False):
     energy = _value(snapshot.energy_wh, 'Wh', 3)
     if compact:
         if snapshot.source == 'ADLX GPUPower':
-            prefix = 'ADLX GPUPower częściowa' if snapshot.partial else 'ADLX GPUPower'
-        return f'{prefix}: {cur}, śr {avg}, max {peak}, {energy}'
-    return (f'{prefix} ({snapshot.source}): ostatnia {cur}, średnia {avg}, '
-            f'maksymalna {peak}, energia {energy}')
+            head = 'ADLX GPUPower (GPU) częściowa' if snapshot.partial else 'ADLX GPUPower (GPU)'
+        else:
+            head = 'GPU Board Power (częściowa)' if snapshot.partial else 'GPU Board Power'
+        return f'{head}: {cur}, śr {avg}, max {peak}, {energy}'
+    src_label = f'GPU Board Power — {snapshot.source}' if snapshot.source else 'GPU Board Power'
+    return (f'{prefix} ({src_label}): ostatnia {cur}, średnia {avg}, '
+            f'maksymalna {peak}, energia GPU {energy}')
+
+
+def format_power_pair(primary_snapshot, cpu_snapshot=None, *, compact=False, separator='\n'):
+    """Format primary (GPU or CPU) and optional separate CPU power without summing."""
+    primary_text = format_power(primary_snapshot, compact=compact)
+    if cpu_snapshot is None or cpu_snapshot is primary_snapshot or is_cpu_power_snapshot(primary_snapshot):
+        return primary_text
+    cpu_text = format_power(cpu_snapshot, compact=compact)
+    if primary_text and cpu_text:
+        return f'{primary_text}{separator}{cpu_text}'
+    return primary_text or cpu_text

@@ -136,6 +136,9 @@ def plan_generic_export(
     if sel.fallback_cpu or not sel.encoder:
         need = "HEVC Main10 (HLG preserve)" if main10 else "HEVC Main"
         raise GenericFallback(f"{sel.reason}; required {need}")
+    from src.ffmpeg.generic_gpu_hud import generic_gpu_hud_enabled, verify_gpu_hud_readiness
+    if generic_gpu_hud_enabled():
+        verify_gpu_hud_readiness(tg.load_generic_dll(), sel.adapter)
     fps = fps_fraction(target_fps)
     diagnostic_only = any(p.get("ok") and p.get("amf_main10_gate_overridden") for p in sel.probes)
     if diagnostic_only:
@@ -245,30 +248,28 @@ def build_mux_cmd(ffmpeg_exe: str, plan: GenericPlan, output_file: str, duration
     return cmd, audio.mode if audio.has_audio else "none"
 
 
-def layout_hud_rects(layout: dict, width: int, height: int, rot180: bool, font_path: Optional[str] = None,
-                     grid: int = 16) -> list[tuple[int, int, int, int]]:
-    """Non-overlapping (x, y, w, h) rectangles covering every widget box of the layout.
-
-    The widget boxes are the layout-derived upload boxes of the Intel multirect
-    path (static per export, zero per-frame cost).  They are unioned on a
-    ``grid`` px grid and split into row-runs merged vertically, so no pixel is
-    uploaded twice.  Everything outside stays transparent on the GPU (the first
-    frame is uploaded whole; TELEM_GENERIC_HUD_RECT_AUDIT=1 verifies per frame).
-    """
-    import inspect
+def _merge_boxes_to_rects(
+    boxes: list[tuple[int, int, int, int]],
+    width: int,
+    height: int,
+    grid: int = 16,
+) -> list[tuple[int, int, int, int]]:
+    """Union bounding boxes (x1, y1, x2, y2) on a ``grid`` px grid into non-overlapping (x, y, w, h) rects."""
     import numpy as np
-    from src.ffmpeg import intel_native_exporter as ix
-    kwargs: dict = {"rot180": rot180}
-    if "footprints" in inspect.signature(ix._compute_layout_widget_boxes).parameters \
-            and hasattr(ix, "bar_widget_footprints") and font_path:
-        kwargs["footprints"] = ix.bar_widget_footprints(layout, width, height, font_path)
-    boxes = ix._compute_layout_widget_boxes(layout, width, height, **kwargs)
+
     gw, gh = (width + grid - 1) // grid, (height + grid - 1) // grid
     cells = np.zeros((gh, gw), dtype=bool)
-    for x1, y1, x2, y2 in boxes.values():
-        cells[max(0, y1 // grid):min(gh, (y2 + grid - 1) // grid), max(0, x1 // grid):min(gw, (x2 + grid - 1) // grid)] = True
+    for x1, y1, x2, y2 in boxes:
+        if x2 <= x1 or y2 <= y1:
+            continue
+        cx1 = max(0, x1 // grid)
+        cy1 = max(0, y1 // grid)
+        cx2 = min(gw, (x2 + grid - 1) // grid)
+        cy2 = min(gh, (y2 + grid - 1) // grid)
+        if cx2 > cx1 and cy2 > cy1:
+            cells[cy1:cy2, cx1:cx2] = True
     rects: list[tuple[int, int, int, int]] = []
-    open_runs: dict[tuple[int, int], int] = {}  # (cx1, cx2) -> start row
+    open_runs: dict[tuple[int, int], int] = {}
     for cy in range(gh + 1):
         runs = set()
         if cy < gh:
@@ -290,6 +291,1021 @@ def layout_hud_rects(layout: dict, width: int, height: int, rot180: bool, font_p
         for run in runs:
             open_runs.setdefault(run, cy)
     return rects
+
+
+def _extract_telemetry_ranges(provider: Any) -> dict[str, tuple[float, float]]:
+    """Extract observed (min, max) numeric ranges from a PreparedHUDFrameProvider cache."""
+    if provider is None:
+        return {}
+    cache = getattr(provider, "cache", None)
+    if cache is None:
+        return {}
+    import numpy as np
+
+    ranges: dict[str, tuple[float, float]] = {}
+    cols = getattr(cache, "columns", None)
+    if isinstance(cols, dict):
+        for col_name, arr in cols.items():
+            try:
+                a = np.asarray(arr, dtype=np.float64)
+                finite = a[np.isfinite(a)]
+                if finite.size > 0:
+                    ranges[str(col_name)] = (float(np.min(finite)), float(np.max(finite)))
+            except Exception:
+                continue
+        return ranges
+
+    records = getattr(cache, "records", None)
+    static = getattr(cache, "static", None)
+    if not records:
+        return ranges
+
+    scalar_map = {
+        "speed": "speed_value",
+        "dist": "distance_m",
+        "alt": "alt_value",
+        "iso": "iso_value",
+        "exposure": "exposure_value",
+        "temp": "temp_value",
+        "heading_compass": "compass_heading_value",
+        "slope": "slope_value",
+    }
+    for cname, attr in scalar_map.items():
+        vals = [float(v) for r in records if (v := getattr(r, attr, None)) is not None]
+        if vals:
+            ranges[cname] = (min(vals), max(vals))
+
+    std_names = ("power", "atemp", "hr", "cad", "battery")
+    for idx, name in enumerate(std_names):
+        vals = [
+            float(r.std_vals[idx])
+            for r in records
+            if len(getattr(r, "std_vals", ())) > idx and r.std_vals[idx] is not None
+        ]
+        if vals:
+            ranges[f"std_{name}"] = (min(vals), max(vals))
+
+    if static is not None:
+        for group, keys_attr, vals_attr in (
+            ("fit", "fit_keys", "fit_vals"),
+            ("dyn", "dynamic_keys", "dynamic_vals"),
+            ("lean", "lean_keys", "lean_vals"),
+        ):
+            keys = getattr(static, keys_attr, ()) or ()
+            for idx, k in enumerate(keys):
+                vals = [
+                    float(v)
+                    for r in records
+                    if (arr := getattr(r, vals_attr, None)) is not None and len(arr) > idx and (v := arr[idx]) is not None
+                ]
+                if vals:
+                    ranges[f"{group}_{k}"] = (min(vals), max(vals))
+    return ranges
+
+
+_SUPPORTED_GENERIC_RECT_FORMS = frozenset({
+    "text", "bar", "segment_bar", "ruler", "gauge", "compass", "lean", "chart",
+    "map", "static_map", "moving_map", "time_display",
+    "TEXT", "SUWAK", "LICZNIK",
+})
+
+_VALIDATED_HUD_RECTS_LOCK = threading.Lock()
+_VALIDATED_HUD_RECTS_CACHE: dict[tuple, tuple[Optional[list[tuple[int, int, int, int]]], dict[str, Any]]] = {}
+_PREVAL_LOCK = threading.Lock()
+_PREVAL_INFLIGHT: dict[tuple, threading.Event] = {}
+
+
+def _resolve_generic_hud_font_path(font_path: Optional[str]) -> Optional[str]:
+    if font_path and os.path.exists(str(font_path)):
+        return str(font_path)
+    for cand in (
+        r"C:\GoPro\Digital-7 Mono PL.ttf",
+        r"C:\Windows\Fonts\arialbd.ttf",
+        r"C:\Windows\Fonts\arial.ttf",
+    ):
+        if os.path.exists(cand):
+            return cand
+    return None
+
+
+def _font_signature(font_path: Optional[str]) -> tuple[str, int, int]:
+    resolved = _resolve_generic_hud_font_path(font_path)
+    if not resolved:
+        return (str(font_path or ""), -1, -1)
+    try:
+        st = os.stat(resolved)
+        return (os.path.normcase(os.path.abspath(resolved)), int(st.st_size), int(st.st_mtime_ns))
+    except OSError:
+        return (os.path.normcase(os.path.abspath(resolved)), -1, -1)
+
+
+def _layout_hud_signature(layout: dict) -> str:
+    import hashlib
+    if isinstance(layout, dict) and "cut_regions" in layout:
+        clean = {k: v for k, v in layout.items() if k != "cut_regions"}
+    else:
+        clean = layout
+    return hashlib.sha256(
+        json.dumps(clean, sort_keys=True, default=str).encode("utf-8")
+    ).hexdigest()
+
+
+_NUMERIC_TEXT_PROBE_RANGE = (-888.8, 8888.8)
+
+
+def _hud_widget_range(
+    key: str,
+    cfg: dict,
+    telemetry_ranges: Optional[dict[str, tuple[float, float]]] = None,
+    auto_ranges: Optional[dict[str, tuple[float, float]]] = None,
+) -> tuple[float, float]:
+    if auto_ranges and key in auto_ranges:
+        lo, hi = float(auto_ranges[key][0]), float(auto_ranges[key][1])
+    else:
+        lo = float(cfg.get("min_val", 0.0) if cfg.get("min_val") is not None else 0.0)
+        hi = float(cfg.get("max_val", 100.0) if cfg.get("max_val") is not None else 100.0)
+    if telemetry_ranges:
+        col_map = {
+            "speed_visual": "speed", "speed_text": "speed",
+            "dist_visual": "dist", "dist_text": "dist",
+            "alt_visual": "alt", "alt_text": "alt",
+            "iso_text": "iso", "exposure_text": "exposure", "temp_text": "temp",
+            "compass": "heading_compass", "slope_text": "slope",
+            "power_text": "std_power", "atemp_text": "std_atemp",
+            "hr_text": "std_hr", "cad_text": "std_cad", "battery_text": "std_battery",
+        }
+        cnames = [f"ind_{key}", f"fit_{key}", f"dyn_{key}", f"lean_{key}"]
+        if key in col_map:
+            cnames.insert(0, col_map[key])
+        for cn in cnames:
+            if cn in telemetry_ranges:
+                tlo, thi = telemetry_ranges[cn]
+                if key in ("dist_visual", "dist_text", "fit_distance_text"):
+                    tlo, thi = tlo / 1000.0, thi / 1000.0
+                lo = min(lo, float(tlo))
+                hi = max(hi, float(thi))
+                break
+    if hi <= lo:
+        hi = lo + 1.0
+    return lo, hi
+
+
+def _build_rect_cache_keys(
+    layout: dict,
+    width: int,
+    height: int,
+    rot180: bool,
+    font_path: Optional[str],
+    grid: int,
+    pad: int,
+    max_area_pct: float,
+    telemetry_ranges: Optional[dict[str, tuple[float, float]]],
+    auto_ranges: Optional[dict[str, tuple[float, float]]],
+) -> tuple[tuple, tuple]:
+    layout_sig = _layout_hud_signature(layout)
+    font_sig = _font_signature(font_path)
+    auto_sig = tuple(sorted((k, round(float(v[0]), 3), round(float(v[1]), 3)) for k, v in (auto_ranges or {}).items()))
+    tel_sig = tuple(sorted((k, round(float(v[0]), 3), round(float(v[1]), 3)) for k, v in (telemetry_ranges or {}).items()))
+    base_key = (
+        layout_sig, int(width), int(height), bool(rot180), font_sig,
+        int(grid), int(pad), round(float(max_area_pct), 4), auto_sig,
+    )
+    return base_key + (tel_sig,), base_key
+
+
+def _ranges_covered(
+    layout: dict,
+    probed_ranges: Optional[dict[str, tuple[float, float]]],
+    telemetry_ranges: Optional[dict[str, tuple[float, float]]],
+    auto_ranges: Optional[dict[str, tuple[float, float]]],
+) -> bool:
+    if not isinstance(probed_ranges, dict) or not isinstance(layout, dict):
+        return False
+    indicators = layout.get("indicators") or {}
+    avail = layout.get("_indicator_availability")
+    for key, cfg in indicators.items():
+        if not isinstance(cfg, dict) or not cfg.get("enabled", True):
+            continue
+        if avail is not None and not avail.get(key, True):
+            continue
+        if key == "time_display":
+            continue
+        form = str(cfg.get("form", "text") or "text")
+        if form in ("map", "static_map", "moving_map"):
+            continue
+        if key not in probed_ranges:
+            return False
+        plo, phi = probed_ranges[key]
+        req_lo, req_hi = _hud_widget_range(key, cfg, telemetry_ranges, auto_ranges)
+        if req_lo < plo - 1e-6 or req_hi > phi + 1e-6:
+            return False
+    return True
+
+
+def _extract_ctx_telemetry_ranges(ctx: Optional[dict]) -> dict[str, tuple[float, float]]:
+    """Best-effort min/max extraction from GUI HUD preparation ctx (without waiting for PreparedHUD)."""
+    if not isinstance(ctx, dict):
+        return {}
+    ranges: dict[str, tuple[float, float]] = {}
+
+    def _minmax(samples: Any, col: int = 1) -> Optional[tuple[float, float]]:
+        if not samples:
+            return None
+        lo = None
+        hi = None
+        for row in samples:
+            try:
+                v = row[col] if isinstance(row, (tuple, list)) else row
+                if v is None:
+                    continue
+                fv = float(v)
+                if lo is None or fv < lo:
+                    lo = fv
+                if hi is None or fv > hi:
+                    hi = fv
+            except Exception:
+                continue
+        return (lo, hi) if lo is not None and hi is not None else None
+
+    for key, sample_key, col in (
+        ("speed", "speed_samples", 1),
+        ("alt", "alt_samples", 1),
+        ("iso", "iso_samples", 1),
+        ("exposure", "exposure_samples", 1),
+        ("temp", "temperature_samples", 1),
+    ):
+        mm = _minmax(ctx.get(sample_key), col)
+        if mm is not None:
+            ranges[key] = mm
+
+    track = ctx.get("track_samples")
+    if track:
+        try:
+            d0 = float(track[0][1])
+            d1 = float(track[-1][1])
+            ranges["dist"] = (min(0.0, d0, d1), max(0.0, d0, d1))
+        except Exception:
+            pass
+    elif ctx.get("max_distance_m"):
+        try:
+            ranges["dist"] = (0.0, max(0.0, float(ctx["max_distance_m"])))
+        except Exception:
+            pass
+
+    fit = ctx.get("fit_data") or {}
+    if isinstance(fit, dict):
+        std_alias = {
+            "power": "std_power", "atemp": "std_atemp", "heart_rate": "std_hr",
+            "hr": "std_hr", "cadence": "std_cad", "cad": "std_cad",
+            "battery": "std_battery", "bat": "std_battery",
+        }
+        for fit_key, series in fit.items():
+            if not isinstance(series, (list, tuple)) or not series:
+                continue
+            mm = _minmax(series, 1)
+            if mm is None:
+                continue
+            fk = str(fit_key)
+            cname = std_alias.get(fk)
+            if cname and cname not in ranges:
+                ranges[cname] = mm
+            ranges.setdefault(f"fit_{fk}", mm)
+            ranges.setdefault(f"fit_fit_{fk}_text", mm)
+    return ranges
+
+
+def lookup_cached_generic_hud_rects(
+    layout: dict,
+    width: int,
+    height: int,
+    rot180: bool,
+    font_path: Optional[str] = None,
+    telemetry_ranges: Optional[dict[str, tuple[float, float]]] = None,
+    auto_ranges: Optional[dict[str, tuple[float, float]]] = None,
+    grid: int = 16,
+    pad: int = 32,
+    max_area_pct: float = 85.0,
+) -> tuple[bool, Optional[list[tuple[int, int, int, int]]], Optional[dict[str, Any]]]:
+    """O(1) non-blocking cache lookup. Returns ``(hit, rects, report)``."""
+    if not isinstance(layout, dict) or width <= 0 or height <= 0:
+        return False, None, None
+    t0 = time.perf_counter()
+    try:
+        cache_key, base_key = _build_rect_cache_keys(
+            layout, width, height, rot180, font_path, grid, pad, max_area_pct, telemetry_ranges, auto_ranges
+        )
+    except Exception:
+        return False, None, None
+    with _VALIDATED_HUD_RECTS_LOCK:
+        cached_entry = _VALIDATED_HUD_RECTS_CACHE.get(cache_key)
+        if cached_entry is None:
+            for entry in _VALIDATED_HUD_RECTS_CACHE.values():
+                c_rects, c_rep = entry
+                if c_rep.get("_base_key") == base_key and c_rep.get("validated"):
+                    if _ranges_covered(layout, c_rep.get("probed_ranges"), telemetry_ranges, auto_ranges):
+                        cached_entry = entry
+                        break
+    if cached_entry is None:
+        return False, None, None
+    c_rects, c_rep = cached_entry
+    rep_copy = {k: v for k, v in c_rep.items() if k != "_base_key"}
+    rep_copy["cached"] = True
+    rep_copy["validation_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
+    return True, (list(c_rects) if c_rects is not None else None), rep_copy
+
+
+_AMD_PREVAL_LOCK = threading.Lock()
+_AMD_PREVAL_ELIGIBLE: Optional[bool] = None
+
+
+def _is_amd_amf_native_eligible() -> bool:
+    global _AMD_PREVAL_ELIGIBLE
+    with _AMD_PREVAL_LOCK:
+        cached = _AMD_PREVAL_ELIGIBLE
+    if cached is not None:
+        return cached
+    eligible = False
+    try:
+        from src.ffmpeg.generic_d3d11 import candidate_encoders, enumerate_adapters, select_adapter
+        adapters = enumerate_adapters()
+        adapter = select_adapter(adapters)
+        eligible = bool(
+            adapter is not None
+            and int(adapter.vendor_id) == 0x1002
+            and bool(adapter.compositor_ok)
+            and "amf_native" in candidate_encoders(adapter)
+        )
+    except Exception:
+        eligible = False
+    with _AMD_PREVAL_LOCK:
+        _AMD_PREVAL_ELIGIBLE = eligible
+    return eligible
+
+
+def _is_intel_qsv_eligible() -> bool:
+    """Check prevalidation eligibility in the worker, without probing on the GUI thread."""
+    try:
+        from src.ffmpeg.generic_d3d11 import candidate_encoders, enumerate_adapters, select_adapter
+        adapter = select_adapter(enumerate_adapters())
+        return bool(adapter is not None and int(adapter.vendor_id) == 0x8086
+                    and adapter.compositor_ok and "hevc_qsv" in candidate_encoders(adapter))
+    except Exception:
+        return False
+
+
+def prevalidate_generic_hud_rects_async(
+    layout: dict,
+    width: int,
+    height: int,
+    rot180: bool,
+    font_path: Optional[str] = None,
+    telemetry_ranges: Optional[dict[str, tuple[float, float]]] = None,
+    auto_ranges: Optional[dict[str, tuple[float, float]]] = None,
+    grid: int = 16,
+    pad: int = 32,
+    max_area_pct: float = 85.0,
+    require_amd: bool = False,
+    require_auto: bool = False,
+) -> bool:
+    """Ensure rect validation runs in a background daemon thread without blocking callers.
+
+    Returns ``True`` if a matching validated entry is already cached, ``False`` if
+    validation was queued or is already running in the background.
+    """
+    if not isinstance(layout, dict) or width <= 0 or height <= 0:
+        return False
+    if require_amd and _AMD_PREVAL_ELIGIBLE is False:
+        return False
+    hit, _, _ = lookup_cached_generic_hud_rects(
+        layout, width, height, rot180=rot180, font_path=font_path,
+        telemetry_ranges=telemetry_ranges, auto_ranges=auto_ranges,
+        grid=grid, pad=pad, max_area_pct=max_area_pct,
+    )
+    if hit:
+        return True
+    try:
+        cache_key, _ = _build_rect_cache_keys(
+            layout, width, height, rot180, font_path, grid, pad, max_area_pct, telemetry_ranges, auto_ranges
+        )
+    except Exception:
+        return False
+
+    import copy
+    layout_snap = copy.deepcopy(layout)
+    tel_snap = dict(telemetry_ranges) if telemetry_ranges else None
+    auto_snap = dict(auto_ranges) if auto_ranges else None
+
+    with _PREVAL_LOCK:
+        if cache_key in _PREVAL_INFLIGHT:
+            return False
+        done_ev = threading.Event()
+        _PREVAL_INFLIGHT[cache_key] = done_ev
+
+    def _run() -> None:
+        try:
+            if require_amd and not _is_amd_amf_native_eligible():
+                return
+            if require_auto and not (_is_amd_amf_native_eligible() or _is_intel_qsv_eligible()):
+                return
+            rects, rep = build_and_validate_generic_hud_rects(
+                layout_snap, width, height, rot180=rot180, font_path=font_path,
+                grid=grid, pad=pad, telemetry_ranges=tel_snap, auto_ranges=auto_snap,
+                max_area_pct=max_area_pct,
+            )
+            print(
+                f"[GENERIC HUD RECTS PREVAL] done validated={rep.get('validated')} "
+                f"reason={rep.get('reason')} size={width}x{height} rot180={bool(rot180)} "
+                f"rects={rep.get('rect_count', 0)} area={rep.get('area_pct', 100.0):.1f}% "
+                f"ms={rep.get('validation_ms', 0.0)}",
+                flush=True,
+            )
+        except Exception as exc:
+            print(f"[GENERIC HUD RECTS PREVAL] error={exc!r}", flush=True)
+        finally:
+            done_ev.set()
+            with _PREVAL_LOCK:
+                _PREVAL_INFLIGHT.pop(cache_key, None)
+
+    threading.Thread(target=_run, name="GenericHudRectPreval", daemon=True).start()
+    return False
+
+
+def maybe_prevalidate_generic_hud_rects_for_ctx(
+    ctx: Optional[dict],
+    target_w: int,
+    target_h: int,
+    provider: Any = None,
+) -> None:
+    """Trigger background rect pre-validation alongside GUI HUD/video preparation."""
+    if not isinstance(ctx, dict) or target_w <= 0 or target_h <= 0:
+        return
+    env_raw = os.environ.get("TELEM_GENERIC_HUD_RECTS", "").strip().lower()
+    if env_raw in ("0", "false", "off", "full"):
+        return
+    if os.environ.get("TELEM_GENERIC_GPU_HUD", "").strip().lower() in ("1", "true", "on"):
+        return
+    try:
+        if generic_hud_mode() != "full":
+            return
+    except ValueError:
+        return
+    layout = ctx.get("layout")
+    if not isinstance(layout, dict):
+        return
+    tel_ranges = _extract_telemetry_ranges(provider) if provider is not None else _extract_ctx_telemetry_ranges(ctx)
+    prevalidate_generic_hud_rects_async(
+        layout=layout,
+        width=int(target_w),
+        height=int(target_h),
+        rot180=bool(ctx.get("hud_rotate_180")),
+        font_path=ctx.get("font_path"),
+        telemetry_ranges=tel_ranges or None,
+        require_auto=True,
+    )
+
+
+def build_and_validate_generic_hud_rects(
+    layout: dict,
+    width: int,
+    height: int,
+    rot180: bool,
+    font_path: Optional[str] = None,
+    grid: int = 16,
+    pad: int = 32,
+    telemetry_ranges: Optional[dict[str, tuple[float, float]]] = None,
+    auto_ranges: Optional[dict[str, tuple[float, float]]] = None,
+    max_area_pct: float = 85.0,
+) -> tuple[Optional[list[tuple[int, int, int, int]]], dict[str, Any]]:
+    """Compute and prove non-overlapping HUD upload rectangles using real Pillow probes.
+
+    Measures rendered RGBA widget extents across min / max / negative / rotary /
+    missing / custom-text probe sweeps, handles top-left ``map``/``static_map``
+    and centered ``custom_texts`` anchoring accurately, applies safety padding
+    (>= 40 px), and verifies zero pixels (all 4 RGBA channels) fall outside the
+    merged rectangle mask.  Returns ``(rects, report)``; ``rects`` is ``None``
+    on any failure (triggering safe full-canvas fallback).
+    """
+    report: dict[str, Any] = {
+        "validated": False,
+        "reason": "uninitialized",
+        "width": int(width),
+        "height": int(height),
+        "rot180": bool(rot180),
+        "pad": int(pad),
+        "grid": int(grid),
+        "probe_frames": 0,
+        "violating_pixels": 0,
+        "rect_count": 0,
+        "area_pct": 100.0,
+        "widgets": [],
+        "cached": False,
+        "validation_ms": 0.0,
+    }
+    if not isinstance(layout, dict) or width <= 0 or height <= 0:
+        report["reason"] = "invalid_layout_or_dimensions"
+        return None, report
+
+    t_val0 = time.perf_counter()
+    hit, c_rects, c_rep = lookup_cached_generic_hud_rects(
+        layout, width, height, rot180=rot180, font_path=font_path,
+        telemetry_ranges=telemetry_ranges, auto_ranges=auto_ranges,
+        grid=grid, pad=pad, max_area_pct=max_area_pct,
+    )
+    if hit and c_rep is not None:
+        return c_rects, c_rep
+
+    try:
+        cache_key, base_key = _build_rect_cache_keys(
+            layout, width, height, rot180, font_path, grid, pad, max_area_pct, telemetry_ranges, auto_ranges
+        )
+    except Exception:
+        cache_key, base_key = None, None
+
+    try:
+        import numpy as np
+        from PIL import Image
+        from src.indicators.compositor import compose_overlay, _effective_indicator_cfg, _REMOVED_LEGACY_KEYS
+        from src.indicators.helpers import apply_map_pitch, apply_map_shape, s as scale_px
+        from src.indicators.rotated_paste import rotated_paste
+        from src.map_attribution import apply_map_attribution
+    except Exception as exc:
+        report["reason"] = f"import_failed:{exc!r}"
+        return None, report
+
+    font_path = _resolve_generic_hud_font_path(font_path)
+    if not font_path or not os.path.exists(str(font_path)):
+        report["reason"] = "font_not_found"
+        return None, report
+
+    indicators = layout.get("indicators") or {}
+    custom_texts = layout.get("custom_texts") or []
+    avail = layout.get("_indicator_availability")
+
+    active_non_map_keys: list[str] = []
+    active_dynamic_keys: list[str] = []
+    active_map_keys: list[str] = []
+    for key, cfg in indicators.items():
+        if key in _REMOVED_LEGACY_KEYS:
+            continue
+        if not isinstance(cfg, dict) or not cfg.get("enabled", True):
+            continue
+        if avail is not None and not avail.get(key, True):
+            continue
+        form = str(cfg.get("form", "time_display" if key == "time_display" else "text") or "text")
+        if form not in _SUPPORTED_GENERIC_RECT_FORMS:
+            report["reason"] = f"unsupported_form:{key}:{form}"
+            return None, report
+        report["widgets"].append(key)
+        if key != "time_display" and form in ("map", "static_map", "moving_map"):
+            active_map_keys.append(key)
+        else:
+            active_non_map_keys.append(key)
+            if key != "time_display" and form != "chart":
+                active_dynamic_keys.append(key)
+
+    active_ct_keys: list[str] = []
+    for idx, ct_cfg in enumerate(custom_texts):
+        if isinstance(ct_cfg, dict) and ct_cfg.get("enabled", True) and str(ct_cfg.get("text", "")):
+            ctk = f"custom_text:{idx}"
+            active_ct_keys.append(ctk)
+            report["widgets"].append(ctk)
+
+    if not report["widgets"]:
+        report["reason"] = "no_active_widgets"
+        return None, report
+
+    render_keys_full = set(active_non_map_keys) | set(active_ct_keys)
+    render_keys_dyn = set(active_dynamic_keys)
+
+    probed_ranges: dict[str, tuple[float, float]] = {}
+
+    def _range_for(key: str, cfg: dict) -> tuple[float, float]:
+        lo, hi = _hud_widget_range(key, cfg, telemetry_ranges, auto_ranges)
+        form = str(cfg.get("form", "text") or "text")
+        if key == "compass" or form == "compass":
+            probed_ranges[key] = (min(lo, 0.0), max(hi, 360.0))
+        elif form == "lean" or key == "lean_indicator":
+            max_ang = abs(float(cfg.get("max_angle", 60.0) or 60.0))
+            probed_ranges[key] = (min(lo, -max_ang), max(hi, max_ang))
+        elif form in ("bar", "segment_bar", "ruler", "gauge", "SUWAK", "chart"):
+            probed_ranges[key] = (lo, hi)
+        elif key != "time_display":
+            probed_ranges[key] = (min(lo, _NUMERIC_TEXT_PROBE_RANGE[0]), max(hi, _NUMERIC_TEXT_PROBE_RANGE[1]))
+        else:
+            probed_ranges[key] = (lo, hi)
+        return lo, hi
+
+    probe_specs = [
+        {
+            "label": "min_zero_short", "full": True, "frac": 0.0,
+            "date": "2020-01-01", "time": "00:00:00", "elapsed": 0.0, "avg_speed": 0.0,
+            "speed": 0.0, "dist": 0.0, "alt": 0.0, "iso": 100.0, "exp": 30.0, "temp": 0.0,
+            "power": 0.0, "atemp": 0.0, "hr": 0.0, "cad": 0.0, "bat": 0.0,
+            "heading": 0.0, "lean": -60.0, "slope": 0.0, "pos": 0.0, "missing": False,
+        },
+        {
+            "label": "max_wide_positive", "full": True, "frac": 1.0,
+            "date": "2026-12-31", "time": "23:59:59", "elapsed": 359999.9, "avg_speed": 199.9,
+            "speed": 999.9, "dist": 999999.9, "alt": 8888.8, "iso": 12800.0, "exp": 8000.0, "temp": 88.8,
+            "power": 9999.0, "atemp": 88.8, "hr": 220.0, "cad": 250.0, "bat": 100.0,
+            "heading": 359.0, "lean": 60.0, "slope": 99.9, "pos": 1.0, "missing": False,
+        },
+        {
+            "label": "negative_and_quarter", "full": False, "frac": 0.25,
+            "date": "2026-08-18", "time": "12:34:56", "elapsed": 8888.8, "avg_speed": 88.8,
+            "speed": 88.8, "dist": 88888.8, "alt": -888.8, "iso": 800.0, "exp": 500.0, "temp": -88.8,
+            "power": 888.0, "atemp": -88.8, "hr": 188.0, "cad": 188.0, "bat": 88.0,
+            "heading": 135.0, "lean": -30.0, "slope": -88.8, "pos": 0.25, "missing": False,
+        },
+        {
+            "label": "three_quarter_and_missing", "full": False, "frac": 0.75,
+            "date": "2026-10-28", "time": "18:45:00", "elapsed": 43210.0, "avg_speed": 45.6,
+            "speed": 45.6, "dist": 45678.0, "alt": 456.7, "iso": 400.0, "exp": 240.0, "temp": 24.5,
+            "power": 456.0, "atemp": 24.5, "hr": 165.0, "cad": 95.0, "bat": 50.0,
+            "heading": None, "lean": 30.0, "slope": None, "pos": 0.75, "missing": True,
+        },
+        {
+            "label": "rotary_mid_225", "full": False, "frac": 0.5,
+            "date": "2026-11-20", "time": "09:30:15", "elapsed": 1234.5, "avg_speed": 32.1,
+            "speed": 50.0, "dist": 50000.0, "alt": 500.0, "iso": 1600.0, "exp": 1000.0, "temp": 15.0,
+            "power": 300.0, "atemp": 15.0, "hr": 140.0, "cad": 90.0, "bat": 75.0,
+            "heading": 225.0, "lean": 0.0, "slope": 12.3, "pos": 0.5, "missing": False,
+        },
+        {
+            "label": "rotary_sweep_315", "full": False, "frac": 0.1,
+            "date": "2026-05-05", "time": "05:05:05", "elapsed": 555.5, "avg_speed": 55.5,
+            "speed": 155.5, "dist": 15555.0, "alt": 1555.5, "iso": 3200.0, "exp": 2000.0, "temp": 5.5,
+            "power": 555.0, "atemp": 5.5, "hr": 155.0, "cad": 155.0, "bat": 55.0,
+            "heading": 315.0, "lean": -45.0, "slope": -15.5, "pos": 0.1, "missing": False,
+        },
+    ]
+
+    chart_data: dict[str, list[float]] = {}
+    for key in active_non_map_keys:
+        cfg = indicators.get(key, {})
+        if cfg.get("form") == "chart":
+            lo, hi = _range_for(key, cfg)
+            chart_data[key] = [lo + (hi - lo) * ((i % 20) / 19.0) for i in range(60)]
+
+    union_nonzero = np.zeros((height, width), dtype=bool)
+    widget_boxes: dict[str, tuple[int, int, int, int]] = {}
+    extra_pad = max(int(pad), 40)
+    probe_count = 0
+
+    def _expand_widget_box(wkey: str, bx1: int, by1: int, bx2: int, by2: int) -> None:
+        if wkey in widget_boxes:
+            ox1, oy1, ox2, oy2 = widget_boxes[wkey]
+            widget_boxes[wkey] = (min(ox1, bx1), min(oy1, by1), max(ox2, bx2), max(oy2, by2))
+        else:
+            widget_boxes[wkey] = (bx1, by1, bx2, by2)
+
+    _builtin_known_keys = frozenset({
+        "speed_visual", "speed_text", "dist_visual", "dist_text",
+        "alt_visual", "alt_text", "iso_text", "exposure_text", "temp_text",
+        "power_text", "atemp_text", "hr_text", "cad_text", "battery_text",
+        "slope_text", "lean_indicator", "compass", "track_map",
+    })
+
+    probe_canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    try:
+        for spec in probe_specs:
+            keys_here = render_keys_full if spec["full"] else render_keys_dyn
+            if not keys_here:
+                continue
+            ind_vals: dict[str, Any] = {}
+            extra_ind: dict[str, tuple[Any, str, str]] = {}
+            frac = spec["frac"]
+            for key in keys_here:
+                if key == "time_display" or key.startswith("custom_text:"):
+                    continue
+                cfg = indicators.get(key, {})
+                form = str(cfg.get("form", "text"))
+                lo, hi = _range_for(key, cfg)
+                if key == "compass" or form == "compass":
+                    val = spec["heading"]
+                elif key == "slope_text":
+                    val = spec["slope"]
+                elif form == "lean" or key == "lean_indicator":
+                    max_ang = abs(float(cfg.get("max_angle", 60.0) or 60.0))
+                    val = spec["lean"] * (max_ang / 60.0)
+                elif form in ("bar", "segment_bar", "ruler", "gauge", "SUWAK"):
+                    if spec["label"] == "max_wide_positive":
+                        val = max(hi, spec["speed"] if "speed" in key else hi)
+                    elif spec["label"] == "negative_and_quarter":
+                        val = lo + frac * (hi - lo) if lo >= 0 else min(lo, -88.8)
+                    else:
+                        val = lo + frac * (hi - lo)
+                else:
+                    if spec["label"] == "max_wide_positive":
+                        val = max(hi, 8888.8)
+                    elif spec["label"] == "negative_and_quarter":
+                        val = min(lo, -888.8)
+                    elif spec["missing"]:
+                        val = None
+                    else:
+                        val = lo + frac * (hi - lo)
+                raw_val = None if val is None else (float(val) * 1000.0 if ("distance" in key or "dist_" in key) else float(val))
+                if key in _builtin_known_keys:
+                    ind_vals[key] = raw_val
+                else:
+                    if val is not None:
+                        ind_vals[key] = float(val)
+                    unit = str(cfg.get("unit", "") or "")
+                    label = str(cfg.get("label", key) or key)
+                    extra_ind[key] = (raw_val, unit, label)
+
+            if probe_count > 0:
+                probe_canvas.paste((0, 0, 0, 0), (0, 0, width, height))
+            tight_map: dict[str, Any] = {}
+            compose_overlay(
+                width, height, layout, font_path,
+                date_text=spec["date"],
+                time_text=spec["time"],
+                speed_value=spec["speed"],
+                distance_m=spec["dist"],
+                max_distance_m=max(100000.0, spec["dist"]),
+                alt_value=spec["alt"],
+                min_alt=-1000.0,
+                max_alt=8888.8,
+                iso_value=spec["iso"],
+                exposure_value=spec["exp"],
+                temp_value=spec["temp"],
+                indicator_values=ind_vals,
+                max_speed_kmh=999.9,
+                power_value=spec["power"],
+                atemp_value=spec["atemp"],
+                hr_value=spec["hr"],
+                cad_value=spec["cad"],
+                battery_value=spec["bat"],
+                _tight_bboxes=tight_map,
+                chart_data=chart_data or None,
+                current_position=spec["pos"],
+                extra_indicators=extra_ind,
+                elapsed_seconds=spec["elapsed"],
+                avg_speed_kmh=spec["avg_speed"],
+                fast_preview=False,
+                reuse_canvas=False,
+                target_image=probe_canvas,
+                render_keys=keys_here,
+                auto_ranges=auto_ranges,
+                rot180=rot180,
+                indicator_availability=avail,
+            )
+            for wkey, info in tight_map.items():
+                rect_val = info.get("rect") if isinstance(info, dict) else None
+                if rect_val:
+                    tx, ty, tw, th = rect_val
+                    _expand_widget_box(wkey, tx, ty, tx + tw, ty + th)
+            u32 = np.asarray(probe_canvas).view(np.uint32).reshape(height, width)
+            union_nonzero |= (u32 != 0)
+            probe_count += 1
+
+        # Offline exact geometric+styled footprint for active maps (top-left anchored)
+        for mkey in active_map_keys:
+            mcfg = _effective_indicator_cfg(mkey, indicators[mkey])
+            map_w = max(1, scale_px(mcfg.get("size", 0.1), width))
+            rx = scale_px(mcfg.get("x", 0.0), width)
+            ry = scale_px(mcfg.get("y", 0.0), height)
+            m_img = Image.new("RGBA", (map_w, map_w), (255, 255, 255, 255))
+            m_img = apply_map_pitch(m_img, mcfg.get("pitch"))
+            m_img = apply_map_shape(
+                m_img, mcfg.get("map_shape", "square"),
+                mcfg.get("map_corner_radius", 16), mcfg.get("map_border_width", 0),
+                mcfg.get("map_border_color", "#FFFFFF"), min(width, height) / 1080.0,
+            )
+            m_img = apply_map_attribution(
+                m_img, mcfg.get("map_style", "light_all"), mcfg,
+                shape_scale=min(width, height) / 1080.0,
+            )
+            if probe_count > 0:
+                probe_canvas.paste((0, 0, 0, 0), (0, 0, width, height))
+            m_rot = int(mcfg.get("rotation", 0) or 0)
+            m_tight: dict[str, Any] = {}
+            rotated_paste(
+                probe_canvas, m_img, rx + m_img.width / 2.0, ry + m_img.height / 2.0, m_rot,
+                tight_bboxes=m_tight, tight_key=mkey, canvas_rot180=rot180, canvas_size=(width, height),
+            )
+            u32 = np.asarray(probe_canvas).view(np.uint32).reshape(height, width)
+            union_nonzero |= (u32 != 0)
+            probe_count += 1
+            mbbox = (m_tight.get(mkey) or {}).get("rect") or probe_canvas.getbbox()
+            if mbbox and len(mbbox) == 4:
+                if mkey in m_tight and (m_tight.get(mkey) or {}).get("rect"):
+                    tx, ty, tw, th = mbbox
+                    _expand_widget_box(mkey, tx, ty, tx + tw, ty + th)
+                else:
+                    tx1, ty1, tx2, ty2 = mbbox
+                    _expand_widget_box(mkey, tx1, ty1, tx2, ty2)
+            else:
+                report["reason"] = f"map_probe_empty:{mkey}"
+                return None, report
+    except Exception as exc:
+        report["reason"] = f"probe_exception:{exc!r}"
+        return None, report
+
+    report["probe_frames"] = probe_count
+    candidate_boxes = [
+        (
+            max(0, x1 - extra_pad),
+            max(0, y1 - extra_pad),
+            min(width, x2 + extra_pad),
+            min(height, y2 + extra_pad),
+        )
+        for (x1, y1, x2, y2) in widget_boxes.values()
+    ]
+    if not candidate_boxes:
+        report["reason"] = "empty_candidate_boxes"
+        return None, report
+
+    rects = _merge_boxes_to_rects(candidate_boxes, width, height, grid=grid)
+    if not rects:
+        report["reason"] = "empty_merged_rects"
+        return None, report
+
+    mask = np.zeros((height, width), dtype=bool)
+    area_px = 0
+    for rx, ry, rw, rh in rects:
+        if rw <= 0 or rh <= 0 or rx < 0 or ry < 0 or rx + rw > width or ry + rh > height:
+            report["reason"] = f"rect_out_of_bounds:{(rx, ry, rw, rh)}"
+            return None, report
+        if np.any(mask[ry:ry + rh, rx:rx + rw]):
+            report["reason"] = f"rect_overlap:{(rx, ry, rw, rh)}"
+            return None, report
+        mask[ry:ry + rh, rx:rx + rw] = True
+        area_px += rw * rh
+
+    area_pct = 100.0 * float(area_px) / float(width * height)
+    report["rect_count"] = len(rects)
+    report["area_pct"] = round(area_pct, 3)
+
+    violating = int(np.count_nonzero(union_nonzero & (~mask)))
+    report["violating_pixels"] = violating
+    report["validation_ms"] = round((time.perf_counter() - t_val0) * 1000.0, 2)
+    if violating > 0:
+        report["reason"] = f"probe_pixels_outside_rects:{violating}"
+        return None, report
+
+    if area_pct > float(max_area_pct):
+        report["reason"] = f"area_above_threshold:{area_pct:.1f}%>{max_area_pct:.1f}%"
+        return None, report
+
+    report["validated"] = True
+    report["reason"] = "validated"
+    report["probed_ranges"] = dict(probed_ranges)
+    if cache_key is not None:
+        stored_report = dict(report)
+        stored_report["_base_key"] = base_key
+        with _VALIDATED_HUD_RECTS_LOCK:
+            if len(_VALIDATED_HUD_RECTS_CACHE) > 32:
+                _VALIDATED_HUD_RECTS_CACHE.clear()
+            _VALIDATED_HUD_RECTS_CACHE[cache_key] = (list(rects), stored_report)
+    return rects, report
+
+
+def layout_hud_rects(layout: dict, width: int, height: int, rot180: bool, font_path: Optional[str] = None,
+                     grid: int = 16, pad: int = 32) -> list[tuple[int, int, int, int]]:
+    """Non-overlapping (x, y, w, h) rectangles covering every widget box of the layout.
+
+    Uses ``build_and_validate_generic_hud_rects`` with real Pillow widget
+    probes across min/max/negative/rotary/map sweeps.  Returns ``[]`` if the
+    layout cannot be safely validated (causing callers to use full-canvas upload).
+    """
+    rects, _ = build_and_validate_generic_hud_rects(
+        layout, width, height, rot180=rot180, font_path=font_path, grid=grid, pad=pad, max_area_pct=100.0
+    )
+    return rects or []
+
+
+def select_generic_hud_rects(
+    plan: Optional[GenericPlan],
+    layout: dict,
+    stream_w: int,
+    stream_h: int,
+    overlay_w: int,
+    overlay_h: int,
+    hud_x: int,
+    hud_y: int,
+    is_no_hud: bool,
+    is_gpu_hud: bool,
+    rot180: bool,
+    font_path: Optional[str] = None,
+    provider: Any = None,
+    auto_ranges: Optional[dict[str, tuple[float, float]]] = None,
+    nonblocking: Optional[bool] = None,
+) -> tuple[Optional[list[tuple[int, int, int, int]]], dict[str, Any]]:
+    """Select validated Pillow HUD rectangles for AMD/amf_native or Intel/hevc_qsv Generic.
+
+    Auto-enables ONLY when ALL of the following hold:
+      - ``plan is not None`` (Generic D3D11)
+      - AMD vendor 0x1002 with amf_native, or Intel vendor 0x8086 with hevc_qsv
+      - Pillow HUD (not Direct2D GPU HUD and ``generic_hud_mode() == "full"``)
+      - Full-canvas HUD region with active widgets (not no-HUD)
+      - Layout passes ``build_and_validate_generic_hud_rects`` completeness audit.
+
+    In default ``auto`` mode (``nonblocking=True``), export NEVER blocks waiting
+    for validation: if background pre-validation has not yet produced a valid
+    matching entry, export immediately uses ``FULL_CANVAS`` while queuing
+    pre-validation asynchronously.
+
+    ``TELEM_GENERIC_HUD_RECTS=0`` always forces full-canvas upload.
+    ``TELEM_GENERIC_HUD_RECTS=1`` explicitly requests rects (blocking if uncached).
+    """
+    env_raw = os.environ.get("TELEM_GENERIC_HUD_RECTS", "").strip().lower()
+    adapter = (plan.selection or {}).get("adapter") if plan is not None and isinstance(plan.selection, dict) else {}
+    vendor_id = int((adapter or {}).get("vendor_id") or 0)
+    hud_mode = generic_hud_mode()
+    full_canvas_roi = (hud_x, hud_y, stream_w, stream_h) == (0, 0, overlay_w, overlay_h)
+
+    decision: dict[str, Any] = {
+        "env": env_raw or "auto",
+        "vendor_id": f"0x{vendor_id:04x}" if vendor_id else "0x0000",
+        "encoder": plan.encoder if plan is not None else None,
+        "gpu_hud": bool(is_gpu_hud),
+        "hud_mode": hud_mode,
+        "full_canvas_roi": bool(full_canvas_roi),
+        "is_no_hud": bool(is_no_hud),
+        "selected": "FULL_CANVAS",
+        "reason": "uninitialized",
+    }
+
+    if env_raw in ("0", "false", "off", "full"):
+        decision["reason"] = "forced_full_by_env"
+        return None, decision
+
+    explicit_on = env_raw in ("1", "true", "on")
+    if not explicit_on and env_raw not in ("", "auto"):
+        decision["reason"] = f"unknown_env_value:{env_raw}"
+        return None, decision
+
+    if plan is None:
+        decision["reason"] = "not_generic_d3d11"
+        return None, decision
+    if is_no_hud:
+        decision["reason"] = "no_hud"
+        return None, decision
+    if not full_canvas_roi:
+        decision["reason"] = "non_full_canvas_roi"
+        return None, decision
+    if is_gpu_hud or hud_mode != "full":
+        decision["reason"] = f"non_pillow_hud(gpu_hud={is_gpu_hud},mode={hud_mode})"
+        return None, decision
+
+    if not explicit_on:
+        if vendor_id == 0x1002:
+            if plan.encoder != "amf_native":
+                decision["reason"] = f"encoder_not_amf_native:{plan.encoder}"
+                return None, decision
+        elif vendor_id == 0x8086:
+            if plan.encoder != "hevc_qsv":
+                decision["reason"] = f"encoder_not_hevc_qsv:{plan.encoder}"
+                return None, decision
+        else:
+            decision["reason"] = f"non_amd_vendor:{decision['vendor_id']}"
+            return None, decision
+
+    tel_ranges = _extract_telemetry_ranges(provider)
+    use_nonblocking = (not explicit_on) if nonblocking is None else bool(nonblocking)
+
+    if use_nonblocking:
+        hit, rects, val_report = lookup_cached_generic_hud_rects(
+            layout, stream_w, stream_h, rot180=rot180, font_path=font_path,
+            telemetry_ranges=tel_ranges, auto_ranges=auto_ranges,
+        )
+        if not hit:
+            try:
+                _, base_key = _build_rect_cache_keys(
+                    layout, stream_w, stream_h, rot180, font_path, 16, 32, 85.0, tel_ranges, auto_ranges
+                )
+            except Exception:
+                base_key = None
+            with _PREVAL_LOCK:
+                pending = any(
+                    k[:len(base_key)] == base_key for k in _PREVAL_INFLIGHT
+                ) if base_key is not None else False
+            prevalidate_generic_hud_rects_async(
+                layout, stream_w, stream_h, rot180=rot180, font_path=font_path,
+                telemetry_ranges=tel_ranges, auto_ranges=auto_ranges,
+            )
+            decision["reason"] = (
+                "prevalidation_pending_nonblocking" if pending else "prevalidation_cold_nonblocking"
+            )
+            return None, decision
+    else:
+        rects, val_report = build_and_validate_generic_hud_rects(
+            layout, stream_w, stream_h, rot180=rot180, font_path=font_path,
+            telemetry_ranges=tel_ranges, auto_ranges=auto_ranges,
+        )
+
+    decision["validation"] = val_report
+    if not rects:
+        decision["reason"] = f"fallback_validation:{(val_report or {}).get('reason')}"
+        return None, decision
+
+    decision["selected"] = "RECTS"
+    decision["reason"] = ("explicit_validated" if explicit_on else
+                          "auto_intel_hevc_qsv_pillow_validated" if vendor_id == 0x8086 else
+                          "auto_amd_amf_native_pillow_validated")
+    return rects, decision
 
 
 # P2.B diagnostic HUD modes (TELEM_GENERIC_HUD_MODE); never set by the application.
@@ -339,8 +1355,11 @@ class GenericD3D11Process:
                  total_frames: int, hud_w: int, hud_h: int, inline_gpmf_plan: Any = None,
                  hud_rects: Optional[list] = None,
                  preview_port: Optional[int] = None, preview_fps: float = 2.0,
-                 preview_w: int = 960, preview_h: int = 540, preview_tap: Any = None) -> None:
+                 preview_w: int = 960, preview_h: int = 540, preview_tap: Any = None,
+                 gpu_hud: bool = False) -> None:
         self.plan = plan
+        self.gpu_hud = bool(gpu_hud)
+        self.gpu_hud_summary: Optional[dict] = None
         # Post-composite GPU preview tap (GenericNativePreviewTap); preview_port is the legacy
         # FFmpeg re-decode branch, kept only for explicit A/B diagnostics (TELEM_GENERIC_PREVIEW_MODE=ffmpeg).
         self._preview_tap = preview_tap
@@ -371,10 +1390,14 @@ class GenericD3D11Process:
             self._audit_mask = outside
         if self.hud_mode != "full":
             print(f"[GENERIC D3D11 HUD MODE] {self.hud_mode.upper()} (DIAGNOSTIC ONLY, P2.B)", flush=True)
-        print(f"[GENERIC D3D11 HUD UPLOAD] mode={'RECTS' if self._rects is not None else 'FULL_CANVAS'} "
-              f"rects={self._n_rects} area={self.rect_area_pct:.1f}% "
-              f"bytes/frame={int(self.frame_bytes * self.rect_area_pct / 100)} "
-              f"audit={'ON' if self._audit_mask is not None else 'OFF'}", flush=True)
+        if self.gpu_hud:
+            print("[GENERIC D3D11 HUD] mode=GPU_D2D1 (direct GPU Direct2D target, 0 CPU->GPU frame bytes)",
+                  flush=True)
+        else:
+            print(f"[GENERIC D3D11 HUD UPLOAD] mode={'RECTS' if self._rects is not None else 'FULL_CANVAS'} "
+                  f"rects={self._n_rects} area={self.rect_area_pct:.1f}% "
+                  f"bytes/frame={int(self.frame_bytes * self.rect_area_pct / 100)} "
+                  f"audit={'ON' if self._audit_mask is not None else 'OFF'}", flush=True)
         self._lock = threading.Lock()
         self._closed = False
         self._failed: Optional[str] = None
@@ -397,6 +1420,11 @@ class GenericD3D11Process:
         out_handle = msvcrt.get_osfhandle(self._mux.stdin.fileno())
 
         self._lib = tg.load_generic_dll()
+        if self.gpu_hud:
+            from src.ffmpeg.generic_gpu_hud import dll_supports_gpu_hud
+            if not dll_supports_gpu_hud(self._lib):
+                self._kill_mux()
+                raise RuntimeError("TELEM_GENERIC_GPU_HUD=1 requested, but loaded DLL lacks tg_hud_is_supported")
         dll_abi = self._lib.tg_get_abi_version()
         cfg = tg.TgPipelineConfig()
         if dll_abi == 1:
@@ -455,12 +1483,14 @@ class GenericD3D11Process:
         st.struct_size = ctypes.sizeof(tg.TgPipelineStats)
         self._lib.tg_pipeline_get_stats(ctypes.byref(st))
         info = tg.struct_to_dict(st)
+        self.pipeline_info = info
         if self._preview_tap is not None:
             try:
                 self._preview_tap.attach(self._lib, plan.fps_num, plan.fps_den, plan.rotation == 180)
             except Exception as exc:  # the preview must never abort the export
                 print(f"[GENERIC PREVIEW] attach failed: {exc!r} (export continues without preview)", flush=True)
-        print(f"[GENERIC D3D11] renderer=GENERIC_D3D11_SHADER hud=CPU_PILLOW_RGBA adapter='{info['adapter_name']}' "
+        _hud_lbl = "GPU_D2D1" if self.gpu_hud else "CPU_PILLOW_RGBA"
+        print(f"[GENERIC D3D11] renderer=GENERIC_D3D11_SHADER hud={_hud_lbl} adapter='{info['adapter_name']}' "
               f"vendor=0x{info['vendor_id']:04x} luid={info['luid_high'] & 0xffffffff:08x}:{info['luid_low']:08x} "
               f"fl=0x{info['feature_level']:x} decoder={info['decoder_mode']} encoder={info['encoder_name']} "
               f"profile={'Main10/HLG' if plan.main10 else 'Main'} zero_copy_decode={info['zero_copy_decode']} "
@@ -479,11 +1509,13 @@ class GenericD3D11Process:
             self.producer_gap_ms.append((t_in - self._t_step_end) * 1000.0)
         mv = memoryview(data)
         mode = self.hud_mode
-        if mode != "none" and mv.nbytes != self.frame_bytes:
+        if not (mode == "none" or self.gpu_hud) and mv.nbytes != self.frame_bytes:
             self._failed = f"HUD frame of {mv.nbytes} bytes, expected {self.frame_bytes}"
             raise BrokenPipeError(self._failed)
         buf = None
-        if mode == "static_upload":
+        if self.gpu_hud:
+            buf = None
+        elif mode == "static_upload":
             if self._static_hud is None:
                 self._static_hud = bytearray(mv)  # one copy; every step re-uploads this bitmap
             buf = (ctypes.c_char * len(self._static_hud)).from_buffer(self._static_hud)
@@ -492,7 +1524,7 @@ class GenericD3D11Process:
                 buf = (ctypes.c_char * mv.nbytes).from_buffer_copy(mv)
             else:
                 buf = (ctypes.c_char * mv.nbytes).from_buffer(mv)
-        if self._audit_mask is not None and mode == "full":
+        if self._audit_mask is not None and mode == "full" and not self.gpu_hud:
             import numpy as np
             ta = time.perf_counter()
             alpha = np.frombuffer(mv, dtype=np.uint8).reshape(self.hud_h, self.hud_w, 4)[..., 3]
@@ -534,56 +1566,71 @@ class GenericD3D11Process:
         return mv.nbytes
 
     def _finish_pipeline(self) -> int:
+        # Keep the lifecycle lock through native flush/release and stats.
+        # Another close/terminate must not close mux stdin while flush writes.
         with self._lock:
             if self._closed:
                 return 0
             self._closed = True
-        preview_stats = None
-        if self._preview_tap is not None:
-            try:
-                self._preview_tap.detach()
-                preview_stats = self._preview_tap.stats()
-            except Exception as exc:
-                preview_stats = {"error": repr(exc)}
-        st = tg.TgPipelineStats()
-        st.struct_size = ctypes.sizeof(tg.TgPipelineStats)
-        rc = self._lib.tg_pipeline_finish(ctypes.byref(st))
-        self.stats = tg.struct_to_dict(st)
-        self.stats["finish_rc"] = rc
-        self.stats["python_open_ms"] = self.open_ms
-        if preview_stats is not None:
-            self.stats["preview"] = preview_stats
-        self.stats["hud_upload_mode"] = "RECTS" if self._rects is not None else "FULL_CANVAS"
-        self.stats["hud_rects"] = self._n_rects
-        if self._rects is not None:
-            self.stats["hud_rect_list"] = [(r.x, r.y, r.w, r.h) for r in self._rects]
-        self.stats["hud_rect_area_pct"] = round(self.rect_area_pct, 3)
-        if self._audit_mask is not None:
-            self.stats["hud_rect_audit"] = dict(self.audit, ms_per_frame=self.audit["ms"] / max(1, self.audit["frames"]))
-        self.stats["diagnostic_only"] = self.plan.diagnostic_only or self.hud_mode != "full"
-        self.stats["hud_mode"] = self.hud_mode
-        self.stats["producer_gap_ms"] = _pct(self.producer_gap_ms)
-        self.stats["encode_window_epoch"] = [getattr(self, "t_first_frame_epoch", None),
-                                             getattr(self, "t_last_frame_epoch", None)]
-        if self.step_ms:
-            s = sorted(self.step_ms)
-            self.stats["python_step_ms"] = {"mean": sum(s) / len(s), "p50": s[len(s) // 2],
-                                            "p95": s[int(len(s) * 0.95)], "max": s[-1], "n": len(s)}
-        print(f"[GENERIC D3D11 STATS] {json.dumps(self.stats, default=str)}", flush=True)
-        dump = os.environ.get("TELEM_GENERIC_STATS_JSON")
-        if dump:
-            Path(dump).write_text(json.dumps({"plan": self.plan.__dict__, "stats": self.stats}, indent=2,
-                                             default=str), encoding="utf-8")
-        if rc != 0 and not self._failed:
-            self._failed = f"tg_pipeline_finish failed ({rc}): {tg.last_error(self._lib)}"
-        return rc
+            preview_stats = None
+            if self._preview_tap is not None:
+                try:
+                    self._preview_tap.detach()
+                    preview_stats = self._preview_tap.stats()
+                except Exception as exc:
+                    preview_stats = {"error": repr(exc)}
+            st = tg.TgPipelineStats()
+            st.struct_size = ctypes.sizeof(tg.TgPipelineStats)
+            rc = self._lib.tg_pipeline_finish(ctypes.byref(st))
+            self.stats = tg.struct_to_dict(st)
+            self.stats["finish_rc"] = rc
+            self.stats["python_open_ms"] = self.open_ms
+            if preview_stats is not None:
+                self.stats["preview"] = preview_stats
+            self.stats["hud_upload_mode"] = "RECTS" if self._rects is not None else "FULL_CANVAS"
+            self.stats["hud_rects"] = self._n_rects
+            if self._rects is not None:
+                self.stats["hud_rect_list"] = [(r.x, r.y, r.w, r.h) for r in self._rects]
+            self.stats["hud_rect_area_pct"] = round(self.rect_area_pct, 3)
+            if self._audit_mask is not None:
+                self.stats["hud_rect_audit"] = dict(self.audit, ms_per_frame=self.audit["ms"] / max(1, self.audit["frames"]))
+            self.stats["diagnostic_only"] = self.plan.diagnostic_only or self.hud_mode != "full"
+            self.stats["hud_mode"] = self.hud_mode
+            self.stats["actual_backend"] = "generic_d3d11"
+            self.stats["actual_encoder"] = self.pipeline_info["encoder_name"]
+            self.stats["actual_adapter"] = self.pipeline_info["adapter_name"]
+            self.stats["fallback_reason"] = "none"
+            self.stats["hud_render_mode"] = "GPU_D2D1" if self.gpu_hud else "CPU_PILLOW_RGBA"
+            if self.gpu_hud_summary is not None:
+                self.stats["gpu_hud"] = self.gpu_hud_summary
+            self.stats["producer_gap_ms"] = _pct(self.producer_gap_ms)
+            self.stats["encode_window_epoch"] = [getattr(self, "t_first_frame_epoch", None),
+                                                 getattr(self, "t_last_frame_epoch", None)]
+            if self.step_ms:
+                s = sorted(self.step_ms)
+                self.stats["python_step_ms"] = {"mean": sum(s) / len(s), "p50": s[len(s) // 2],
+                                                "p95": s[int(len(s) * 0.95)], "max": s[-1], "n": len(s)}
+            print(f"[GENERIC D3D11 STATS] {json.dumps(self.stats, default=str)}", flush=True)
+            dump = os.environ.get("TELEM_GENERIC_STATS_JSON")
+            if dump:
+                Path(dump).write_text(json.dumps({"plan": self.plan.__dict__, "stats": self.stats}, indent=2,
+                                                 default=str), encoding="utf-8")
+            if rc != 0 and not self._failed:
+                self._failed = f"tg_pipeline_finish failed ({rc}): {tg.last_error(self._lib)}"
+            return rc
 
     def _close_input(self) -> None:
-        self._finish_pipeline()
         try:
+            self._finish_pipeline()
+        except BaseException:
+            # Preserve the native flush error if closing the broken pipe fails too.
+            try:
+                self._mux.stdin.close()
+            except Exception:
+                pass
+            raise
+        else:
             self._mux.stdin.close()
-        except Exception:
-            pass
 
     # -- Popen surface ----------------------------------------------------------
     @property

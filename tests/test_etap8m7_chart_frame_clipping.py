@@ -16,13 +16,14 @@ from src.indicators.dispatcher import render_value_indicator
 from src.indicators.compositor import compose_overlay
 from src.indicators.chart import ChartSplit
 
-LAYOUT_PATH = root / "def_layout.json"
+LAYOUT_PATH = root / "tests" / "fixtures" / "chart_frame_layout.json"
 FONT_PATH = resolve_font_path("Arial")
 
 
-def _get_chart_bbox(canvas_w, canvas_h, key, y_pct=None):
+def _get_chart_bbox(canvas_w, canvas_h, key, y_pct=None, **overrides):
     layout = normalize_layout(LAYOUT_PATH, canvas_w, canvas_h)
     cfg = layout["indicators"][key].copy()
+    cfg.update(overrides)
     if y_pct is not None:
         cfg["y"] = y_pct
     img, rx, ry, _ = render_value_indicator(
@@ -137,21 +138,26 @@ def test_chart_dynamic_global_coordinates():
 
 
 def test_chart_outer_geometry_stable_after_padding():
-    """Verify that outer widget size stays stable and does not arbitrarily expand."""
+    """Text grows the outer image; the plot stays on exactly the same pixels."""
+    import numpy as np
     for w, h in [(3840, 2160), (1920, 1080), (1280, 720), (854, 480)]:
-        layout = normalize_layout(LAYOUT_PATH, w, h)
-        cfg = layout["indicators"]["fit_cadence_text"]
-        info = _get_chart_bbox(w, h, "fit_cadence_text")
-        chart_w = s(cfg["size"], w)
-        min_dim = min(w, h)
-        fs_val = cfg.get("font_size") if "font_size" in cfg else cfg.get("size", 0.02)
-        fs = max(8, s(fs_val, min_dim))
-        outline_raw = int(layout.get("global", {}).get("text_outline", 3))
-        outline = max(0, int(round(outline_raw * min_dim / 1000)))
-        expected_h = max(40, int(chart_w * 0.4)) + (fs + 8 + outline) + 4
-        expected_w = chart_w + 8
-        assert info["local_w"] == expected_w
-        assert info["local_h"] == expected_h
+        base = _get_chart_bbox(w, h, "fit_cadence_text", y_pct=50)
+        moved = _get_chart_bbox(w, h, "fit_cadence_text", y_pct=50,
+                                text_offset_x=0.12, text_offset_y=-0.1)
+        assert moved["local_w"] > base["local_w"]
+        assert (moved["rx"], moved["ry"]) == (base["rx"], base["ry"])
+        # Compare the lower plot in global coordinates (independent of padding).
+        canvases = []
+        for info in (base, moved):
+            canvas = Image.new("RGBA", (w, h))
+            canvas.paste(info["img"], (info["final_left"], info["final_top"]))
+            canvases.append(np.asarray(canvas))
+        start_y = base["ry"] + int(0.04 * h)
+        assert np.array_equal(canvases[0][start_y:], canvases[1][start_y:])
+        # Text ink has breathing room on all four sides instead of being cut.
+        bbox = moved["img"].getchannel("A").getbbox()
+        assert 0 < bbox[0] < bbox[2] < moved["local_w"]
+        assert 0 <= bbox[1] < bbox[3] <= moved["local_h"]
 
 
 def test_chart_edge_geometry_4k():

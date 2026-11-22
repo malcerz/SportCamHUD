@@ -43,6 +43,28 @@ D3D11_FORMAT_SUPPORT_TEXTURE2D = 0x20
 D3D11_FORMAT_SUPPORT_RENDER_TARGET = 0x4000
 D3D11_FORMAT_SUPPORT_SHADER_LOAD = 0x100
 
+TG_HUD_CAP_D3D11_BGRA = 1 << 0
+TG_HUD_CAP_DXGI_DEVICE = 1 << 1
+TG_HUD_CAP_D2D1_DEVICE = 1 << 2
+TG_HUD_CAP_D2D1_CONTEXT = 1 << 3
+TG_HUD_CAP_D2D1_TARGET = 1 << 4
+TG_HUD_CAP_D2D1_EFFECTS = 1 << 5
+TG_HUD_CAP_DWRITE = 1 << 6
+TG_HUD_CAP_WIC = 1 << 7
+TG_HUD_CAP_COMPILED_IN = 1 << 8
+
+TG_HUD_CAP_LABELS = (
+    (TG_HUD_CAP_D3D11_BGRA, "D3D11_BGRA_SUPPORT"),
+    (TG_HUD_CAP_DXGI_DEVICE, "IDXGIDevice"),
+    (TG_HUD_CAP_D2D1_DEVICE, "D2D1CreateDevice"),
+    (TG_HUD_CAP_D2D1_CONTEXT, "ID2D1DeviceContext"),
+    (TG_HUD_CAP_D2D1_TARGET, "D2D1_BGRA_PREMUL_TARGET"),
+    (TG_HUD_CAP_D2D1_EFFECTS, "D2D1_EFFECTS"),
+    (TG_HUD_CAP_DWRITE, "DirectWrite"),
+    (TG_HUD_CAP_WIC, "WIC"),
+    (TG_HUD_CAP_COMPILED_IN, "TG_ENABLE_GPU_HUD"),
+)
+
 
 class TgAdapterInfo(ctypes.Structure):
     _fields_ = [
@@ -60,7 +82,8 @@ class TgAdapterInfo(ctypes.Structure):
         ("dec_hevc_main10_4k", ctypes.c_int32), ("vp_ok", ctypes.c_int32),
         ("vp_p010_in", ctypes.c_int32), ("vp_p010_out", ctypes.c_int32), ("vp_nv12_in", ctypes.c_int32),
         ("vp_nv12_out", ctypes.c_int32), ("vp_bgra_in", ctypes.c_int32), ("d2d_ok", ctypes.c_int32),
-        ("reserved", ctypes.c_int32 * 16),
+        ("d2d11_ok", ctypes.c_int32), ("gpu_hud_ok", ctypes.c_int32), ("gpu_hud_caps", ctypes.c_uint32),
+        ("reserved", ctypes.c_int32 * 13),
     ]
 
 
@@ -451,6 +474,101 @@ class AdapterCaps:
         i = self.info
         return bool(i["d3d11_ok"] and i["p010_planar_views"] and i["nv12_planar_views"]
                     and i["feature_level"] >= 0xA000)
+
+    @property
+    def basic_d2d_ok(self) -> bool:
+        return bool(self.info.get("d2d_ok", 0))
+
+    @property
+    def d2d11_ok(self) -> bool:
+        return bool(self.info.get("d2d11_ok", 0))
+
+    @property
+    def gpu_hud_ok(self) -> bool:
+        return bool(self.info.get("gpu_hud_ok", 0))
+
+    @property
+    def gpu_hud_tier(self) -> str:
+        if not self.info.get("d3d11_ok"):
+            return "no_d3d11"
+        if self.gpu_hud_ok:
+            return "full_gpu_hud"
+        if self.d2d11_ok:
+            return "d2d11_incomplete_hud"
+        if self.basic_d2d_ok:
+            return "basic_d2d_only"
+        return "d3d11_only"
+
+    def gpu_hud_missing_caps(self) -> list[str]:
+        caps = int(self.info.get("gpu_hud_caps", 0) or 0)
+        return [label for bit, label in TG_HUD_CAP_LABELS if (caps & bit) == 0]
+
+
+def explain_gpu_hud_support(adapter: AdapterCaps, lib=None) -> tuple[bool, str]:
+    """Return (ready, reason) for Generic GPU HUD on ``adapter``."""
+    if lib is not None and not hasattr(lib, "tg_hud_is_supported"):
+        return False, "loaded Generic D3D11 DLL lacks tg_hud_is_supported (GPU HUD not compiled in)"
+    if not adapter.info.get("d3d11_ok"):
+        return False, f"adapter {adapter.name!r} failed D3D11 device creation"
+    if adapter.gpu_hud_ok:
+        return True, "full Generic GPU HUD ready (D3D11 BGRA + D2D1.1 + effects + DirectWrite + WIC)"
+    missing = adapter.gpu_hud_missing_caps()
+    return False, (
+        f"tier={adapter.gpu_hud_tier} (d3d11_ok={int(bool(adapter.info.get('d3d11_ok')))}, "
+        f"d2d_ok={int(adapter.basic_d2d_ok)}, d2d11_ok={int(adapter.d2d11_ok)}, "
+        f"gpu_hud_ok={int(adapter.gpu_hud_ok)}); missing={','.join(missing)}"
+    )
+
+
+_MS_BASIC_RENDER = (0x1414, 0x008C)   # Microsoft Basic Render Driver (WARP)
+
+
+def is_software_adapter(a: AdapterCaps) -> bool:
+    """WARP is a software rasteriser even when DXGI does not flag it (seen next to virtual displays)."""
+    return bool(a.info.get("is_software")) or (int(a.vendor_id), int(a.device_id)) == _MS_BASIC_RENDER
+
+
+def group_physical_adapters(adapters: list[AdapterCaps], vendor_ids: tuple[int, ...] = ()) -> list[dict]:
+    """Group DXGI adapter entries representing the same physical GPU.
+
+    Windows multi-monitor / virtual-display setups may expose multiple DXGI entries
+    with the same PCI identity (vendor_id, device_id, subsys_id, revision, name,
+    dedicated_video_memory).  Returns one record per distinct physical GPU with
+    the preferred DXGI entry and all matching DXGI indices.
+    """
+    groups: dict[tuple, list[AdapterCaps]] = {}
+    for a in adapters:
+        if is_software_adapter(a):
+            continue
+        if vendor_ids and a.vendor_id not in vendor_ids:
+            continue
+        key = (
+            int(a.vendor_id),
+            int(a.device_id),
+            int(a.info.get("subsys_id", 0)),
+            int(a.info.get("revision", 0)),
+            a.name,
+            int(a.info.get("dedicated_video_memory", 0)),
+        )
+        groups.setdefault(key, []).append(a)
+    out = []
+    for entries in groups.values():
+        best = max(
+            entries,
+            key=lambda a: (
+                int(a.gpu_hud_ok),
+                int(a.compositor_ok),
+                int(bool(a.info.get("d3d11_ok"))),
+                -a.index,
+            ),
+        )
+        out.append({
+            "adapter": best,
+            "dxgi_indices": [a.index for a in entries],
+            "dxgi_luids": [a.luid for a in entries],
+            "dxgi_entry_count": len(entries),
+        })
+    return out
 
 
 def _driver_str(v: int) -> str:

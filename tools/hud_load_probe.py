@@ -13,7 +13,12 @@ ROOT = Path(os.environ.get("PROBE_ROOT") or Path(__file__).resolve().parents[1])
 sys.path.insert(0, str(ROOT))
 os.chdir(ROOT)
 
-def main():
+_probe_app = None
+_probe_window = None
+
+
+def _run():
+    global _probe_app, _probe_window
     args = sys.argv[1:]
     out_json = args.pop(0)
     fit = ""
@@ -33,9 +38,11 @@ def main():
     from src.gui.qt.signals import get_signals
 
     app = QApplication.instance() or QApplication(sys.argv)
+    _probe_app = app
     ctrl = AppController()
     ctrl._save_current_layout_to_default = lambda *a, **k: None
     window = MainWindow()
+    _probe_window = window
     window.set_controller(ctrl)
     window.resize(1600, 1000)
     window.show()
@@ -66,7 +73,7 @@ def main():
     def on_tab(i):
         pv = window.preview
         if tab_names.get(i) == "Projekt" and not first_proj:
-            first_proj.update(t=now(), preparing=pv.is_hud_preparing(), tw=getattr(ctrl, "_preview_target_w", None),
+            first_proj.update(t=now(), preparing=pv.is_hud_preparing(), has_frame=_has_frame(), tw=getattr(ctrl, "_preview_target_w", None),
                               th=getattr(ctrl, "_preview_target_h", None))
         log("tab_changed", tab=tab_names.get(i), preview_preparing=pv.is_hud_preparing(),
             preview_has_pixmap=_has_frame(), hud_load_pending=bool(getattr(ctrl, "_hud_load_pending", False)),
@@ -76,7 +83,7 @@ def main():
     def _has_frame():
         pv = window.preview
         try:
-            pm = pv.image_label.pixmap()
+            pm = pv.hud_overlay.hud_pixmap if pv.is_using_mpv() else pv.image_label.pixmap()
             return bool(pm is not None and not pm.isNull())
         except Exception:
             return False
@@ -159,7 +166,7 @@ def main():
         )
         Path(out_json).write_text(json.dumps(res, indent=1, default=str), encoding="utf-8")
         print("DONE", json.dumps(res, default=str), flush=True)
-        os._exit(0)
+        return
 
     deadline = time.monotonic() + float(os.environ.get("PROBE_DEADLINE", "240"))
     t_switch = None
@@ -223,7 +230,25 @@ def main():
     )
     Path(out_json).write_text(json.dumps(res, indent=1, default=str), encoding="utf-8")
     print("DONE", json.dumps({k: v for k, v in res.items() if k != "events"}, default=str), flush=True)
-    os._exit(0)
+    if t_switch is None or t_inactive[0] is None:
+        raise TimeoutError("HUD did not become ready before PROBE_DEADLINE")
+
+
+def main():
+    try:
+        _run()
+    finally:
+        if _probe_window is not None:
+            from PySide6.QtCore import QCoreApplication, QEvent, QTimer
+            import shiboken6
+            print("[HUD PROBE] shutdown begin", flush=True)
+            if not _probe_window.close():
+                raise RuntimeError("GUI shutdown refused: a worker is still active")
+            shiboken6.delete(_probe_window)
+            QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+            QTimer.singleShot(0, _probe_app.quit)
+            _probe_app.exec()
+            print("[HUD PROBE] shutdown complete", flush=True)
 
 
 if __name__ == '__main__':

@@ -133,10 +133,36 @@ def test_fit_text_indicator_ignores_configured_source_reproduction():
                                   availability={"fit_solar_text": (ok, reason)})[0]
     assert (rec["source_configured"], rec["source_resolved"]) == ("gpx", "fit")
     assert "configured source ignored" in rec["source_note"]
-    # the same configuration for a non-fit_ key honours the configured source
-    ok2, reason2 = indicator_data_available("temp_text", {"enabled": True, "source": "gpx"},
+    # For ordinary indicators an unavailable explicit source falls back by default.
+    temp_cfg = {"enabled": True, "source": "gpx"}
+    ok2, reason2 = indicator_data_available("temp_text", temp_cfg,
                                             fit_data={"temperature": [1.0, 2.0]})
-    assert ok2 is False and "configured=gpx" in reason2
+    assert ok2 is True and reason2 == "source=fit (fallback from gpx)"
+    assert temp_cfg["source"] == "gpx" and temp_cfg["_resolved_source"] == "fit"
+    assert temp_cfg["_source_fallback"] is True
+
+
+@pytest.mark.parametrize("data,expected", [
+    ({"fit_data": {"temperature": [10]}, "gpx_atemp_samples": [20], "temperature_samples": [30]}, "fit"),
+    ({"gpx_atemp_samples": [20], "temperature_samples": [30]}, "gpx"),
+    ({"temperature_samples": [30]}, "gpmf"),
+])
+def test_temperature_auto_priority(data, expected):
+    from src.indicators.availability import resolve_indicator_source
+    cfg = {"source": "auto"}
+    resolved, fallback, available, reason = resolve_indicator_source("temp_text", cfg, **data)
+    assert (resolved, fallback, available) == (expected, True, True)
+    assert reason == f"source={expected} (auto)"
+
+
+def test_temperature_explicit_source_and_fallback_policy():
+    from src.indicators.availability import resolve_indicator_source
+    sources = {"fit_data": {"temperature": [10]}, "gpx_atemp_samples": [20], "temperature_samples": [30]}
+    assert resolve_indicator_source("temp_text", {"source": "gpx"}, **sources)[:3] == ("gpx", False, True)
+    assert resolve_indicator_source("temp_text", {"source": "gpmf"}, **sources)[:3] == ("gpmf", False, True)
+    fit_only = {"fit_data": {"temperature": [10]}}
+    assert resolve_indicator_source("temp_text", {"source": "gpx"}, **fit_only)[:3] == ("fit", True, True)
+    assert resolve_indicator_source("temp_text", {"source": "gpx"}, allow_fallback=False, **fit_only)[:3] == ("gpx", False, False)
 
 
 def test_counters_are_consistent_for_full_and_empty_layouts():
@@ -212,6 +238,14 @@ def test_generic_fallback_to_cpu_path(capture_section, tmp_path, monkeypatch):
         raise gx.GenericFallback("rotation container=-180 user=0 not supported in P0")
 
     monkeypatch.setattr(gx, "plan_generic_export", fallback)
+    monkeypatch.delenv("TELEM_GENERIC_ALLOW_CPU_FALLBACK", raising=False)
+    with pytest.raises(RuntimeError, match="SILENT_CPU_FALLBACK=NO"):
+        _stream("generic", tmp_path)
+    log_txt = (tmp_path / "out.log").read_text(encoding="utf-8")
+    assert "rotation container=-180 user=0 not supported in P0" in log_txt
+
+    # Explicit opt-in still permits CPU fallback with explicit fallback_reason.
+    monkeypatch.setenv("TELEM_GENERIC_ALLOW_CPU_FALLBACK", "1")
     _stream("generic", tmp_path)
     assert len(capture_section) == 1
     assert capture_section[0]["backend"] == "Generic requested -> CPU x265 fallback"

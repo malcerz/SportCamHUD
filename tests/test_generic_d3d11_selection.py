@@ -25,16 +25,16 @@ def test_vendor_encoder_only_unless_media_foundation_opt_in(monkeypatch):
     monkeypatch.delenv("TELEM_GENERIC_ALLOW_MF", raising=False)
     assert tg.candidate_encoders(_adapter(vendor_id=0x10DE)) == ["hevc_nvenc"]
     assert tg.candidate_encoders(_adapter(vendor_id=0x8086)) == ["hevc_qsv"]
-    assert tg.candidate_encoders(_adapter(vendor_id=0x1002)) == ["hevc_amf"]
+    assert tg.candidate_encoders(_adapter(vendor_id=0x1002)) == ["hevc_amf", "amf_native"]
     assert tg.candidate_encoders(_adapter(vendor_id=0x1414)) == []
     monkeypatch.setenv("TELEM_GENERIC_ALLOW_MF", "1")
-    assert tg.candidate_encoders(_adapter(vendor_id=0x1002)) == ["hevc_amf", "hevc_mf"]
+    assert tg.candidate_encoders(_adapter(vendor_id=0x1002)) == ["hevc_amf", "amf_native", "hevc_mf"]
 
 
-def test_native_amf_is_explicit_only(monkeypatch):
+def test_native_amf_is_automatic_after_libav_amf_and_can_be_forced(monkeypatch):
     monkeypatch.delenv("TELEM_GENERIC_ALLOW_MF", raising=False)
     monkeypatch.delenv("TELEM_GENERIC_ENCODER", raising=False)
-    assert "amf_native" not in tg.candidate_encoders(_adapter(vendor_id=0x1002))
+    assert tg.candidate_encoders(_adapter(vendor_id=0x1002)) == ["hevc_amf", "amf_native"]
     monkeypatch.setenv("TELEM_GENERIC_ENCODER", "amf_native")
     assert tg.candidate_encoders(_adapter(vendor_id=0x1002)) == ["amf_native"]
 
@@ -44,7 +44,8 @@ def test_forced_encoder_none_means_cpu(monkeypatch):
     assert tg.candidate_encoders(_adapter()) == []
 
 
-def test_selection_uses_first_passing_probe(monkeypatch):
+@pytest.mark.parametrize("passing", ["amf_native", "hevc_mf"])
+def test_selection_uses_first_passing_probe(monkeypatch, passing):
     monkeypatch.delenv("TELEM_GENERIC_ENCODER", raising=False)
     monkeypatch.setenv("TELEM_GENERIC_ALLOW_MF", "1")
     monkeypatch.delenv("TELEM_GENERIC_ADAPTER", raising=False)
@@ -53,12 +54,13 @@ def test_selection_uses_first_passing_probe(monkeypatch):
 
     def probe(adapter, enc, w, h, main10, kbps):
         calls.append(enc)
-        return _probe_result(enc == "hevc_mf", enc)
+        return _probe_result(enc == passing, enc)
 
     monkeypatch.setattr(tg, "probe_encoder_isolated", probe)
     sel = tg.resolve_generic_selection(3840, 2160, True, 40000)
-    assert calls == ["hevc_amf", "hevc_mf"]
-    assert sel.encoder == "hevc_mf" and not sel.fallback_cpu
+    expected = ["hevc_amf", "amf_native"] + (["hevc_mf"] if passing == "hevc_mf" else [])
+    assert calls == expected
+    assert sel.encoder == passing and not sel.fallback_cpu
 
 
 def test_no_passing_probe_falls_back_to_cpu(monkeypatch):
@@ -117,12 +119,34 @@ def test_vbr_rule_matches_native_backends():
         gx.generic_vbr("fast please")
 
 
-def test_plan_refuses_multi_clip_and_cuts(monkeypatch):
-    timeline = SimpleNamespace(clip_count=2, clips=[SimpleNamespace(path="a.mp4"), SimpleNamespace(path="b.mp4")])
-    with pytest.raises(gx.GenericFallback, match="one source clip"):
-        gx.plan_generic_export("ffmpeg", ["a.mp4", "b.mp4"], timeline, {}, 3840, 2160, 29.97, "40M", 0, 0)
-    with pytest.raises(gx.GenericFallback, match="cut regions"):
-        gx.plan_generic_export("ffmpeg", ["a.mp4"], None, {"cut_regions": [(1, 2)]}, 3840, 2160, 29.97, "40M", 0, 0)
+@pytest.mark.parametrize("paths,cuts,expected", [
+    (["a.mp4"], [[2., 4.]], [("a.mp4", 0, 60, 0), ("a.mp4", 120, 180, 60)]),
+    (["a.mp4", "b.mp4"], [], [("a.mp4", 0, 300, 0), ("b.mp4", 0, 300, 300)]),
+    (["a.mp4", "b.mp4"], [[9., 11.]], [("a.mp4", 0, 270, 0), ("b.mp4", 30, 270, 270)]),
+])
+def test_plan_supports_abi_v2_cfr_multiclip_and_cuts(monkeypatch, paths, cuts, expected):
+    from pathlib import Path
+    from src.multifile import VideoClip, VideoTimeline
+    import src.ffmpeg.hdr_color as hdr
+    import src.ffmpeg.kept_segments as kept
+    timeline = VideoTimeline([VideoClip(Path(p), duration_s=10., fps=30.) for p in paths])
+    color = SimpleNamespace(reason="sdr", is_hlg=False, bit_depth=8, color_range="tv")
+    monkeypatch.delenv("TELEM_GENERIC_FORCE_CPU", raising=False)
+    monkeypatch.delenv("TELEM_GENERIC_GPU_HUD", raising=False)
+    monkeypatch.setattr(hdr, "probe_video_color", lambda *a: color)
+    monkeypatch.setattr(tg, "loaded_generic_abi", lambda: 2)
+    monkeypatch.setattr(tg, "resolve_generic_selection",
+                        lambda *a: tg.GenericSelection(_adapter(), "amf_native", [], "probe passed", False))
+    # Only the planner's read-only audio presence probe is mocked; cut/frame mapping is real.
+    monkeypatch.setattr(kept.subprocess, "run",
+                        lambda *a, **k: SimpleNamespace(stdout='{"streams":[{"index":1}]}'))
+    plan = gx.plan_generic_export("ffmpeg", paths, timeline, {"cut_regions": cuts},
+                                  1920, 1080, 30., "40M", 0, 0)
+    assert [(Path(s.path).name, s.first, s.frames, s.output_first) for s in plan.segments] == expected
+    monkeypatch.setattr(tg, "loaded_generic_abi", lambda: 1)
+    with pytest.raises(gx.GenericFallback, match="ABI 1"):
+        gx.plan_generic_export("ffmpeg", paths, timeline, {"cut_regions": cuts},
+                              1920, 1080, 30., "40M", 0, 0)
 
 
 def test_hlg_source_requires_main10_probe(monkeypatch):
@@ -299,3 +323,92 @@ def test_generic_rotation_contract_0_and_180_only(monkeypatch):
     for container, user in ((0, 0), (180, 0), (180, 180)):
         with pytest.raises(gx.GenericFallback, match="stop after the rotation gate"):
             gx.plan_generic_export("ffmpeg", ["a.mp4"], None, {}, 3840, 2160, 29.97, "40M", container, user)
+
+
+@pytest.mark.parametrize('flag', [None, '0', 'false', ''])
+def test_mf_never_probed_without_opt_in(monkeypatch, flag):
+    monkeypatch.delenv('TELEM_GENERIC_ENCODER', raising=False)
+    monkeypatch.delenv('TELEM_GENERIC_ADAPTER', raising=False)
+    if flag is None:
+        monkeypatch.delenv('TELEM_GENERIC_ALLOW_MF', raising=False)
+    else:
+        monkeypatch.setenv('TELEM_GENERIC_ALLOW_MF', flag)
+    monkeypatch.setattr(tg, 'enumerate_adapters', lambda: [_adapter()])
+    calls = []
+    def probe(adapter, encoder, *args):
+        calls.append(encoder)
+        return _probe_result(encoder == 'hevc_mf', encoder)
+    monkeypatch.setattr(tg, 'probe_encoder_isolated', probe)
+    result = tg.resolve_generic_selection(3840, 2160, True, 40000)
+    assert calls == ['hevc_amf', 'amf_native']
+    assert result.fallback_cpu and result.encoder is None
+
+
+@pytest.mark.parametrize('forced', ['amf_native', 'hevc_amf', 'hevc_mf', 'not_an_encoder'])
+@pytest.mark.parametrize('passes', [True, False])
+def test_forced_encoder_is_the_only_probe_no_hidden_substitution(monkeypatch, forced, passes):
+    monkeypatch.setenv('TELEM_GENERIC_ENCODER', forced)
+    monkeypatch.setenv('TELEM_GENERIC_ALLOW_MF', '1')
+    monkeypatch.delenv('TELEM_GENERIC_ADAPTER', raising=False)
+    monkeypatch.setattr(tg, 'enumerate_adapters', lambda: [_adapter()])
+    calls = []
+    def probe(adapter, encoder, *args):
+        calls.append(encoder)
+        return _probe_result(passes and forced != 'not_an_encoder', encoder)
+    monkeypatch.setattr(tg, 'probe_encoder_isolated', probe)
+    result = tg.resolve_generic_selection(3840, 2160, True, 40000)
+    expected_pass = passes and forced != 'not_an_encoder'
+    assert calls == [forced]
+    assert result.encoder == (forced if expected_pass else None)
+    assert result.fallback_cpu is not expected_pass
+
+
+def test_first_vendor_encoder_success_does_not_probe_later_candidates(monkeypatch):
+    monkeypatch.delenv('TELEM_GENERIC_ENCODER', raising=False)
+    monkeypatch.delenv('TELEM_GENERIC_ADAPTER', raising=False)
+    monkeypatch.setenv('TELEM_GENERIC_ALLOW_MF', '1')
+    monkeypatch.setattr(tg, 'enumerate_adapters', lambda: [_adapter()])
+    calls = []
+    def probe(adapter, encoder, *args):
+        calls.append(encoder)
+        return _probe_result(True, encoder)
+    monkeypatch.setattr(tg, 'probe_encoder_isolated', probe)
+    result = tg.resolve_generic_selection(3840, 2160, True, 40000)
+    assert calls == ['hevc_amf']
+    assert result.encoder == 'hevc_amf' and not result.fallback_cpu
+
+
+@pytest.mark.parametrize('paths,cuts', [(['a.mp4', 'b.mp4'], []), (['a.mp4'], [[1., 2.]])])
+def test_native_segments_require_real_project_timeline(paths, cuts):
+    with pytest.raises(gx.GenericFallback, match='VideoTimeline'):
+        gx.plan_generic_export('ffmpeg', paths, None, {'cut_regions': cuts},
+                               1920, 1080, 30., '40M', 0, 0)
+
+
+@pytest.mark.parametrize('fps', [25., 60.])
+def test_native_segments_refuse_mismatched_source_cfr(monkeypatch, fps):
+    from pathlib import Path
+    from src.multifile import VideoClip, VideoTimeline
+    import src.ffmpeg.kept_segments as kept
+    timeline = VideoTimeline([VideoClip(Path('a.mp4'), duration_s=10., fps=fps)])
+    monkeypatch.delenv('TELEM_GENERIC_FORCE_CPU', raising=False)
+    monkeypatch.setattr(kept.subprocess, 'run', lambda *a, **k: SimpleNamespace(stdout='{"streams":[]}'))
+    with pytest.raises(gx.GenericFallback, match='matching CFR'):
+        gx.plan_generic_export('ffmpeg', ['a.mp4'], timeline, {'cut_regions': [[2., 3.]]},
+                               1920, 1080, 30., '40M', 0, 0)
+
+
+def test_historical_abi_v1_still_supports_single_clip_without_cuts(monkeypatch):
+    from pathlib import Path
+    from src.multifile import VideoClip, VideoTimeline
+    import src.ffmpeg.hdr_color as hdr
+    timeline = VideoTimeline([VideoClip(Path('a.mp4'), duration_s=10., fps=30.)])
+    monkeypatch.delenv('TELEM_GENERIC_FORCE_CPU', raising=False)
+    monkeypatch.delenv('TELEM_GENERIC_GPU_HUD', raising=False)
+    monkeypatch.setattr(tg, 'loaded_generic_abi', lambda: 1)
+    monkeypatch.setattr(hdr, 'probe_video_color', lambda *a: SimpleNamespace(
+        reason='sdr', is_hlg=False, bit_depth=8, color_range='tv'))
+    monkeypatch.setattr(tg, 'resolve_generic_selection', lambda *a: tg.GenericSelection(
+        _adapter(), 'amf_native', [], 'probe passed', False))
+    plan = gx.plan_generic_export('ffmpeg', ['a.mp4'], timeline, {}, 1920, 1080, 30., '40M', 0, 0)
+    assert not plan.segments and plan.encoder == 'amf_native'

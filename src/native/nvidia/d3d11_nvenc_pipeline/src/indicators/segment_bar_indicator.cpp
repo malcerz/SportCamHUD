@@ -255,6 +255,9 @@ void SegmentBarIndicator::RenderRefBody(ID2D1DeviceContext* pD2D, const TelemFra
         return D2D1::RoundedRect(D2D1::RectF(x1 + off, y1 + off, x2 + 1.0f + off, y2 + 1.0f + off), r, r);
     };
     const bool diag_seg = !DiagSkip('G');
+    // bar.py _build_seg_base_layer: shadow and inactive fills replace the raster pixels (aliased, no blending).
+    const D2D1_PRIMITIVE_BLEND oldBlend = pD2D->GetPrimitiveBlend();
+    if (m_pil_replace) pD2D->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
     for (int i = 0; i < n && diag_seg; ++i) {
         D2D1_ROUNDED_RECT sh = segRect(i, m_style.shadow_off);
         pBrush->SetColor(D2D1::ColorF(0, 0, 0, 75.0f / 255.0f));
@@ -262,6 +265,7 @@ void SegmentBarIndicator::RenderRefBody(ID2D1DeviceContext* pD2D, const TelemFra
         D2D1_ROUNDED_RECT rr = segRect(i, 0.0f);
         pD2D->FillRoundedRectangle(&rr, m_pInactiveBrush);
     }
+    if (m_pil_replace) pD2D->SetPrimitiveBlend(oldBlend);
     for (int i = 0; i < active && diag_seg; ++i) {
         const float p = (float)i / (float)std::max(1, n - 1);
         auto lerp = [&](int shf) { return std::round(ch(c0, shf) + (ch(c1, shf) - ch(c0, shf)) * p) / 255.0f; };

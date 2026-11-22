@@ -370,6 +370,13 @@ class AppController(
         """
         self._clear_visual_caches()
         if clear_telemetry:
+            if getattr(self, "_prepared_hud_export_provider", None) is not None:
+                eprov = self._prepared_hud_export_provider
+                if eprov is not getattr(self, "_prepared_hud_provider", None) and hasattr(eprov, "cleanup"):
+                    try:
+                        eprov.cleanup()
+                    except Exception:
+                        pass
             if getattr(self, "_prepared_hud_provider", None) is not None:
                 self._preview_previous_hud_provider = self._prepared_hud_provider
                 self._preview_previous_source_token = self._hud_source_token()
@@ -401,6 +408,35 @@ class AppController(
         # Queued receiver runs after the current edit/load transaction finishes.
         if hasattr(self, "_notify_readiness_changed"):
             self._notify_readiness_changed()
+
+    def cleanup_temporary_resources(self) -> None:
+        """Clean up session-owned temporary HUD provider directories."""
+        eprov = getattr(self, "_prepared_hud_export_provider", None)
+        base = getattr(self, "_prepared_hud_provider", None)
+        prev = getattr(self, "_preview_previous_hud_provider", None)
+        if eprov is not None and eprov is not base and hasattr(eprov, "cleanup"):
+            try:
+                eprov.cleanup()
+            except Exception:
+                pass
+        if base is not None and hasattr(base, "cleanup"):
+            try:
+                base.cleanup()
+            except Exception:
+                pass
+        if prev is not None and prev is not base and prev is not eprov and hasattr(prev, "cleanup"):
+            try:
+                prev.cleanup()
+            except Exception:
+                pass
+        self._prepared_hud_export_provider = None
+        self._prepared_hud_provider = None
+        self._preview_previous_hud_provider = None
+        try:
+            from src.ffmpeg.intel_native_exporter import clear_hud_data_store
+            clear_hud_data_store()
+        except Exception:
+            pass
 
     def _connect_signals(self) -> None:
         s = self.signals

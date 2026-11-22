@@ -382,6 +382,7 @@ def render_frame_shm_job(job: tuple) -> tuple[int, int]:
     if os.environ.get("TELEM_INTEL_FROZEN_HUD") == "1" and index > 0:
         return output_index, slot
     audit_enabled = len(job) >= 3 and bool(job[2])
+    stage_timing_enabled = (not audit_enabled) and len(job) >= 6 and bool(job[5])
     # Optional 4th element: this frame's precomputed telemetry record, for a
     # worker cache initialised without records (progressive Intel cache).
     job_record_cache = None
@@ -476,6 +477,7 @@ def render_frame_shm_job(job: tuple) -> tuple[int, int]:
         start_profiler.enable()
     if audit_enabled:
         worker_render_started_ns = time.perf_counter_ns()
+    _st_render_t0 = time.perf_counter_ns() if stage_timing_enabled else 0
     _profile_t0 = time.perf_counter_ns() if hud_profile else 0
     if hud_profile:
         _hud_profile.cprofile_begin(index)
@@ -506,6 +508,7 @@ def render_frame_shm_job(job: tuple) -> tuple[int, int]:
         )
     if audit_enabled:
         worker_render_finished_ns = time.perf_counter_ns()
+    _st_render_t1 = time.perf_counter_ns() if stage_timing_enabled else 0
     if hud_profile:
         _hud_profile.cprofile_end(index)
         _hud_profile.record(index, (time.perf_counter_ns() - _profile_t0) / 1e6, breakdown)
@@ -569,4 +572,12 @@ def render_frame_shm_job(job: tuple) -> tuple[int, int]:
         )
     if paint_bounds is not None:
         return output_index, slot, paint_bounds
+    if stage_timing_enabled:
+        _st_shm_t2 = time.perf_counter_ns()
+        return (
+            output_index,
+            slot,
+            (_st_render_t1 - _st_render_t0) / 1_000_000.0,
+            (_st_shm_t2 - _st_render_t1) / 1_000_000.0,
+        )
     return output_index, slot

@@ -608,10 +608,25 @@ class RenderMixin:
             if signal is not None:
                 signal.emit(snapshot)
 
-        def emit_terminal_state(kind: str, *, error: bool = False) -> None:
+        def emit_terminal_state(
+            kind: str,
+            *,
+            error: bool = False,
+            final_fps: Optional[float] = None,
+        ) -> None:
             from src.monitoring.power_stats import PowerSnapshot, mark_partial
             latest = getattr(self, "_render_latest_state", RenderProgressState(generation_id=generation_id, state=kind))
             now_elapsed = max(latest.elapsed_s, time.monotonic() - self._render_session_start)
+            terminal_fps = (
+                float(final_fps)
+                if kind == "completed" and final_fps is not None and float(final_fps) > 0.0
+                else latest.fps
+            )
+            terminal_avg_fps = (
+                float(final_fps)
+                if kind == "completed" and final_fps is not None and float(final_fps) > 0.0
+                else getattr(latest, "fps_average", latest.fps)
+            )
 
             snapshot = replace(
                 latest,
@@ -619,12 +634,18 @@ class RenderMixin:
                 state=kind,
                 phase="complete" if kind == "completed" else kind,
                 elapsed_s=now_elapsed,
+                fps=terminal_fps,
+                fps_average=terminal_avg_fps,
                 eta_s=0.0 if kind == "completed" else latest.eta_s,
                 cancel_requested=bool(self.render_cancel_event.is_set()),
                 cancelled=kind == "cancelled",
                 failed=error,
                 completed=kind == "completed",
                 power_snapshot=mark_partial(options.get("_final_power_snapshot") or PowerSnapshot(), kind != "completed"),
+                cpu_power_snapshot=(
+                    mark_partial(options.get("_final_cpu_power_snapshot"), kind != "completed")
+                    if options.get("_final_cpu_power_snapshot") is not None else None
+                ),
                 percent=100.0 if kind == "completed" else latest.percent,
                 global_percent=100.0 if kind == "completed" else latest.global_percent,
                 progress_mode="determinate",
@@ -692,6 +713,7 @@ class RenderMixin:
                         finalization_elapsed_s=fin_s,
                         effective_fps=eff_fps,
                         power=options.get("_final_power_snapshot"),
+                        cpu_power=options.get("_final_cpu_power_snapshot"),
                     )
                 except Exception as _qe:
                     print(f"[Queue] notify_render_done error: {_qe}", flush=True)
@@ -716,7 +738,13 @@ class RenderMixin:
                     stats = self._render_pipeline(options)
                 finally:
                     from src.monitoring.power_stats import freeze_power_stats
-                    options["_final_power_snapshot"] = freeze_power_stats(options.get("_power_monitor"))
+                    p_mon = options.get("_power_monitor")
+                    options["_final_power_snapshot"] = freeze_power_stats(p_mon)
+                    c_mon = options.get("_cpu_power_monitor")
+                    if c_mon is not None and c_mon is not p_mon:
+                        options["_final_cpu_power_snapshot"] = freeze_power_stats(c_mon)
+                    else:
+                        options["_final_cpu_power_snapshot"] = None
                     if start_profiler is not None:
                         start_profiler.disable()
                         start_profiler.dump_stats(os.path.join(start_profile_dir, "render_thread.prof"))
@@ -790,9 +818,40 @@ class RenderMixin:
                     stats["_queue_job_id"] = options.get("_queue_job_id")
                     from dataclasses import asdict
                     stats["power_monitoring"] = asdict(options["_final_power_snapshot"])
+                    if options.get("_final_cpu_power_snapshot") is not None:
+                        stats["cpu_power_monitoring"] = asdict(options["_final_cpu_power_snapshot"])
+                    _holder = getattr(self, "render_process_holder", None) or {}
+                    _routing = options.get("_routing_info")
+                    if isinstance(_routing, dict):
+                        _routing.update({k: v for k, v in _holder.items() if k in ("requested_encoder", "requested_render_mode", "actual_backend", "actual_encoder", "actual_adapter", "fallback_reason")})
+                    for _rk in ("requested_encoder", "requested_render_mode", "actual_backend", "actual_encoder", "actual_adapter", "fallback_reason"):
+                        if _rk in _holder and _rk not in stats:
+                            stats[_rk] = _holder[_rk]
 
+                    session_wall_s = (
+                        max(0.0, time.monotonic() - float(self._render_session_start))
+                        if getattr(self, "_render_session_start", 0.0)
+                        else 0.0
+                    )
+                    frames_done = int(stats.get("frames_rendered") or stats.get("total_overlay_frames") or 0)
+                    if frames_done > 0:
+                        stats.setdefault("frames_rendered", frames_done)
+                    if session_wall_s > 0.0:
+                        stats.setdefault("total_wall_seconds", session_wall_s)
+                    wall_for_eff = float(stats.get("total_wall_seconds") or session_wall_s or 0.0)
+                    if not stats.get("user_effective_fps") and frames_done > 0 and wall_for_eff > 0.0:
+                        stats["user_effective_fps"] = frames_done / wall_for_eff
+                    final_loop_fps = (
+                        stats.get("real_export_fps")
+                        or stats.get("true_fps")
+                        or stats.get("render_fps")
+                        or stats.get("user_effective_fps")
+                        or 0.0
+                    )
+                    if final_loop_fps and not stats.get("render_fps"):
+                        stats["render_fps"] = float(final_loop_fps)
                     self._finish_export_log(options, "completed", f"output={output}", stats=stats)
-                    emit_terminal_state("completed")
+                    emit_terminal_state("completed", final_fps=float(final_loop_fps) if final_loop_fps else None)
                     self.signals.sig_render_finished.emit(stats, output)
                     _notify_queue(success=True, stats=stats)
                 else:
@@ -961,6 +1020,13 @@ class RenderMixin:
         summary = dict(stats or {})
         snapshot = options.get("_final_power_snapshot") or PowerSnapshot()
         summary["power_monitoring"] = asdict(mark_partial(snapshot, status != "completed"))
+        cpu_snapshot = options.get("_final_cpu_power_snapshot")
+        if cpu_snapshot is not None:
+            summary["cpu_power_monitoring"] = asdict(mark_partial(cpu_snapshot, status != "completed"))
+        _routing = options.get("_routing_info") or {}
+        for _rk in ("requested_encoder", "requested_render_mode", "actual_backend", "actual_encoder", "actual_adapter", "fallback_reason"):
+            if _rk in _routing and _rk not in summary:
+                summary[_rk] = _routing[_rk]
         end_export_log_session(log_path, status, detail=detail, stats=summary)
 
     @staticmethod
@@ -1022,11 +1088,40 @@ class RenderMixin:
                 f"UNSUPPORTED_BACKEND_RENDER_START=BLOCKED: Backend '{encoder}' is not available on this machine ({reason}). SILENT_CROSS_VENDOR_FALLBACK=NO."
             )
 
-        if encoder == "cpu" and options.get("_power_monitor") is None:
+        _routing_defaults = {
+            "requested_encoder": str(requested_encoder),
+            "requested_render_mode": str(requested_render_mode.value),
+            "actual_backend": str(encoder),
+            "actual_encoder": "libx265" if encoder == "cpu" else str(encoder),
+            "fallback_reason": "none",
+        }
+        options["_routing_info"] = dict(_routing_defaults)
+        if isinstance(getattr(self, "render_process_holder", None), dict):
+            self.render_process_holder.update(_routing_defaults)
+
+        if encoder == "cpu":
+            # CPU software encoding must report CPU Package Power, never GPU NVML/Intel GPU power.
+            _prev_mon = options.get("_power_monitor")
+            if _prev_mon is not None and _prev_mon.__class__.__name__ != "CpuPowerMonitor":
+                try:
+                    _prev_mon.stop()
+                except Exception:
+                    pass
+                options["_power_monitor"] = None
+            if options.get("_power_monitor") is None:
+                try:
+                    from src.monitoring.cpu_power_monitor import CpuPowerMonitor
+                    cpu_mon = CpuPowerMonitor(interval=0.5)
+                    options["_power_monitor"] = cpu_mon
+                    options["_cpu_power_monitor"] = cpu_mon
+                    cpu_mon.start()
+                except Exception as exc:
+                    print(f"[CPU POWER] monitor start notice: {exc}", flush=True)
+        elif options.get("_cpu_power_monitor") is None:
             try:
                 from src.monitoring.cpu_power_monitor import CpuPowerMonitor
-                cpu_mon = CpuPowerMonitor()
-                options["_power_monitor"] = cpu_mon
+                cpu_mon = CpuPowerMonitor(interval=0.5)
+                options["_cpu_power_monitor"] = cpu_mon
                 cpu_mon.start()
             except Exception as exc:
                 print(f"[CPU POWER] monitor start notice: {exc}", flush=True)
@@ -1490,9 +1585,13 @@ class RenderMixin:
                 _want_cuts = tuple((float(a), float(b)) for a, b in _cur_cuts)
                 if _cur_cuts and (_exp_prov is _base_prov or getattr(_exp_prov, "frame_index_map", None) is None
                                   or getattr(_exp_prov, "export_cut_regions", None) != _want_cuts):
+                    if _exp_prov is not None and _exp_prov is not _base_prov and hasattr(_exp_prov, "cleanup"):
+                        _exp_prov.cleanup()
                     _exp_prov = prepare_export_view(_base_prov, _cur_cuts)
                     self._prepared_hud_export_provider = _exp_prov
                 elif not _cur_cuts and _exp_prov is not _base_prov:
+                    if _exp_prov is not None and hasattr(_exp_prov, "cleanup"):
+                        _exp_prov.cleanup()
                     _exp_prov = _base_prov
                     self._prepared_hud_export_provider = _base_prov
                 _ns_ok, _ns_reason = native_states_ready(_exp_prov)
@@ -1865,6 +1964,9 @@ active_process_holder=getattr(self, "render_process_holder", {}),
                 or bisect_mode == "clean_child_exact_good330"
             )
             prepared_export = stream_kwargs["prepared_hud_provider"]
+            # Uncut project timeline: the NVIDIA DLL decodes the source clips and renders the
+            # retained fragments as source-frame segments (src/ffmpeg/nvidia_cut_plan.py).
+            source_timeline = effective_timeline
             if getattr(prepared_export, "frame_index_map", None):
                 effective_timeline = prepared_export.timeline
                 effective_layout = dict(effective_layout, cut_regions=[])
@@ -1878,6 +1980,7 @@ active_process_holder=getattr(self, "render_process_holder", {}),
                     telemetry=effective_telemetry,
                     prepared_hud_provider=(getattr(self, "_prepared_hud_export_provider", None) or getattr(self, "_prepared_hud_provider", None)),
                     video_timeline=effective_timeline,
+                    source_video_timeline=source_timeline,
                     inline_gpmf_plan=inline_gpmf_plan,
                     codec=options.get("nvidia_codec", "HEVC"),
                     quality_profile=options.get("nvidia_quality", "Quality"),
@@ -1907,6 +2010,7 @@ active_process_holder=getattr(self, "render_process_holder", {}),
                     telemetry=effective_telemetry,
                     prepared_hud_provider=(getattr(self, "_prepared_hud_export_provider", None) or getattr(self, "_prepared_hud_provider", None)),
                     video_timeline=effective_timeline,
+                    source_video_timeline=source_timeline,
                     inline_gpmf_plan=inline_gpmf_plan,
                     codec=options.get("nvidia_codec", "HEVC"),
                     quality_profile=options.get("nvidia_quality", "Quality"),
@@ -2183,7 +2287,7 @@ active_process_holder=getattr(self, "render_process_holder", {}),
                 )
             return stats
         else:
-            stream_overlay_to_ffmpeg(**stream_kwargs)
+            stream_frames = stream_overlay_to_ffmpeg(**stream_kwargs)
 
         if amd_hud_records is not None:
             from src.export_hud_report import log_hud_summary
@@ -2192,7 +2296,24 @@ active_process_holder=getattr(self, "render_process_holder", {}),
                 renderer="AMD Native D3D11 (AMF)", submission_reported=False,
             )
 
-        ret_stats = {"total_overlay_frames": 0, "png_duration": 0}
+        holder_metrics = (getattr(self, "render_process_holder", None) or {}).get("stream_metrics") or {}
+        resolved_frames = int(holder_metrics.get("frames_rendered") or stream_frames or 0)
+        ret_stats = {
+            "total_overlay_frames": resolved_frames,
+            "frames_rendered": resolved_frames,
+            "png_duration": 0,
+        }
+        for _mk in (
+            "pipeline_fps",
+            "real_export_fps",
+            "render_fps",
+            "frame_render_seconds",
+            "startup_seconds",
+            "finalization_seconds",
+            "stream_wall_seconds",
+        ):
+            if holder_metrics.get(_mk) is not None:
+                ret_stats[_mk] = float(holder_metrics[_mk])
         if encoder == "intel":
             try:
                 from src.ffmpeg.intel_native_exporter import get_last_intel_export_stats

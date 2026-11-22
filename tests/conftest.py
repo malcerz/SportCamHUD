@@ -118,6 +118,11 @@ def _per_test_isolation(request):
     _reset_signal_singleton(request)
     yield
     try:
+        from src.ffmpeg.intel_native_exporter import clear_hud_data_store
+        clear_hud_data_store()
+    except Exception:
+        pass
+    try:
         assert_isolated()
         violation = None
     except RuntimeError as exc:
