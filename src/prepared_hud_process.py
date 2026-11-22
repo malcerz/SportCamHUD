@@ -4,8 +4,11 @@ import copy
 import io
 import os
 import pickle
+import shutil
+import tempfile
 import threading
 import time
+from pathlib import Path
 import traceback
 from multiprocessing import shared_memory
 import numpy as np
@@ -60,8 +63,15 @@ class InputSnapshot:
         self.blocks.clear()
 
 
-def _worker(name, size, output):
+GENERATION_PREFIX = "SportCamHUD_prepared_gen_"
+
+
+def _worker(name, size, output, work_dir=None):
     from src import hud_profile
+    if work_dir:
+        # Every temp file/dir of this process lands inside the directory the PARENT created for this
+        # generation, so a terminate() of this process cannot hide anything from the parent.
+        tempfile.tempdir = str(work_dir)
     hud_profile.mark("child.started")
     attached, arrays = [], {}
     _hp = hud_profile.start("child.attach_unpickle_ctx", bytes=size)
@@ -149,7 +159,7 @@ def _warm_main(tasks, output):
         hud_profile.flush()
         output.close()
         return
-    _worker(task[0], task[1], output)
+    _worker(task[0], task[1], output, task[2] if len(task) > 2 else None)
 
 
 def _release_warm(warm):
@@ -217,7 +227,112 @@ def _take_warm():
     return warm
 
 
+_ACTIVE_PREP = threading.Condition()
+_ACTIVE_PREP_COUNT = [0]
+
+
+def wait_for_preparations(timeout: float = 10.0) -> bool:
+    """Wait until every prepare_in_process() has stopped its worker and settled its TEMP data."""
+    end = time.monotonic() + timeout
+    with _ACTIVE_PREP:
+        while _ACTIVE_PREP_COUNT[0] > 0:
+            left = end - time.monotonic()
+            if left <= 0:
+                return False
+            _ACTIVE_PREP.wait(left)
+    return True
+
+
+def _make_generation_dir() -> Path:
+    """Parent-owned directory of ONE preparation generation; the worker only writes inside it."""
+    return Path(tempfile.mkdtemp(prefix=GENERATION_PREFIX))
+
+
+def _stop_worker(process) -> bool:
+    """Stop the worker and CONFIRM it is gone (its mmaps/handles die with it)."""
+    try:
+        if process.is_alive():
+            process.terminate()
+            process.join(5)
+        if process.is_alive() and hasattr(process, "kill"):
+            process.kill()
+            process.join(5)
+        return not process.is_alive()
+    except Exception:
+        return False
+
+
+def _is_plain_dir(path: Path) -> bool:
+    import stat
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    if stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & 0x400:  # symlink / junction
+        return False
+    return stat.S_ISDIR(st.st_mode)
+
+
+def _remove_generation_dir(root: Path) -> bool:
+    """Remove the generation directory created by THIS parent. Only call after the worker exited.
+
+    Refuses anything that is not a direct child of the temp dir named like a generation, or that is a
+    link: nothing outside the own directory is ever followed or deleted.
+    """
+    try:
+        tmp = Path(tempfile.gettempdir()).resolve()
+        ok = (root.name.startswith(GENERATION_PREFIX) and root.parent.resolve() == tmp and _is_plain_dir(root))
+    except OSError:
+        ok = False
+    if not ok:
+        if not Path(root).exists():
+            return True
+        print(f"[HUD TEMP] refused to remove {root}: not a plain generation directory", flush=True)
+        return False
+    last = None
+    for _ in range(8):
+        try:
+            shutil.rmtree(root)
+            print(f"[HUD TEMP] cleaned up {root}", flush=True)
+            return True
+        except FileNotFoundError:
+            return True
+        except OSError as exc:
+            last = exc
+            time.sleep(0.1)
+    print(f"[HUD TEMP] generation cleanup error for {root}: {last}", flush=True)
+    return False
+
+
+def _adopt_child_provider(provider, root: Path) -> None:
+    """The child reports paths: trust none that is not directly inside our generation directory."""
+    ok = False
+    try:
+        td = getattr(provider, "_temp_dir", None)
+        ok = td is not None and Path(td).resolve().parent == root.resolve()
+    except OSError:
+        ok = False
+    if not ok:
+        provider._temp_dir = None   # never let cleanup() act on a path the child made up
+        provider._snapshot = None
+        provider.cleanup(force=True)
+        from src.prepared_hud_frames import HUDNotReady
+        raise HUDNotReady("NOT READY: proces przygotowania HUD zglosil katalog poza katalogiem generacji")
+    provider._owner_root = root
+
+
 def prepare_in_process(ctx, progress_cb=None, cancelled=None):
+    with _ACTIVE_PREP:
+        _ACTIVE_PREP_COUNT[0] += 1
+    try:
+        return _prepare_in_process(ctx, progress_cb, cancelled)
+    finally:
+        with _ACTIVE_PREP:
+            _ACTIVE_PREP_COUNT[0] -= 1
+            _ACTIVE_PREP.notify_all()
+
+
+def _prepare_in_process(ctx, progress_cb=None, cancelled=None):
     import multiprocessing as mp
     from src.prepared_hud_frames import HUDNotReady
     from src.ffmpeg import intel_native_exporter as model
@@ -234,22 +349,34 @@ def prepare_in_process(ctx, progress_cb=None, cancelled=None):
         snapshot = InputSnapshot(ctx)
         hud_profile.stop(_hp, bytes=snapshot.size, shared_blocks=len(snapshot.blocks))
         receiver = sender = process = None
-        warm = _take_warm()
-        if warm is not None:
-            # The process was started during project loading; it only needs its input.
-            try:
-                warm["tasks"].send((snapshot.name, snapshot.size))
-                warm["tasks"].close()
-                process, receiver = warm["process"], warm["receiver"]
-            except Exception:
-                _release_warm(warm)
-        warm_used = process is not None
-        if process is None:
-            receiver, sender = mp.get_context("spawn").Pipe(duplex=False)
-            process = mp.get_context("spawn").Process(target=_worker,
-                        args=(snapshot.name, snapshot.size, sender), name="PreparedHUDModel", daemon=True)
+        root = None
+        stored = False
+        provider = result = None
+        try:
+            root = _make_generation_dir()
+        except BaseException:
+            snapshot.close()
+            raise
+        try:
+            warm = _take_warm()
+            if warm is not None:
+                # The process was started during project loading; it only needs its input.
+                try:
+                    warm["tasks"].send((snapshot.name, snapshot.size, str(root)))
+                    warm["tasks"].close()
+                    process, receiver = warm["process"], warm["receiver"]
+                except Exception:
+                    _release_warm(warm)
+            warm_used = process is not None
+            if process is None:
+                receiver, sender = mp.get_context("spawn").Pipe(duplex=False)
+                process = mp.get_context("spawn").Process(target=_worker,
+                            args=(snapshot.name, snapshot.size, sender, str(root)), name="PreparedHUDModel", daemon=True)
+        except BaseException:
+            snapshot.close()
+            _remove_generation_dir(root)   # no worker was started: nothing can map it
+            raise
         t0 = time.perf_counter()
-        result = None
         _hp_child = hud_profile.start("proc.child_wall", prewarmed=warm_used)
         try:
             if not warm_used:
@@ -267,12 +394,17 @@ def prepare_in_process(ctx, progress_cb=None, cancelled=None):
                         hud_profile.stop(_hp_child)
                         _hp = hud_profile.start("proc.unpickle_result", bytes=len(message[1]))
                         provider = pickle.loads(message[1])
+                        _adopt_child_provider(provider, root)
                         provider.data_layout = model.intel_hud_data_layout(ctx["layout"])
                         provider.prepared_data_layout = copy.deepcopy(provider.data_layout)
                         result = {"provider": provider, "telemetry_cache": provider.cache,
                                   "chart_data": provider.cache.static.chart_data,
                                   "range_cache": message[2], "telemetry_build_kwargs": {}}
-                        result["export_provider"] = pickle.loads(message[3]) if message[3] else provider
+                        result["export_provider"] = provider
+                        if message[3]:
+                            export = pickle.loads(message[3])
+                            result["export_provider"] = export
+                            _adopt_child_provider(export, root)
                         hud_profile.stop(_hp)
                         break
                     else:
@@ -288,22 +420,35 @@ def prepare_in_process(ctx, progress_cb=None, cancelled=None):
                 model.clear_hud_data_store()
                 model._HUD_DATA_STORE[fingerprint] = {"data": result, "ctx": dict(ctx),
                                                      "build_s": time.perf_counter() - t0}
+                stored = True
             return result
         finally:
-            if result is None:
-                if "result" in locals() and isinstance(result, dict):
-                    p = result.get("provider")
-                    e = result.get("export_provider")
-                    if e is not None and e is not p and hasattr(e, "cleanup"):
-                        e.cleanup()
-                    if p is not None and hasattr(p, "cleanup"):
-                        p.cleanup()
-                elif "provider" in locals() and provider is not None and hasattr(provider, "cleanup"):
-                    provider.cleanup()
-            if process.is_alive():
-                process.terminate()
-                process.join()
-            receiver.close()
-            if sender is not None:
-                sender.close()
+            # 1. The worker first: terminate() gives no chance to its own finally blocks. Only a
+            #    CONFIRMED exit proves nobody maps the files any more.
+            exited = _stop_worker(process)
+            for end in (receiver, sender):
+                try:
+                    if end is not None:
+                        end.close()
+                except Exception:
+                    pass
             snapshot.close()
+            if not stored:
+                # 2. Results that were received but never published belong to this generation.
+                seen = set()
+                for p in ((result or {}).get("export_provider"), (result or {}).get("provider"), provider):
+                    if p is not None and id(p) not in seen and hasattr(p, "cleanup"):
+                        seen.add(id(p))
+                        try:
+                            p.cleanup()
+                        except Exception:
+                            pass
+                # 3. Then the generation directory, whatever the child managed to create in it.
+                if exited:
+                    _remove_generation_dir(root)
+                else:
+                    msg = (f"NOT READY: nie potwierdzono zakonczenia procesu przygotowania HUD; "
+                           f"dane zachowane w {root}")
+                    print("[HUD TEMP] " + msg, flush=True)
+                    from src.prepared_hud_frames import HUDNotReady
+                    raise HUDNotReady(msg)

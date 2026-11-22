@@ -2,6 +2,7 @@
 from __future__ import annotations
 import math
 import itertools
+import os
 import pickle
 import tempfile
 import threading
@@ -75,6 +76,7 @@ class PreparedHUDFrameProvider:
         self._source_provider = None
         self._closed = False
         self._cleanup_pending = False
+        self._owner_root = None   # generation directory created by the parent (prepare_in_process)
         # One lock makes retain / release / cleanup atomic: a consumer either registers
         # before cleanup looks at the set (cleanup is deferred) or finds the provider closed.
         self._lock = threading.RLock()
@@ -220,7 +222,17 @@ class PreparedHUDFrameProvider:
         self._temp_dir = None
         self._snapshot = None
         self._closed = True
+        self._release_owner_root()
         return True
+
+    def _release_owner_root(self) -> None:
+        """Drop the (now empty) generation directory; never recursive, so a sibling provider's data stays."""
+        root, self._owner_root = getattr(self, "_owner_root", None), None
+        if root is not None:
+            try:
+                os.rmdir(root)
+            except OSError:
+                pass  # still holds the other provider of this generation
 
     def __enter__(self):
         return self
@@ -294,6 +306,7 @@ class PreparedHUDFrameProvider:
         self._source_provider = None
         self._closed = False
         self._cleanup_pending = False
+        self._owner_root = None
         self._lock = threading.RLock()
         t_dir = state.get("temp_dir")
         self._temp_dir = Path(t_dir) if t_dir else (Path(state["snapshot"]).parent if state.get("snapshot") else None)

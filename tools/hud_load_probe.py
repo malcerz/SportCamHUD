@@ -15,6 +15,7 @@ os.chdir(ROOT)
 
 _probe_app = None
 _probe_window = None
+_probe_appdata = None
 
 
 def _run():
@@ -30,7 +31,9 @@ def _run():
 
     from src.config_paths import isolate_harness_config
     isolate_harness_config(["--load-probe"], ROOT)
-    os.environ["APPDATA"] = tempfile.mkdtemp(prefix="probe_appdata_")
+    global _probe_appdata
+    _probe_appdata = tempfile.mkdtemp(prefix="probe_appdata_")
+    os.environ["APPDATA"] = _probe_appdata
 
     from PySide6.QtWidgets import QApplication, QMessageBox
     from src.gui.qt.application import AppController
@@ -249,6 +252,9 @@ def main():
             QTimer.singleShot(0, _probe_app.quit)
             _probe_app.exec()
             print("[HUD PROBE] shutdown complete", flush=True)
+        if _probe_appdata:  # the probe's own private AppData (created above), nothing else
+            import shutil
+            shutil.rmtree(_probe_appdata, ignore_errors=True)
 
 
 if __name__ == '__main__':

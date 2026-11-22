@@ -411,6 +411,15 @@ class AppController(
 
     def cleanup_temporary_resources(self) -> None:
         """Clean up session-owned temporary HUD provider directories."""
+        # A HUD preparation still running must stop its worker first: its generation directory is
+        # removed only after the worker is confirmed dead (never under live mappings).
+        self._hud_data_state = {}
+        try:
+            from src.prepared_hud_process import wait_for_preparations
+            if not wait_for_preparations(15.0):
+                print("[HUD TEMP] preparation worker still active at shutdown: its data is kept", flush=True)
+        except Exception:
+            pass
         eprov = getattr(self, "_prepared_hud_export_provider", None)
         base = getattr(self, "_prepared_hud_provider", None)
         prev = getattr(self, "_preview_previous_hud_provider", None)
