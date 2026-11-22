@@ -1035,6 +1035,31 @@ class RenderMixin:
         RenderMixin._finish_export_log(options, status, detail=detail)
 
     def _render_pipeline(self, options: dict) -> dict:
+        """Owns the HUD model leases of one export: released on success, error and cancel."""
+        from contextlib import ExitStack
+        with ExitStack() as hud_leases:
+            options["_hud_lease_stack"] = hud_leases
+            try:
+                return self._render_pipeline_body(options)
+            finally:
+                options.pop("_hud_lease_stack", None)
+
+    def _lease_job_hud_provider(self, options: dict):
+        """Pin the HUD model of this export job and return it.
+
+        The provider is leased on the job's stack (see _render_pipeline) and passed everywhere
+        below, so a later sync edit / model rebuild / store eviction cannot swap or close it
+        under the exporter: it only defers the cleanup until the lease is released.
+        """
+        provider = (getattr(self, "_prepared_hud_export_provider", None)
+                    or getattr(self, "_prepared_hud_provider", None))
+        stack = options.get("_hud_lease_stack")
+        if stack is not None:
+            from src.prepared_hud_frames import lease_providers
+            lease_providers(stack, "export", provider, getattr(self, "_prepared_hud_provider", None))
+        return provider
+
+    def _render_pipeline_body(self, options: dict) -> dict:
         """Wykonuje pipeline renderowania (istniejąca logika)."""
         # Capture candidate-specific metadata before encoder capability probes
         # or downstream export setup can touch temporary/legacy sidecars.
@@ -1628,8 +1653,9 @@ class RenderMixin:
 
         _start_mark("gpmf_end")
         _cache_key = None
+        _job_hud_provider = self._lease_job_hud_provider(options)
         stream_kwargs = dict(
-            prepared_hud_provider=(getattr(self, "_prepared_hud_export_provider", None) or getattr(self, "_prepared_hud_provider", None)),
+            prepared_hud_provider=_job_hud_provider,
             cache_key=_cache_key,
             fit_path=getattr(self, "fit_path", None),
             gpx_path=getattr(self, "gpx_path", None),
@@ -1978,7 +2004,7 @@ active_process_holder=getattr(self, "render_process_holder", {}),
                     output_file=output,
                     layout=effective_layout,
                     telemetry=effective_telemetry,
-                    prepared_hud_provider=(getattr(self, "_prepared_hud_export_provider", None) or getattr(self, "_prepared_hud_provider", None)),
+                    prepared_hud_provider=prepared_export,
                     video_timeline=effective_timeline,
                     source_video_timeline=source_timeline,
                     inline_gpmf_plan=inline_gpmf_plan,
@@ -2008,7 +2034,7 @@ active_process_holder=getattr(self, "render_process_holder", {}),
                     output_file=output,
                     layout=effective_layout,
                     telemetry=effective_telemetry,
-                    prepared_hud_provider=(getattr(self, "_prepared_hud_export_provider", None) or getattr(self, "_prepared_hud_provider", None)),
+                    prepared_hud_provider=prepared_export,
                     video_timeline=effective_timeline,
                     source_video_timeline=source_timeline,
                     inline_gpmf_plan=inline_gpmf_plan,

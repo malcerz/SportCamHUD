@@ -1,13 +1,22 @@
 """One prepared per-frame HUD model; consumers never resolve telemetry again."""
 from __future__ import annotations
 import math
+import itertools
 import pickle
 import tempfile
+import threading
+from contextlib import contextmanager
 from pathlib import Path
+
+_LEASE_SEQ = itertools.count(1)
 
 
 class HUDNotReady(RuntimeError):
     pass
+
+
+class HUDProviderClosed(HUDNotReady):
+    """The provider's mmaps and TEMP directory were already released: it can no longer be read."""
 
 
 class HUDFrameRangeMismatch(HUDNotReady):
@@ -65,6 +74,10 @@ class PreparedHUDFrameProvider:
         self._consumers = set()
         self._source_provider = None
         self._closed = False
+        self._cleanup_pending = False
+        # One lock makes retain / release / cleanup atomic: a consumer either registers
+        # before cleanup looks at the set (cleanup is deferred) or finds the provider closed.
+        self._lock = threading.RLock()
 
     def frame_index(self, seconds):
         seconds = max(0.0, float(seconds))
@@ -102,17 +115,41 @@ class PreparedHUDFrameProvider:
             self._snapshot = str(path)
         return self._snapshot
 
-    def retain(self, consumer_id: str = "") -> None:
-        """Register an active consumer that requires this provider's data."""
-        self._consumers.add(str(consumer_id or id(self)))
+    def is_closed(self) -> bool:
+        return self._closed or self.cache is None
+
+    def retain(self, consumer_id: str = "") -> str:
+        """Register an active consumer that requires this provider's data.
+
+        Raises HUDProviderClosed when the data was already released.  Returns the consumer id.
+        """
+        key = str(consumer_id or id(self))
+        with self._lock:
+            if self.is_closed():
+                raise HUDProviderClosed("NOT READY: dane HUD zostaly juz zwolnione")
+            self._consumers.add(key)
+        return key
 
     def release(self, consumer_id: str = "") -> None:
-        """Release an active consumer registration."""
-        self._consumers.discard(str(consumer_id or id(self)))
+        """Release a consumer; the last release completes a cleanup deferred by cleanup()."""
+        with self._lock:
+            self._consumers.discard(str(consumer_id or id(self)))
+            if self._cleanup_pending and not self._consumers:
+                self.cleanup()
 
     def is_consumed(self) -> bool:
         """Return True if active consumers are currently registered."""
-        return len(self._consumers) > 0
+        with self._lock:
+            return len(self._consumers) > 0
+
+    @contextmanager
+    def lease(self, owner: str = "consumer"):
+        """Hold the provider's data (mmaps, TEMP dir) for the duration of the block."""
+        token = self.retain(f"{owner}#{next(_LEASE_SEQ)}")
+        try:
+            yield self
+        finally:
+            self.release(token)
 
     def cleanup(self, force: bool = False) -> bool:
         """Safely release resources and delete the temporary directory owned by this provider.
@@ -120,6 +157,10 @@ class PreparedHUDFrameProvider:
         If consumers are active and force=False, cleanup is deferred and diagnostic info is logged.
         Idempotent: safe to call multiple times.
         """
+        with self._lock:
+            return self._cleanup_locked(force)
+
+    def _cleanup_locked(self, force: bool) -> bool:
         if self._closed and self._temp_dir is None:
             return True
 
@@ -132,11 +173,20 @@ class PreparedHUDFrameProvider:
             if hasattr(self, "_derived_views"):
                 self._derived_views.clear()
 
-        if not force and self.is_consumed():
+        if not force and self._consumers:
+            # Not an eviction failure: the last release() finishes this cleanup.
+            self._cleanup_pending = True
             print(f"[HUD TEMP] cleanup deferred for {self._temp_dir}: active consumers {self._consumers}", flush=True)
             return False
+        self._cleanup_pending = False
 
-        # Release source provider dependency if this was an export view
+        # Close all mmap handles to unlock Windows files
+        if hasattr(self, "cache") and self.cache is not None:
+            _close_cache_mmaps(self.cache)
+            self.cache = None
+
+        # Release the source provider only AFTER our own mmaps over its files are closed: the
+        # last release lets it delete its TEMP dir, which Windows refuses while they are mapped.
         if self._source_provider is not None:
             try:
                 self._source_provider.release(f"view_{id(self)}")
@@ -148,11 +198,6 @@ class PreparedHUDFrameProvider:
             except Exception:
                 pass
             self._source_provider = None
-
-        # Close all mmap handles to unlock Windows files
-        if hasattr(self, "cache") and self.cache is not None:
-            _close_cache_mmaps(self.cache)
-            self.cache = None
 
         target_dir = self._temp_dir
         if target_dir is None and self._snapshot:
@@ -248,6 +293,8 @@ class PreparedHUDFrameProvider:
         self._consumers = set()
         self._source_provider = None
         self._closed = False
+        self._cleanup_pending = False
+        self._lock = threading.RLock()
         t_dir = state.get("temp_dir")
         self._temp_dir = Path(t_dir) if t_dir else (Path(state["snapshot"]).parent if state.get("snapshot") else None)
         if not self.columnar_manifest:
@@ -258,6 +305,16 @@ class PreparedHUDFrameProvider:
         self.frames = self.cache.frames
         self._snapshot = state["snapshot"]
         self.native_states_path = state.get("native_states_path")
+
+
+def lease_providers(stack, owner, *providers):
+    """Retain every distinct provider on ``stack`` (an ExitStack); released when the stack closes."""
+    seen = set()
+    for provider in providers:
+        if provider is None or id(provider) in seen or not hasattr(provider, "lease"):
+            continue
+        seen.add(id(provider))
+        stack.enter_context(provider.lease(owner))
 
 
 class FrameIndexView:

@@ -3462,6 +3462,12 @@ def export_intel_native_d3d11(
 
         raise HUDNotReady("NOT READY: przygotuj kompletny stan HUD przed uruchomieniem kodera Intel")
 
+    # This export owns its HUD model until the stack unwinds (after the workers stop):
+    # an eviction from _HUD_DATA_STORE or a new sync offset only defers the cleanup.
+    from src.prepared_hud_frames import lease_providers
+    lease_providers(cleanup, "intel_export", hud_data.get("export_provider"), hud_data.get("provider"))
+    job_hud_data = hud_data
+
 
 
     # Production Intel Configuration (One Source of Truth)
@@ -4648,7 +4654,7 @@ def export_intel_native_d3d11(
 
     render_print(f"[INTEL START STAGE] charts_begin qpc_s={time.perf_counter():.9f}",flush=True)
 
-    hud_data = prepared_intel_hud_data(hud_ctx)
+    hud_data = job_hud_data  # the leased snapshot of this job, not a fresh store lookup
 
     if os.environ.get("TELEM_INTEL_PREPARED_HUD_DATA", "1").strip() == "0":
 

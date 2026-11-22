@@ -290,6 +290,9 @@ def rebind_prepared_hud_data(data: dict, ctx: dict) -> Optional[dict]:
         derived = PreparedHUDFrameProvider(new_cache, provider.fps, provider.timeline)
         derived.data_layout = req_layout
         derived.prepared_data_layout = copy.deepcopy(req_layout)
+        # The derived columns still map the source provider's unchanged files.
+        derived._source_provider = provider
+        provider.retain(f"view_{id(derived)}")
         root = Path(derived.prepare_snapshot()).parent / "columns"
         derived.columnar_manifest = _save_derived_columns(manifest, new_cache, written, root)
         from src.prepared_native_hud import derive_native_states

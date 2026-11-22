@@ -838,10 +838,17 @@ class PreviewMixin:
                 # as the map widget gracefully falls back to placeholders
                 # while all other telemetry indicators remain immediately responsive.
                 if provider is not None:
-                    overlay_data = provider.at_time(global_time)
+                    from src.prepared_hud_frames import HUDNotReady
+                    try:
+                        # The preview reads the same mmaps as an export: hold the provider while reading.
+                        with provider.lease("preview"):
+                            overlay_data = provider.at_time(global_time)
+                            self._last_preview_hud_frame = provider.frame_index(global_time)
+                    except HUDNotReady:
+                        provider = None  # evicted and released meanwhile: wait for the new model
+                if provider is not None:
                     target_dt = overlay_data["target_dt"]
                     date_txt, time_txt = overlay_data["date_text"], overlay_data["time_text"]
-                    self._last_preview_hud_frame = provider.frame_index(global_time)
                     self._last_preview_hud_data = overlay_data
                 else:
                     # Preparing/invalidated: video remains responsive; do not
@@ -884,7 +891,8 @@ class PreviewMixin:
                                     self._nv_native_preview_layout_signature = native_signature
 
                                 from src.prepared_native_hud import native_states
-                                st = native_states(provider, provider.frame_index(global_time), 1)[0]
+                                with provider.lease("preview_native"):
+                                    st = native_states(provider, provider.frame_index(global_time), 1)[0]
                                 renderer = self._nv_native_preview_renderer
                                 native_qimg = renderer.render_state_qimage(st, target_w, target_h) if renderer else None
                                 if native_qimg is not None and not native_qimg.isNull():
