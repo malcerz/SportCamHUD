@@ -81,7 +81,6 @@
       "name": "AMF",
       "commit": "57ee0cfb0e1a08d9041f77435653794c1b012be0",
       "git_url": "https://github.com/GPUOpen-LibrariesAndSDKs/AMF.git",
-      "fallback_repo_headers": "src/native/amd/d3d11_amf_pipeline/include",
       "license": "MIT"
     }
   },

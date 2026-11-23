@@ -404,10 +404,7 @@ def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch
     ffmpeg_src = ensure_git_checkout(comp["ffmpeg"], work_dir / "src" / "ffmpeg-n9.0.1", fetch)
     nvc_src = ensure_git_checkout(comp["nv_codec_headers"], work_dir / "src" / "nv-codec-headers", fetch)
     x265_src = ensure_git_checkout(comp["x265"], work_dir / "src" / "x265", fetch)
-    amf_fallback = ROOT / comp["amf"]["fallback_repo_headers"]
-    amf_src = work_dir / "src" / "AMF"
-    if not (amf_fallback / "AMF").is_dir():
-        ensure_git_checkout(comp["amf"], amf_src, fetch)
+    amf_src = ensure_git_checkout(comp["amf"], work_dir / "src" / "AMF", fetch)
 
     prefix = (work_dir / "prefix").resolve()
     dist = (work_dir / "dist").resolve()
@@ -448,8 +445,8 @@ def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch
     pc_out = pc_in.replace("@@PREFIX@@", prefix.as_posix()).replace("@PREFIX@", prefix.as_posix())
     (pc_dir / "ffnvcodec.pc").write_text(pc_out, encoding="utf-8")
 
-    # 2. AMF headers
-    amf_src_dir = (amf_fallback / "AMF") if (amf_fallback / "AMF").is_dir() else (amf_src / "amf" / "public" / "include")
+    # 2. Complete pinned AMF headers for FFmpeg codecs, hwcontext, and filters.
+    amf_src_dir = amf_src / "amf" / "public" / "include"
     amf_dst = prefix / "include" / "AMF"
     if amf_dst.exists():
         shutil.rmtree(amf_dst)
