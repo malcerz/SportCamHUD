@@ -100,6 +100,7 @@ def test_pascal_missing_bin_pascal_raises_explicit_error_instead_of_nvenc13_1(tm
         lambda refresh=False: [NvidiaGpuInfo("Quadro P400", (6, 1), "mock")],
     )
     monkeypatch.setattr(tg, "_detect_nvidia_driver_version", lambda: (582, 78))
+    monkeypatch.setattr(tg, "_lib", None)
 
     with pytest.raises(tg.PascalRuntimeMissingError) as exc_info:
         tg.resolve_ffmpeg_runtime_dir()

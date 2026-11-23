@@ -479,7 +479,8 @@ def run_verification(target_dir: str) -> bool:
         exporter_path = Path(target_dir) / "src" / "ffmpeg" / "generic_d3d11_exporter.py"
         assert exporter_path.is_file(), "generic_d3d11_exporter.py missing"
         with open(exporter_path, "rb") as f:
-            exporter_hash = hashlib.sha256(f.read()).hexdigest()
+            # Git stores this file with LF, but Windows checkouts may use CRLF.
+            exporter_hash = hashlib.sha256(f.read().replace(b"\r\n", b"\n")).hexdigest()
 
         expected_hash = "633dfd4cf76821b64077142377e0fb5650742fa47004c8831e62ba48da346c7f"
         assert exporter_hash == expected_hash, (

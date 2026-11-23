@@ -20,7 +20,8 @@ Option A (stage & verify prebuilt pinned DLLs from a release or zip):
 
 Option B (build FFmpeg 9.0.1 NVENC 13.0 cleanly from pinned upstream sources):
     python tools/build_generic_ffmpeg_nvenc13.py --fetch --build --verify --install
-    (Requires Git, CMake, and network/archives cache; downloads llvm-mingw, nasm,
+    (Requires Git, CMake, MSYS2 with the make package, and network/archives cache;
+     set MSYS2_LOCATION if installed outside C:\\msys64. Downloads llvm-mingw, nasm,
      zlib, libvpl, x265, nv-codec-headers, AMF headers, and FFmpeg n9.0.1.)
 """
 from __future__ import annotations
@@ -374,16 +375,14 @@ def _run(cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = N
     subprocess.run(cmd, cwd=str(cwd) if cwd else None, env=env, check=True)
 
 
-def find_bash() -> str:
-    candidates = [
-        shutil.which("bash"),
-        r"C:\Program Files\Git\bin\bash.exe",
-        r"C:\Program Files\Git\usr\bin\bash.exe",
-    ]
-    for c in candidates:
-        if c and Path(c).is_file():
-            return c
-    raise SystemExit("Git for Windows bash.exe not found; required for FFmpeg configure/build.")
+def find_msys2_bin() -> Path:
+    bin_dir = Path(os.environ.get("MSYS2_LOCATION", r"C:\msys64")) / "usr" / "bin"
+    if not all((bin_dir / name).is_file() for name in ("bash.exe", "make.exe")):
+        raise SystemExit(
+            f"MSYS2 bash.exe and make.exe are required in {bin_dir}; "
+            "install the MSYS2 make package and set MSYS2_LOCATION if needed."
+        )
+    return bin_dir
 
 
 def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch: bool, jobs: int) -> Path:
@@ -391,7 +390,7 @@ def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch
     comp = pins["components"]
     if not shutil.which("cmake"):
         raise SystemExit("cmake is required to build zlib, libvpl, and x265 statically.")
-    bash = find_bash()
+    msys_bin = find_msys2_bin()
 
     tc_zip = obtain_archive(comp["toolchain"], cache, archives, fetch)
     tc_dir = extract_archive(tc_zip, cache, comp["toolchain"]["dir"])
@@ -420,18 +419,14 @@ def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch
 
     env = os.environ.copy()
     llvm_bin = (tc_dir / "bin").resolve()
-    posix_bins = [str(Path(bash).resolve().parent)]
-    git_usr_bin = Path(bash).resolve().parent.parent / "usr" / "bin"
-    if git_usr_bin.is_dir() and str(git_usr_bin) not in posix_bins:
-        posix_bins.append(str(git_usr_bin))
     env["PATH"] = os.pathsep.join(
-        [str(llvm_bin), str(nasm_dir.resolve()), str(tools_dir), *posix_bins, env.get("PATH", "")]
+        [str(llvm_bin), str(nasm_dir.resolve()), str(tools_dir), str(msys_bin), env.get("PATH", "")]
     )
     env["PKG_CONFIG_PATH"] = str((prefix / "lib" / "pkgconfig").resolve())
     env["TMPDIR"] = env["TEMP"] = env["TMP"] = str(tmp_dir)
     pkg_sh = write_pkg_config_shim(tools_dir, env["PKG_CONFIG_PATH"])
 
-    # CMake's "MinGW Makefiles" generator refuses to run if sh.exe is on PATH (e.g. Git\usr\bin on CI).
+    # Keep sh.exe off PATH for CMake's native MinGW Makefiles generator.
     cmake_env = env.copy()
     cmake_env["PATH"] = os.pathsep.join(
         p for p in env["PATH"].split(os.pathsep)
@@ -557,7 +552,7 @@ def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch
     ]
     cfg_cmd = f'"{(ffmpeg_src / "configure").as_posix()}" ' + " ".join(f'"{f}"' for f in flags)
     try:
-        _run([bash, "-c", cfg_cmd], cwd=ff_b, env=env)
+        _run([str(msys_bin / "bash.exe"), "-c", cfg_cmd], cwd=ff_b, env=env)
     except subprocess.CalledProcessError:
         cfg_log = ff_b / "ffbuild" / "config.log"
         if cfg_log.is_file():
@@ -565,8 +560,10 @@ def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch
             print("=== ffbuild/config.log (tail) ===", flush=True)
             print("\n".join(tail), flush=True)
         raise
-    _run(["mingw32-make", f"-j{jobs}"], cwd=ff_b, env=env)
-    _run(["mingw32-make", "install"], cwd=ff_b, env=env)
+    # FFmpeg configure writes MSYS paths into Makefile and config.mak.
+    make = str(msys_bin / "make.exe")
+    _run([make, f"-j{jobs}"], cwd=ff_b, env=env)
+    _run([make, "install"], cwd=ff_b, env=env)
     return dist / "bin"
 
 
