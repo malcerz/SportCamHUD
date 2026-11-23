@@ -387,7 +387,15 @@ def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch
     _run(["cmake", "--build", str(zlib_b), f"-j{jobs}"], env=cmake_env)
     _run(["cmake", "--install", str(zlib_b)], env=cmake_env)
 
-    # 4. libvpl 2.17 static
+    # 4. libvpl 2.17 static (MinGW does not define _MSC_VER; guard wcscpy_s/wcscat_s fallback)
+    defs_h = vpl_src / "libvpl" / "src" / "windows" / "mfx_dispatcher_defs.h"
+    if defs_h.is_file():
+        defs_txt = defs_h.read_text(encoding="utf-8")
+        if "#if _MSC_VER < 1400" in defs_txt:
+            defs_h.write_text(
+                defs_txt.replace("#if _MSC_VER < 1400", "#if defined(_MSC_VER) && _MSC_VER < 1400", 1),
+                encoding="utf-8",
+            )
     vpl_b = work_dir / "build" / "libvpl"
     _run(["cmake", "-S", str(vpl_src), "-B", str(vpl_b), "-G", "MinGW Makefiles",
           f"-DCMAKE_MAKE_PROGRAM={cmake_make}",
