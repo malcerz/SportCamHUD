@@ -1408,6 +1408,12 @@ class ProjectMixin:
 
             return
 
+        if state["state"] == "error" and self._project_map_signature() == mgr.signature:
+
+            prep.finish("map", error=state.get("error") or "Błąd przygotowania mapy")
+
+            return
+
         prep.start("map")
 
         if state["state"] == "preparing" and state["required"]:
@@ -2623,9 +2629,13 @@ class ProjectMixin:
 
             return
 
-        if prep.state_of("hud_frame") != "active" or prep.state_of("compass") in ("pending", "active"):
+        if (prep.state_of("hud_frame") != "active"
 
-            return  # e.g. hybrid compass still calibrating: not the full HUD yet
+                or any(prep.state_of(k) in ("pending", "active")
+
+                       for k in ("telemetry", "fit_sync", "compass", "hud_data", "hud_resources", "map"))):
+
+            return  # e.g. hybrid compass, map or HUD data still preparing: not the full HUD yet
 
         target = (getattr(self, "_preview_target_w", None), getattr(self, "_preview_target_h", None))
 
@@ -2635,8 +2645,10 @@ class ProjectMixin:
 
         prep.finish("hud_frame")
         generation = prep.generation
-        self._hud_prep_close()
-        self._hud_load_finalize(generation)
+        if not prep.snapshot().get("active"):
+            if getattr(self, "_hud_prep", None) is prep:
+                self._hud_prep = None
+            self._hud_load_finalize(generation)
 
 
 

@@ -87,3 +87,35 @@ def test_prep_current_stays_valid_while_pending():
     assert ProjectMixin._hud_prep_current(c) is prep
     c._hud_load_pending = False
     assert ProjectMixin._hud_prep_current(c) is None
+
+
+def test_hud_prep_on_frame_waits_for_map_and_emits_clean_inactive():
+    from src.gui.hud_preparation import HudPreparation
+
+    c = _ctrl()
+    prep = HudPreparation(3, lambda s: ProjectMixin._hud_prep_emit(c, s))
+    c._hud_prep = prep
+    c._preview_target_w = 1116
+    c._preview_target_h = 628
+    prep.add("hud_frame")
+    prep.start("hud_frame")
+    prep.add("map")
+    prep.start("map")
+
+    # First frame arrives while map is still preparing: must NOT finalize or emit cancelled=True.
+    ProjectMixin._hud_prep_on_frame(c, (1116, 628))
+    assert _states(c) == []
+    assert c._hud_load_pending is True
+    assert c._hud_prep is prep
+    assert not any(a[0].get("cancelled") for a in c.signals.sig_hud_preparation.items)
+
+    # Once map finishes and next frame arrives: active=False, cancelled=False precedes ready.
+    prep.finish("map")
+    ProjectMixin._hud_prep_on_frame(c, (1116, 628))
+    assert _states(c) == ["ready"]
+    assert c._hud_load_pending is False
+    assert c._hud_prep is None
+    snaps = [a[0] for a in c.signals.sig_hud_preparation.items]
+    inactive = [s for s in snaps if not s.get("active") and not s.get("cancelled")]
+    assert len(inactive) == 1
+    assert not any(s.get("cancelled") for s in snaps)

@@ -18,6 +18,55 @@ _probe_window = None
 _probe_appdata = None
 
 
+def _install_local_map_tile_stub():
+    """Serve deterministic in-memory map tiles/metadata so the gate probe never depends on internet."""
+    import io
+    import urllib.request
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (256, 256), (90, 120, 140)).save(buf, "PNG")
+    tile_png = buf.getvalue()
+    meta_json = json.dumps({
+        "tileInfo": {"rows": 256, "cols": 256, "spatialReference": {"latestWkid": 3857}},
+        "copyrightText": "Local Probe Test Attribution",
+    }).encode("utf-8")
+    style_json = json.dumps({
+        "sources": {"esri": {"attribution": "Local Probe Test Attribution"}},
+    }).encode("utf-8")
+
+    class _LocalResp:
+        def __init__(self, body: bytes, content_type: str, cache_control: str = "max-age=3600"):
+            self._body = body
+            self.headers = {"Content-Type": content_type, "Cache-Control": cache_control}
+            self.status = 200
+        def read(self):
+            return self._body
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+
+    def _local_open(req, orig_open, *args, **kwargs):
+        url = req.full_url if hasattr(req, "full_url") else str(req)
+        if "ibasemaps-api.arcgis.com" in url:
+            if "/tile/" in url:
+                return _LocalResp(tile_png, "image/png")
+            return _LocalResp(meta_json, "application/json")
+        if "basemaps-api.arcgis.com" in url:
+            return _LocalResp(style_json, "application/json")
+        if "tile.openstreetmap.org" in url or "basemaps.cartocdn.com" in url:
+            return _LocalResp(tile_png, "image/png")
+        return orig_open(req, *args, **kwargs)
+
+    orig_urlopen = urllib.request.urlopen
+    orig_director_open = urllib.request.OpenerDirector.open
+    urllib.request.urlopen = lambda req, *a, **kw: _local_open(req, orig_urlopen, *a, **kw)
+    urllib.request.OpenerDirector.open = lambda self_op, req, *a, **kw: _local_open(
+        req, lambda r, *aa, **kk: orig_director_open(self_op, r, *aa, **kk), *a, **kw
+    )
+
+
 def _run():
     global _probe_app, _probe_window
     args = sys.argv[1:]
@@ -34,6 +83,10 @@ def _run():
     global _probe_appdata
     _probe_appdata = tempfile.mkdtemp(prefix="probe_appdata_")
     os.environ["APPDATA"] = _probe_appdata
+    from src.export_paths import save_map_tile_cache_dir
+    save_map_tile_cache_dir(Path(_probe_appdata) / "map_tiles")
+    if os.environ.get("PROBE_LOCAL_MAP_TILES") == "1":
+        _install_local_map_tile_stub()
 
     from PySide6.QtWidgets import QApplication, QMessageBox
     from src.gui.qt.application import AppController

@@ -37,7 +37,8 @@ def test_project_tab_opens_only_after_hud_ready(tmp_path):
     log = tmp_path / "probe.log"
     command = [sys.executable, str(ROOT / "tools" / "hud_load_probe.py"), str(out), str(VIDEO), "--fit", str(FIT)]
     try:
-        rc = _run_bounded(command, log, dict(os.environ, PROBE_DEADLINE="25", PYTHONUNBUFFERED="1"), 45)
+        probe_env = dict(os.environ, PROBE_DEADLINE="25", PROBE_LOCAL_MAP_TILES="1", PYTHONUNBUFFERED="1")
+        rc = _run_bounded(command, log, probe_env, 45)
     except subprocess.TimeoutExpired:
         pytest.fail(f"HUD probe exceeded 45 seconds; log: {log}")
     assert rc == 0, f"HUD probe exited {rc:#x}; log: {log}"

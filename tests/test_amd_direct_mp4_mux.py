@@ -66,6 +66,46 @@ def isolated_mux_platform(monkeypatch, request):
     return plans
 
 
+def _mux_output(cmd) -> Path:
+    """Return the per-attempt .part path handed to ffmpeg (last CLI argument)."""
+    target = Path(str(cmd[-1]))
+    assert target.suffix == ".part", cmd
+    return target
+
+
+def _release_in_process_export_state():
+    """Drop process-global references to mmapped telemetry columns (mirrors child process exit)."""
+    from src.ffmpeg.worker_cache import WORKER_CACHE
+    for key in ("_telemetry_cache", "_precomputed_chart_data"):
+        WORKER_CACHE.pop(key, None)
+
+
+def _yield_prepared_hud(fps: float, frames: int):
+    from tests.prepared_hud_lifecycle import prepared_hud_model
+    from tests.test_prepare_on_load_contract import _hud_ctx
+    ctx, _ = _hud_ctx(total_frames=frames, duration_s=frames / fps, target_fps=fps)
+    ctx["layout"] = {}
+    with prepared_hud_model(ctx) as (data, _views):
+        provider = data["export_provider"]
+        assert provider.frames == frames and provider.fps == fps
+        try:
+            yield provider
+        finally:
+            _release_in_process_export_state()
+
+
+@pytest.fixture()
+def prepared_hud():
+    """Real prepared HUD model at 29.97 fps (1800 frames covers up to 60 s tests)."""
+    yield from _yield_prepared_hud(29.97, 1800)
+
+
+@pytest.fixture()
+def prepared_hud_30fps():
+    """Real prepared HUD model at 30.0 fps for explicit target_fps=30 tests."""
+    yield from _yield_prepared_hud(30.0, 90)
+
+
 def install_mux_popen(monkeypatch, fake_popen):
     """Only the live mux process may create its output .part.
 
@@ -80,29 +120,96 @@ def install_mux_popen(monkeypatch, fake_popen):
     monkeypatch.setattr(subprocess, "Popen", dispatch)
 
 
-def test_preexisting_partial_is_preserved_before_native_create(tmp_path, monkeypatch):
+def test_preexisting_partial_is_preserved_before_native_create(tmp_path, monkeypatch, prepared_hud):
     """An old partial output must never be overwritten by a fresh mux."""
-    from src.ffmpeg.render_errors import MuxError
+    dll = MagicMock()
+    dll.telem_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
+    dll.telem_amd_get_build_info.return_value = b"ABI 9"
+    dll.telem_amd_create.return_value = 12345
+    dll.telem_amd_set_diagnostics.return_value = 1
+    dll.telem_amd_set_profiling.return_value = 1
+    dll.telem_amd_set_hud_enabled.return_value = 1
+    dll.telem_amd_set_hud_mode.return_value = 1
+    dll.telem_amd_set_map_mode.return_value = 1
+    dll.telem_amd_set_above_map_mode.return_value = 1
+    dll.telem_amd_set_chart_mode.return_value = 1
+    dll.telem_amd_set_after_map_chart_mode.return_value = 1
+    dll.telem_amd_set_gauge_mode.return_value = 1
+    dll.telem_amd_set_gauge_after_map.return_value = 1
+    dll.telem_amd_set_lean_gpu_mode.return_value = 1
+    dll.telem_amd_set_decode_mode.return_value = 1
+    dll.telem_amd_read_video_sample.return_value = 0
+    dll.telem_amd_process_frame.return_value = 0
+    dll.telem_amd_flush.return_value = 1
+    dll.telem_amd_close.return_value = 1
+    monkeypatch.setattr("ctypes.CDLL", lambda *args, **kwargs: dll)
+
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"dummy source")
+    output = tmp_path / "protected.mp4"
+    partial = tmp_path / "protected.mp4.part"
+    partial.write_bytes(b"previous recoverable export")
+
+    mock_proc = MagicMock()
+    mock_proc.returncode = 0
+    mock_proc.poll.return_value = 0
+    mock_proc.wait.return_value = 0
+    mock_proc.stderr = []
+    part_files = []
+
+    def fake_popen(cmd, *a, **kw):
+        part = _mux_output(cmd)
+        part_files.append(part)
+        part.write_bytes(b"fresh attempt mp4")
+        return mock_proc
+
+    install_mux_popen(monkeypatch, fake_popen)
+
+    res = export_amd_native_d3d11(
+        ffmpeg_exe="ffmpeg", input_files=[str(source)],
+        output_file=str(output), duration_s=1.0, video_width=1920,
+        video_height=1080, start_dt_utc=None, tz_offset_hours=0.0,
+        speed_samples=[], track_samples=[], alt_samples=[], font_path="",
+        layout={}, field_samples={}, prepared_hud_provider=prepared_hud,
+    )
+    assert res is True
+    assert len(part_files) == 1
+    assert part_files[0] != partial
+    assert partial.read_bytes() == b"previous recoverable export"
+    assert output.read_bytes() == b"fresh attempt mp4"
+
+
+def test_direct_mp4_mux_refuses_export_without_prepared_hud_model(tmp_path, monkeypatch, prepared_hud):
+    """HUDNotReady protection: missing or wrong-fps prepared HUD model refuses before native create or mux."""
+    from src.prepared_hud_frames import HUDNotReady
     dll = MagicMock()
     dll.telem_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
     dll.telem_amd_get_build_info.return_value = b"ABI 9"
     monkeypatch.setattr("ctypes.CDLL", lambda *args, **kwargs: dll)
-    output = tmp_path / "protected.mp4"
-    partial = tmp_path / "protected.mp4.part"
-    partial.write_bytes(b"previous recoverable export")
-    with pytest.raises(MuxError) as raised:
+    spawned = []
+    install_mux_popen(monkeypatch, lambda cmd, *a, **kw: spawned.append(cmd) or MagicMock())
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"dummy source")
+    out = tmp_path / "refused.mp4"
+
+    with pytest.raises(HUDNotReady, match="AMD wymaga przygotowanego modelu HUD"):
         export_amd_native_d3d11(
-            ffmpeg_exe="ffmpeg", input_files=[str(tmp_path / "source.mp4")],
-            output_file=str(output), duration_s=1.0, video_width=1920,
-            video_height=1080, start_dt_utc=None, tz_offset_hours=0.0,
-            speed_samples=[], track_samples=[], alt_samples=[], font_path="",
-            layout={}, field_samples={},
+            ffmpeg_exe="ffmpeg", input_files=[str(source)], output_file=str(out),
+            duration_s=1.0, video_width=1920, video_height=1080, start_dt_utc=None,
+            tz_offset_hours=0.0, speed_samples=[], track_samples=[], alt_samples=[],
+            font_path="", layout={}, field_samples={},
         )
-    assert raised.value.code == "PARTIAL_OUTPUT_EXISTS"
-    assert raised.value.stage == "preflight_output"
-    assert partial.read_bytes() == b"previous recoverable export"
-    assert not output.exists()
+    with pytest.raises(HUDNotReady, match="AMD wymaga przygotowanego modelu HUD"):
+        export_amd_native_d3d11(
+            ffmpeg_exe="ffmpeg", input_files=[str(source)], output_file=str(out),
+            duration_s=1.0, video_width=1920, video_height=1080, start_dt_utc=None,
+            tz_offset_hours=0.0, speed_samples=[], track_samples=[], alt_samples=[],
+            font_path="", layout={}, field_samples={}, target_fps=25.0,
+            prepared_hud_provider=prepared_hud,
+        )
     dll.telem_amd_create.assert_not_called()
+    assert spawned == []
+    assert not out.exists()
 
 
 def test_canonical_audio_plan_uses_effective_source_local_ranges(tmp_path):
@@ -196,7 +303,7 @@ def test_live_mux_wait_has_no_elapsed_timeout(monkeypatch):
 # and atomically renames to .mp4 on success.
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("with_gpmf", [False, True])
-def test_direct_mp4_mux_lifecycle_single_file(tmp_path, monkeypatch, with_gpmf):
+def test_direct_mp4_mux_lifecycle_single_file(tmp_path, monkeypatch, with_gpmf, prepared_hud):
     out_mp4 = tmp_path / "output_test.mp4"
     in_mp4 = tmp_path / "input_test.mp4"
     in_mp4.write_bytes(b"dummy mp4 source")
@@ -238,11 +345,12 @@ def test_direct_mp4_mux_lifecycle_single_file(tmp_path, monkeypatch, with_gpmf):
     mock_proc.stderr = []
 
     mux_commands = []
+    part_files = []
     def fake_popen(cmd, *a, **kw):
         mux_commands.append(cmd)
-        # When FFmpeg is called, create the .part file
-        part_file = str(out_mp4) + ".part"
-        Path(part_file).write_bytes(b"dummy valid mp4 container content")
+        part_file = _mux_output(cmd)
+        part_files.append(part_file)
+        part_file.write_bytes(b"dummy valid mp4 container content")
         return mock_proc
 
     install_mux_popen(monkeypatch, fake_popen)
@@ -265,6 +373,7 @@ def test_direct_mp4_mux_lifecycle_single_file(tmp_path, monkeypatch, with_gpmf):
         font_path="",
         layout={},
         field_samples={},
+        prepared_hud_provider=prepared_hud,
         inline_gpmf_plan=(InlineGpmfPlan("ready_full", in_mp4, 3) if with_gpmf else None),
     )
 
@@ -276,8 +385,9 @@ def test_direct_mp4_mux_lifecycle_single_file(tmp_path, monkeypatch, with_gpmf):
     assert not (tmp_path / "output_test.mp4.h265").exists()
     # 3. .part was renamed to final .mp4
     assert out_mp4.exists()
-    assert not (tmp_path / "output_test.mp4.part").exists()
-    final_mux_commands = [cmd for cmd in mux_commands if str(out_mp4) + ".part" in cmd]
+    assert len(part_files) == 1
+    assert not part_files[0].exists()
+    final_mux_commands = [cmd for cmd in mux_commands if str(part_files[0]) in cmd]
     assert len(final_mux_commands) == 1
     mux_command = final_mux_commands[0]
     if with_gpmf:
@@ -292,7 +402,7 @@ def test_direct_mp4_mux_lifecycle_single_file(tmp_path, monkeypatch, with_gpmf):
 # ---------------------------------------------------------------------------
 # Test: Single-file range/cut audio offset (-ss) contract
 # ---------------------------------------------------------------------------
-def test_direct_mp4_mux_with_range_start_offset(tmp_path, monkeypatch, isolated_mux_platform):
+def test_direct_mp4_mux_with_range_start_offset(tmp_path, monkeypatch, isolated_mux_platform, prepared_hud):
     out_mp4 = tmp_path / "output_range.mp4"
     in_mp4 = tmp_path / "input_test.mp4"
     in_mp4.write_bytes(b"dummy mp4 source")
@@ -335,8 +445,7 @@ def test_direct_mp4_mux_with_range_start_offset(tmp_path, monkeypatch, isolated_
     captured_cmds = []
     def fake_popen(cmd, *a, **kw):
         captured_cmds.append(cmd)
-        part_file = str(out_mp4) + ".part"
-        Path(part_file).write_bytes(b"dummy valid mp4")
+        _mux_output(cmd).write_bytes(b"dummy valid mp4")
         return mock_proc
 
     install_mux_popen(monkeypatch, fake_popen)
@@ -377,6 +486,7 @@ def test_direct_mp4_mux_with_range_start_offset(tmp_path, monkeypatch, isolated_
         font_path="",
         layout={},
         field_samples={},
+        prepared_hud_provider=prepared_hud,
         video_timeline=mock_timeline,
     )
 
@@ -395,7 +505,7 @@ def test_direct_mp4_mux_with_range_start_offset(tmp_path, monkeypatch, isolated_
 # ---------------------------------------------------------------------------
 # Test: Single-file legacy fallback (AMD_SINGLE_PASS_AV_MUX=0) uses direct -ss -i
 # ---------------------------------------------------------------------------
-def test_direct_mp4_mux_single_file_legacy_fallback_ss_offset(tmp_path, monkeypatch):
+def test_direct_mp4_mux_single_file_legacy_fallback_ss_offset(tmp_path, monkeypatch, prepared_hud_30fps):
     """Legacy finalization now fails explicitly instead of another mux pass."""
     from src.ffmpeg.amd_native_exporter import AMDNativeFinalizationError
     from src.multifile import VideoClip, VideoTimeline
@@ -412,6 +522,7 @@ def test_direct_mp4_mux_single_file_legacy_fallback_ss_offset(tmp_path, monkeypa
             video_width=1280, video_height=720, start_dt_utc=None, tz_offset_hours=0,
             speed_samples=[], track_samples=[], alt_samples=[], font_path="", layout={},
             field_samples={}, target_fps=30, video_timeline=VideoTimeline(clips),
+            prepared_hud_provider=prepared_hud_30fps,
         )
     dll.telem_amd_create.assert_not_called()
     assert not list(tmp_path.glob("*.h265"))
@@ -422,7 +533,7 @@ def test_direct_mp4_mux_single_file_legacy_fallback_ss_offset(tmp_path, monkeypa
 # Test I & H: Live mux failure propagates EXPORT FAILED (returns False)
 # and protects existing valid target output file.
 # ---------------------------------------------------------------------------
-def test_direct_mp4_mux_failure_propagation(tmp_path, monkeypatch):
+def test_direct_mp4_mux_failure_propagation(tmp_path, monkeypatch, prepared_hud):
     out_mp4 = tmp_path / "protected_target.mp4"
     out_mp4.write_bytes(b"ORIGINAL VALID CONTENT - DO NOT DESTROY")
     in_mp4 = tmp_path / "input_test.mp4"
@@ -462,9 +573,11 @@ def test_direct_mp4_mux_failure_propagation(tmp_path, monkeypatch):
     mock_proc.wait.return_value = 1
     mock_proc.stderr = [b"Conversion failed!\n"]
 
+    part_files = []
     def fake_popen(cmd, *a, **kw):
-        part_file = str(out_mp4) + ".part"
-        Path(part_file).write_bytes(b"broken partial content")
+        part_file = _mux_output(cmd)
+        part_files.append(part_file)
+        part_file.write_bytes(b"broken partial content")
         return mock_proc
 
     install_mux_popen(monkeypatch, fake_popen)
@@ -486,6 +599,7 @@ def test_direct_mp4_mux_failure_propagation(tmp_path, monkeypatch):
             font_path="",
             layout={},
             field_samples={},
+            prepared_hud_provider=prepared_hud,
         )
 
     # Typed errors carry recovery context and bypass software fallback.
@@ -495,13 +609,14 @@ def test_direct_mp4_mux_failure_propagation(tmp_path, monkeypatch):
     assert out_mp4.read_bytes() == b"ORIGINAL VALID CONTENT - DO NOT DESTROY"
     # Failed mux preserves its partial artifact for recovery; explicit user
     # cancellation has a separate cleanup contract.
-    assert (tmp_path / "protected_target.mp4.part").read_bytes() == b"broken partial content"
+    assert len(part_files) == 1
+    assert part_files[0].read_bytes() == b"broken partial content"
 
 
 # ---------------------------------------------------------------------------
 # Test: User cancellation cleans up pipe, process, and .part file
 # ---------------------------------------------------------------------------
-def test_direct_mp4_mux_user_cancellation(tmp_path, monkeypatch):
+def test_direct_mp4_mux_user_cancellation(tmp_path, monkeypatch, prepared_hud):
     out_mp4 = tmp_path / "cancelled_export.mp4"
     in_mp4 = tmp_path / "input_test.mp4"
     in_mp4.write_bytes(b"dummy mp4")
@@ -538,9 +653,11 @@ def test_direct_mp4_mux_user_cancellation(tmp_path, monkeypatch):
     mock_proc.poll.return_value = None  # running
     mock_proc.wait.return_value = 0
 
+    part_files = []
     def fake_popen(cmd, *a, **kw):
-        part_file = str(out_mp4) + ".part"
-        Path(part_file).write_bytes(b"partial video while cancelling")
+        part_file = _mux_output(cmd)
+        part_files.append(part_file)
+        part_file.write_bytes(b"partial video while cancelling")
         return mock_proc
 
     install_mux_popen(monkeypatch, fake_popen)
@@ -563,18 +680,20 @@ def test_direct_mp4_mux_user_cancellation(tmp_path, monkeypatch):
         font_path="",
         layout={},
         field_samples={},
+        prepared_hud_provider=prepared_hud,
         cancel_event=cancel_ev,
     )
 
     assert res is False
     assert not out_mp4.exists()
-    assert not (tmp_path / "cancelled_export.mp4.part").exists()
+    assert all(not p.exists() for p in part_files)
+    assert not list(tmp_path.glob("cancelled_export*.part"))
 
 
 # ---------------------------------------------------------------------------
 # Test J & K: Fallback path when multi-file or AMD_DIRECT_MUX=0
 # ---------------------------------------------------------------------------
-def test_direct_mp4_mux_lifecycle_multi_file(tmp_path, monkeypatch):
+def test_direct_mp4_mux_lifecycle_multi_file(tmp_path, monkeypatch, prepared_hud_30fps):
     """Legacy finalization now fails explicitly instead of another mux pass."""
     from src.ffmpeg.amd_native_exporter import AMDNativeFinalizationError
     from src.multifile import VideoClip, VideoTimeline
@@ -591,6 +710,7 @@ def test_direct_mp4_mux_lifecycle_multi_file(tmp_path, monkeypatch):
             video_width=1280, video_height=720, start_dt_utc=None, tz_offset_hours=0,
             speed_samples=[], track_samples=[], alt_samples=[], font_path="", layout={},
             field_samples={}, target_fps=30, video_timeline=VideoTimeline(clips),
+            prepared_hud_provider=prepared_hud_30fps,
         )
     dll.telem_amd_create.assert_not_called()
     assert not list(tmp_path.glob("*.h265"))
@@ -600,7 +720,7 @@ def test_direct_mp4_mux_lifecycle_multi_file(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 # Test J & K: Fallback path when AMD_DIRECT_MUX=0
 # ---------------------------------------------------------------------------
-def test_direct_mp4_mux_fallback_on_flag_or_multifile(tmp_path, monkeypatch):
+def test_direct_mp4_mux_fallback_on_flag_or_multifile(tmp_path, monkeypatch, prepared_hud_30fps):
     """Legacy finalization now fails explicitly instead of another mux pass."""
     from src.ffmpeg.amd_native_exporter import AMDNativeFinalizationError
     from src.multifile import VideoClip, VideoTimeline
@@ -617,6 +737,7 @@ def test_direct_mp4_mux_fallback_on_flag_or_multifile(tmp_path, monkeypatch):
             video_width=1280, video_height=720, start_dt_utc=None, tz_offset_hours=0,
             speed_samples=[], track_samples=[], alt_samples=[], font_path="", layout={},
             field_samples={}, target_fps=30, video_timeline=VideoTimeline(clips),
+            prepared_hud_provider=prepared_hud_30fps,
         )
     dll.telem_amd_create.assert_not_called()
     assert not list(tmp_path.glob("*.h265"))
