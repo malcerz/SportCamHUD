@@ -164,7 +164,7 @@ def extract_archive(archive: Path, out_parent: Path, marker_name: str) -> Path:
     return out
 
 
-def ensure_git_checkout(spec: dict, dst: Path, fetch: bool) -> Path:
+def ensure_git_checkout(spec: dict, dst: Path, fetch: bool, *, sparse_path: str | None = None) -> Path:
     commit = spec["commit"]
     if (dst / ".git").exists():
         head = subprocess.run(["git", "-C", str(dst), "rev-parse", "HEAD"], capture_output=True, text=True)
@@ -177,10 +177,13 @@ def ensure_git_checkout(spec: dict, dst: Path, fetch: bool) -> Path:
         shutil.rmtree(dst)
     urls = [spec["git_url"]] + ([spec["mirror_url"]] if spec.get("mirror_url") else [])
     last_err = ""
+    clone_opts = ["--filter=blob:none"]
+    if sparse_path:
+        clone_opts.append("--no-checkout")
     for url in urls:
         try:
             res = subprocess.run(
-                ["git", "clone", "--filter=blob:none", url, str(dst)],
+                ["git", "clone", *clone_opts, url, str(dst)],
                 capture_output=True, text=True, timeout=240,
             )
             if res.returncode == 0:
@@ -191,6 +194,8 @@ def ensure_git_checkout(spec: dict, dst: Path, fetch: bool) -> Path:
         shutil.rmtree(dst, ignore_errors=True)
     else:
         raise SystemExit(f"git clone failed for {spec['name']}: {last_err}")
+    if sparse_path:
+        _run(["git", "-C", str(dst), "sparse-checkout", "set", sparse_path])
     res = subprocess.run(["git", "-C", str(dst), "checkout", "--detach", commit], capture_output=True, text=True)
     if res.returncode != 0:
         raise SystemExit(f"git checkout {commit} failed for {spec['name']}: {res.stderr}")
@@ -404,7 +409,8 @@ def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch
     ffmpeg_src = ensure_git_checkout(comp["ffmpeg"], work_dir / "src" / "ffmpeg-n9.0.1", fetch)
     nvc_src = ensure_git_checkout(comp["nv_codec_headers"], work_dir / "src" / "nv-codec-headers", fetch)
     x265_src = ensure_git_checkout(comp["x265"], work_dir / "src" / "x265", fetch)
-    amf_src = ensure_git_checkout(comp["amf"], work_dir / "src" / "AMF", fetch)
+    amf_headers = "amf/public/include"
+    amf_src = ensure_git_checkout(comp["amf"], work_dir / "src" / "AMF", fetch, sparse_path=amf_headers)
 
     prefix = (work_dir / "prefix").resolve()
     dist = (work_dir / "dist").resolve()
@@ -446,7 +452,7 @@ def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch
     (pc_dir / "ffnvcodec.pc").write_text(pc_out, encoding="utf-8")
 
     # 2. Complete pinned AMF headers for FFmpeg codecs, hwcontext, and filters.
-    amf_src_dir = amf_src / "amf" / "public" / "include"
+    amf_src_dir = amf_src / amf_headers
     amf_dst = prefix / "include" / "AMF"
     if amf_dst.exists():
         shutil.rmtree(amf_dst)
