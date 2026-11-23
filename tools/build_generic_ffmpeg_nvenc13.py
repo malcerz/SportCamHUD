@@ -349,6 +349,26 @@ sys.exit(0)
     return sh_wrapper
 
 
+def _patch_pc_cxx_stdlib(pc_path: Path, extra_libs: str = "") -> None:
+    """Link static C++ dependencies against llvm-mingw's static libc++ and libunwind (no runtime DLL deps)."""
+    if not pc_path.is_file():
+        return
+    lines = []
+    for raw in pc_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if raw.startswith(("Libs:", "Libs.private:")):
+            line = raw.replace("-lstdc++", "")
+            if "-l:libc++.a" not in line and raw.startswith("Libs:"):
+                line = f"{line.rstrip()} -l:libc++.a -l:libunwind.a"
+            if extra_libs and raw.startswith("Libs:"):
+                for tok in extra_libs.split():
+                    if tok not in line:
+                        line = f"{line} {tok}"
+            lines.append(" ".join(line.split()))
+        else:
+            lines.append(raw)
+    pc_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def _run(cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = None) -> None:
     print("[cmd]", " ".join(cmd), flush=True)
     subprocess.run(cmd, cwd=str(cwd) if cwd else None, env=env, check=True)
@@ -467,6 +487,7 @@ def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch
           f"-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}"], env=cmake_env)
     _run(["cmake", "--build", str(vpl_b), f"-j{jobs}"], env=cmake_env)
     _run(["cmake", "--install", str(vpl_b)], env=cmake_env)
+    _patch_pc_cxx_stdlib(pc_dir / "vpl.pc", extra_libs="-lole32 -lgdi32 -luuid")
 
     # 5. x265 4.1 static multilib (10-bit + 8-bit)
     # CMake 4.x removed OLD behavior for CMP0025/CMP0054 used by x265 4.1 source/CMakeLists.txt.
@@ -499,6 +520,7 @@ def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch
           "-DLINKED_10BIT=ON", f"-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}"], env=cmake_env)
     _run(["cmake", "--build", str(x8_b), f"-j{jobs}"], env=cmake_env)
     _run(["cmake", "--install", str(x8_b)], env=cmake_env)
+    _patch_pc_cxx_stdlib(pc_dir / "x265.pc")
 
     # 6. FFmpeg n9.0.1 shared
     ff_b = work_dir / "build" / "ffmpeg"
