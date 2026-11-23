@@ -82,6 +82,7 @@ def test_abi_v1_falls_back_cleanly_on_cuts(monkeypatch):
 def test_invalid_abi_raises_runtime_error(monkeypatch):
     """When DLL reports unsupported ABI (e.g. 0 or 3), load_generic_dll raises RuntimeError."""
     from unittest.mock import MagicMock
+    monkeypatch.setenv("TELEM_GENERIC_FFMPEG_VARIANT", "default")
     monkeypatch.setattr("src.ffmpeg.generic_d3d11._lib", None)
     mock_lib = MagicMock()
     mock_lib.tg_get_abi_version.return_value = 99

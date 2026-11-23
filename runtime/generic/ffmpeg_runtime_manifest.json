@@ -1,13 +1,13 @@
 {
   "description": "FFmpeg shared runtime shipped with the Generic D3D11 backend (runtime/generic/bin). DLLs are not tracked in git; tools/build_generic_d3d11.py --ffmpeg-bin DIR stages them and verifies these hashes.",
-  "source": "FFmpeg n9.0.1 shared build with nv-codec-headers n13.0.19.1 (NVENC API 13.0 compatible with NVIDIA Pascal 582.78+ and RTX), static libvpl 2.17, libx265 4.1, AMF",
+  "source": "gyan.dev FFmpeg 9.0.1 full_build-shared (av_version_info '9.0.1-full_build-www.gyan.dev')",
   "versions": {"avcodec": "63.1.101", "avformat": "63.1.101", "avutil": "61.1.101"},
   "headers": "third_party/ffmpeg-headers (FFmpeg git e9b3c55fe0321915a70f44f30b276ef2afdc3a0c; same majors 63/63/61, verified at runtime by tg_verify_libav_abi)",
   "files": {
-    "avcodec-63.dll": {"size": 30876672, "sha256": "5b094ec806c63f97c53773d601b46a709b76b385a06f5b8f39d27b4618861097"},
-    "avformat-63.dll": {"size": 2620928, "sha256": "dd46ed6a7bbc9325a52c8dcc7f3694a4581cfb80a7b971edced33d251b572bed"},
-    "avutil-61.dll": {"size": 1978880, "sha256": "e1c7ded3193b45fe4b0706e0faf48a152a457b6d3007a79f6d44e59c9a026b31"},
-    "swresample-7.dll": {"size": 143872, "sha256": "7cb471bdc0afe9b28327d7bee8a348cdf35e06dee9b7e0bce569c3b797a6213d"},
-    "swscale-10.dll": {"size": 1756672, "sha256": "24388509eee356da298d3f4a612bf7143cb19743a8d6e57d8f9e3c9dc1283546"}
+    "avcodec-63.dll": {"size": 97830912, "sha256": "f958e8ae31ce50b58e228c354411e406cd46c0021a6d250e90cf007fe65740d3"},
+    "avformat-63.dll": {"size": 20256256, "sha256": "8c0615789d41737051cf082351d4b9c869dd2f0abac4b792ff838041638752e5"},
+    "avutil-61.dll": {"size": 3160576, "sha256": "e289456490e190e0d74aa34980aeaa68903a6656248e2e7ef830e17acd80eb49"},
+    "swresample-7.dll": {"size": 486912, "sha256": "d240955beb927ff2fb46cc4f80f83db20a10a9b9032f4092a10f492836fb0213"},
+    "swscale-10.dll": {"size": 2421760, "sha256": "89df1925fc718639cb13e849bc940dca114a10e97d93f8fdfd6c14369941a964"}
   }
 }

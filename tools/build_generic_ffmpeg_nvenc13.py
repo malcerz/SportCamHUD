@@ -1,0 +1,525 @@
+"""Reproducible builder and verifier for the Generic D3D11 Pascal FFmpeg 9.0.1 runtime.
+
+Why this exists
+---------------
+``gyan.dev`` FFmpeg 9.0.1 builds embed ``nv-codec-headers`` 13.1, which requires
+NVIDIA driver >= 610.00.  NVIDIA Pascal cards (Quadro P400, GTX 10xx) stop at the
+R580 driver branch (max NVENC API 13.0).  Compiling upstream FFmpeg ``n9.0.1`` with
+``nv-codec-headers`` ``n13.0.19.1`` enables NVENC API 13.0 (min driver 570.00)
+without patching FFmpeg and while keeping AMD/Intel/RTX compatibility intact
+in the separate ``runtime/generic/bin_pascal`` variant directory.
+
+All upstream dependencies, commits, archives, and SHA-256 hashes are declared
+in ``tools/generic_ffmpeg_nvenc13_pins.json``.  Nothing references private local
+directories; toolchains cache under ``%LOCALAPPDATA%\\SportCamHUD\\toolchains``.
+
+Typical workflows on a clean checkout
+-------------------------------------
+Option A (stage & verify prebuilt pinned DLLs from a release or zip):
+    python tools/provision_runtime.py --from <release_dir_or_zip> --vendors common,amd,generic,generic_pascal,app
+
+Option B (build FFmpeg 9.0.1 NVENC 13.0 cleanly from pinned upstream sources):
+    python tools/build_generic_ffmpeg_nvenc13.py --fetch --build --verify --install
+    (Requires Git, CMake, and network/archives cache; downloads llvm-mingw, nasm,
+     zlib, libvpl, x265, nv-codec-headers, AMF headers, and FFmpeg n9.0.1.)
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import hashlib
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tarfile
+import urllib.request
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PINS_PATH = Path(__file__).resolve().parent / "generic_ffmpeg_nvenc13_pins.json"
+MANIFEST_PATH = ROOT / "runtime" / "generic" / "ffmpeg_runtime_pascal_manifest.json"
+INSTALL_DIR = ROOT / "runtime" / "generic" / "bin_pascal"
+FORBIDDEN_EXTERNAL_DLLS = (
+    "libc++.dll", "libunwind.dll", "libwinpthread-1.dll",
+    "libgcc_s_seh-1.dll", "libstdc++-6.dll", "zlib1.dll",
+    "libx265.dll", "libvpl.dll",
+)
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def default_cache() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    return Path(base) / "SportCamHUD" / "toolchains"
+
+
+def load_pins() -> dict:
+    return json.loads(PINS_PATH.read_text(encoding="utf-8"))
+
+
+def pe_imports(path: Path) -> list[str]:
+    """Read imported DLL names from a PE binary without external dependencies."""
+    data = path.read_bytes()
+    pe_off = struct.unpack_from("<I", data, 0x3C)[0]
+    magic = struct.unpack_from("<H", data, pe_off + 24)[0]
+    if magic != 0x20B:
+        raise ValueError(f"{path}: expected PE32+ (x64), got magic 0x{magic:x}")
+    imp_rva, imp_size = struct.unpack_from("<II", data, pe_off + 24 + 120)
+    if not imp_rva or not imp_size:
+        return []
+    n_sec = struct.unpack_from("<H", data, pe_off + 6)[0]
+    opt_size = struct.unpack_from("<H", data, pe_off + 20)[0]
+    sec_off = pe_off + 24 + opt_size
+    sections = []
+    for i in range(n_sec):
+        off = sec_off + i * 40
+        vsize, va, rsize, roff = struct.unpack_from("<IIII", data, off + 8)
+        sections.append((va, max(vsize, rsize), roff))
+
+    def rva_to_off(rva: int) -> int | None:
+        for va, span, roff in sections:
+            if va <= rva < va + span:
+                return roff + (rva - va)
+        return None
+
+    out = []
+    cur = rva_to_off(imp_rva)
+    if cur is None:
+        return []
+    while cur + 20 <= len(data):
+        orig_first_thunk, _ts, _fwd, name_rva, first_thunk = struct.unpack_from("<IIIII", data, cur)
+        if not name_rva and not first_thunk and not orig_first_thunk:
+            break
+        noff = rva_to_off(name_rva)
+        if noff is not None:
+            end = data.find(b"\x00", noff)
+            out.append(data[noff:end].decode("ascii", "replace"))
+        cur += 20
+    return out
+
+
+def obtain_archive(pin: dict, cache: Path, archives: Path | None, fetch: bool) -> Path:
+    dst = cache / "archives" / pin["archive"]
+    if dst.is_file() and sha256(dst) == pin["sha256"]:
+        return dst
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if archives is not None:
+        cands = [archives / pin["archive"]] + sorted(archives.glob("*"))
+        src = next(
+            (c for c in cands if c.is_file() and c.stat().st_size == pin.get("size", c.stat().st_size)
+             and sha256(c) == pin["sha256"]),
+            None,
+        )
+        if src is None:
+            raise SystemExit(f"{pin['name']}: no archive with SHA-256 {pin['sha256']} in {archives}")
+        shutil.copyfile(src, dst)
+        print(f"[archive] {pin['name']}: {src} (sha256 ok)")
+        return dst
+    if not fetch:
+        raise SystemExit(
+            f"{pin['name']} archive missing in cache {cache}.\n"
+            f"Run with --fetch (downloads {pin['url']}) or --archives DIR."
+        )
+    part = dst.with_suffix(dst.suffix + ".part")
+    print(f"[fetch] {pin['url']}")
+    req = urllib.request.Request(pin["url"], headers={"User-Agent": "SportCamHUD-build"})
+    with urllib.request.urlopen(req, timeout=180) as r, open(part, "wb") as f:
+        shutil.copyfileobj(r, f, 1 << 20)
+    got = sha256(part)
+    if got != pin["sha256"]:
+        part.unlink(missing_ok=True)
+        raise SystemExit(f"{pin['name']}: SHA-256 mismatch: got {got}, expected {pin['sha256']}")
+    part.replace(dst)
+    return dst
+
+
+def extract_archive(archive: Path, out_parent: Path, marker_name: str) -> Path:
+    out = out_parent / marker_name
+    marker = out / ".extracted_from"
+    expected_sha = sha256(archive)
+    if out.is_dir() and marker.is_file() and marker.read_text(encoding="utf-8").strip() == expected_sha:
+        return out
+    if out.exists():
+        shutil.rmtree(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if archive.suffix == ".zip":
+        with zipfile.ZipFile(archive) as zf:
+            zf.extractall(out_parent)
+    else:
+        with tarfile.open(archive, "r:*") as tf:
+            tf.extractall(out_parent)
+    marker.write_text(expected_sha, encoding="utf-8")
+    return out
+
+
+def ensure_git_checkout(spec: dict, dst: Path, fetch: bool) -> Path:
+    commit = spec["commit"]
+    if (dst / ".git").exists():
+        head = subprocess.run(["git", "-C", str(dst), "rev-parse", "HEAD"], capture_output=True, text=True)
+        if head.returncode == 0 and head.stdout.strip().lower() == commit.lower():
+            return dst
+    if not fetch:
+        raise SystemExit(f"{spec['name']} checkout missing/mismatch at {dst} (expected {commit}); run with --fetch")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists():
+        shutil.rmtree(dst)
+    urls = [spec["git_url"]] + ([spec["mirror_url"]] if spec.get("mirror_url") else [])
+    last_err = ""
+    for url in urls:
+        res = subprocess.run(["git", "clone", "--filter=blob:none", url, str(dst)], capture_output=True, text=True)
+        if res.returncode == 0:
+            break
+        last_err = res.stderr
+        shutil.rmtree(dst, ignore_errors=True)
+    else:
+        raise SystemExit(f"git clone failed for {spec['name']}: {last_err}")
+    res = subprocess.run(["git", "-C", str(dst), "checkout", "--detach", commit], capture_output=True, text=True)
+    if res.returncode != 0:
+        raise SystemExit(f"git checkout {commit} failed for {spec['name']}: {res.stderr}")
+    head = subprocess.check_output(["git", "-C", str(dst), "rev-parse", "HEAD"], text=True).strip()
+    if head.lower() != commit.lower():
+        raise SystemExit(f"{spec['name']}: HEAD={head} != pinned {commit}")
+    return dst
+
+
+def write_pkg_config_shim(tools_dir: Path, pkg_config_path: str) -> Path:
+    """Create a tiny self-contained pkg-config wrapper (does not require MSYS2 pkg-config)."""
+    tools_dir.mkdir(parents=True, exist_ok=True)
+    py_script = tools_dir / "pkg_config_shim.py"
+    py_script.write_text(
+        '''import os, re, sys
+from pathlib import Path
+
+search_dirs = [Path(p) for p in os.environ.get("PKG_CONFIG_PATH", "").split(os.pathsep) if p]
+
+def parse_pc(pc_path: Path):
+    vars_map, fields = {}, {}
+    for raw in pc_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if "=" in line and (":" not in line or line.index("=") < line.index(":")):
+            k, v = line.split("=", 1)
+            vars_map[k.strip()] = expand(v.strip(), vars_map)
+        elif ":" in line:
+            k, v = line.split(":", 1)
+            fields[k.strip()] = expand(v.strip(), vars_map)
+    return fields
+
+def expand(s: str, vars_map: dict[str, str]) -> str:
+    for _ in range(8):
+        s2 = re.sub(r"\\$\\{([^}]+)\\}", lambda m: vars_map.get(m.group(1), m.group(0)), s)
+        if s2 == s:
+            break
+        s = s2
+    return s
+
+args = sys.argv[1:]
+if "--version" in args:
+    print("0.29.2")
+    sys.exit(0)
+if "--variable=pc_path" in args:
+    print(os.pathsep.join(str(d) for d in search_dirs))
+    sys.exit(0)
+
+static = "--static" in args
+want_cflags = "--cflags" in args
+want_libs = "--libs" in args
+want_modversion = "--modversion" in args
+pkgs = []
+for a in args:
+    if a.startswith("-"):
+        continue
+    if any(op in a for op in (">=", "<=", "=", ">", "<")) or re.fullmatch(r"\\d[\\d.]*", a):
+        continue
+    pkgs.append(a)
+if not pkgs:
+    sys.exit(0)
+
+out_parts = []
+for name in pkgs:
+    pc = next((d / f"{name}.pc" for d in search_dirs if (d / f"{name}.pc").is_file()), None)
+    if pc is None:
+        sys.exit(1)
+    fields = parse_pc(pc)
+    if want_modversion:
+        print(fields.get("Version", "0.0.0"))
+        sys.exit(0)
+    if want_cflags and fields.get("Cflags"):
+        out_parts.append(fields["Cflags"])
+    if want_libs:
+        libs = fields.get("Libs", "")
+        if static and fields.get("Libs.private"):
+            libs = f"{libs} {fields['Libs.private']}"
+        if libs.strip():
+            out_parts.append(libs)
+if out_parts:
+    print(" ".join(out_parts))
+''',
+        encoding="utf-8",
+    )
+    sh_wrapper = tools_dir / "pkg-config"
+    sh_wrapper.write_text(
+        f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" "{py_script.as_posix()}" "$@"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    bat_wrapper = tools_dir / "pkg-config.bat"
+    bat_wrapper.write_text(f'@"{sys.executable}" "{py_script}" %*\r\n', encoding="ascii")
+    os.environ["PKG_CONFIG_PATH"] = pkg_config_path
+    return sh_wrapper
+
+
+def _run(cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = None) -> None:
+    print("[cmd]", " ".join(cmd), flush=True)
+    subprocess.run(cmd, cwd=str(cwd) if cwd else None, env=env, check=True)
+
+
+def find_bash() -> str:
+    candidates = [
+        shutil.which("bash"),
+        r"C:\Program Files\Git\bin\bash.exe",
+        r"C:\Program Files\Git\usr\bin\bash.exe",
+    ]
+    for c in candidates:
+        if c and Path(c).is_file():
+            return c
+    raise SystemExit("Git for Windows bash.exe not found; required for FFmpeg configure/build.")
+
+
+def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch: bool, jobs: int) -> Path:
+    pins = load_pins()
+    comp = pins["components"]
+    if not shutil.which("cmake"):
+        raise SystemExit("cmake is required to build zlib, libvpl, and x265 statically.")
+    bash = find_bash()
+
+    tc_zip = obtain_archive(comp["toolchain"], cache, archives, fetch)
+    tc_dir = extract_archive(tc_zip, cache, comp["toolchain"]["dir"])
+    nasm_zip = obtain_archive(comp["nasm"], cache, archives, fetch)
+    nasm_dir = extract_archive(nasm_zip, cache, comp["nasm"]["dir"])
+    zlib_tgz = obtain_archive(comp["zlib"], cache, archives, fetch)
+    zlib_src = extract_archive(zlib_tgz, work_dir / "src", comp["zlib"]["dir"])
+    vpl_tgz = obtain_archive(comp["libvpl"], cache, archives, fetch)
+    vpl_src = extract_archive(vpl_tgz, work_dir / "src", comp["libvpl"]["dir"])
+
+    ffmpeg_src = ensure_git_checkout(comp["ffmpeg"], work_dir / "src" / "ffmpeg-n9.0.1", fetch)
+    nvc_src = ensure_git_checkout(comp["nv_codec_headers"], work_dir / "src" / "nv-codec-headers", fetch)
+    x265_src = ensure_git_checkout(comp["x265"], work_dir / "src" / "x265", fetch)
+    amf_fallback = ROOT / comp["amf"]["fallback_repo_headers"]
+    amf_src = work_dir / "src" / "AMF"
+    if not (amf_fallback / "AMF").is_dir():
+        ensure_git_checkout(comp["amf"], amf_src, fetch)
+
+    prefix = (work_dir / "prefix").resolve()
+    dist = (work_dir / "dist").resolve()
+    tools_dir = (work_dir / "tools").resolve()
+    tmp_dir = (work_dir / "tmp").resolve()
+    prefix.mkdir(parents=True, exist_ok=True)
+    dist.mkdir(parents=True, exist_ok=True)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+
+    env = os.environ.copy()
+    llvm_bin = (tc_dir / "bin").resolve()
+    env["PATH"] = os.pathsep.join([str(llvm_bin), str(nasm_dir.resolve()), str(tools_dir), env.get("PATH", "")])
+    env["PKG_CONFIG_PATH"] = str((prefix / "lib" / "pkgconfig").resolve())
+    env["TMPDIR"] = env["TEMP"] = env["TMP"] = str(tmp_dir)
+    pkg_sh = write_pkg_config_shim(tools_dir, env["PKG_CONFIG_PATH"])
+
+    cc = (llvm_bin / "x86_64-w64-mingw32-clang.exe").as_posix()
+    cxx = (llvm_bin / "x86_64-w64-mingw32-clang++.exe").as_posix()
+
+    # 1. nv-codec-headers (header-only NVENC API 13.0)
+    inc_ffnv = prefix / "include" / "ffnvcodec"
+    inc_ffnv.mkdir(parents=True, exist_ok=True)
+    for h in (nvc_src / "include" / "ffnvcodec").glob("*.h"):
+        shutil.copy2(h, inc_ffnv / h.name)
+    pc_dir = prefix / "lib" / "pkgconfig"
+    pc_dir.mkdir(parents=True, exist_ok=True)
+    pc_in = (nvc_src / "ffnvcodec.pc.in").read_text(encoding="utf-8")
+    pc_out = pc_in.replace("@@PREFIX@@", prefix.as_posix()).replace("@PREFIX@", prefix.as_posix())
+    (pc_dir / "ffnvcodec.pc").write_text(pc_out, encoding="utf-8")
+
+    # 2. AMF headers
+    amf_src_dir = (amf_fallback / "AMF") if (amf_fallback / "AMF").is_dir() else (amf_src / "amf" / "public" / "include")
+    amf_dst = prefix / "include" / "AMF"
+    if amf_dst.exists():
+        shutil.rmtree(amf_dst)
+    shutil.copytree(amf_src_dir, amf_dst)
+
+    # 3. zlib 1.3.1 static
+    zlib_b = work_dir / "build" / "zlib"
+    _run(["cmake", "-S", str(zlib_src), "-B", str(zlib_b), "-G", "MinGW Makefiles",
+          f"-DCMAKE_C_COMPILER={cc}", "-DCMAKE_SYSTEM_NAME=Windows",
+          f"-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}", "-DZLIB_BUILD_EXAMPLES=OFF"], env=env)
+    _run(["cmake", "--build", str(zlib_b), f"-j{jobs}"], env=env)
+    _run(["cmake", "--install", str(zlib_b)], env=env)
+
+    # 4. libvpl 2.17 static
+    vpl_b = work_dir / "build" / "libvpl"
+    _run(["cmake", "-S", str(vpl_src), "-B", str(vpl_b), "-G", "MinGW Makefiles",
+          f"-DCMAKE_C_COMPILER={cc}", f"-DCMAKE_CXX_COMPILER={cxx}", "-DCMAKE_SYSTEM_NAME=Windows",
+          "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_SHARED_LIBS=OFF", "-DBUILD_TESTS=OFF",
+          "-DBUILD_TOOLS=OFF", "-DINSTALL_EXAMPLES=OFF",
+          f"-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}"], env=env)
+    _run(["cmake", "--build", str(vpl_b), f"-j{jobs}"], env=env)
+    _run(["cmake", "--install", str(vpl_b)], env=env)
+
+    # 5. x265 4.1 static multilib (10-bit + 8-bit)
+    x_src = x265_src / "source"
+    x10_b = work_dir / "build" / "x265_10bit"
+    x8_b = work_dir / "build" / "x265_8bit"
+    common_x = [
+        "-G", "MinGW Makefiles", f"-DCMAKE_C_COMPILER={cc}", f"-DCMAKE_CXX_COMPILER={cxx}",
+        "-DCMAKE_SYSTEM_NAME=Windows", "-DCMAKE_BUILD_TYPE=Release",
+        "-DENABLE_SHARED=OFF", "-DENABLE_CLI=OFF", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
+    ]
+    _run(["cmake", "-S", str(x_src), "-B", str(x10_b), *common_x,
+          "-DHIGH_BIT_DEPTH=ON", "-DEXPORT_C_API=OFF", "-DENABLE_HDR10_PLUS=ON"], env=env)
+    _run(["cmake", "--build", str(x10_b), f"-j{jobs}"], env=env)
+    (x8_b).mkdir(parents=True, exist_ok=True)
+    shutil.copy2(x10_b / "libx265.a", x8_b / "libx265_main10.a")
+    _run(["cmake", "-S", str(x_src), "-B", str(x8_b), *common_x,
+          f"-DEXTRA_LIB=x265_main10.a", f"-DEXTRA_LINK_FLAGS=-L{x8_b.as_posix()}",
+          "-DLINKED_10BIT=ON", f"-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}"], env=env)
+    _run(["cmake", "--build", str(x8_b), f"-j{jobs}"], env=env)
+    _run(["cmake", "--install", str(x8_b)], env=env)
+
+    # 6. FFmpeg n9.0.1 shared
+    ff_b = work_dir / "build" / "ffmpeg"
+    ff_b.mkdir(parents=True, exist_ok=True)
+    flags = list(pins["configure_flags"]) + [
+        f"--prefix={dist.as_posix()}",
+        f"--pkg-config={pkg_sh.as_posix()}",
+        f"--extra-cflags=-I{prefix.as_posix()}/include",
+        f"--extra-ldflags=-L{prefix.as_posix()}/lib",
+    ]
+    cfg_cmd = f'"{(ffmpeg_src / "configure").as_posix()}" ' + " ".join(f'"{f}"' for f in flags)
+    _run([bash, "-lc", cfg_cmd], cwd=ff_b, env=env)
+    _run(["mingw32-make", f"-j{jobs}"], cwd=ff_b, env=env)
+    _run(["mingw32-make", "install"], cwd=ff_b, env=env)
+    return dist / "bin"
+
+
+def verify_bin_dir(bin_dir: Path, strict_hash: bool = False) -> dict:
+    pins = load_pins()
+    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    report: dict = {"bin_dir": str(bin_dir), "files": {}, "abi": None, "ok": True, "errors": []}
+
+    for name in pins["runtime_files"]:
+        p = bin_dir / name
+        if not p.is_file():
+            report["ok"] = False
+            report["errors"].append(f"missing {name}")
+            continue
+        imports = pe_imports(p)
+        bad_imp = [d for d in imports if d.lower() in FORBIDDEN_EXTERNAL_DLLS]
+        if bad_imp:
+            report["ok"] = False
+            report["errors"].append(f"{name}: forbidden external imports {bad_imp}")
+        digest = sha256(p)
+        size = p.stat().st_size
+        pinned = manifest["files"][name]
+        hash_match = (digest == pinned["sha256"] and size == pinned["size"])
+        if strict_hash and not hash_match:
+            report["ok"] = False
+            report["errors"].append(f"{name}: SHA-256 mismatch (got {digest}, pinned {pinned['sha256']})")
+        report["files"][name] = {"size": size, "sha256": digest, "matches_manifest": hash_match, "imports": imports}
+
+    # Check tg_verify_libav_abi against Generic D3D11 DLL if present
+    tg_dll = ROOT / "runtime" / "generic" / "bin" / "telem_d3d11_generic.dll"
+    if tg_dll.is_file() and report["ok"]:
+        script = f"""
+import ctypes, os, sys
+ff = {str(bin_dir.resolve())!r}
+tg = {str(tg_dll.resolve())!r}
+os.add_dll_directory(ff)
+for n in ("avutil-61.dll", "swresample-7.dll", "swscale-10.dll", "avcodec-63.dll", "avformat-63.dll"):
+    p = os.path.join(ff, n)
+    if os.path.isfile(p):
+        ctypes.CDLL(p)
+lib = ctypes.CDLL(tg)
+lib.tg_verify_libav_abi.argtypes = [ctypes.c_char_p, ctypes.c_int]
+buf = ctypes.create_string_buffer(1024)
+rc = lib.tg_verify_libav_abi(buf, len(buf))
+print(rc, buf.value.decode("utf-8", "replace"))
+sys.exit(0 if rc == 0 else 1)
+"""
+        proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+        report["abi"] = (proc.stdout or proc.stderr).strip()
+        if proc.returncode != 0:
+            report["ok"] = False
+            report["errors"].append(f"tg_verify_libav_abi failed: {report['abi']}")
+    return report
+
+
+def install_bin_dir(bin_dir: Path, overwrite: bool = False) -> None:
+    pins = load_pins()
+    INSTALL_DIR.mkdir(parents=True, exist_ok=True)
+    for name in pins["runtime_files"]:
+        src = bin_dir / name
+        dst = INSTALL_DIR / name
+        if dst.exists() and not overwrite:
+            if sha256(dst) == sha256(src):
+                print(f"[install] ok (already present): {dst}")
+                continue
+            raise SystemExit(f"refusing to overwrite {dst} without --overwrite")
+        shutil.copy2(src, dst)
+        print(f"[install] copied {src} -> {dst}")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Build/verify NVENC 13.0 FFmpeg 9.0.1 Pascal runtime")
+    ap.add_argument("--work-dir", type=Path, default=ROOT / "build" / "ffmpeg_nvenc13")
+    ap.add_argument("--cache", type=Path, default=default_cache())
+    ap.add_argument("--archives", type=Path, default=None, help="directory with pre-downloaded pinned archives")
+    ap.add_argument("--from-dist", type=Path, default=None, help="existing dist/bin directory to verify/install")
+    ap.add_argument("--fetch", action="store_true", help="download pinned archives and upstream git commits")
+    ap.add_argument("--build", action="store_true", help="compile zlib/libvpl/x265/FFmpeg from pinned sources")
+    ap.add_argument("--verify", action="store_true", help="verify PE imports, ABI compatibility, and optionally hashes")
+    ap.add_argument("--strict-hash", action="store_true", help="require exact SHA-256 match against manifest")
+    ap.add_argument("--install", action="store_true", help="copy verified 5 DLLs to runtime/generic/bin_pascal")
+    ap.add_argument("--overwrite", action="store_true", help="allow replacing existing DLLs in bin_pascal")
+    ap.add_argument("--check-pins", action="store_true", help="validate pins/manifest JSON consistency and exit")
+    ap.add_argument("--jobs", type=int, default=os.cpu_count() or 8)
+    args = ap.parse_args()
+
+    pins = load_pins()
+    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    if args.check_pins:
+        assert set(pins["runtime_files"]) == set(manifest["files"].keys())
+        print(json.dumps({"pins_ok": True, "components": sorted(pins["components"].keys()),
+                          "runtime_files": pins["runtime_files"]}, indent=2))
+        return 0
+
+    bin_dir = args.from_dist.resolve() if args.from_dist else (args.work_dir.resolve() / "dist" / "bin")
+    if args.build:
+        bin_dir = build_from_sources(args.work_dir.resolve(), args.cache.resolve(), args.archives, args.fetch, args.jobs)
+    elif not (args.verify or args.install):
+        bin_dir = INSTALL_DIR
+
+    if args.verify:
+        rep = verify_bin_dir(bin_dir, strict_hash=args.strict_hash)
+        print(json.dumps(rep, indent=2))
+        if not rep["ok"]:
+            return 1
+
+    if args.install:
+        install_bin_dir(bin_dir, overwrite=args.overwrite)
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

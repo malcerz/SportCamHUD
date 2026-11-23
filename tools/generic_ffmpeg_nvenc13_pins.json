@@ -1,0 +1,121 @@
+{
+  "schema": "generic_ffmpeg_nvenc13_pins_v1",
+  "description": "Explicitly pinned upstream inputs for building FFmpeg 9.0.1 shared DLLs with NVENC API 13.0 compatibility (runtime/generic/bin_pascal). Zero hidden local paths.",
+  "manifest": "runtime/generic/ffmpeg_runtime_pascal_manifest.json",
+  "runtime_files": [
+    "avcodec-63.dll",
+    "avformat-63.dll",
+    "avutil-61.dll",
+    "swresample-7.dll",
+    "swscale-10.dll"
+  ],
+  "components": {
+    "toolchain": {
+      "name": "llvm-mingw",
+      "version": "20261006",
+      "variant": "ucrt-x86_64",
+      "url": "https://github.com/mstorsjo/llvm-mingw/releases/download/20261006/llvm-mingw-20261006-ucrt-x86_64.zip",
+      "archive": "llvm-mingw-20261006-ucrt-x86_64.zip",
+      "sha256": "317492c456aa27ee607a5919f1d2d38dcdc1112516a24d0bf4b00d078f52d17a",
+      "size": 190836485,
+      "dir": "llvm-mingw-20261006-ucrt-x86_64",
+      "clang_version": "23.1.3",
+      "license": "Apache-2.0 WITH LLVM-exception / ZPL-2.1"
+    },
+    "nasm": {
+      "name": "nasm",
+      "version": "2.16.03",
+      "url": "https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/win64/nasm-2.16.03-win64.zip",
+      "archive": "nasm-2.16.03-win64.zip",
+      "sha256": "3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6",
+      "size": 513543,
+      "dir": "nasm-2.16.03",
+      "license": "BSD-2-Clause"
+    },
+    "zlib": {
+      "name": "zlib",
+      "version": "1.3.1",
+      "url": "https://zlib.net/fossils/zlib-1.3.1.tar.gz",
+      "archive": "zlib-1.3.1.tar.gz",
+      "sha256": "17e88863f3600672ab49182f217281b6fc4d3c762bde361935e436a95214d05c",
+      "size": 1572744,
+      "dir": "zlib-1.3.1",
+      "license": "Zlib"
+    },
+    "libvpl": {
+      "name": "libvpl",
+      "version": "2.17",
+      "commit": "674d015bcb294bc39fa276e99a652ea045423e82",
+      "url": "https://github.com/intel/libvpl/archive/674d015bcb294bc39fa276e99a652ea045423e82.tar.gz",
+      "archive": "libvpl-674d015b.tar.gz",
+      "sha256": "9d5d3c221b9d41468e04add6855cf5eec6df06dae7be649f84e1f846c98e38fb",
+      "size": 12976876,
+      "dir": "libvpl-674d015bcb294bc39fa276e99a652ea045423e82",
+      "license": "MIT"
+    },
+    "ffmpeg": {
+      "name": "FFmpeg",
+      "tag": "n9.0.1",
+      "commit": "bf1b838f2ab88b4f8fd83443325c782ea0e0f7fa",
+      "git_url": "https://git.ffmpeg.org/ffmpeg.git",
+      "mirror_url": "https://github.com/FFmpeg/FFmpeg.git",
+      "license": "GPL-3.0-or-later"
+    },
+    "nv_codec_headers": {
+      "name": "nv-codec-headers",
+      "tag": "n13.0.19.1",
+      "commit": "88fee5c37318c991a8762d423530f91681e32e3a",
+      "git_url": "https://github.com/FFmpeg/nv-codec-headers.git",
+      "nvenc_api": "13.0",
+      "min_driver": "570.00",
+      "license": "MIT"
+    },
+    "x265": {
+      "name": "x265",
+      "version": "4.1",
+      "commit": "1d117bed4747758b51bd2c124d738527e30392cb",
+      "git_url": "https://bitbucket.org/multicoreware/x265_git.git",
+      "license": "GPL-2.0-or-later"
+    },
+    "amf": {
+      "name": "AMF",
+      "commit": "57ee0cfb0e1a08d9041f77435653794c1b012be0",
+      "git_url": "https://github.com/GPUOpen-LibrariesAndSDKs/AMF.git",
+      "fallback_repo_headers": "src/native/amd/d3d11_amf_pipeline/include",
+      "license": "MIT"
+    }
+  },
+  "configure_flags": [
+    "--arch=x86_64",
+    "--target-os=mingw32",
+    "--cc=x86_64-w64-mingw32-clang",
+    "--cxx=x86_64-w64-mingw32-clang++",
+    "--ar=llvm-ar",
+    "--ranlib=llvm-ranlib",
+    "--nm=llvm-nm",
+    "--strip=llvm-strip",
+    "--windres=llvm-windres",
+    "--pkg-config-flags=--static",
+    "--enable-gpl",
+    "--enable-version3",
+    "--enable-shared",
+    "--disable-static",
+    "--disable-doc",
+    "--disable-debug",
+    "--disable-autodetect",
+    "--enable-w32threads",
+    "--enable-ffmpeg",
+    "--enable-ffprobe",
+    "--enable-zlib",
+    "--enable-d3d11va",
+    "--enable-dxva2",
+    "--enable-amf",
+    "--enable-ffnvcodec",
+    "--enable-nvenc",
+    "--enable-nvdec",
+    "--enable-cuvid",
+    "--enable-libvpl",
+    "--enable-libx265",
+    "--extra-libs=-lole32 -luuid"
+  ]
+}
