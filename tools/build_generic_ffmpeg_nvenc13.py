@@ -210,7 +210,7 @@ from pathlib import Path
 search_dirs = [Path(p) for p in os.environ.get("PKG_CONFIG_PATH", "").split(os.pathsep) if p]
 
 def parse_pc(pc_path: Path):
-    vars_map, fields = {}, {}
+    vars_map, fields = {"pcfiledir": pc_path.parent.as_posix()}, {}
     for raw in pc_path.read_text(encoding="utf-8", errors="replace").splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -244,12 +244,27 @@ want_cflags = "--cflags" in args
 want_libs = "--libs" in args
 want_modversion = "--modversion" in args
 pkgs = []
+skip_next_ver = False
 for a in args:
     if a.startswith("-"):
         continue
-    if any(op in a for op in (">=", "<=", "=", ">", "<")) or re.fullmatch(r"\\d[\\d.]*", a):
+    if skip_next_ver:
+        skip_next_ver = False
         continue
-    pkgs.append(a)
+    if a in (">=", "<=", "=", ">", "<"):
+        skip_next_ver = True
+        continue
+    for tok in a.split():
+        if tok in (">=", "<=", "=", ">", "<"):
+            skip_next_ver = True
+            continue
+        if skip_next_ver:
+            skip_next_ver = False
+            continue
+        if re.fullmatch(r"\\d[\\d.]*", tok):
+            continue
+        m = re.match(r"^([A-Za-z0-9_.+-]+)(?:>=|<=|=|>|<).*$", tok)
+        pkgs.append(m.group(1) if m else tok)
 if not pkgs:
     sys.exit(0)
 
