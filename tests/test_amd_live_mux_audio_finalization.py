@@ -53,7 +53,7 @@ def test_amd_rejects_reencoding_helper_configuration(mode, codecs, maps):
 
 
 @pytest.mark.parametrize("flag", ["AMD_DIRECT_MUX", "AMD_SINGLE_PASS_AV_MUX"])
-def test_amd_disabled_live_mux_fails_without_file_fallback(tmp_path, monkeypatch, flag):
+def test_amd_disabled_live_mux_fails_without_file_fallback(tmp_path, monkeypatch, flag, prepared_hud):
     from src.ffmpeg.amd_native_exporter import AMDNativeFinalizationError
     dll = _setup_mock_dll(monkeypatch)
     monkeypatch.setenv(flag, "0")
@@ -62,13 +62,13 @@ def test_amd_disabled_live_mux_fails_without_file_fallback(tmp_path, monkeypatch
             ffmpeg_exe="ffmpeg", input_files=[str(tmp_path / "source.mp4")],
             output_file=str(tmp_path / "out.mp4"), duration_s=1, video_width=1280, video_height=720,
             start_dt_utc=None, tz_offset_hours=0, speed_samples=[], track_samples=[], alt_samples=[],
-            font_path="", layout={}, field_samples={},
+            font_path="", layout={}, field_samples={}, prepared_hud_provider=prepared_hud,
         )
     dll.telem_amd_create.assert_not_called()
 
 
 @pytest.mark.parametrize("failure", ["timestamps", "video_pipe", "spawn"])
-def test_amd_setup_failure_never_uses_another_mux(tmp_path, monkeypatch, failure):
+def test_amd_setup_failure_never_uses_another_mux(tmp_path, monkeypatch, failure, prepared_hud):
     import ctypes
     from src.ffmpeg.amd_native_exporter import AMDNativeFinalizationError
     dll = _setup_mock_dll(monkeypatch)
@@ -85,7 +85,7 @@ def test_amd_setup_failure_never_uses_another_mux(tmp_path, monkeypatch, failure
             ffmpeg_exe="ffmpeg", input_files=[str(tmp_path / "source.mp4")],
             output_file=str(tmp_path / "out.mp4"), duration_s=1, video_width=1280, video_height=720,
             start_dt_utc=None, tz_offset_hours=0, speed_samples=[], track_samples=[], alt_samples=[],
-            font_path="", layout={}, field_samples={},
+            font_path="", layout={}, field_samples={}, prepared_hud_provider=prepared_hud,
         )
     dll.telem_amd_create.assert_not_called()
     assert not list(tmp_path.glob("*.h265"))
@@ -143,7 +143,87 @@ def _setup_mock_dll(monkeypatch):
     return mock_dll
 
 
-def test_single_file_audio_pipe_starts_with_thread_queue(tmp_path, monkeypatch):
+def _mux_output(cmd) -> Path:
+    """The file the live muxer writes: the last argument of its command.
+
+    The exporter gives every attempt its own partial (``<name>.direct-<time>-<id>.part``,
+    src/ffmpeg/attempt_output.py) and renames it on success, so a fake muxer must write
+    exactly the path it was handed, as ffmpeg does.
+    """
+    target = Path(str(cmd[-1]))
+    assert target.suffix == ".part", cmd
+    return target
+
+
+def _release_in_process_export_state():
+    """Drop the exporter's process-global references to the model's mmapped columns.
+
+    Production runs AMD Native in a spawned child (AMD_RENDER_CHILD_PROCESS=1), whose exit
+    releases WORKER_CACHE; these tests call the exporter in-process, so the test does it.
+    """
+    from src.ffmpeg.worker_cache import WORKER_CACHE
+    for key in ("_telemetry_cache", "_precomputed_chart_data"):
+        WORKER_CACHE.pop(key, None)
+
+
+PREPARED_FPS = 29.97        # export_amd_native_d3d11() default target_fps
+PREPARED_FRAMES = 900       # longest export in this file (30 s range, 2 x 10 s multi-file)
+
+
+@pytest.fixture()
+def prepared_hud():
+    """A real prepared HUD model built by the production builder (prepare_intel_hud_data).
+
+    export_amd_native_d3d11() refuses to start without one (HUDNotReady, see
+    test_amd_refuses_export_without_prepared_hud_model).  These LIVE MUX tests exercise the
+    mux / finalization path behind that gate, so they get a genuine model with the same
+    (empty) layout and fps as the export; its TEMP data is released after each test.
+    """
+    from tests.prepared_hud_lifecycle import prepared_hud_model
+    from tests.test_prepare_on_load_contract import _hud_ctx
+    ctx, _ = _hud_ctx(total_frames=PREPARED_FRAMES, duration_s=PREPARED_FRAMES / PREPARED_FPS,
+                      target_fps=PREPARED_FPS)
+    ctx["layout"] = {}
+    with prepared_hud_model(ctx) as (data, _views):
+        provider = data["export_provider"]
+        assert provider.frames == PREPARED_FRAMES and provider.fps == PREPARED_FPS
+        try:
+            yield provider
+        finally:
+            _release_in_process_export_state()
+
+
+def _refused_export(tmp_path, monkeypatch, **kwargs):
+    dll = _setup_mock_dll(monkeypatch)
+    spawned = []
+    install_mux_popen(monkeypatch, lambda cmd, *a, **kw: spawned.append(cmd) or MagicMock())
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"dummy source")
+    out = tmp_path / "refused.mp4"
+    from src.prepared_hud_frames import HUDNotReady
+    with pytest.raises(HUDNotReady, match="AMD wymaga przygotowanego modelu HUD"):
+        export_amd_native_d3d11(
+            ffmpeg_exe="ffmpeg", input_files=[str(source)], output_file=str(out), duration_s=10.0,
+            video_width=1920, video_height=1080, start_dt_utc=None, tz_offset_hours=0.0,
+            speed_samples=[], track_samples=[], alt_samples=[], font_path="", layout={},
+            field_samples={}, **kwargs,
+        )
+    dll.telem_amd_create.assert_not_called()
+    assert spawned == []
+    assert not out.exists() and not Path(str(out) + ".part").exists()
+
+
+def test_amd_refuses_export_without_prepared_hud_model(tmp_path, monkeypatch):
+    """No prepared model: refused before the DLL, the muxer or any output file is touched."""
+    _refused_export(tmp_path, monkeypatch)
+
+
+def test_amd_refuses_prepared_hud_model_of_another_fps(tmp_path, monkeypatch, prepared_hud):
+    """A model prepared for another frame rate is not a model for this export."""
+    _refused_export(tmp_path, monkeypatch, target_fps=25.0, prepared_hud_provider=prepared_hud)
+
+
+def test_single_file_audio_pipe_starts_with_thread_queue(tmp_path, monkeypatch, prepared_hud):
     """Single-file mux receives exact source packets through the same AAC pipe."""
     _setup_mock_dll(monkeypatch)
     out_mp4 = tmp_path / "out_direct.mp4"
@@ -159,7 +239,7 @@ def test_single_file_audio_pipe_starts_with_thread_queue(tmp_path, monkeypatch):
 
     def fake_popen(cmd, *a, **kw):
         captured_cmds.append(cmd)
-        Path(str(out_mp4) + ".part").write_bytes(b"dummy valid mp4")
+        _mux_output(cmd).write_bytes(b"dummy valid mp4")
         return mock_proc
 
     install_mux_popen(monkeypatch, fake_popen)
@@ -178,7 +258,7 @@ def test_single_file_audio_pipe_starts_with_thread_queue(tmp_path, monkeypatch):
         alt_samples=[],
         font_path="",
         layout={},
-        field_samples={},
+        field_samples={}, prepared_hud_provider=prepared_hud,
     )
 
     assert res is True
@@ -200,7 +280,7 @@ def test_single_file_audio_pipe_starts_with_thread_queue(tmp_path, monkeypatch):
     assert not (tmp_path / "out_direct.audio.concat.txt").exists()
 
 
-def test_single_file_range_offset_selects_original_packets(tmp_path, monkeypatch, isolated_platform):
+def test_single_file_range_offset_selects_original_packets(tmp_path, monkeypatch, isolated_platform, prepared_hud):
     """Single clip with cut/offset must pass -thread_queue_size 512 -ss <offset> -i <file>."""
     _setup_mock_dll(monkeypatch)
     out_mp4 = tmp_path / "out_offset.mp4"
@@ -216,7 +296,7 @@ def test_single_file_range_offset_selects_original_packets(tmp_path, monkeypatch
 
     def fake_popen(cmd, *a, **kw):
         captured_cmds.append(cmd)
-        Path(str(out_mp4) + ".part").write_bytes(b"dummy valid mp4")
+        _mux_output(cmd).write_bytes(b"dummy valid mp4")
         return mock_proc
 
     install_mux_popen(monkeypatch, fake_popen)
@@ -252,7 +332,7 @@ def test_single_file_range_offset_selects_original_packets(tmp_path, monkeypatch
         alt_samples=[],
         font_path="",
         layout={},
-        field_samples={},
+        field_samples={}, prepared_hud_provider=prepared_hud,
         video_timeline=mock_timeline,
     )
 
@@ -267,7 +347,7 @@ def test_single_file_range_offset_selects_original_packets(tmp_path, monkeypatch
     assert "concat" not in cmd
 
 
-def test_multi_file_audio_is_one_copied_aac_pipe(tmp_path, monkeypatch):
+def test_multi_file_audio_is_one_copied_aac_pipe(tmp_path, monkeypatch, prepared_hud):
     """Multi-file audio is the original AAC packets, piped and stream-copied.
 
     No concat demuxer (it reads every video packet), no concat filter (it
@@ -320,7 +400,7 @@ def test_multi_file_audio_is_one_copied_aac_pipe(tmp_path, monkeypatch):
 
     def fake_popen(cmd, *a, **kw):
         captured_cmds.append(cmd)
-        Path(str(out_mp4) + ".part").write_bytes(b"dummy valid mp4")
+        _mux_output(cmd).write_bytes(b"dummy valid mp4")
         return mock_proc
 
     install_mux_popen(monkeypatch, fake_popen)
@@ -347,7 +427,7 @@ def test_multi_file_audio_is_one_copied_aac_pipe(tmp_path, monkeypatch):
         alt_samples=[],
         font_path="",
         layout={},
-        field_samples={},
+        field_samples={}, prepared_hud_provider=prepared_hud,
         video_timeline=timeline,
     )
 
@@ -368,7 +448,7 @@ def test_multi_file_audio_is_one_copied_aac_pipe(tmp_path, monkeypatch):
     assert not (tmp_path / "out_multi.audio.concat.txt").exists()
 
 
-def test_no_intermediate_or_split_audio_files_created(tmp_path, monkeypatch):
+def test_no_intermediate_or_split_audio_files_created(tmp_path, monkeypatch, prepared_hud):
     """Strict check: absolutely NO .m4a, .adts, audio_cache, or intermediate MP4 files created."""
     _setup_mock_dll(monkeypatch)
     out_mp4 = tmp_path / "out_clean.mp4"
@@ -382,7 +462,7 @@ def test_no_intermediate_or_split_audio_files_created(tmp_path, monkeypatch):
     mock_proc.stderr = []
 
     def fake_popen(cmd, *a, **kw):
-        Path(str(out_mp4) + ".part").write_bytes(b"dummy valid mp4")
+        _mux_output(cmd).write_bytes(b"dummy valid mp4")
         return mock_proc
 
     install_mux_popen(monkeypatch, fake_popen)
@@ -401,7 +481,7 @@ def test_no_intermediate_or_split_audio_files_created(tmp_path, monkeypatch):
         alt_samples=[],
         font_path="",
         layout={},
-        field_samples={},
+        field_samples={}, prepared_hud_provider=prepared_hud,
     )
 
     assert res is True
@@ -413,7 +493,7 @@ def test_no_intermediate_or_split_audio_files_created(tmp_path, monkeypatch):
     assert not any(n.endswith(forbidden_suffixes) for n in names)
 
 
-def test_watchdog_does_not_kill_ffmpeg_when_progress_is_active(tmp_path, monkeypatch):
+def test_watchdog_does_not_kill_ffmpeg_when_progress_is_active(tmp_path, monkeypatch, prepared_hud):
     """Watchdog must not kill FFmpeg while file size or I/O is actively progressing."""
     _setup_mock_dll(monkeypatch)
     monkeypatch.setenv("AMD_MUX_STALL_TIMEOUT", "1.0")
@@ -429,11 +509,12 @@ def test_watchdog_does_not_kill_ffmpeg_when_progress_is_active(tmp_path, monkeyp
     mock_proc.wait.return_value = 0
     mock_proc.stderr = []
 
-    part_file = Path(str(out_mp4) + ".part")
+    part_files = []
     counter = [0]
 
     def fake_popen(cmd, *a, **kw):
-        part_file.write_bytes(b"initial chunk")
+        part_files.append(_mux_output(cmd))
+        part_files[0].write_bytes(b"initial chunk")
         return mock_proc
 
     # Simulate file growth during poll
@@ -441,7 +522,7 @@ def test_watchdog_does_not_kill_ffmpeg_when_progress_is_active(tmp_path, monkeyp
     def progressing_poll():
         res = original_poll()
         counter[0] += 1
-        part_file.write_bytes(b"chunk " + b"x" * (counter[0] * 1024))
+        part_files[0].write_bytes(b"chunk " + b"x" * (counter[0] * 1024))
         return res
     mock_proc.poll.side_effect = progressing_poll
 
@@ -461,7 +542,7 @@ def test_watchdog_does_not_kill_ffmpeg_when_progress_is_active(tmp_path, monkeyp
         alt_samples=[],
         font_path="",
         layout={},
-        field_samples={},
+        field_samples={}, prepared_hud_provider=prepared_hud,
     )
 
     assert res is True
@@ -469,7 +550,7 @@ def test_watchdog_does_not_kill_ffmpeg_when_progress_is_active(tmp_path, monkeyp
     assert out_mp4.exists()
 
 
-def test_watchdog_terminates_on_genuine_stall(tmp_path, monkeypatch):
+def test_watchdog_terminates_on_genuine_stall(tmp_path, monkeypatch, prepared_hud):
     """Watchdog must terminate FFmpeg if no I/O progress occurs within stall timeout."""
     _setup_mock_dll(monkeypatch)
     monkeypatch.setenv("AMD_MUX_STALL_TIMEOUT", "0.4")
@@ -485,7 +566,7 @@ def test_watchdog_terminates_on_genuine_stall(tmp_path, monkeypatch):
 
     def fake_popen(cmd, *a, **kw):
         # Writes fixed size, no growth
-        Path(str(out_mp4) + ".part").write_bytes(b"stalled content")
+        _mux_output(cmd).write_bytes(b"stalled content")
         return mock_proc
 
     install_mux_popen(monkeypatch, fake_popen)
@@ -506,14 +587,14 @@ def test_watchdog_terminates_on_genuine_stall(tmp_path, monkeypatch):
             alt_samples=[],
             font_path="",
             layout={},
-            field_samples={},
+            field_samples={}, prepared_hud_provider=prepared_hud,
         )
 
     assert mock_proc.kill.called
 
 
 
-def test_storage_stop_uses_existing_drain_and_preserves_partial(tmp_path,monkeypatch):
+def test_storage_stop_uses_existing_drain_and_preserves_partial(tmp_path,monkeypatch,prepared_hud):
     from threading import Event
     dll=_setup_mock_dll(monkeypatch)
     out=tmp_path/'storage_partial.mp4'
@@ -522,8 +603,10 @@ def test_storage_stop_uses_existing_drain_and_preserves_partial(tmp_path,monkeyp
     proc=MagicMock(returncode=0,stderr=[])
     proc.poll.return_value=0
     proc.wait.return_value=0
-    def popen(*args,**kwargs):
-        Path(str(out)+'.part').write_bytes(b'mocked mux output')
+    parts=[]
+    def popen(cmd,*args,**kwargs):
+        parts.append(_mux_output(cmd))
+        parts[0].write_bytes(b'mocked mux output')
         return proc
     install_mux_popen(monkeypatch,popen)
     stop=Event()
@@ -532,7 +615,8 @@ def test_storage_stop_uses_existing_drain_and_preserves_partial(tmp_path,monkeyp
     export_amd_native_d3d11(ffmpeg_exe='ffmpeg',input_files=[str(source)],
         output_file=str(out),duration_s=5,video_width=1920,video_height=1080,
         start_dt_utc=None,tz_offset_hours=0,speed_samples=[],track_samples=[],
-        alt_samples=[],font_path='',layout={},field_samples={},cancel_event=stop)
+        alt_samples=[],font_path='',layout={},field_samples={}, prepared_hud_provider=prepared_hud,cancel_event=stop)
     dll.telem_amd_flush.assert_called_once()
     proc.kill.assert_not_called()
-    assert out.exists() or Path(str(out)+'.part').exists()
+    assert len(parts) == 1
+    assert out.exists() or parts[0].exists()

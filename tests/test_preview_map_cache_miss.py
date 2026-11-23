@@ -18,7 +18,18 @@ from src import moving_map, map_renderer
 
 @pytest.fixture
 def cold_cache(tmp_path, monkeypatch):
+    """An empty tile cache in tmp_path, shared by the test and every map renderer.
+
+    get_shared_tile_cache() re-targets the shared cache to the *configured* directory
+    (export_paths.load_map_tile_cache_dir, normally ~/.telem_map_tiles) whenever the two
+    differ.  Without pinning that preference too, the tiles this test "fills" were written
+    to the user's persistent cache while MovingMapRenderer (own TileCache(None) -> tmp_path)
+    kept reading the empty test cache: the preview could not change ([map] FAIL, P10.34).
+    """
+    from src import export_paths
+    cache_dir = Path(tmp_path).resolve()
     original_init = moving_map.TileCache.__init__
+    monkeypatch.setattr(export_paths, "load_map_tile_cache_dir", lambda: cache_dir)
     monkeypatch.setattr(moving_map.TileCache, "__init__", lambda self, cache_dir=None: original_init(self, tmp_path))
     monkeypatch.setattr(moving_map.TileCache, "_mem", {})
     monkeypatch.setattr(moving_map.TileCache, "_mem_order", [])
@@ -29,13 +40,24 @@ def cold_cache(tmp_path, monkeypatch):
     monkeypatch.setattr(map_renderer, "_PREVIEW_TILE_CACHE", {})
     monkeypatch.setattr(preview_viewport_prefetch, "schedule", lambda *args: False)
     clear_moving_map_cache()
-    yield moving_map.get_shared_tile_cache()
+    shared = moving_map.get_shared_tile_cache()
+    assert shared.dir_path == cache_dir, shared.dir_path
+    yield shared
     clear_moving_map_cache()
+    # Every write of the test stayed in tmp_path, never in the user's persistent cache.
+    assert moving_map.get_shared_tile_cache().dir_path == cache_dir
 
 
-def render(form="map", orientation="north_up", async_map=True):
+def make_track():
     start = datetime(2026, 10, 2, tzinfo=timezone.utc)
-    track = [(start, 54.33, 18.597), (start + timedelta(seconds=100), 54.331, 18.598)]
+    return [(start, 54.33, 18.597), (start + timedelta(seconds=100), 54.331, 18.598)]
+
+
+def render(form="map", orientation="north_up", async_map=True, track=None):
+    # A new track list is a new map renderer (keyed by id(gps_track)); pass one list
+    # to keep rendering through the same renderer, as the GUI preview does.
+    track = track if track is not None else make_track()
+    start = track[0][0]
     cfg = dict(enabled=True, form=form, x=10, y=10, size=25, zoom=16,
                map_orientation=orientation, marker_color="#FFFFFF", track_color="#FF3C1E")
     result = render_value_indicator(800, 600, {"indicators": {"track_map": cfg}},
@@ -80,6 +102,49 @@ def test_tiles_appear_at_same_position_after_cache_fill(cold_cache, form):
     for mask in [lambda rgb: (rgb[:,:,0] > 180) & (rgb[:,:,1] < 110) & (rgb[:,:,2] < 100),
                  lambda rgb: rgb[:,:,:3].min(axis=2) > 240]:
         assert np.array_equal(mask(np.asarray(before)), mask(np.asarray(after)))
+
+
+TILE_RGB = (80, 150, 180)
+
+
+def _tile_pixels(image) -> int:
+    rgb = np.asarray(image)[:, :, :3]
+    return int(np.all(rgb == TILE_RGB, axis=2).sum())
+
+
+@pytest.mark.parametrize("orientation", ["north_up", "track_up"])
+def test_preview_map_picks_up_new_tiles_in_place(cold_cache, orientation):
+    """Tiles arriving in the shared cache refresh the existing preview map renderer.
+
+    No HUD/renderer rebuild and no clear_moving_map_cache(): the TileCache content
+    revision alone invalidates the assembled grid, and the backdrop changes while the
+    route and marker stay where they were.
+    """
+    from src.indicators.moving_map import _render_moving_map_indicator
+    track = make_track()
+    before, x, y, _ = render(orientation=orientation, track=track)
+    renderers = dict(_render_moving_map_indicator._map_renderers)
+    assert len(renderers) == 1
+    (renderer,) = renderers.values()
+    # The preview reads exactly the cache the tiles are written to (the P10.34 [map] defect).
+    assert renderer._cache.dir_path == cold_cache.dir_path
+    assert _tile_pixels(before) == 0
+    revision = moving_map.TileCache.content_revision()
+
+    raw = io.BytesIO()
+    Image.new("RGBA", (256, 256), (*TILE_RGB, 255)).save(raw, format="PNG")
+    tx, ty, _, _ = moving_map._lat_lon_to_tile(54.3305, 18.5975, renderer._zoom)  # the zoom the preview draws
+    for xx in range(tx - 3, tx + 4):
+        for yy in range(ty - 3, ty + 4):
+            cold_cache.put(renderer._zoom, xx, yy, "light_all", raw.getvalue())
+    assert moving_map.TileCache.content_revision() > revision
+
+    after, x2, y2, _ = render(orientation=orientation, track=track)
+    assert _render_moving_map_indicator._map_renderers == renderers      # same renderer object
+    assert renderer._preview_tiles_revision[1] == moving_map.TileCache.content_revision()
+    assert (x2, y2, after.size) == (x, y, before.size)
+    assert _tile_pixels(after) > after.size[0] * after.size[1] // 4      # backdrop now shows the tiles
+    assert visibility(after) == (True, True)                              # route and marker still drawn
 
 
 def test_one_worker_deduplicates_frames_and_bounds_pending_requests():

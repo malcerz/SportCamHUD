@@ -162,11 +162,15 @@ def test_inconsistent_ranges_are_refused_with_the_actual_numbers(kwargs, needle)
 # ── real prepared model: HUD record and telemetry moment of every exported frame ──
 
 @pytest.fixture()
-def prepared(tmp_path):
-    """A real prepared HUD model (900 frames, speed = seconds since start) with a clip timeline."""
+def prepared(tmp_path, monkeypatch):
+    """A real prepared HUD model (900 frames, speed = seconds since start) with a clip timeline.
+
+    The model and every export view a test derives from it are released after the test,
+    also when it fails: no ``SportCamHUD_prepared_*`` directory is left in TEMP.
+    """
     from datetime import timedelta
-    from src.ffmpeg.intel_native_exporter import prepare_intel_hud_data
     from src.multifile import VideoClip, VideoTimeline
+    from tests.prepared_hud_lifecycle import prepared_hud_model
     from tests.test_prepare_on_load_contract import _hud_ctx
 
     frames = 900
@@ -178,8 +182,8 @@ def prepared(tmp_path):
     ctx["video_timeline"] = VideoTimeline(
         [VideoClip(tmp_path / "src.mp4", duration_s=frames / FPS, fps=FPS, frame_count=frames)],
         base_dt=start.replace(tzinfo=None))
-    data = prepare_intel_hud_data(ctx)
-    return data["provider"], frames
+    with prepared_hud_model(ctx, monkeypatch) as (data, _views):
+        yield data["provider"], frames
 
 
 def _state_bytes(provider) -> np.ndarray:
