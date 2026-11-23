@@ -30,7 +30,7 @@ jobs:
       - name: Run portable Pascal unit tests
         shell: pwsh
         run: |
-          python -m pip install pytest PySide6-Essentials numpy
+          python -m pip install pytest PySide6-Essentials numpy Pillow
           python -m pytest tests/test_generic_pascal_portable.py -v
 
       - name: Cache pinned toolchain archives
