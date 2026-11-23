@@ -520,6 +520,19 @@ def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch
           "-DLINKED_10BIT=ON", f"-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}"], env=cmake_env)
     _run(["cmake", "--build", str(x8_b), f"-j{jobs}"], env=cmake_env)
     _run(["cmake", "--install", str(x8_b)], env=cmake_env)
+    # Merge 8-bit and 10-bit static archives into prefix/lib/libx265.a (standard x265 multilib static recipe).
+    lib_x8 = prefix / "lib" / "libx265_8bit.a"
+    lib_x265 = prefix / "lib" / "libx265.a"
+    shutil.move(lib_x265, lib_x8)
+    mri = (
+        f"CREATE {lib_x265.as_posix()}\n"
+        f"ADDLIB {lib_x8.as_posix()}\n"
+        f"ADDLIB {(x8_b / 'libx265_main10.a').as_posix()}\n"
+        "SAVE\nEND\n"
+    )
+    subprocess.run([str(llvm_bin / "llvm-ar.exe"), "-M"], input=mri, text=True, check=True, env=cmake_env)
+    _run([str(llvm_bin / "llvm-ranlib.exe"), str(lib_x265)], env=cmake_env)
+    lib_x8.unlink(missing_ok=True)
     _patch_pc_cxx_stdlib(pc_dir / "x265.pc")
 
     # 6. FFmpeg n9.0.1 shared
