@@ -1,0 +1,73 @@
+name: Build Pascal FFmpeg 9.0.1 NVENC 13.0
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - fix/p10-38-p400-nvenc13
+    paths:
+      - tools/build_generic_ffmpeg_nvenc13.py
+      - tools/generic_ffmpeg_nvenc13_pins.json
+      - .github/workflows/build-pascal-ffmpeg-nvenc13.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build-ffmpeg-nvenc13:
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Cache pinned toolchain archives
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/SportCamHUD/toolchains/archives
+          key: pascal-ffmpeg-archives-${{ hashFiles('tools/generic_ffmpeg_nvenc13_pins.json') }}
+
+      - name: Verify pins and build FFmpeg 9.0.1 (NVENC API 13.0) from pinned sources
+        shell: pwsh
+        run: |
+          python tools/build_generic_ffmpeg_nvenc13.py --check-pins
+          python tools/build_generic_ffmpeg_nvenc13.py `
+            --work-dir C:\ff_nvenc13 `
+            --fetch `
+            --build `
+            --verify `
+            --package-dir dist\ffmpeg_nvenc13_pascal
+
+      - name: Smoke-check built ffmpeg.exe and encoders
+        shell: pwsh
+        run: |
+          $bin = "C:\ff_nvenc13\dist\bin"
+          $env:PATH = "$bin;$env:PATH"
+          & "$bin\ffmpeg.exe" -hide_banner -version
+          $encs = & "$bin\ffmpeg.exe" -hide_banner -encoders
+          $encs | Select-String "hevc_nvenc|hevc_qsv|hevc_amf|libx265"
+          foreach ($req in @("hevc_nvenc", "hevc_qsv", "hevc_amf", "libx265")) {
+            if (-not ($encs -match $req)) {
+              throw "Missing required encoder in FFmpeg build: $req"
+            }
+          }
+
+      - name: Run portable Pascal unit tests
+        shell: pwsh
+        run: |
+          python -m pip install pytest
+          python -m pytest tests/test_generic_pascal_portable.py -v
+
+      - name: Upload Pascal FFmpeg NVENC 13.0 runtime artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-9.0.1-nvenc13-pascal-win64
+          path: dist/ffmpeg_nvenc13_pascal
+          if-no-files-found: error
+          retention-days: 90

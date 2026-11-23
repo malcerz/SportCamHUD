@@ -29,6 +29,10 @@ FFMPEG_RUNTIME = ("avcodec-63.dll", "avformat-63.dll", "avutil-61.dll")
 FFMPEG_PRELOAD_ORDER = ("avutil-61.dll", "swresample-7.dll", "swscale-10.dll", "avcodec-63.dll", "avformat-63.dll")
 _NVENC_13_1_MIN_DRIVER_MAJOR = 610
 
+
+class PascalRuntimeMissingError(FileNotFoundError):
+    """Raised when Pascal / R580 hardware requires runtime/generic/bin_pascal and it is missing or incomplete."""
+
 VENDOR_NAMES = {0x10DE: "NVIDIA", 0x1002: "AMD", 0x1022: "AMD", 0x8086: "Intel", 0x1414: "Microsoft"}
 # Vendor-native encoder first.  Media Foundation is opt-in only
 # (TELEM_GENERIC_ALLOW_MF=1): on AMD 31.0.21925, once AMF had been initialised
@@ -229,6 +233,23 @@ def _detect_nvidia_driver_version() -> Optional[tuple[int, ...]]:
     return None
 
 
+def _missing_pascal_dlls(pascal_dir: Path) -> list[str]:
+    """Return any FFmpeg 9.0.1 NVENC 13.0 DLLs missing from ``pascal_dir``."""
+    return [name for name in FFMPEG_PRELOAD_ORDER if not (pascal_dir / name).is_file()]
+
+
+def _raise_pascal_runtime_missing(why: str, pascal_dir: Path, missing: list[str]) -> None:
+    raise PascalRuntimeMissingError(
+        f"{why} requires the NVENC API 13.0 FFmpeg runtime in '{pascal_dir}', "
+        f"but the following required DLL(s) are missing: {', '.join(missing)}. "
+        "Refusing to fall back silently to the incompatible NVENC 13.1 runtime in runtime/generic/bin. "
+        "Install the verified Pascal runtime via: "
+        "'python tools/provision_runtime.py --vendors generic_pascal' "
+        "(or build from pinned sources via "
+        "'python tools/build_generic_ffmpeg_nvenc13.py --fetch --build --verify --install')."
+    )
+
+
 def resolve_ffmpeg_runtime_dir(bin_dir: Optional[Path] = None) -> tuple[Path, str, str]:
     """Select the FFmpeg shared runtime directory for Generic D3D11.
 
@@ -236,9 +257,11 @@ def resolve_ffmpeg_runtime_dir(bin_dir: Optional[Path] = None) -> tuple[Path, st
     ``'default'`` (gyan.dev 9.0.1 in ``runtime/generic/bin``), ``'pascal'``
     (NVENC API 13.0 FFmpeg 9.0.1 in ``runtime/generic/bin_pascal``), or ``'override'``.
 
-    Pascal/R580 hardware uses ``bin_pascal`` automatically when present so that
-    AMD, Intel STABLE, and RTX (driver >= 610) machines continue using the exact
-    untouched ``runtime/generic/bin`` binaries required by Intel/AMD parity checks.
+    Pascal/R580 hardware requires ``bin_pascal`` so that AMD, Intel STABLE, and
+    RTX (driver >= 610) machines continue using the exact untouched
+    ``runtime/generic/bin`` binaries required by Intel/AMD parity checks.
+    Raises ``PascalRuntimeMissingError`` when Pascal/R580 requires ``bin_pascal``
+    but those DLLs are absent or incomplete, instead of silently using NVENC 13.1.
     """
     default_dir = Path(bin_dir) if bin_dir is not None else runtime_dir()
     env_dir = os.environ.get("TELEM_GENERIC_FFMPEG_DIR", "").strip()
@@ -248,6 +271,9 @@ def resolve_ffmpeg_runtime_dir(bin_dir: Optional[Path] = None) -> tuple[Path, st
     pascal_dir = pascal_ffmpeg_runtime_dir()
     variant_env = os.environ.get("TELEM_GENERIC_FFMPEG_VARIANT", "").strip().lower()
     if variant_env in ("pascal", "nvenc13", "p400"):
+        missing = _missing_pascal_dlls(pascal_dir)
+        if missing:
+            _raise_pascal_runtime_missing(f"TELEM_GENERIC_FFMPEG_VARIANT={variant_env}", pascal_dir, missing)
         return pascal_dir, "pascal", f"TELEM_GENERIC_FFMPEG_VARIANT={variant_env}"
     if variant_env in ("default", "gyan", "standard"):
         return default_dir, "default", f"TELEM_GENERIC_FFMPEG_VARIANT={variant_env}"
@@ -268,13 +294,10 @@ def resolve_ffmpeg_runtime_dir(bin_dir: Optional[Path] = None) -> tuple[Path, st
                 if pascal_gpu is not None
                 else f"NVIDIA driver {'.'.join(map(str, drv))} < {_NVENC_13_1_MIN_DRIVER_MAJOR} (NVENC 13.0)"
             )
-            if (pascal_dir / "avcodec-63.dll").is_file():
+            missing = _missing_pascal_dlls(pascal_dir)
+            if not missing:
                 return pascal_dir, "pascal", why
-            print(
-                f"[GENERIC D3D11] WARNING: {why} needs NVENC 13.0 FFmpeg runtime, "
-                f"but {pascal_dir} is incomplete; falling back to {default_dir}",
-                flush=True,
-            )
+            _raise_pascal_runtime_missing(why, pascal_dir, missing)
 
     return default_dir, "default", "standard FFmpeg runtime"
 
@@ -509,7 +532,11 @@ def load_generic_dll():
                 raise RuntimeError(f"RUNTIME_SEPARATION: {name} already loaded from {loaded}; "
                                    f"Generic D3D11 ({ffmpeg_variant}) requires {expected_ff_dir}")
         if expected_ff_dir.resolve() != bin_dir.resolve():
-            if not (expected_ff_dir / "avcodec-63.dll").is_file():
+            if ffmpeg_variant == "pascal":
+                missing = _missing_pascal_dlls(expected_ff_dir)
+                if missing:
+                    _raise_pascal_runtime_missing(ffmpeg_reason, expected_ff_dir, missing)
+            elif not (expected_ff_dir / "avcodec-63.dll").is_file():
                 raise FileNotFoundError(f"Generic D3D11 FFmpeg ({ffmpeg_variant}) runtime missing: {expected_ff_dir}")
             os.add_dll_directory(str(expected_ff_dir.resolve()))
             for name in FFMPEG_PRELOAD_ORDER:
@@ -808,6 +835,8 @@ def resolve_generic_selection(width: int, height: int, main10: bool, target_kbps
     """Pick adapter + encoder before the export starts; CPU fallback when nothing passes."""
     try:
         adapters = enumerate_adapters()
+    except PascalRuntimeMissingError:
+        raise
     except Exception as exc:
         return GenericSelection(None, None, [], f"DLL/DXGI unavailable: {exc}", True)
     adapter = select_adapter(adapters, requested_adapter)

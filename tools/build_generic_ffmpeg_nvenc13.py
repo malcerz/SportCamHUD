@@ -177,10 +177,16 @@ def ensure_git_checkout(spec: dict, dst: Path, fetch: bool) -> Path:
     urls = [spec["git_url"]] + ([spec["mirror_url"]] if spec.get("mirror_url") else [])
     last_err = ""
     for url in urls:
-        res = subprocess.run(["git", "clone", "--filter=blob:none", url, str(dst)], capture_output=True, text=True)
-        if res.returncode == 0:
-            break
-        last_err = res.stderr
+        try:
+            res = subprocess.run(
+                ["git", "clone", "--filter=blob:none", url, str(dst)],
+                capture_output=True, text=True, timeout=240,
+            )
+            if res.returncode == 0:
+                break
+            last_err = res.stderr
+        except subprocess.TimeoutExpired:
+            last_err = f"git clone timed out after 240s for {url}"
         shutil.rmtree(dst, ignore_errors=True)
     else:
         raise SystemExit(f"git clone failed for {spec['name']}: {last_err}")
@@ -332,10 +338,24 @@ def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch
 
     env = os.environ.copy()
     llvm_bin = (tc_dir / "bin").resolve()
-    env["PATH"] = os.pathsep.join([str(llvm_bin), str(nasm_dir.resolve()), str(tools_dir), env.get("PATH", "")])
+    posix_bins = [str(Path(bash).resolve().parent)]
+    git_usr_bin = Path(bash).resolve().parent.parent / "usr" / "bin"
+    if git_usr_bin.is_dir() and str(git_usr_bin) not in posix_bins:
+        posix_bins.append(str(git_usr_bin))
+    env["PATH"] = os.pathsep.join(
+        [str(llvm_bin), str(nasm_dir.resolve()), str(tools_dir), *posix_bins, env.get("PATH", "")]
+    )
     env["PKG_CONFIG_PATH"] = str((prefix / "lib" / "pkgconfig").resolve())
     env["TMPDIR"] = env["TEMP"] = env["TMP"] = str(tmp_dir)
     pkg_sh = write_pkg_config_shim(tools_dir, env["PKG_CONFIG_PATH"])
+
+    # CMake's "MinGW Makefiles" generator refuses to run if sh.exe is on PATH (e.g. Git\usr\bin on CI).
+    cmake_env = env.copy()
+    cmake_env["PATH"] = os.pathsep.join(
+        p for p in env["PATH"].split(os.pathsep)
+        if p and not (Path(p) / "sh.exe").is_file()
+    )
+    cmake_make = (llvm_bin / "mingw32-make.exe").as_posix()
 
     cc = (llvm_bin / "x86_64-w64-mingw32-clang.exe").as_posix()
     cxx = (llvm_bin / "x86_64-w64-mingw32-clang++.exe").as_posix()
@@ -361,40 +381,43 @@ def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch
     # 3. zlib 1.3.1 static
     zlib_b = work_dir / "build" / "zlib"
     _run(["cmake", "-S", str(zlib_src), "-B", str(zlib_b), "-G", "MinGW Makefiles",
+          f"-DCMAKE_MAKE_PROGRAM={cmake_make}",
           f"-DCMAKE_C_COMPILER={cc}", "-DCMAKE_SYSTEM_NAME=Windows",
-          f"-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}", "-DZLIB_BUILD_EXAMPLES=OFF"], env=env)
-    _run(["cmake", "--build", str(zlib_b), f"-j{jobs}"], env=env)
-    _run(["cmake", "--install", str(zlib_b)], env=env)
+          f"-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}", "-DZLIB_BUILD_EXAMPLES=OFF"], env=cmake_env)
+    _run(["cmake", "--build", str(zlib_b), f"-j{jobs}"], env=cmake_env)
+    _run(["cmake", "--install", str(zlib_b)], env=cmake_env)
 
     # 4. libvpl 2.17 static
     vpl_b = work_dir / "build" / "libvpl"
     _run(["cmake", "-S", str(vpl_src), "-B", str(vpl_b), "-G", "MinGW Makefiles",
+          f"-DCMAKE_MAKE_PROGRAM={cmake_make}",
           f"-DCMAKE_C_COMPILER={cc}", f"-DCMAKE_CXX_COMPILER={cxx}", "-DCMAKE_SYSTEM_NAME=Windows",
           "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_SHARED_LIBS=OFF", "-DBUILD_TESTS=OFF",
           "-DBUILD_TOOLS=OFF", "-DINSTALL_EXAMPLES=OFF",
-          f"-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}"], env=env)
-    _run(["cmake", "--build", str(vpl_b), f"-j{jobs}"], env=env)
-    _run(["cmake", "--install", str(vpl_b)], env=env)
+          f"-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}"], env=cmake_env)
+    _run(["cmake", "--build", str(vpl_b), f"-j{jobs}"], env=cmake_env)
+    _run(["cmake", "--install", str(vpl_b)], env=cmake_env)
 
     # 5. x265 4.1 static multilib (10-bit + 8-bit)
     x_src = x265_src / "source"
     x10_b = work_dir / "build" / "x265_10bit"
     x8_b = work_dir / "build" / "x265_8bit"
     common_x = [
-        "-G", "MinGW Makefiles", f"-DCMAKE_C_COMPILER={cc}", f"-DCMAKE_CXX_COMPILER={cxx}",
+        "-G", "MinGW Makefiles", f"-DCMAKE_MAKE_PROGRAM={cmake_make}",
+        f"-DCMAKE_C_COMPILER={cc}", f"-DCMAKE_CXX_COMPILER={cxx}",
         "-DCMAKE_SYSTEM_NAME=Windows", "-DCMAKE_BUILD_TYPE=Release",
         "-DENABLE_SHARED=OFF", "-DENABLE_CLI=OFF", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
     ]
     _run(["cmake", "-S", str(x_src), "-B", str(x10_b), *common_x,
-          "-DHIGH_BIT_DEPTH=ON", "-DEXPORT_C_API=OFF", "-DENABLE_HDR10_PLUS=ON"], env=env)
-    _run(["cmake", "--build", str(x10_b), f"-j{jobs}"], env=env)
+          "-DHIGH_BIT_DEPTH=ON", "-DEXPORT_C_API=OFF", "-DENABLE_HDR10_PLUS=ON"], env=cmake_env)
+    _run(["cmake", "--build", str(x10_b), f"-j{jobs}"], env=cmake_env)
     (x8_b).mkdir(parents=True, exist_ok=True)
     shutil.copy2(x10_b / "libx265.a", x8_b / "libx265_main10.a")
     _run(["cmake", "-S", str(x_src), "-B", str(x8_b), *common_x,
           f"-DEXTRA_LIB=x265_main10.a", f"-DEXTRA_LINK_FLAGS=-L{x8_b.as_posix()}",
-          "-DLINKED_10BIT=ON", f"-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}"], env=env)
-    _run(["cmake", "--build", str(x8_b), f"-j{jobs}"], env=env)
-    _run(["cmake", "--install", str(x8_b)], env=env)
+          "-DLINKED_10BIT=ON", f"-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}"], env=cmake_env)
+    _run(["cmake", "--build", str(x8_b), f"-j{jobs}"], env=cmake_env)
+    _run(["cmake", "--install", str(x8_b)], env=cmake_env)
 
     # 6. FFmpeg n9.0.1 shared
     ff_b = work_dir / "build" / "ffmpeg"
@@ -464,6 +487,107 @@ sys.exit(0 if rc == 0 else 1)
     return report
 
 
+def build_manifest_payload(bin_dir: Path) -> dict:
+    """Build a manifest payload matching runtime/generic/ffmpeg_runtime_pascal_manifest.json."""
+    pins = load_pins()
+    base = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    files = {}
+    for name in pins["runtime_files"]:
+        p = bin_dir / name
+        if not p.is_file():
+            raise FileNotFoundError(f"Missing runtime file for manifest: {p}")
+        files[name] = {"size": p.stat().st_size, "sha256": sha256(p)}
+    base["files"] = files
+    return base
+
+
+def package_bin_dir(
+    bin_dir: Path,
+    package_dir: Path | None = None,
+    package_zip: Path | None = None,
+) -> dict:
+    """Create a redistributable Pascal FFmpeg NVENC 13.0 package with SHA-256 manifest."""
+    pins = load_pins()
+    manifest = build_manifest_payload(bin_dir)
+    stage_parent = None
+    if package_dir is None:
+        import tempfile
+        stage_parent = Path(tempfile.mkdtemp(prefix="ffmpeg_nvenc13_pkg_"))
+        pkg_root = stage_parent
+    else:
+        pkg_root = package_dir.resolve()
+        if pkg_root.exists():
+            shutil.rmtree(pkg_root)
+        pkg_root.mkdir(parents=True, exist_ok=True)
+
+    try:
+        dist_bin = pkg_root / "dist" / "bin"
+        dist_bin.mkdir(parents=True, exist_ok=True)
+        sha_lines = []
+        for name in pins["runtime_files"]:
+            src = bin_dir / name
+            dst = dist_bin / name
+            shutil.copy2(src, dst)
+            info = manifest["files"][name]
+            sha_lines.append(f"{info['sha256']}  dist/bin/{name}")
+
+        manifest_text = json.dumps(manifest, indent=2) + "\n"
+        (pkg_root / "ffmpeg_runtime_pascal_manifest.json").write_text(manifest_text, encoding="utf-8")
+        (pkg_root / "SHA256SUMS.txt").write_text("\n".join(sha_lines) + "\n", encoding="utf-8")
+
+        comp = pins["components"]
+        prov_lines = [
+            "# SportCamHUD Generic FFmpeg 9.0.1 NVENC 13.0 (Pascal / R580) Provenance",
+            "",
+            "- Target runtime directory: `runtime/generic/bin_pascal/`",
+            f"- FFmpeg: `{comp['ffmpeg']['tag']}` (`{comp['ffmpeg']['commit']}`)",
+            f"- nv-codec-headers: `{comp['nv_codec_headers']['tag']}` (`{comp['nv_codec_headers']['commit']}`, NVENC API `{comp['nv_codec_headers']['nvenc_api']}`, min driver `{comp['nv_codec_headers']['min_driver']}`)",
+            f"- libvpl: `{comp['libvpl']['version']}` (`{comp['libvpl']['commit']}`)",
+            f"- x265: `{comp['x265']['version']}` (`{comp['x265']['commit']}`)",
+            f"- zlib: `{comp['zlib']['version']}` (`sha256:{comp['zlib']['sha256']}`)",
+            f"- AMF headers: `{comp['amf']['commit']}`",
+            f"- Toolchain: `{comp['toolchain']['name']} {comp['toolchain']['version']}` (`{comp['toolchain']['sha256']}`)",
+            f"- NASM: `{comp['nasm']['version']}` (`{comp['nasm']['sha256']}`)",
+            "",
+            "## Configure flags",
+            "```",
+            " ".join(pins["configure_flags"]),
+            "```",
+        ]
+        (pkg_root / "PROVENANCE.md").write_text("\n".join(prov_lines) + "\n", encoding="utf-8")
+        lic_lines = [
+            "# Third-Party Licenses Notice",
+            "",
+            "This FFmpeg 9.0.1 shared runtime package is built with GPLv3-enabled components (`--enable-gpl --enable-version3`).",
+            "",
+            "| Component | License | Upstream source |",
+            "|---|---|---|",
+            f"| FFmpeg {comp['ffmpeg']['tag']} | GPL-3.0-or-later | {comp['ffmpeg']['mirror_url']} |",
+            f"| x265 {comp['x265']['version']} | GPL-2.0-or-later | {comp['x265']['git_url']} |",
+            f"| nv-codec-headers {comp['nv_codec_headers']['tag']} | MIT | {comp['nv_codec_headers']['git_url']} |",
+            f"| libvpl {comp['libvpl']['version']} | MIT | {comp['libvpl']['url']} |",
+            f"| zlib {comp['zlib']['version']} | Zlib | {comp['zlib']['url']} |",
+            f"| AMF headers | MIT | {comp['amf']['git_url']} |",
+        ]
+        (pkg_root / "LICENSES_NOTICE.md").write_text("\n".join(lic_lines) + "\n", encoding="utf-8")
+
+        if package_zip is not None:
+            zip_out = package_zip.resolve()
+            zip_out.parent.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(zip_out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+                for p in sorted(pkg_root.rglob("*")):
+                    if p.is_file():
+                        zf.write(p, p.relative_to(pkg_root).as_posix())
+        return {
+            "package_dir": str(package_dir.resolve()) if package_dir else None,
+            "package_zip": str(package_zip.resolve()) if package_zip else None,
+            "files": manifest["files"],
+        }
+    finally:
+        if stage_parent is not None:
+            shutil.rmtree(stage_parent, ignore_errors=True)
+
+
 def install_bin_dir(bin_dir: Path, overwrite: bool = False) -> None:
     pins = load_pins()
     INSTALL_DIR.mkdir(parents=True, exist_ok=True)
@@ -491,6 +615,9 @@ def main() -> int:
     ap.add_argument("--strict-hash", action="store_true", help="require exact SHA-256 match against manifest")
     ap.add_argument("--install", action="store_true", help="copy verified 5 DLLs to runtime/generic/bin_pascal")
     ap.add_argument("--overwrite", action="store_true", help="allow replacing existing DLLs in bin_pascal")
+    ap.add_argument("--package", type=Path, default=None, help="output .zip path for redistributable DLL package")
+    ap.add_argument("--package-dir", type=Path, default=None, help="output directory for unpacked redistributable package")
+    ap.add_argument("--write-manifest", action="store_true", help="update runtime/generic/ffmpeg_runtime_pascal_manifest.json from bin_dir")
     ap.add_argument("--check-pins", action="store_true", help="validate pins/manifest JSON consistency and exit")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 8)
     args = ap.parse_args()
@@ -506,7 +633,7 @@ def main() -> int:
     bin_dir = args.from_dist.resolve() if args.from_dist else (args.work_dir.resolve() / "dist" / "bin")
     if args.build:
         bin_dir = build_from_sources(args.work_dir.resolve(), args.cache.resolve(), args.archives, args.fetch, args.jobs)
-    elif not (args.verify or args.install):
+    elif not (args.verify or args.install or args.package or args.package_dir or args.write_manifest):
         bin_dir = INSTALL_DIR
 
     if args.verify:
@@ -514,6 +641,15 @@ def main() -> int:
         print(json.dumps(rep, indent=2))
         if not rep["ok"]:
             return 1
+
+    if args.write_manifest:
+        payload = build_manifest_payload(bin_dir)
+        MANIFEST_PATH.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        print(f"[manifest] updated {MANIFEST_PATH}")
+
+    if args.package or args.package_dir:
+        pkg_rep = package_bin_dir(bin_dir, package_dir=args.package_dir, package_zip=args.package)
+        print(json.dumps(pkg_rep, indent=2))
 
     if args.install:
         install_bin_dir(bin_dir, overwrite=args.overwrite)

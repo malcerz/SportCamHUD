@@ -43,26 +43,25 @@ def test_pascal_manifest_matches_pins_and_provision_entries():
 
 
 @pytest.mark.parametrize(
-    ("gpus", "driver", "env", "create_pascal", "expected_variant"),
+    ("gpus", "driver", "env", "expected_variant"),
     [
-        ([("Quadro P400", (6, 1))], (582, 78), {}, True, "pascal"),
-        ([("NVIDIA GeForce RTX 5070 Ti", (12, 0))], (615, 0), {}, True, "default"),
-        ([("NVIDIA GeForce RTX 5070 Ti", (12, 0))], (582, 78), {}, True, "pascal"),
-        ([], None, {}, True, "default"),
-        ([("Quadro P400", (6, 1))], (582, 78), {"TELEM_GENERIC_FFMPEG_VARIANT": "default"}, True, "default"),
-        ([("NVIDIA GeForce RTX 5070 Ti", (12, 0))], (615, 0), {"TELEM_GENERIC_FFMPEG_VARIANT": "pascal"}, True, "pascal"),
-        ([("Quadro P400", (6, 1))], (582, 78), {}, False, "default"),
+        ([("Quadro P400", (6, 1))], (582, 78), {}, "pascal"),
+        ([("NVIDIA GeForce RTX 5070 Ti", (12, 0))], (615, 0), {}, "default"),
+        ([("NVIDIA GeForce RTX 5070 Ti", (12, 0))], (582, 78), {}, "pascal"),
+        ([], None, {}, "default"),
+        ([("Quadro P400", (6, 1))], (582, 78), {"TELEM_GENERIC_FFMPEG_VARIANT": "default"}, "default"),
+        ([("NVIDIA GeForce RTX 5070 Ti", (12, 0))], (615, 0), {"TELEM_GENERIC_FFMPEG_VARIANT": "pascal"}, "pascal"),
     ],
 )
-def test_resolve_ffmpeg_runtime_dir_variants(tmp_path, monkeypatch, gpus, driver, env, create_pascal, expected_variant):
+def test_resolve_ffmpeg_runtime_dir_variants(tmp_path, monkeypatch, gpus, driver, env, expected_variant):
     from src.runtime_paths import NvidiaGpuInfo
     from src.ffmpeg import generic_d3d11 as tg
 
     rt = tmp_path / "runtime"
     (rt / "generic" / "bin").mkdir(parents=True)
-    if create_pascal:
-        (rt / "generic" / "bin_pascal").mkdir(parents=True)
-        (rt / "generic" / "bin_pascal" / "avcodec-63.dll").write_bytes(b"nvenc13")
+    (rt / "generic" / "bin_pascal").mkdir(parents=True)
+    for name in tg.FFMPEG_PRELOAD_ORDER:
+        (rt / "generic" / "bin_pascal" / name).write_bytes(b"nvenc13")
 
     monkeypatch.delenv("TELEM_GENERIC_FFMPEG_DIR", raising=False)
     monkeypatch.delenv("TELEM_GENERIC_FFMPEG_VARIANT", raising=False)
@@ -82,6 +81,87 @@ def test_resolve_ffmpeg_runtime_dir_variants(tmp_path, monkeypatch, gpus, driver
         assert ff_dir == rt / "generic" / "bin_pascal"
     else:
         assert ff_dir == rt / "generic" / "bin"
+
+
+def test_pascal_missing_bin_pascal_raises_explicit_error_instead_of_nvenc13_1(tmp_path, monkeypatch):
+    from src.runtime_paths import NvidiaGpuInfo
+    from src.ffmpeg import generic_d3d11 as tg
+
+    rt = tmp_path / "runtime"
+    (rt / "generic" / "bin").mkdir(parents=True)
+    (rt / "generic" / "bin" / "telem_d3d11_generic.dll").write_bytes(b"stub")
+    (rt / "generic" / "bin" / "avcodec-63.dll").write_bytes(b"nvenc13.1")
+
+    monkeypatch.delenv("TELEM_GENERIC_FFMPEG_DIR", raising=False)
+    monkeypatch.delenv("TELEM_GENERIC_FFMPEG_VARIANT", raising=False)
+    monkeypatch.setattr("src.runtime_paths.get_runtime_dir", lambda: rt)
+    monkeypatch.setattr(
+        "src.runtime_paths.detect_nvidia_gpus",
+        lambda refresh=False: [NvidiaGpuInfo("Quadro P400", (6, 1), "mock")],
+    )
+    monkeypatch.setattr(tg, "_detect_nvidia_driver_version", lambda: (582, 78))
+
+    with pytest.raises(tg.PascalRuntimeMissingError) as exc_info:
+        tg.resolve_ffmpeg_runtime_dir()
+    msg = str(exc_info.value)
+    assert "bin_pascal" in msg
+    assert "NVENC 13.1" in msg
+    assert "provision_runtime.py" in msg
+
+    with pytest.raises(tg.PascalRuntimeMissingError):
+        tg.resolve_generic_selection(3840, 2160, True, 40000)
+
+
+def test_package_bin_dir_and_provision_from_package(tmp_path, monkeypatch):
+    import build_generic_ffmpeg_nvenc13 as builder
+    import provision_runtime
+
+    fake_bin = tmp_path / "dist_bin"
+    fake_bin.mkdir()
+    pins = builder.load_pins()
+    expected = {}
+    for idx, name in enumerate(pins["runtime_files"]):
+        data = f"dll-payload-{name}-{idx}".encode("utf-8")
+        (fake_bin / name).write_bytes(data)
+        expected[name] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+    pkg_dir = tmp_path / "pkg_dir"
+    pkg_zip = tmp_path / "pkg.zip"
+    rep = builder.package_bin_dir(fake_bin, package_dir=pkg_dir, package_zip=pkg_zip)
+    assert rep["files"] == expected
+    assert (pkg_dir / "SHA256SUMS.txt").is_file()
+    assert (pkg_dir / "PROVENANCE.md").is_file()
+    assert (pkg_dir / "LICENSES_NOTICE.md").is_file()
+    assert (pkg_dir / "ffmpeg_runtime_pascal_manifest.json").is_file()
+    assert pkg_zip.is_file()
+
+    # Verify provision_runtime stages and validates hashes from the package zip
+    rt_root = tmp_path / "checkout"
+    (rt_root / "runtime" / "generic").mkdir(parents=True)
+    monkeypatch.setattr(provision_runtime, "ROOT", rt_root)
+    monkeypatch.setattr(
+        provision_runtime,
+        "entries",
+        lambda: [
+            {
+                "path": f"runtime/generic/bin_pascal/{name}",
+                "vendor": "generic_pascal",
+                "size": meta["size"],
+                "sha256": meta["sha256"],
+                "required": False,
+            }
+            for name, meta in expected.items()
+        ],
+    )
+    monkeypatch.setattr(
+        sys, "argv",
+        ["provision_runtime.py", "--pascal-from", str(pkg_zip), "--vendors", "generic_pascal"],
+    )
+    assert provision_runtime.main() == 0
+    for name, meta in expected.items():
+        staged = rt_root / "runtime" / "generic" / "bin_pascal" / name
+        assert staged.is_file()
+        assert hashlib.sha256(staged.read_bytes()).hexdigest() == meta["sha256"]
 
 
 def test_provision_copy_from_zip_verifies_sha256(tmp_path):

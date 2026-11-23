@@ -23,14 +23,21 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import urllib.request
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_PASCAL_GH_REPO = "malcerz/SportCamHUD"
+DEFAULT_PASCAL_GH_BRANCH = "fix/p10-38-p400-nvenc13"
+DEFAULT_PASCAL_GH_WORKFLOW = "build-pascal-ffmpeg-nvenc13.yml"
+DEFAULT_PASCAL_GH_ARTIFACT = "ffmpeg-9.0.1-nvenc13-pascal-win64"
 
 # Repo-root runtime files that are not part of runtime/runtime_manifest.json.
 # libmpv-2.dll: GUI preview player (download_mpv.py fetches mpv-dev builds;
@@ -109,8 +116,11 @@ def entries() -> list[dict]:
 
 def _copy_from_zip(zf: zipfile.ZipFile, rel_path: str, dst: Path, size: int | None, expected_sha: str) -> str:
     name = Path(rel_path).name
+    names = zf.namelist()
     candidates = [rel_path, f"dist/bin/{name}", f"bin/{name}", name]
-    member = next((c for c in candidates if c in zf.namelist()), None)
+    member = next((c for c in candidates if c in names), None)
+    if member is None:
+        member = next((m for m in names if m.endswith((f"/dist/bin/{name}", f"/bin/{name}"))), None)
     if member is None:
         return f"MISSING in zip ({rel_path})"
     data = zf.read(member)
@@ -135,11 +145,119 @@ def _copy_from_dir(source: Path, rel_path: str, dst: Path, size: int | None, exp
     return "copied"
 
 
+def _download_pascal_from_url(url: str, tmp_dir: Path) -> Path:
+    dst = tmp_dir / "pascal_runtime.zip"
+    part = dst.with_suffix(".zip.part")
+    print(f"[provision] downloading Pascal runtime from {url}", flush=True)
+    req = urllib.request.Request(url, headers={"User-Agent": "SportCamHUD-provision"})
+    with urllib.request.urlopen(req, timeout=180) as resp, open(part, "wb") as f:
+        shutil.copyfileobj(resp, f, 1 << 20)
+    part.replace(dst)
+    return dst
+
+
+def _download_pascal_from_gh_actions(
+    repo: str,
+    branch: str,
+    workflow: str,
+    artifact_name: str,
+    run_id: str | None,
+    tmp_dir: Path,
+) -> Path:
+    gh = shutil.which("gh")
+    if gh:
+        target_run = run_id
+        if not target_run or target_run == "latest":
+            cmd = [
+                gh, "run", "list", "-R", repo, "--workflow", workflow,
+                "--status", "success", "--limit", "10",
+                "--json", "databaseId,headBranch,headSha,createdAt",
+            ]
+            if branch:
+                cmd.extend(["--branch", branch])
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+            if res.returncode != 0:
+                raise RuntimeError(f"gh run list failed: {res.stderr.strip() or res.stdout.strip()}")
+            runs = json.loads(res.stdout or "[]")
+            if not runs:
+                raise RuntimeError(
+                    f"No successful GitHub Actions runs found for {repo} workflow={workflow} branch={branch}"
+                )
+            target_run = str(runs[0]["databaseId"])
+            print(
+                f"[provision] found GitHub Actions run {target_run} "
+                f"(branch={runs[0].get('headBranch')}, sha={str(runs[0].get('headSha', ''))[:8]})",
+                flush=True,
+            )
+        dl_dir = tmp_dir / "gh_artifact"
+        dl_dir.mkdir(parents=True, exist_ok=True)
+        dl_cmd = [gh, "run", "download", target_run, "-R", repo, "-n", artifact_name, "-D", str(dl_dir)]
+        res = subprocess.run(dl_cmd, capture_output=True, text=True, timeout=300)
+        if res.returncode != 0:
+            raise RuntimeError(f"gh run download failed: {res.stderr.strip() or res.stdout.strip()}")
+        zips = sorted(dl_dir.glob("*.zip"))
+        if len(zips) == 1 and not (dl_dir / "dist" / "bin" / "avcodec-63.dll").is_file():
+            return zips[0]
+        return dl_dir
+
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if not token:
+        raise RuntimeError(
+            "Cannot auto-download Pascal FFmpeg artifact: 'gh' CLI not found and GH_TOKEN/GITHUB_TOKEN is unset. "
+            "Install GitHub CLI ('gh auth login') or pass --pascal-from <dir_or_zip> / --pascal-url <url>."
+        )
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "User-Agent": "SportCamHUD-provision",
+    }
+    target_run = run_id
+    if not target_run or target_run == "latest":
+        q = f"status=success&per_page=5" + (f"&branch={branch}" if branch else "")
+        runs_url = f"https://api.github.com/repos/{repo}/actions/workflows/{workflow}/runs?{q}"
+        req = urllib.request.Request(runs_url, headers=headers)
+        with urllib.request.urlopen(req, timeout=30) as r:
+            runs = json.loads(r.read().decode("utf-8")).get("workflow_runs", [])
+        if not runs:
+            raise RuntimeError(f"No successful runs for {repo}/{workflow} branch={branch}")
+        target_run = str(runs[0]["id"])
+    arts_url = f"https://api.github.com/repos/{repo}/actions/runs/{target_run}/artifacts"
+    with urllib.request.urlopen(urllib.request.Request(arts_url, headers=headers), timeout=30) as r:
+        arts = json.loads(r.read().decode("utf-8")).get("artifacts", [])
+    art = next((a for a in arts if a.get("name") == artifact_name and not a.get("expired")), None)
+    if art is None:
+        raise RuntimeError(f"Artifact '{artifact_name}' not found in run {target_run}")
+    zip_dst = tmp_dir / f"{artifact_name}.zip"
+    with urllib.request.urlopen(urllib.request.Request(art["archive_download_url"], headers=headers), timeout=300) as r, open(zip_dst, "wb") as f:
+        shutil.copyfileobj(r, f, 1 << 20)
+    return zip_dst
+
+
+def _has_pascal_source(path: Path | None) -> bool:
+    if path is None or not path.exists():
+        return False
+    if path.is_file() and path.suffix.lower() == ".zip":
+        return True
+    return any(
+        (path / sub / "avcodec-63.dll").is_file()
+        for sub in ("runtime/generic/bin_pascal", "dist/bin", "bin", "")
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--from", dest="source", help="installation directory (or .zip for generic_pascal) with the same layout")
     ap.add_argument("--pascal-from", dest="pascal_source",
                     help="optional separate directory or .zip package for runtime/generic/bin_pascal")
+    ap.add_argument("--pascal-url", default="", help="optional URL to a Pascal FFmpeg NVENC 13.0 .zip package")
+    ap.add_argument("--pascal-gh-run", default="latest",
+                    help="GitHub Actions run ID (or 'latest') for downloading the Pascal FFmpeg artifact")
+    ap.add_argument("--pascal-gh-repo", default=DEFAULT_PASCAL_GH_REPO)
+    ap.add_argument("--pascal-gh-branch", default=DEFAULT_PASCAL_GH_BRANCH)
+    ap.add_argument("--pascal-gh-workflow", default=DEFAULT_PASCAL_GH_WORKFLOW)
+    ap.add_argument("--pascal-gh-artifact", default=DEFAULT_PASCAL_GH_ARTIFACT)
+    ap.add_argument("--no-download", action="store_true",
+                    help="disable automatic GitHub Actions artifact download for missing generic_pascal DLLs")
     ap.add_argument("--vendors", default="common,amd,generic,app",
                     help="comma list of common, amd, intel, nvidia, generic, generic_pascal, app")
     ap.add_argument("--check", action="store_true", help="only verify, copy nothing")
@@ -149,34 +267,64 @@ def main() -> int:
     if pascal_needed:
         wanted.add("generic_pascal")
     source = Path(args.source) if args.source else None
-    pascal_source = Path(args.pascal_source) if args.pascal_source else source
-    failures = 0
-    for e in entries():
-        if e["vendor"] not in wanted:
-            continue
-        is_required = e["required"] or (e["vendor"] == "generic_pascal" and pascal_needed)
-        dst = ROOT / e["path"]
-        state = "ok"
-        if not dst.exists() and e.get("provided_by") and (ROOT / e["provided_by"]).exists():
-            dst = ROOT / e["provided_by"]                     # same file at the shared location
-        if not dst.exists():
-            src_root = pascal_source if e["vendor"] == "generic_pascal" else source
-            if args.check or src_root is None:
-                state = "MISSING"
-            elif src_root.is_file() and src_root.suffix.lower() == ".zip":
-                with zipfile.ZipFile(src_root) as zf:
-                    state = _copy_from_zip(zf, e["path"], dst, e["size"], e["sha256"])
+    pascal_source = Path(args.pascal_source) if args.pascal_source else (source if _has_pascal_source(source) else None)
+
+    all_entries = entries()
+    pascal_missing = any(
+        e["vendor"] == "generic_pascal" and not (ROOT / e["path"]).exists()
+        for e in all_entries
+        if e["vendor"] in wanted
+    )
+
+    tmp_download_dir: Path | None = None
+    try:
+        if not args.check and pascal_missing and pascal_source is None and not args.no_download:
+            tmp_download_dir = Path(tempfile.mkdtemp(prefix="sportcam_pascal_dl_"))
+            if args.pascal_url:
+                pascal_source = _download_pascal_from_url(args.pascal_url, tmp_download_dir)
             else:
-                extra = ("dist/bin", "bin") if e["vendor"] == "generic_pascal" else ()
-                state = _copy_from_dir(src_root, e["path"], dst, e["size"], e["sha256"], extra_subdirs=extra)
-        if dst.exists() and state in ("ok", "copied"):
-            if (e["size"] and dst.stat().st_size != e["size"]) or sha256(dst) != e["sha256"]:
-                state = "HASH MISMATCH"
-        if state not in ("ok", "copied") and is_required:
-            failures += 1
-        print(f"[{e['vendor']:14}] {state:10} {e['path']}")
-    print(f"provision: {'OK' if failures == 0 else f'{failures} problem(s)'}")
-    return 0 if failures == 0 else 1
+                try:
+                    pascal_source = _download_pascal_from_gh_actions(
+                        repo=args.pascal_gh_repo,
+                        branch=args.pascal_gh_branch,
+                        workflow=args.pascal_gh_workflow,
+                        artifact_name=args.pascal_gh_artifact,
+                        run_id=args.pascal_gh_run,
+                        tmp_dir=tmp_download_dir,
+                    )
+                except Exception as exc:
+                    print(f"[provision] WARNING: auto-download of generic_pascal failed: {exc}", flush=True)
+
+        failures = 0
+        for e in all_entries:
+            if e["vendor"] not in wanted:
+                continue
+            is_required = e["required"] or (e["vendor"] == "generic_pascal" and pascal_needed)
+            dst = ROOT / e["path"]
+            state = "ok"
+            if not dst.exists() and e.get("provided_by") and (ROOT / e["provided_by"]).exists():
+                dst = ROOT / e["provided_by"]                     # same file at the shared location
+            if not dst.exists():
+                src_root = pascal_source if e["vendor"] == "generic_pascal" else source
+                if args.check or src_root is None:
+                    state = "MISSING"
+                elif src_root.is_file() and src_root.suffix.lower() == ".zip":
+                    with zipfile.ZipFile(src_root) as zf:
+                        state = _copy_from_zip(zf, e["path"], dst, e["size"], e["sha256"])
+                else:
+                    extra = ("dist/bin", "bin", "") if e["vendor"] == "generic_pascal" else ()
+                    state = _copy_from_dir(src_root, e["path"], dst, e["size"], e["sha256"], extra_subdirs=extra)
+            if dst.exists() and state in ("ok", "copied"):
+                if (e["size"] and dst.stat().st_size != e["size"]) or sha256(dst) != e["sha256"]:
+                    state = "HASH MISMATCH"
+            if state not in ("ok", "copied") and is_required:
+                failures += 1
+            print(f"[{e['vendor']:14}] {state:10} {e['path']}")
+        print(f"provision: {'OK' if failures == 0 else f'{failures} problem(s)'}")
+        return 0 if failures == 0 else 1
+    finally:
+        if tmp_download_dir is not None:
+            shutil.rmtree(tmp_download_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":
