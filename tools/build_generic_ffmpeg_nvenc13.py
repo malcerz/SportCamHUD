@@ -200,93 +200,140 @@ def ensure_git_checkout(spec: dict, dst: Path, fetch: bool) -> Path:
 
 
 def write_pkg_config_shim(tools_dir: Path, pkg_config_path: str) -> Path:
-    """Create a tiny self-contained pkg-config wrapper (does not require MSYS2 pkg-config)."""
+    """Create a self-contained pkg-config wrapper (does not require MSYS2 pkg-config)."""
     tools_dir.mkdir(parents=True, exist_ok=True)
     py_script = tools_dir / "pkg_config_shim.py"
     py_script.write_text(
-        '''import os, re, sys
+        f'''import os, re, sys
 from pathlib import Path
 
-search_dirs = [Path(p) for p in os.environ.get("PKG_CONFIG_PATH", "").split(os.pathsep) if p]
+DEFAULT_PC_DIR = Path({repr(pkg_config_path)})
 
-def parse_pc(pc_path: Path):
-    vars_map, fields = {"pcfiledir": pc_path.parent.as_posix()}, {}
-    for raw in pc_path.read_text(encoding="utf-8", errors="replace").splitlines():
+
+def parse_pc(path: Path):
+    vars_map = {{"pcfiledir": path.parent.as_posix()}}
+    fields = {{}}
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
         if "=" in line and (":" not in line or line.index("=") < line.index(":")):
             k, v = line.split("=", 1)
-            vars_map[k.strip()] = expand(v.strip(), vars_map)
+            vars_map[k.strip()] = v.strip()
         elif ":" in line:
             k, v = line.split(":", 1)
-            fields[k.strip()] = expand(v.strip(), vars_map)
+            fields[k.strip()] = v.strip()
+
+    def expand(s: str) -> str:
+        for _ in range(8):
+            prev = s
+            s = re.sub(r"\\$\\{{([A-Za-z0-9_]+)\\}}", lambda m: vars_map.get(m.group(1), m.group(0)), s)
+            if s == prev:
+                break
+        return s
+
+    for k in list(vars_map):
+        vars_map[k] = expand(vars_map[k])
+    for k in list(fields):
+        fields[k] = expand(fields[k])
     return fields
 
-def expand(s: str, vars_map: dict[str, str]) -> str:
-    for _ in range(8):
-        s2 = re.sub(r"\\$\\{([^}]+)\\}", lambda m: vars_map.get(m.group(1), m.group(0)), s)
-        if s2 == s:
-            break
-        s = s2
-    return s
+
+def _normalize_dir(d: str) -> Path:
+    m = re.match(r"^/([a-zA-Z])/(.*)$", d)
+    if m:
+        d = f"{{m.group(1).upper()}}:/{{m.group(2)}}"
+    return Path(d)
+
+
+def find_pc(name: str):
+    env_val = os.environ.get("PKG_CONFIG_PATH", "")
+    raw_paths = [p for p in re.split(r";|:(?![\\\\/])", env_val) if p]
+    dirs = [_normalize_dir(d) for d in raw_paths]
+    if DEFAULT_PC_DIR not in dirs:
+        dirs.append(DEFAULT_PC_DIR)
+    for cand_dir in dirs:
+        cand = cand_dir / f"{{name}}.pc"
+        if cand.is_file():
+            return cand
+    return None
+
+
+def ver_tuple(v: str):
+    return tuple(int(x) for x in re.findall(r"\\d+", v))
+
 
 args = sys.argv[1:]
 if "--version" in args:
     print("0.29.2")
     sys.exit(0)
 if "--variable=pc_path" in args:
-    print(os.pathsep.join(str(d) for d in search_dirs))
+    print(str(DEFAULT_PC_DIR))
     sys.exit(0)
 
-static = "--static" in args
 want_cflags = "--cflags" in args
 want_libs = "--libs" in args
-want_modversion = "--modversion" in args
+want_static = "--static" in args
+want_modver = "--modversion" in args
+atleast_pkg_ver = None
 pkgs = []
-skip_next_ver = False
-for a in args:
-    if a.startswith("-"):
-        continue
-    if skip_next_ver:
-        skip_next_ver = False
-        continue
-    if a in (">=", "<=", "=", ">", "<"):
-        skip_next_ver = True
-        continue
-    for tok in a.split():
-        if tok in (">=", "<=", "=", ">", "<"):
-            skip_next_ver = True
-            continue
-        if skip_next_ver:
-            skip_next_ver = False
-            continue
-        if re.fullmatch(r"\\d[\\d.]*", tok):
-            continue
-        m = re.match(r"^([A-Za-z0-9_.+-]+)(?:>=|<=|=|>|<).*$", tok)
-        pkgs.append(m.group(1) if m else tok)
-if not pkgs:
+i = 0
+while i < len(args):
+    a = args[i]
+    if a.startswith("--atleast-pkgconfig-version="):
+        atleast_pkg_ver = a.split("=", 1)[1]
+    elif a == "--atleast-pkgconfig-version" and i + 1 < len(args):
+        atleast_pkg_ver = args[i + 1]
+        i += 1
+    elif not a.startswith("-"):
+        pkgs.extend(a.split())
+    i += 1
+
+if atleast_pkg_ver is not None and not pkgs:
     sys.exit(0)
 
-out_parts = []
-for name in pkgs:
-    pc = next((d / f"{name}.pc" for d in search_dirs if (d / f"{name}.pc").is_file()), None)
-    if pc is None:
+items = []
+idx = 0
+while idx < len(pkgs):
+    name = pkgs[idx]
+    if idx + 2 < len(pkgs) and pkgs[idx + 1] in (">=", "<=", "=", ">", "<"):
+        items.append((name, pkgs[idx + 1], pkgs[idx + 2]))
+        idx += 3
+    else:
+        items.append((name, None, None))
+        idx += 1
+
+out_tokens = []
+for name, op, req_v in items:
+    pc_path = find_pc(name)
+    if pc_path is None:
         sys.exit(1)
-    fields = parse_pc(pc)
-    if want_modversion:
-        print(fields.get("Version", "0.0.0"))
-        sys.exit(0)
-    if want_cflags and fields.get("Cflags"):
-        out_parts.append(fields["Cflags"])
+    f = parse_pc(pc_path)
+    modver = f.get("Version", "0")
+    if op and req_v:
+        a, b = ver_tuple(modver), ver_tuple(req_v)
+        if op == ">=" and not (a >= b):
+            sys.exit(1)
+        if op == "<=" and not (a <= b):
+            sys.exit(1)
+        if op == "=" and not (a == b):
+            sys.exit(1)
+        if op == ">" and not (a > b):
+            sys.exit(1)
+        if op == "<" and not (a < b):
+            sys.exit(1)
+    if want_modver:
+        out_tokens.append(modver)
+    if want_cflags and f.get("Cflags"):
+        out_tokens.append(f["Cflags"])
     if want_libs:
-        libs = fields.get("Libs", "")
-        if static and fields.get("Libs.private"):
-            libs = f"{libs} {fields['Libs.private']}"
-        if libs.strip():
-            out_parts.append(libs)
-if out_parts:
-    print(" ".join(out_parts))
+        if f.get("Libs"):
+            out_tokens.append(f["Libs"])
+        if want_static and f.get("Libs.private"):
+            out_tokens.append(f["Libs.private"])
+if out_tokens:
+    print(" ".join(out_tokens))
+sys.exit(0)
 ''',
         encoding="utf-8",
     )
@@ -463,7 +510,15 @@ def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch
         f"--extra-ldflags=-L{prefix.as_posix()}/lib",
     ]
     cfg_cmd = f'"{(ffmpeg_src / "configure").as_posix()}" ' + " ".join(f'"{f}"' for f in flags)
-    _run([bash, "-lc", cfg_cmd], cwd=ff_b, env=env)
+    try:
+        _run([bash, "-c", cfg_cmd], cwd=ff_b, env=env)
+    except subprocess.CalledProcessError:
+        cfg_log = ff_b / "ffbuild" / "config.log"
+        if cfg_log.is_file():
+            tail = cfg_log.read_text(encoding="utf-8", errors="replace").splitlines()[-60:]
+            print("=== ffbuild/config.log (tail) ===", flush=True)
+            print("\n".join(tail), flush=True)
+        raise
     _run(["mingw32-make", f"-j{jobs}"], cwd=ff_b, env=env)
     _run(["mingw32-make", "install"], cwd=ff_b, env=env)
     return dist / "bin"
