@@ -407,13 +407,24 @@ def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch
     _run(["cmake", "--install", str(vpl_b)], env=cmake_env)
 
     # 5. x265 4.1 static multilib (10-bit + 8-bit)
+    # CMake 4.x removed OLD behavior for CMP0025/CMP0054 used by x265 4.1 source/CMakeLists.txt.
     x_src = x265_src / "source"
+    x_cmake = x_src / "CMakeLists.txt"
+    if x_cmake.is_file():
+        x_txt = x_cmake.read_text(encoding="utf-8")
+        x_txt2 = (
+            x_txt.replace("cmake_policy(SET CMP0025 OLD)", "cmake_policy(SET CMP0025 NEW)")
+                 .replace("cmake_policy(SET CMP0054 OLD)", "cmake_policy(SET CMP0054 NEW)")
+        )
+        if x_txt2 != x_txt:
+            x_cmake.write_text(x_txt2, encoding="utf-8")
     x10_b = work_dir / "build" / "x265_10bit"
     x8_b = work_dir / "build" / "x265_8bit"
     common_x = [
         "-G", "MinGW Makefiles", f"-DCMAKE_MAKE_PROGRAM={cmake_make}",
         f"-DCMAKE_C_COMPILER={cc}", f"-DCMAKE_CXX_COMPILER={cxx}",
-        "-DCMAKE_SYSTEM_NAME=Windows", "-DCMAKE_BUILD_TYPE=Release",
+        "-DCMAKE_SYSTEM_NAME=Windows", "-DCMAKE_SYSTEM_PROCESSOR=x86_64",
+        "-DCMAKE_BUILD_TYPE=Release",
         "-DENABLE_SHARED=OFF", "-DENABLE_CLI=OFF", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
     ]
     _run(["cmake", "-S", str(x_src), "-B", str(x10_b), *common_x,
