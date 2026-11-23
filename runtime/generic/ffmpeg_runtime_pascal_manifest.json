@@ -7,10 +7,10 @@
   "min_nvidia_driver": "570.00",
   "runtime_subdir": "generic/bin_pascal",
   "files": {
-    "avcodec-63.dll": {"size": 30876672, "sha256": "5b094ec806c63f97c53773d601b46a709b76b385a06f5b8f39d27b4618861097"},
-    "avformat-63.dll": {"size": 2620928, "sha256": "dd46ed6a7bbc9325a52c8dcc7f3694a4581cfb80a7b971edced33d251b572bed"},
-    "avutil-61.dll": {"size": 1978880, "sha256": "e1c7ded3193b45fe4b0706e0faf48a152a457b6d3007a79f6d44e59c9a026b31"},
-    "swresample-7.dll": {"size": 143872, "sha256": "7cb471bdc0afe9b28327d7bee8a348cdf35e06dee9b7e0bce569c3b797a6213d"},
-    "swscale-10.dll": {"size": 1756672, "sha256": "24388509eee356da298d3f4a612bf7143cb19743a8d6e57d8f9e3c9dc1283546"}
+    "avcodec-63.dll": {"size": 30998528, "sha256": "8814dd52bff4e8ff8d730bac59e3cf070086c4edd03b23796a6305e7c83f2f75"},
+    "avformat-63.dll": {"size": 2643456, "sha256": "32ac9f429c6a65937c8e5481e1e01ab3c0ba3a17b5a454e18b385a57bacffe18"},
+    "avutil-61.dll": {"size": 1985024, "sha256": "a9c76b4dfe5b26af5ef6cdd978a7be4742e2532d1246511a32a7f6cadb3c395d"},
+    "swresample-7.dll": {"size": 143872, "sha256": "f8b781b64a8fd54ec7d27c379a07ab71dc3cd56ab9f72e2b672819d183b756fa"},
+    "swscale-10.dll": {"size": 1756160, "sha256": "f33c696ef0d3207a082a212b40ae74e6d9a373d785aaea5e804d1c783b7a642b"}
   }
 }
