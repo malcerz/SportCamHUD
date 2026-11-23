@@ -465,9 +465,20 @@ def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch
     _run(["cmake", "-S", str(zlib_src), "-B", str(zlib_b), "-G", "MinGW Makefiles",
           f"-DCMAKE_MAKE_PROGRAM={cmake_make}",
           f"-DCMAKE_C_COMPILER={cc}", "-DCMAKE_SYSTEM_NAME=Windows",
-          f"-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}", "-DZLIB_BUILD_EXAMPLES=OFF"], env=cmake_env)
+          "-DBUILD_SHARED_LIBS=OFF",
+          f"-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}",
+          f"-DINSTALL_PKGCONFIG_DIR={(prefix / 'lib' / 'pkgconfig').as_posix()}",
+          "-DZLIB_BUILD_EXAMPLES=OFF"], env=cmake_env)
     _run(["cmake", "--build", str(zlib_b), f"-j{jobs}"], env=cmake_env)
     _run(["cmake", "--install", str(zlib_b)], env=cmake_env)
+    # zlib's CMake on Windows installs libzlibstatic.a + shared import libzlib.dll.a; keep static libz.a only.
+    for shared_z in (prefix / "lib" / "libzlib.dll.a", prefix / "lib" / "libzlib.a"):
+        shared_z.unlink(missing_ok=True)
+    for shared_dll in (prefix / "bin").glob("*zlib*.dll"):
+        shared_dll.unlink(missing_ok=True)
+    zlib_static = prefix / "lib" / "libzlibstatic.a"
+    if zlib_static.is_file():
+        shutil.copy2(zlib_static, prefix / "lib" / "libz.a")
 
     # 4. libvpl 2.17 static (MinGW does not define _MSC_VER; guard wcscpy_s/wcscat_s fallback)
     defs_h = vpl_src / "libvpl" / "src" / "windows" / "mfx_dispatcher_defs.h"
