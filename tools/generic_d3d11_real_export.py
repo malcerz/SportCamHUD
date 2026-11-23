@@ -10,12 +10,6 @@ backend, OUT_DIR/generic_stats.json (TELEM_GENERIC_STATS_JSON).
 """
 from __future__ import annotations
 
-try:
-    from src.ffmpeg.generic_d3d11 import load_generic_dll
-    load_generic_dll()
-except Exception as e:
-    print(f'[HARNESS] load_generic_dll preload notice: {e}', flush=True)
-
 import argparse
 import hashlib
 import json
@@ -26,6 +20,12 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
+
+try:
+    from src.ffmpeg.generic_d3d11 import load_generic_dll
+    load_generic_dll()
+except Exception as e:
+    print(f'[HARNESS] load_generic_dll preload notice: {e}', flush=True)
 
 
 def main() -> int:
