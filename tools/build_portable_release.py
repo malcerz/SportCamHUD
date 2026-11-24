@@ -33,6 +33,8 @@ import tarfile
 from pathlib import Path
 from typing import Any
 
+from provision_runtime import NVIDIA_DLL, provision_nvidia
+
 REPO = Path(__file__).resolve().parents[1]
 
 # Pinned production native builds (verified before copy).
@@ -311,6 +313,12 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
     target.mkdir(parents=True, exist_ok=True)
 
     full_commit = export_commit(commit, target)
+    runtime_manifest = json.loads(git("show", f"{full_commit}:runtime/runtime_manifest.json"))
+    nvidia = next((e for e in runtime_manifest.get("nvidia", [])
+                   if e["path"] == NVIDIA_DLL and e.get("download_url")), None)
+    nvidia_rel = f"runtime/{NVIDIA_DLL}"
+    if nvidia:
+        provision_nvidia(nvidia, target / nvidia_rel)
     for src_rel, dst_rel in WORKTREE_FILES:
         copy_checked(src_rel, dst_rel, target)
     for src_rel, dst_rel, pattern in WORKTREE_DIRS:
@@ -352,6 +360,8 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
         "runtime/common/telemetry/telemetry_parser/telemetry_parser/telemetry_parser.cp314-win_amd64.pyd",
         *[f"runtime/amd/bin/{n}" for n in VC_REDIST_DLLS],
     ]
+    if nvidia:
+        key_files.append(nvidia_rel)
     files = []
     total = 0
     for p in sorted(target.rglob("*")):
@@ -380,6 +390,8 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
         "total_bytes": total,
         "files": files,
     }
+    if nvidia:
+        manifest["binary_sources"][nvidia_rel] = nvidia["download_url"]
     (target / "portable_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return {"target": str(target), "commit": full_commit, "files": len(files) + 1,
             "total_mb": round(total / 1e6, 1), "app_version": app_version,
