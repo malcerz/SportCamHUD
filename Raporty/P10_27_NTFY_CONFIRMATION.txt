@@ -1,0 +1,1 @@
+SENT 2026-11-22T11:02:06.0444611+01:00 {"id":"TsQOciba5lkK","time":1795341726,"expires":1795384926,"event":"message","topic":"MalcerzPOP","message":"P10.27 PARTIAL: testy PASS; przyczyna historycznego zawieszenia niepotwierdzona. Raport: C:\\_DEV\\SportCamHUD-generic\\Raporty\\RAPORT_GENERIC_P10_27_SOURCE_AND_HUD_GATE_FIX.md"}

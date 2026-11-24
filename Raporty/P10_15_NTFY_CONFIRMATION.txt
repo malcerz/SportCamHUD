@@ -1,0 +1,9 @@
+﻿{
+    "id":  "C9X2QGFObnhc",
+    "time":  1795258588,
+    "expires":  1795301788,
+    "event":  "message",
+    "topic":  "MalcerzPOP",
+    "title":  "SportCamHUD-generic P10.15 PASS",
+    "message":  "SportCamHUD-generic P10.15: PASS (selektywny merge map cache w generic_gpu_hud.py + is_software_adapter/WARP w generic_d3d11.py; test_generic_merge_map_cache 10/10 PASS; pytest Generic 131 PASS / 3 pre-existing FAIL; kanoniczny eksport AMD 120/120 PASS). Raport: C:\\_DEV\\SportCamHUD-generic\\Raporty\\RAPORT_GENERIC_P10_15_MAP_CACHE_WARP_RECOVERY.md"
+}

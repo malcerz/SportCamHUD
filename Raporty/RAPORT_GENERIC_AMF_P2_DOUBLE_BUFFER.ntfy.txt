@@ -1,0 +1,3 @@
+ntfy topic: MalcerzPOP
+Wyslano: 2026-11-19, HTTP 200, id wiadomosci: AF2o6MhBKgxg (potwierdzone odpowiedzia JSON z ntfy.sh)
+Tresc: SportCamHUD-generic P2 AMF double-buffered HUD textures: PARTIAL (RTX deterministic tests PASS, AMD A/B NOT TESTED). DLL sha256 2ed5bcdf..d438, ZIP sha256 67e2027b..de5f. Report: C:\_DEV\SportCamHUD-generic\Raporty\RAPORT_GENERIC_AMF_P2_DOUBLE_BUFFER.md

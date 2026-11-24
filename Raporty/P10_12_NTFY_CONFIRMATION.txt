@@ -1,0 +1,9 @@
+﻿{
+    "id":  "tNE7u1K8RcsI",
+    "time":  1795250466,
+    "expires":  1795293666,
+    "event":  "message",
+    "topic":  "MalcerzPOP",
+    "title":  "SportCamHUD-generic P10.12 BLOCKED",
+    "message":  "SportCamHUD-generic P10.12: BLOCKED (brak SportCamHUD_Generic_GPU_HUD_RC2.zip na dysku; wykonano pelne porownanie CUR vs Z16/P1/P1_1/P2: 11 plikow GUI/HUD bezpiecznych 1:1, ochrona P10.11 + AUTO RECTS + project_mixin + nvidia_native_exporter). Raport: C:\\_DEV\\SportCamHUD-generic\\Raporty\\RAPORT_GENERIC_P10_12_RC2_SOURCE_COMPARISON.md"
+}

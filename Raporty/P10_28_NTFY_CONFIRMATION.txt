@@ -1,0 +1,3 @@
+SENT HTTP 200
+{"id":"D3QABaZsRhNo","time":1795344133,"expires":1795387333,"event":"message","topic":"MalcerzPOP","message":"P10.28 NOT PROVEN: segment jump verified; HUD map compass and full audio validation remain open. Report: C:\\_DEV\\SportCamHUD-generic\\Raporty\\RAPORT_GENERIC_P10_28_AMD_ABI2_CUT_SEGMENTS.md"}
+

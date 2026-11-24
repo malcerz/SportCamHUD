@@ -1,0 +1,9 @@
+﻿{
+    "id":  "302dxk1T2PEm",
+    "time":  1795253452,
+    "expires":  1795296652,
+    "event":  "message",
+    "topic":  "MalcerzPOP",
+    "title":  "SportCamHUD-generic P10.14 PASS",
+    "message":  "SportCamHUD-generic P10.14: PASS (odzyskano 4/4 moduly wyciac/zakresow: prepared_native_hud, prepared_hud_frames, render_errors, nvidia_child_process; testy wyciac/HUD/Generic 119 PASS / 1 niepowiazany FAIL w test_hud_loading_real_gate; eksport AMD z wycieciem [[2,5]] 120/120 PASS). Raport: C:\\_DEV\\SportCamHUD-generic\\Raporty\\RAPORT_GENERIC_P10_14_CUT_HUD_RECOVERY.md"
+}

@@ -1,0 +1,3 @@
+﻿HTTP 200
+{"id":"esXrfsCde0AZ","time":1795247471,"expires":1795290671,"event":"message","topic":"MalcerzPOP","message":"P10.11 PASS: odzyskano 4 krytyczne pliki (streaming.py, shared_memory.py, power_stats.py, cpu_power_monitor.py) po pelnym backupie C:\\_DEV\\SportCamHUD_P10_11_BACKUP. Testy kontraktow 136/141 PASS (5 poza zakresem), Generic 118/124 (0 bledow kolekcji w odzyskanych), AUTO RECTS 18/18 OK, kanoniczny eksport kolejkowy AMD 120/120 amf_native (2 workery przy 6 GB wolnego RAM) PASS. Raport: C:\\_DEV\\SportCamHUD-generic\\Raporty\\RAPORT_GENERIC_P10_11_CORE_RECOVERY.md"}
+

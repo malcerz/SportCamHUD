@@ -1,0 +1,1 @@
+SENT 2026-11-22T10:36:34.6914561+01:00 {"id":"ogahXvVsIvng","time":1795340195,"expires":1795383395,"event":"message","topic":"MalcerzPOP","message":"P10.26 FAIL: eksport AMD 120/120 OK; test FAIL, walidacja niepelna. Raport: C:\\_DEV\\SportCamHUD-generic\\Raporty\\RAPORT_GENERIC_P10_26_AMD_BASELINE_AND_GIT_READINESS.md"}

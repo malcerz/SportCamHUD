@@ -1,0 +1,3 @@
+﻿HTTP 200
+{"id":"DA9BOIZxVLkZ","time":1795243544,"expires":1795286744,"event":"message","topic":"MalcerzPOP","message":"P10.10 FAIL (integralnoÅÄ ÅºrÃ³deÅ): potwierdzono cofniÄcie zmian z 15-19.11 w 24 plikach src/ do stanu Intel P9.5/HEAD (brak m.in. format_power_pair, StaleCpuPowerError, build_output_map_indicator_desc, preload_persistent_map_tiles, 6-tuple shared_memory, poprawek streaming.py). Kopie odzysku odnalezione w dist/ i F:\\GoPro\\SportCamHUD_RC2_AMF_P2_TEST.zip. AUTO RECTS AMD/Intel 18/18 OK. Raport: C:\\_DEV\\SportCamHUD-generic\\Raporty\\RAPORT_GENERIC_P10_10_SOURCE_INTEGRITY.md"}
+

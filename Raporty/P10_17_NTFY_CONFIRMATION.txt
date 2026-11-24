@@ -1,0 +1,9 @@
+﻿{
+    "id":  "cTmDVTYThjFq",
+    "time":  1795268474,
+    "expires":  1795311674,
+    "event":  "message",
+    "topic":  "MalcerzPOP",
+    "title":  "SportCamHUD-generic P10.17 PASS",
+    "message":  "SportCamHUD-generic P10.17: PASS (przygotowano bezpieczna synchronizacje poprawek AMD -\u003e Intel i7; minimalny patch P10_17_INTEL_SYNC.patch na 18 modulow + 2 nowe; Generic Intel QSV i AUTO RECTS 100% zachowane; narzedzia apply/rollback/verify przetestowane w piaskownicy, 11/11 testow PASS). Raport: C:\\_DEV\\SportCamHUD-generic\\Raporty\\RAPORT_GENERIC_P10_17_INTEL_SYNC_PREPARATION.md"
+}

@@ -1,0 +1,13 @@
+﻿HTTP 200
+{"id":"m7GUPDIzc9JT","time":1795202921,"expires":1795246121,"event":"message","topic":"MalcerzPOP","message":"P10.8 BLOCKED (kod PASS): patch Intel AUTO RECTS P10.6 obecny 1:1, testy selekcji 18/18, AMD 120/120 AUTO RECTS OK. Blokada: C:\\_DEV\\SportCamHUD-generic nie jest repo git, zawiera kopie pakietu Intel, brak tests i raportow AMD. Raport: C:\\_DEV\\SportCamHUD-generic\\Raporty\\RAPORT_GENERIC_INTEL_P10_8_MAIN_INTEGRATION.md"}
+
+
+--- aktualizacja ---
+HTTP 200
+{"id":"74hVl8Ivb3FE","time":1795207836,"expires":1795251036,"event":"message","topic":"MalcerzPOP","message":"P10.8 PARTIAL (aktualizacja): repo git przywrocone (main 04f1c77), patch Intel AUTO RECTS P10.6 w eksporterze, selekcja 18/18, pakiet Generic bez regresji (5F/2E takie same bez patcha), AMD 120/120 AUTO RECTS OK. Brak testu GUI. Raport: C:\\_DEV\\SportCamHUD-generic\\Raporty\\RAPORT_GENERIC_INTEL_P10_8_MAIN_INTEGRATION.md"}
+
+
+--- aktualizacja 2026-11-21 ---
+HTTP 200
+{"id":"D1FWpG50WcZN","time":1795273626,"expires":1795316826,"event":"message","topic":"MalcerzPOP","message":"P10.8 PARTIAL (21.11): HEAD 04f1c77 bez zmian, eksporter z patchem Intel AUTO RECTS P10.6 nietkniety, brak konfliktu z P10.15-P10.18. Selekcja 18/18, pakiet Generic 134 passed/0 failed. Drugiego eksportu AMD nie wykonano (limit 1). Raport: C:\\_DEV\\SportCamHUD-generic\\Raporty\\RAPORT_GENERIC_INTEL_P10_8_MAIN_INTEGRATION.md"}
+

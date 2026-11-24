@@ -1,0 +1,3 @@
+HTTP 200
+{"id":"zEtcz8Ro86CR","time":1795195369,"expires":1795238569,"event":"message","topic":"MalcerzPOP","message":"P10.7 PASS: wymuszony 25.35 FPS, AUTO 25.51 FPS przy ok. 12 W; przyczyna nizszej mocy nieustalona. Patch READY FOR MAIN INTEGRATION (zakres testu). Raport: C:\\_DEV\\SportCamHUD\\Raporty\\RAPORT_GENERIC_INTEL_P10_7_PERFORMANCE_ANOMALY.md"}
+

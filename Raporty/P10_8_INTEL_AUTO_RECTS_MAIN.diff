@@ -1,0 +1,94 @@
+﻿--- a/src/ffmpeg/generic_d3d11_exporter.py
++++ b/src/ffmpeg/generic_d3d11_exporter.py
+@@ -642,6 +642,17 @@ def _is_amd_amf_native_eligible() -> bool:
+     return eligible
+ 
+ 
++def _is_intel_qsv_eligible() -> bool:
++    """Check prevalidation eligibility in the worker, without probing on the GUI thread."""
++    try:
++        from src.ffmpeg.generic_d3d11 import candidate_encoders, enumerate_adapters, select_adapter
++        adapter = select_adapter(enumerate_adapters())
++        return bool(adapter is not None and int(adapter.vendor_id) == 0x8086
++                    and adapter.compositor_ok and "hevc_qsv" in candidate_encoders(adapter))
++    except Exception:
++        return False
++
++
+ def prevalidate_generic_hud_rects_async(
+     layout: dict,
+     width: int,
+@@ -654,6 +665,7 @@ def prevalidate_generic_hud_rects_async(
+     pad: int = 32,
+     max_area_pct: float = 85.0,
+     require_amd: bool = False,
++    require_auto: bool = False,
+ ) -> bool:
+     """Ensure rect validation runs in a background daemon thread without blocking callers.
+ 
+@@ -693,6 +705,8 @@ def prevalidate_generic_hud_rects_async(
+         try:
+             if require_amd and not _is_amd_amf_native_eligible():
+                 return
++            if require_auto and not (_is_amd_amf_native_eligible() or _is_intel_qsv_eligible()):
++                return
+             rects, rep = build_and_validate_generic_hud_rects(
+                 layout_snap, width, height, rot180=rot180, font_path=font_path,
+                 grid=grid, pad=pad, telemetry_ranges=tel_snap, auto_ranges=auto_snap,
+@@ -746,7 +760,7 @@ def maybe_prevalidate_generic_hud_rects_for_ctx(
+         rot180=bool(ctx.get("hud_rotate_180")),
+         font_path=ctx.get("font_path"),
+         telemetry_ranges=tel_ranges or None,
+-        require_amd=True,
++        require_auto=True,
+     )
+ 
+ 
+@@ -1179,12 +1193,11 @@ def select_generic_hud_rects(
+     auto_ranges: Optional[dict[str, tuple[float, float]]] = None,
+     nonblocking: Optional[bool] = None,
+ ) -> tuple[Optional[list[tuple[int, int, int, int]]], dict[str, Any]]:
+-    """Select HUD upload rectangles strictly within AMD + Generic + amf_native + Pillow + validated scope.
++    """Select validated Pillow HUD rectangles for AMD/amf_native or Intel/hevc_qsv Generic.
+ 
+     Auto-enables ONLY when ALL of the following hold:
+       - ``plan is not None`` (Generic D3D11)
+-      - ``adapter.vendor_id == 0x1002`` (AMD)
+-      - ``plan.encoder == "amf_native"``
++      - AMD vendor 0x1002 with amf_native, or Intel vendor 0x8086 with hevc_qsv
+       - Pillow HUD (not Direct2D GPU HUD and ``generic_hud_mode() == "full"``)
+       - Full-canvas HUD region with active widgets (not no-HUD)
+       - Layout passes ``build_and_validate_generic_hud_rects`` completeness audit.
+@@ -1238,12 +1251,17 @@ def select_generic_hud_rects(
+         return None, decision
+ 
+     if not explicit_on:
+-        if vendor_id != 0x1002:
++        if vendor_id == 0x1002:
++            if plan.encoder != "amf_native":
++                decision["reason"] = f"encoder_not_amf_native:{plan.encoder}"
++                return None, decision
++        elif vendor_id == 0x8086:
++            if plan.encoder != "hevc_qsv":
++                decision["reason"] = f"encoder_not_hevc_qsv:{plan.encoder}"
++                return None, decision
++        else:
+             decision["reason"] = f"non_amd_vendor:{decision['vendor_id']}"
+             return None, decision
+-        if plan.encoder != "amf_native":
+-            decision["reason"] = f"encoder_not_amf_native:{plan.encoder}"
+-            return None, decision
+ 
+     tel_ranges = _extract_telemetry_ranges(provider)
+     use_nonblocking = (not explicit_on) if nonblocking is None else bool(nonblocking)
+@@ -1284,7 +1302,9 @@ def select_generic_hud_rects(
+         return None, decision
+ 
+     decision["selected"] = "RECTS"
+-    decision["reason"] = "explicit_validated" if explicit_on else "auto_amd_amf_native_pillow_validated"
++    decision["reason"] = ("explicit_validated" if explicit_on else
++                          "auto_intel_hevc_qsv_pillow_validated" if vendor_id == 0x8086 else
++                          "auto_amd_amf_native_pillow_validated")
+     return rects, decision
+ 
+ 

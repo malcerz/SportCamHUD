@@ -1,0 +1,9 @@
+﻿{
+    "id":  "Tc1KJRTGgCl7",
+    "time":  1795252338,
+    "expires":  1795295538,
+    "event":  "message",
+    "topic":  "MalcerzPOP",
+    "title":  "SportCamHUD-generic P10.13 PASS",
+    "message":  "SportCamHUD-generic P10.13: PASS (odzyskano 7/7 plikow GUI/kolejki/logu/shutdown; pytest Generic 124 PASS / 3 pre-existing FAIL; test_generic_nvenc_and_cpu_power_fix 8/8 PASS; kanoniczny eksport AMD 120/120 PASS). Raport: C:\\_DEV\\SportCamHUD-generic\\Raporty\\RAPORT_GENERIC_P10_13_GUI_RECOVERY.md"
+}

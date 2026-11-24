@@ -1,0 +1,17 @@
+{
+  "topic": "MalcerzPOP",
+  "http_status": 200,
+  "response": {
+    "id": "EfR2HkO1Ftku",
+    "time": 1795027703,
+    "expires": 1795070903,
+    "event": "message",
+    "topic": "MalcerzPOP",
+    "title": "SportCamHUD RC2 - BLOCKED",
+    "message": "SportCamHUD RC2 BLOCKED. Brak artefaktow FFmpeg NVENC 13.0 z P400. DLL i ABI obecnego runtime oraz preflight RTX: PASS. Pakiet nie powstal. Planowany ZIP: SportCamHUD-packages/SportCamHUD_Generic_GPU_HUD_RC2.zip. Raport: Raporty/RAPORT_GENERIC_GPU_HUD_RC2_PACKAGE.md",
+    "tags": [
+      "warning"
+    ]
+  },
+  "message": "SportCamHUD RC2 BLOCKED. Brak artefaktow FFmpeg NVENC 13.0 z P400. DLL i ABI obecnego runtime oraz preflight RTX: PASS. Pakiet nie powstal. Planowany ZIP: SportCamHUD-packages/SportCamHUD_Generic_GPU_HUD_RC2.zip. Raport: Raporty/RAPORT_GENERIC_GPU_HUD_RC2_PACKAGE.md"
+}

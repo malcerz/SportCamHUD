@@ -1,0 +1,9 @@
+﻿{
+    "id":  "3L7V93xOUJn0",
+    "time":  1795271472,
+    "expires":  1795314672,
+    "event":  "message",
+    "topic":  "MalcerzPOP",
+    "title":  "SportCamHUD P10.18 BLOCKED",
+    "message":  "SportCamHUD P10.18: BLOCKED (Wdrozenie patcha P10.17 zakonczone sukcesem na kopii C:\\_DEV\\SportCamHUD_Intel_P10_18; 11/11 pakietow testowych PASS + 163 pytest PASS; oryginalny SportCamHUD 100% nienaruszony; test sprzetowy hevc_qsv BLOCKED z powodu braku procesora/GPU Intel na biezacej maszynie AMD Ryzen 7 7730U; srodowisko gotowe do uruchomienia na Surface Laptop 5). Raport: C:\\_DEV\\SportCamHUD_Intel_P10_18\\Raporty\\RAPORT_GENERIC_P10_18_INTEL_HW_VALIDATION.md"
+}
