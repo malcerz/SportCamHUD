@@ -1,26 +1,25 @@
 # SportCamHUD — centralne raporty
 
-**Jedyne kanoniczne miejsce raportów:** repozytorium `malcerz/SportCamHUD`, gałąź `reports`, katalog `Raporty/`.
+**Jedyne fizyczne miejsce przechowywania raportów: komputer AMD Ryzen 7 (24/7).**
 
-Adres: https://github.com/malcerz/SportCamHUD/tree/reports/Raporty
+- AMD (lokalnie): C:\_DEV\SportCamHUD-raporty\Raporty\
+- Pozostałe dwa komputery (dysk Z: wskazujący na C:\_DEV na AMD): Z:\SportCamHUD-raporty\Raporty\
+- GitHub: malcerz/SportCamHUD — gałąź reports, katalog Raporty/
+- https://github.com/malcerz/SportCamHUD/tree/reports/Raporty
 
-## Zasady dla wszystkich agentów i stanowisk
+## Obowiązkowe zasady
 
-1. Na każdym komputerze używaj osobnego checkoutu `C:\_DEV\SportCamHUD-raporty` gałęzi `reports`; nie mieszaj go z produkcyjnym `SportCamHUD-generic`, testami ani worktree gałęzi funkcyjnych.
-2. Po zadaniu zapisz kompletny raport Markdown bezpośrednio do `C:\_DEV\SportCamHUD-raporty\Raporty\` i opublikuj na `origin/reports`. Raporty w lokalnych katalogach testowych lub na gałęziach funkcjonalnych nie są wystarczającym zakończeniem zadania.
-3. Nazwy jednoznaczne, np. `RAPORT_GENERIC_P10_41_RTX5070TI_AB.md`, `RAPORT_NVIDIA_AV1_DLL_DISTRIBUTION.md`. Nie nadpisuj raportu innego stanowiska; przy aktualizacji zachowaj historię.
-4. Podaj w raporcie datę, komputer/GPU, commit SHA testowanego kodu, gałąź kodu, zakres i wynik PASS/FAIL/BLOCKED, użyty harness, wyniki pomiarów, odnośniki do dowodów/artefaktów i ograniczenia.
-5. Przy równoległych zapisach: `git fetch origin reports`, commit lokalnego raportu, `git pull --rebase origin reports`, `git push origin reports`. Gdy wystąpi konflikt, rozwiąż go bez utraty raportów lub zgłoś BLOCKED. **Zakaz force push**.
-6. Raporty i małe manifesty tekstowe należą do Git; duże MP4, binaria, buildy, cache i surowe logi przechowuj poza repo, podając w raporcie ich lokalizację/odnośnik.
-7. Na końcu zweryfikuj, że raport można odczytać na zdalnej gałęzi `reports`. Następnie wyślij ntfy do tematu `MalcerzPOP` z etapem, wynikiem i URL raportu. Monitoruj testy aż do zakończenia, nie raportuj PASS przed walidacją.
-8. **Nie modyfikuj `main` wyłącznie w celu publikacji raportu.** Kod i poprawki pozostają na właściwych gałęziach rozwojowych, a raport zawiera ich SHA.
+1. Wszystkie nowe raporty zapisuj bezpośrednio w powyższym folderze na AMD: lokalnie z AMD albo przez Z: z innych stanowisk. Bez tworzenia dodatkowych katalogów testowych ani lokalnych magazynów raportów.
+2. Checkout Git gałęzi reports jest utrzymywany i aktualizowany wyłącznie lokalnie na AMD w C:\_DEV\SportCamHUD-raporty. Pozostałe stanowiska NIE wykonują operacji Git na udostępnionym checkoutcie przez Z:; zapisują jedynie pliki raportów. Unikaj równoczesnych procesów Git.
+3. Przed zapisem przez Z: sprawdź dostępność i możliwość zapisu. Jeśli Z: nie istnieje w bieżącej sesji, użyj najpierw zweryfikowanej ścieżki UNC tego samego udziału; gdy nadal niedostępne — zgłoś BLOCKED. Nie twórz alternatywnego folderu lokalnego.
+4. Raporty zapisuj atomowo do pojedynczego pliku Markdown: zakończ zapis do tymczasowego pliku w tym samym folderze i dopiero wtedy nadaj docelową nazwę. Nie nadpisuj cudzych raportów, używaj unikalnych nazw w razie kolizji. Żadnych podfolderów w Raporty.
+5. Raport podaje datę, stanowisko i GPU, SHA i gałąź testowanego kodu, harness, wyniki PASS/FAIL/BLOCKED, pomiary, ograniczenia i linki do dowodów. Nadzoruj testy aż do faktycznego zakończenia.
+6. GitHub reports pełni rolę zdalnej kopii i historii. Tylko AMD wykonuje fetch/add/commit/pull --rebase/push bez force push, z ochroną przed równoczesnym uruchomieniem synchronizacji i nadpisaniem plików. Nie deklaruj publikacji GitHub dopóki nie potwierdzisz zdalnego pliku.
+7. Raporty i małe manifesty tekstowe są dopuszczalne w Git. Duże MP4, binaria, logi, buildy i cache pozostają poza folderem Raporty. Nie zmieniaj main ani aktywnych gałęzi rozwojowych dla publikacji raportów.
+8. Po ukończeniu zadania i zapisaniu raportu wyślij ntfy na MalcerzPOP ze statusem i ścieżką raportu; link GitHub podaj dopiero po potwierdzonej publikacji.
 
-## Pierwsza konfiguracja na każdym komputerze
+## Pierwsza konfiguracja
 
-```powershell
-git clone --single-branch --branch reports https://github.com/malcerz/SportCamHUD.git C:\_DEV\SportCamHUD-raporty
-```
+Na AMD wykorzystaj istniejący checkout C:\_DEV\SportCamHUD-raporty; jeśli go brak, wykonaj pojedynczy clone gałęzi reports do tej lokalizacji. Zachowaj i porównaj ewentualne nieopublikowane lokalne pliki przed migracją.
 
-Gdy checkout już istnieje, użyj `git -C C:\_DEV\SportCamHUD-raporty pull --ff-only origin reports` przed pracą, jeśli stan lokalny jest czysty.
-
-Raporty historyczne można przenieść z dotychczasowych gałęzi do tego folderu bez usuwania oryginalnych commitów.
+Na pozostałych komputerach używaj wyłącznie Z:\SportCamHUD-raporty\Raporty\; nie twórz nowych checkoutów gałęzi reports. Dotychczasowe lokalne kopie raportów zachowaj do czasu potwierdzenia kompletności, bez automatycznego kasowania.
