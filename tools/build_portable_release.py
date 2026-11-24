@@ -60,10 +60,8 @@ FORBIDDEN_SHA256 = {
 COMMIT_PATHS = [
     "SportCamHUD.py", "TeleMGP.py", "telemetry_fit.py", "telemetry_gpx.py",
     "pyproject.toml", "README.md", "Start_SportCamHUD.cmd", "def_layout.json",
-    "presets", "src", "runtime/common/telemetry/gpmf/telem_gpmf_native.pyd",
+    "presets", "src",
 ]
-# Inside src/native only the prebuilt GPMF parser is runtime; sources are not shipped.
-COMMIT_SRC_NATIVE_KEEP = {"runtime/common/telemetry/gpmf/telem_gpmf_native.pyd"}
 COMMIT_EXCLUDE_DIRS = {"__pycache__", "bikeridehud.egg-info"}
 
 # Untracked runtime files from the working tree: (source, destination).
@@ -72,6 +70,7 @@ WORKTREE_FILES = [
     ("wzor/rower_ico.png", "wzor/rower_ico.png"),
     ("runtime/common/ffmpeg/ffmpeg.exe", "runtime/common/ffmpeg/ffmpeg.exe"),
     ("runtime/common/ffmpeg/ffprobe.exe", "runtime/common/ffmpeg/ffprobe.exe"),
+    ("runtime/common/telemetry/gpmf/telem_gpmf_native.pyd", "runtime/common/telemetry/gpmf/telem_gpmf_native.pyd"),
     ("runtime/amd/bin/telem_amd_native.dll", "runtime/amd/bin/telem_amd_native.dll"),
     ("runtime/intel/bin/telem_intel_native.dll", "runtime/intel/bin/telem_intel_native.dll"),
     # FFmpeg 9.0.1 imported by telem_intel_native.dll (avformat/avcodec/avutil, avcodec -> swresample) plus swscale;
@@ -121,7 +120,7 @@ def export_commit(commit: str, target: Path) -> str:
             parts = Path(m.name).parts
             if any(p in COMMIT_EXCLUDE_DIRS for p in parts):
                 continue
-            if m.name.startswith("src/native/") and m.name not in COMMIT_SRC_NATIVE_KEEP:
+            if m.name.startswith("src/native/"):
                 continue
             dst = target / m.name
             dst.parent.mkdir(parents=True, exist_ok=True)
