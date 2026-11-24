@@ -59,7 +59,8 @@ def main():
                             source.as_posix(), "-o", obj], cwd=ROOT, check=True, timeout=180)
             objects.append(obj)
         dll = Path(tmp) / DLL
-        subprocess.run([compiler, "-shared", "-Wl,--no-insert-timestamp", "-o", dll, *objects,
+        subprocess.run([compiler, "-shared", "-Wl,--no-insert-timestamp,--image-base,0x180000000",
+                        "-o", dll, *objects,
                         *["-l" + lib for lib in libs], "-static-libgcc", "-static-libstdc++",
                         "-pthread", "-static"], cwd=ROOT, check=True, timeout=180)
         data = dll.read_bytes()

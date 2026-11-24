@@ -2,6 +2,18 @@
 
 Projekt SportCamHUD to aplikacja do nakładania telemetrii (prędkość, wysokość, mapa GPS, dane FIT/GPX) na wideo, z GUI w PySide6.
 
+## NVIDIA Native AV1 w dystrybucji Windows x64
+
+`python tools/build_portable_release.py` pobiera i weryfikuje DLL NVIDIA wskazaną
+przez manifest wybranego commita oraz umieszcza ją w pakiecie pod
+`runtime/nvidia/bin/telem_nvenc_native.dll`. Gotowy pakiet uruchamia się bez dostępu
+do GitHub. Dla instalacji z checkoutu użyj `python tools/provision_runtime.py --vendors nvidia`,
+a następnie dodaj `--check`, aby sprawdzić zainstalowaną DLL.
+
+Pobranie z prywatnego repozytorium korzysta z Git Credential Manager lub tokenu
+`GH_TOKEN` z odczytem zawartości repozytorium. Pozostałe pliki runtime nadal dostarcza
+dotychczasowa procedura składania pakietu.
+
 ## Struktura ogólna
 
 Repozytorium dzieli się na katalogi: `src/gui` (interfejs PySide6), `src/indicators` (renderowanie wskaźników overlayu), pliki telemetryczne na poziomie głównym repo, oraz `tests/` i `archive/`.

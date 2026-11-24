@@ -140,7 +140,7 @@
   "nvidia": [
     {
       "path": "nvidia/bin/telem_nvenc_native.dll",
-      "sha256": "0d515ebfc92f6738cd07516d455d5b70e5a412140ede4e0dedc9613808b1514b",
+      "sha256": "e13c9149e18e452d4bdbe440968fa4c55648469ceabe255eead8a75680d23cc3",
       "size": 3980116,
       "source_commit": "ac15fed95c3b8c9688bb384e915f2600c6cd027b",
       "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/nvidia-native-av1-ac15fed/telem-nvenc-native-win-x64.zip",
