@@ -2,7 +2,7 @@
 
 Provides:
 - Canonical NvidiaBackend identifiers (Single Source of Truth).
-- Frozen 5-profile resolution matching STAGE 8K.5A locked profiles.
+- Canonical GUI profiles and NVENC preset resolution.
 - Native ctypes bindings and structures for telem_nvenc_native.dll.
 - Capability detection for NVIDIA Native D3D11 without crashes.
 """
@@ -70,7 +70,7 @@ LOCKED_PROFILES = {
         "ffmpeg_fmt": "obu",
         "vtag": "av01",
         "name": "AV1 — Fast",
-        "gui_label": "AV1 Fast (P1, Real-Time)",
+        "gui_label": "AV1 Fast (P1)",
     },
     "AV1_BALANCED": {
         "codec": 1,
@@ -97,7 +97,7 @@ LOCKED_PROFILES = {
         "ffmpeg_fmt": "obu",
         "vtag": "av01",
         "name": "AV1 — Max Quality",
-        "gui_label": "AV1 Max Quality (Maksymalna jakość sprzętowa)",
+        "gui_label": "AV1 Max Quality (P7, Maksymalna jakość sprzętowa)",
     },
     "H264_FAST": {
         "codec": 2,          # TELEM_CODEC_H264

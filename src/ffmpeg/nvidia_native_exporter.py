@@ -2728,7 +2728,7 @@ def export_nvidia_native_d3d11(
     if has_audio:
         gpmf_inputs, gpmf_maps = inline_gpmf_mux_args(inline_gpmf_plan, 1 + live_audio.input_count)
         cmd_mux = [
-            "ffmpeg", "-y",
+            "ffmpeg", "-hide_banner", "-loglevel", "warning", "-y",
             "-f", v_fmt, "-r", f"{target_fps_num}/{target_fps_den}",
             *video_ts_args,
             "-i", "-",
@@ -2748,7 +2748,7 @@ def export_nvidia_native_d3d11(
     else:
         gpmf_inputs, gpmf_maps = inline_gpmf_mux_args(inline_gpmf_plan, 1)
         cmd_mux = [
-            "ffmpeg", "-y",
+            "ffmpeg", "-hide_banner", "-loglevel", "warning", "-y",
             "-f", v_fmt, "-r", f"{target_fps_num}/{target_fps_den}",
             *video_ts_args,
             "-i", "-",
@@ -2848,6 +2848,9 @@ def export_nvidia_native_d3d11(
         encoder_config=enc_cfg,
     )
 
+    # The DLL sizes the AV1 ring and logs the effective setting at NVENC initialization.
+    ring_snapshot = int(cfg.ring_size) if cfg.ring_size > 0 else (None if spec["ffmpeg_fmt"] == "obu" else 8)
+
     # Production-GUI provenance snapshot.  This is intentionally opt-in at
     # the GUI dispatch boundary, so direct Python/harness calls cannot produce
     # evidence that looks like a real Render-button export.
@@ -2887,7 +2890,7 @@ def export_nvidia_native_d3d11(
             "resolved_nvidia_profile": profile_name,
             "bitrate_input": str(video_bitrate),
             "bitrate_bps": int(enc_cfg.bitrate_bps),
-            "ring_size": int(cfg.ring_size) if cfg.ring_size > 0 else 8,
+            "ring_size": ring_snapshot,
             "ring_size_requested_in_config": int(cfg.ring_size),
             "layout_absolute_path": str(Path(layout_path_value).resolve()) if layout_path_value else None,
             "layout_sha256": _sha256(layout_path_value),
@@ -2918,7 +2921,7 @@ def export_nvidia_native_d3d11(
                 "fps_den": int(cfg.fps_den),
                 "target_fps": float(effective_target_fps),
                 "ring_size_requested": int(cfg.ring_size),
-                "ring_size_effective_native_minimum": int(cfg.ring_size) if cfg.ring_size > 0 else 8,
+                "ring_size_effective_native_minimum": ring_snapshot,
                 "bit_depth": int(cfg.bit_depth),
                 "preset_p1_to_p7": int(cfg.preset_p1_to_p7),
                 "tuning_info": int(cfg.tuning_info),
@@ -3063,13 +3066,6 @@ def export_nvidia_native_d3d11(
 
     t_start = time.perf_counter()
     native_include_hud = 0 if kwargs.get("include_hud") is False or kwargs.get("render_mode") == "video_only" else 1
-    if not dll.telem_nvenc_start_export(handle, c_output_arg, start_frame, export_frames, native_include_hud):
-        dll.telem_nvenc_destroy(handle)
-        proc_mux.kill()
-        raise RuntimeError("StartExport failed")
-
-    prep_tracker.finish()
-
     progress = TelemProgressInfo()
     live_comp_stats = TelemCompressionStats()
     last_qp_poll_mono = 0.0
@@ -3105,6 +3101,12 @@ def export_nvidia_native_d3d11(
     except Exception as _perf_exc:
         print(f"[EXPORT PERF] unavailable: {_perf_exc}", flush=True)
     try:
+        if not dll.telem_nvenc_start_export(handle, c_output_arg, start_frame, export_frames, native_include_hud):
+            raise RuntimeError("StartExport failed")
+        # StartExport transfers ownership of the write handle to the DLL worker.
+        h_write_v.value = None
+        prep_tracker.finish()
+
         _native_loop_cnt = 0
         while True:
             _native_loop_cnt += 1
@@ -3124,8 +3126,10 @@ def export_nvidia_native_d3d11(
                     flush=True,
                 )
             if proc_mux.poll() is not None and not progress.is_finished:
-                if proc_mux.returncode != 0:
-                    print(f"[NATIVE LOOP] FFmpeg muxer died unexpectedly with rc={proc_mux.returncode}!", flush=True)
+                # The first snapshot can predate EOF and the DLL's terminal status.
+                dll.telem_nvenc_get_progress(handle, ctypes.byref(progress))
+                if not progress.is_finished:
+                    dll.telem_nvenc_cancel(handle)
                 break
             cur_completed = progress.completed_frames
             cur_video_time_s = cur_completed * target_fps_den / float(target_fps_num)
@@ -3209,7 +3213,8 @@ def export_nvidia_native_d3d11(
             time.sleep(0.05)
 
         # 8. Wait Completion & Muxer Termination
-        if on_render_progress and not cancelled:
+        if (on_render_progress and not cancelled and not progress.error_code
+                and proc_mux.returncode in (None, 0)):
             on_render_progress(
                 export_frames,
                 export_frames,
@@ -3228,6 +3233,8 @@ def export_nvidia_native_d3d11(
             dll.telem_nvenc_wait_completion(handle, 10000)
         else:
             dll.telem_nvenc_wait_completion(handle, 1000)
+
+        dll.telem_nvenc_get_progress(handle, ctypes.byref(progress))
 
         # Collect final compression stats
         comp_stats = TelemCompressionStats()
@@ -3311,22 +3318,26 @@ def export_nvidia_native_d3d11(
     finally:
         if perf_sampler is not None:
             perf_sampler.stop()
-        if audio_concat_path is not None and audio_concat_path.exists():
-            try:
-                audio_concat_path.unlink()
-            except Exception:
-                pass
-
-        # Close video pipe write handle so FFmpeg sees EOF on video
         if h_write_v.value:
             kernel32.CloseHandle(h_write_v)
+        elif not progress.is_finished:
+            dll.telem_nvenc_cancel(handle)
 
         try:
-            proc_mux.wait(timeout=10.0 if not cancelled else 2.0)
-        except subprocess.TimeoutExpired:
-            proc_mux.kill()
-
-        dll.telem_nvenc_destroy(handle)
+            try:
+                proc_mux.wait(timeout=10.0 if not cancelled else 2.0)
+            except subprocess.TimeoutExpired:
+                proc_mux.kill()
+                proc_mux.wait(timeout=2.0)
+        finally:
+            dll.telem_nvenc_destroy(handle)
+            t_prog.join(timeout=1.0)
+            t_err.join(timeout=1.0)
+            if audio_concat_path is not None:
+                try:
+                    audio_concat_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     if cancelled:
         # Keep the partial (may hold recoverable material); give a finalized one the correct orientation.
@@ -3335,8 +3346,33 @@ def export_nvidia_native_d3d11(
             print(f"[PARTIAL KEPT] cancelled attempt kept: {output_tmp_path} orientation={state}", flush=True)
         return False
 
+    # An initialization error can itself cause FFmpeg to fail on an empty input.
+    # A failed mux still takes priority over later, potentially secondary frame errors.
+    native_code = int(progress.error_code)
+    native_init_failed = native_code == -1 or native_code > 0
+    if native_init_failed or native_code == -2 or (native_code and proc_mux.returncode in (None, 0)):
+        from src.ffmpeg.render_errors import EncoderError
+
+        if native_init_failed:
+            # FFmpeg may create a zero-byte attempt before seeing the empty video pipe.
+            try:
+                if output_tmp_path.stat().st_size == 0:
+                    output_tmp_path.unlink()
+            except OSError:
+                pass
+
+        message = progress.error_message.decode(errors="replace")
+        raise EncoderError(
+            code="NVENC_INIT_FAILED" if native_init_failed else "NVENC_PIPELINE_FAILED",
+            stage="encoder_init" if native_init_failed else "render",
+            backend=f"NVIDIA_NATIVE_{profile_name}",
+            user_message="Sprzętowy enkoder zakończył działanie z błędem.",
+            technical_message=f"NVENC {native_code}: {message}",
+            details={"nvenc_error_code": native_code},
+        )
+
     if proc_mux.returncode not in (None, 0):
-        from src.ffmpeg.render_errors import classify_mux_error
+        from src.ffmpeg.render_errors import EncoderError, MuxError, classify_mux_error
 
         stderr_tail = "\n".join(list(mux_stderr_lines)[-20:])
         render_error = classify_mux_error(
@@ -3344,6 +3380,16 @@ def export_nvidia_native_d3d11(
             stderr_tail=stderr_tail,
             backend=f"NVIDIA_NATIVE_{profile_name}",
         )
+        if isinstance(render_error, EncoderError):
+            # FFmpeg only copies the video stream. Its output errors are mux errors.
+            render_error = MuxError(
+                code=f"FFMPEG_EXIT_{proc_mux.returncode}",
+                user_message=f"Muksowanie MP4 zakończyło się błędem (kod {proc_mux.returncode}).",
+                technical_message=stderr_tail[-1000:],
+                backend=render_error.backend,
+                ffmpeg_return_code=proc_mux.returncode,
+                stderr_tail=stderr_tail,
+            )
         render_error.stage = "live_mux"
         render_error.output_path = str(output_tmp_path)
         render_error.partial_output_possible = output_tmp_path.exists()

@@ -166,7 +166,7 @@ struct TelemEncodeDiagInfo {
 };
 
     // NVENC Encoder
-    bool StartNvencSession();
+    bool StartNvencSession(TelemProgressInfo& failure);
     void EndNvencSession();
     bool ProcessBitstreamQueue(HANDLE hOutputFile, bool blocking, TelemEncodeDiagInfo* pDiag = nullptr);
     bool EncodeFrame(int ring_slot, uint32_t session_frame_idx, uint32_t global_frame_idx, HANDLE hOutputFile, double& out_submit_time, double& out_bs_time, TelemEncodeDiagInfo* pDiag = nullptr);
@@ -259,6 +259,7 @@ private:
         void* bitstream;
         uint32_t input_frame;
         int ring_slot;
+        void* mapped_input;
     };
     std::queue<InFlightBitstreamOwnership> m_in_flight_bitstream_ownership;
     std::vector<HANDLE>           m_ring_completion_events;
@@ -281,7 +282,7 @@ private:
     const char*                   m_slot0_map_state{"UNMAPPED"};
     void LogSlot0State(const char* event_name);
 
-    bool ResolveEncoderProfile(GUID& outCodecGuid, GUID& outProfileGuid, GUID& outPresetGuid, NV_ENC_TUNING_INFO& outTuningInfo, NV_ENC_CONFIG& outConfig, uint32_t& outRequiredRingSize);
+    NVENCSTATUS ResolveEncoderProfile(GUID& outCodecGuid, GUID& outProfileGuid, GUID& outPresetGuid, NV_ENC_TUNING_INFO& outTuningInfo, NV_ENC_CONFIG& outConfig);
 
     // Telemetry storage
     std::vector<TelemFrameState>  m_telemetry_table;

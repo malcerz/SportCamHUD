@@ -266,6 +266,16 @@ D3D11NvencPipeline::~D3D11NvencPipeline() {
     CoUninitialize();
 }
 
+static uint32_t Av1Preset(const TelemNvencConfig& config) {
+    if (config.preset_p1_to_p7 != 0) return config.preset_p1_to_p7;
+    switch (config.encoder_config.quality_mode) {
+        case TELEM_QUALITY_FAST: return 1;
+        case TELEM_QUALITY_QUALITY: return 5;
+        case TELEM_QUALITY_MAX: return 7;
+        default: return 0;
+    }
+}
+
 bool D3D11NvencPipeline::Configure(const TelemNvencConfig& config) {
     if (m_is_active) return false;
     m_config = config;
@@ -306,8 +316,12 @@ bool D3D11NvencPipeline::Configure(const TelemNvencConfig& config) {
     // On Pascal / 2GB GPUs (e.g. Quadro P400), ring_size=8 fits comfortably within 2GB VRAM.
     // Modern RTX GPUs can use larger ring sizes (e.g. 64) for lookahead and B-frames.
     uint32_t min_ring = 8;
-    if (m_config.ring_size == 0) m_config.ring_size = 8;
-    if (m_config.ring_size < min_ring) m_config.ring_size = min_ring;
+    if (m_config.encoder_config.codec == TELEM_CODEC_AV1) {
+        const uint32_t preset = Av1Preset(m_config);
+        if (preset == 5) min_ring = 32;
+        if (preset == 6 || preset == 7) min_ring = 40;
+    }
+    m_config.ring_size = std::max(m_config.ring_size, min_ring);
 
     if (m_config.fps_den == 0) m_config.fps_den = 1001;
     if (m_config.fps_num == 0) m_config.fps_num = 30000;
@@ -1713,7 +1727,7 @@ bool D3D11NvencPipeline::Composite(ID3D11VideoProcessorInputView* pVideoInView, 
     return result;
 }
 
-bool D3D11NvencPipeline::ResolveEncoderProfile(GUID& outCodecGuid, GUID& outProfileGuid, GUID& outPresetGuid, NV_ENC_TUNING_INFO& outTuningInfo, NV_ENC_CONFIG& outConfig, uint32_t& outRequiredRingSize) {
+NVENCSTATUS D3D11NvencPipeline::ResolveEncoderProfile(GUID& outCodecGuid, GUID& outProfileGuid, GUID& outPresetGuid, NV_ENC_TUNING_INFO& outTuningInfo, NV_ENC_CONFIG& outConfig) {
     const TelemEncoderConfig& enc = m_config.encoder_config;
     uint32_t codec = enc.codec;
     uint32_t qmode = enc.quality_mode;
@@ -1725,24 +1739,35 @@ bool D3D11NvencPipeline::ResolveEncoderProfile(GUID& outCodecGuid, GUID& outProf
     uint32_t maxBps = (enc.max_bitrate_bps != 0) ? enc.max_bitrate_bps : (uint32_t)(targetBps * 1.25);
     uint32_t vbvBits = (enc.vbv_size_bits != 0) ? enc.vbv_size_bits : targetBps;
 
+    NV_ENC_CAPS_PARAM capsParam{};
+    capsParam.version = NV_ENC_CAPS_PARAM_VER;
+    auto getCap = [&](NV_ENC_CAPS cap) -> int {
+        capsParam.capsToQuery = cap;
+        int value = 0;
+        if (!m_nvenc.nvEncGetEncodeCaps ||
+            m_nvenc.nvEncGetEncodeCaps(m_hEncoder, outCodecGuid, &capsParam, &value) != NV_ENC_SUCCESS) {
+            return 0;
+        }
+        return value;
+    };
+
+    const uint32_t av1Preset = Av1Preset(m_config);
+    int av1MaxB = 0;
+    bool av1TemporalFilter = false;
     if (codec == TELEM_CODEC_AV1) {
         outCodecGuid = NV_ENC_CODEC_AV1_GUID;
         outProfileGuid = NV_ENC_AV1_PROFILE_MAIN_GUID;
-        if (qmode == TELEM_QUALITY_FAST) {
-            printf("[RESOLVE ERROR] AV1_FAST profile is unsupported. Only AV1_QUALITY and AV1_MAX are supported.\n");
-            return false;
-        } else if (qmode == TELEM_QUALITY_QUALITY) {
-            outPresetGuid = NV_ENC_PRESET_P5_GUID;
-            outTuningInfo = NV_ENC_TUNING_INFO_HIGH_QUALITY;
-            outRequiredRingSize = 32;
-        } else if (qmode == TELEM_QUALITY_MAX) {
-            outPresetGuid = NV_ENC_PRESET_P7_GUID;
-            outTuningInfo = NV_ENC_TUNING_INFO_ULTRA_HIGH_QUALITY;
-            outRequiredRingSize = 40;
-        } else {
-            printf("[RESOLVE ERROR] Unknown AV1 quality mode: %u\n", qmode);
-            return false;
-        }
+        static const GUID presets[] = {
+            NV_ENC_PRESET_P1_GUID, NV_ENC_PRESET_P2_GUID, NV_ENC_PRESET_P3_GUID,
+            NV_ENC_PRESET_P4_GUID, NV_ENC_PRESET_P5_GUID, NV_ENC_PRESET_P6_GUID, NV_ENC_PRESET_P7_GUID
+        };
+        if (av1Preset < 1 || av1Preset > 7) return NV_ENC_ERR_INVALID_PARAM;
+        outPresetGuid = presets[av1Preset - 1];
+        av1MaxB = std::max(0, getCap(NV_ENC_CAPS_NUM_MAX_BFRAMES));
+        av1TemporalFilter = getCap(NV_ENC_CAPS_SUPPORT_TEMPORAL_FILTER) != 0;
+        outTuningInfo = (av1Preset == 7 && av1MaxB >= 4 && av1TemporalFilter &&
+                         (enc.b_frames == 0 || enc.b_frames >= 4))
+            ? NV_ENC_TUNING_INFO_ULTRA_HIGH_QUALITY : NV_ENC_TUNING_INFO_HIGH_QUALITY;
     } else { // HEVC
         outCodecGuid = NV_ENC_CODEC_HEVC_GUID;
         outProfileGuid = (bitDepth == 10) ? NV_ENC_HEVC_PROFILE_MAIN10_GUID : NV_ENC_HEVC_PROFILE_MAIN_GUID;
@@ -1763,15 +1788,13 @@ bool D3D11NvencPipeline::ResolveEncoderProfile(GUID& outCodecGuid, GUID& outProf
             default: outPresetGuid = NV_ENC_PRESET_P3_GUID; break;
         }
         outTuningInfo = (preset_num >= 7) ? NV_ENC_TUNING_INFO_ULTRA_HIGH_QUALITY : NV_ENC_TUNING_INFO_HIGH_QUALITY;
-        outRequiredRingSize = (preset_num >= 5) ? 16 : 8;
     }
 
     m_preset_cfg.version = NV_ENC_PRESET_CONFIG_VER;
     m_preset_cfg.presetCfg.version = NV_ENC_CONFIG_VER;
     NVENCSTATUS stat = m_nvenc.nvEncGetEncodePresetConfigEx(m_hEncoder, outCodecGuid, outPresetGuid, outTuningInfo, &m_preset_cfg);
     if (stat != NV_ENC_SUCCESS) {
-        printf("[RESOLVE ERROR] nvEncGetEncodePresetConfigEx failed: %d\n", stat);
-        return false;
+        return stat;
     }
 
     outConfig = m_preset_cfg.presetCfg;
@@ -1794,26 +1817,34 @@ bool D3D11NvencPipeline::ResolveEncoderProfile(GUID& outCodecGuid, GUID& outProf
         a1.transferCharacteristics = NV_ENC_VUI_TRANSFER_CHARACTERISTIC_ARIB_STD_B67;
         a1.matrixCoefficients = NV_ENC_VUI_MATRIX_COEFFS_BT2020_NCL;
 
-        if (qmode == TELEM_QUALITY_QUALITY) {
-            outConfig.frameIntervalP = (enc.b_frames != 0) ? (enc.b_frames + 1) : 6; // 5 B-frames
-            a1.useBFramesAsRef = NV_ENC_BFRAME_REF_MODE_MIDDLE;
-            outConfig.rcParams.multiPass = NV_ENC_TWO_PASS_FULL_RESOLUTION;
-            outConfig.rcParams.enableLookahead = 1;
-            outConfig.rcParams.lookaheadDepth = (enc.lookahead_depth != 0) ? enc.lookahead_depth : 16;
-            outConfig.rcParams.enableAQ = 1;
-            outConfig.rcParams.aqStrength = 8;
-            outConfig.rcParams.enableTemporalAQ = 1;
-        } else if (qmode == TELEM_QUALITY_MAX) {
-            outConfig.frameIntervalP = (enc.b_frames != 0) ? (enc.b_frames + 1) : 8; // 7 B-frames
-            a1.useBFramesAsRef = NV_ENC_BFRAME_REF_MODE_MIDDLE;
-            a1.tfLevel = NV_ENC_TEMPORAL_FILTER_LEVEL_4;
-            outConfig.rcParams.multiPass = NV_ENC_TWO_PASS_FULL_RESOLUTION;
-            outConfig.rcParams.enableLookahead = 1;
-            outConfig.rcParams.lookaheadDepth = (enc.lookahead_depth != 0) ? enc.lookahead_depth : 25;
-            outConfig.rcParams.enableAQ = 1;
-            outConfig.rcParams.aqStrength = 8;
-            outConfig.rcParams.enableTemporalAQ = 1;
-        }
+        auto& rc = outConfig.rcParams;
+        const bool quality = av1Preset >= 5;
+        const uint32_t defaultB = (av1Preset >= 6) ? 7 : 5;
+        const uint32_t bFrames = quality
+            ? std::min({enc.b_frames ? enc.b_frames : defaultB, static_cast<uint32_t>(av1MaxB), 7u})
+            : 0;
+        outConfig.frameIntervalP = bFrames + 1;
+        a1.useBFramesAsRef = bFrames >= 2 &&
+            (getCap(NV_ENC_CAPS_SUPPORT_BFRAME_REF_MODE) & NV_ENC_BFRAME_REF_MODE_MIDDLE)
+            ? NV_ENC_BFRAME_REF_MODE_MIDDLE : NV_ENC_BFRAME_REF_MODE_DISABLED;
+        a1.tfLevel = (av1Preset == 7 && av1TemporalFilter && bFrames >= 4)
+            ? NV_ENC_TEMPORAL_FILTER_LEVEL_4 : NV_ENC_TEMPORAL_FILTER_LEVEL_0;
+
+        rc.multiPass = quality ? NV_ENC_TWO_PASS_FULL_RESOLUTION
+            : (av1Preset >= 3 ? NV_ENC_TWO_PASS_QUARTER_RESOLUTION : NV_ENC_MULTI_PASS_DISABLED);
+        // Keep enough surfaces to submit lookahead + reordered pictures before recycling any slot.
+        const uint32_t maxLookahead = std::min(31u, m_config.ring_size - 4) - bFrames;
+        const uint32_t defaultLookahead = (av1Preset >= 6) ? 25 : 16;
+        const uint32_t lookahead = std::min(enc.lookahead_depth ? enc.lookahead_depth : defaultLookahead,
+                                            maxLookahead);
+        rc.enableLookahead = quality && lookahead > bFrames && getCap(NV_ENC_CAPS_SUPPORT_LOOKAHEAD);
+        rc.lookaheadDepth = rc.enableLookahead ? static_cast<uint16_t>(lookahead) : 0;
+        rc.targetQuality = 0;
+        rc.targetQualityLSB = 0;
+        rc.enableAQ = av1Preset >= 3;
+        rc.aqStrength = rc.enableAQ ? 8 : 0;
+        rc.enableTemporalAQ = quality && getCap(NV_ENC_CAPS_SUPPORT_TEMPORAL_AQ);
+        m_config.encoder_config.b_frames = bFrames;
     } else { // HEVC
         NV_ENC_CONFIG_HEVC& h = outConfig.encodeCodecConfig.hevcConfig;
         h.inputBitDepth = (bitDepth == 10) ? NV_ENC_BIT_DEPTH_10 : NV_ENC_BIT_DEPTH_8;
@@ -1868,57 +1899,67 @@ bool D3D11NvencPipeline::ResolveEncoderProfile(GUID& outCodecGuid, GUID& outProf
         }
     }
 
-    // Hardware capability check: older GPUs (e.g. Pascal P400) do not support HEVC B-frames or temporal AQ.
-    // Modern RTX GPUs retain full B-frames, lookahead, and temporal AQ without failing initialization.
-    NV_ENC_CAPS_PARAM capsParam{};
-    capsParam.version = NV_ENC_CAPS_PARAM_VER;
-    auto getCap = [&](NV_ENC_CAPS cap) -> int {
-        capsParam.capsToQuery = cap;
-        int v = 0;
-        if (m_nvenc.nvEncGetEncodeCaps) {
-            m_nvenc.nvEncGetEncodeCaps(m_hEncoder, outCodecGuid, &capsParam, &v);
-        }
-        return v;
-    };
-
-    int maxB = getCap(NV_ENC_CAPS_NUM_MAX_BFRAMES);
-    if (maxB <= 0) {
-        outConfig.frameIntervalP = 1;
-        if (codec == TELEM_CODEC_AV1) {
-            outConfig.encodeCodecConfig.av1Config.useBFramesAsRef = NV_ENC_BFRAME_REF_MODE_DISABLED;
-        } else {
+    if (codec != TELEM_CODEC_AV1) {
+        // Hardware capability check: older GPUs (e.g. Pascal P400) do not support HEVC B-frames or temporal AQ.
+        // Modern RTX GPUs retain full B-frames, lookahead, and temporal AQ without failing initialization.
+        if (getCap(NV_ENC_CAPS_NUM_MAX_BFRAMES) <= 0) {
+            outConfig.frameIntervalP = 1;
             outConfig.encodeCodecConfig.hevcConfig.useBFramesAsRef = NV_ENC_BFRAME_REF_MODE_DISABLED;
         }
-    }
 
-    // Lookahead requires a large ring of buffers (>= 32). On small ring sizes (e.g. <= 16 for 2GB GPUs like Pascal P400),
-    // lookahead must be disabled to prevent queue starvation and latency.
-    if (m_config.ring_size <= 16 || !getCap(NV_ENC_CAPS_SUPPORT_LOOKAHEAD)) {
-        outConfig.rcParams.enableLookahead = 0;
-        outConfig.rcParams.lookaheadDepth = 0;
-    }
-    if (!getCap(NV_ENC_CAPS_SUPPORT_TEMPORAL_AQ)) {
-        outConfig.rcParams.enableTemporalAQ = 0;
+        if (m_config.ring_size <= 16 || !getCap(NV_ENC_CAPS_SUPPORT_LOOKAHEAD)) {
+            outConfig.rcParams.enableLookahead = 0;
+            outConfig.rcParams.lookaheadDepth = 0;
+        }
+        if (!getCap(NV_ENC_CAPS_SUPPORT_TEMPORAL_AQ)) {
+            outConfig.rcParams.enableTemporalAQ = 0;
+        }
     }
 
     m_config.encoder_config.enable_lookahead = outConfig.rcParams.enableLookahead;
     m_config.encoder_config.lookahead_depth = outConfig.rcParams.lookaheadDepth;
-    return true;
+    return NV_ENC_SUCCESS;
 }
 
-bool D3D11NvencPipeline::StartNvencSession() {
+bool D3D11NvencPipeline::StartNvencSession(TelemProgressInfo& failure) {
+    const auto fail = [&](const char* operation, int code, const char* detail = nullptr) {
+        failure.error_code = code;
+        snprintf(failure.error_message, sizeof(failure.error_message), "%s: %s (code %d)%s%s",
+                 "NVENC initialization", operation, code, detail && *detail ? " - " : "", detail ? detail : "");
+        printf("[NVENC INIT ERROR] %s\n", failure.error_message);
+        fflush(stdout);
+        return false;
+    };
+    const auto failNvenc = [&](const char* operation, NVENCSTATUS status) {
+        const char* detail = m_hEncoder && m_nvenc.nvEncGetLastErrorString
+            ? m_nvenc.nvEncGetLastErrorString(m_hEncoder) : nullptr;
+        return fail(operation, status, detail);
+    };
+    const auto failLoad = [&](const char* operation) {
+        char detail[96];
+        snprintf(detail, sizeof(detail), "Win32 error %lu", GetLastError());
+        if (m_hNvencDll) FreeLibrary(m_hNvencDll);
+        m_hNvencDll = nullptr;
+        return fail(operation, -1, detail);
+    };
+
     EndNvencSession();
 
     if (!m_hNvencDll) {
         m_hNvencDll = LoadLibraryW(L"nvEncodeAPI64.dll");
-        if (!m_hNvencDll) return false;
+        if (!m_hNvencDll) return failLoad("LoadLibraryW(nvEncodeAPI64.dll)");
 
         typedef NVENCSTATUS(NVENCAPI *PFN_NvEncodeAPICreateInstance)(NV_ENCODE_API_FUNCTION_LIST*);
         PFN_NvEncodeAPICreateInstance pfnCreate = reinterpret_cast<PFN_NvEncodeAPICreateInstance>(reinterpret_cast<void*>(GetProcAddress(m_hNvencDll, "NvEncodeAPICreateInstance")));
-        if (!pfnCreate) return false;
+        if (!pfnCreate) return failLoad("GetProcAddress(NvEncodeAPICreateInstance)");
 
         m_nvenc.version = NV_ENCODE_API_FUNCTION_LIST_VER;
-        if (pfnCreate(&m_nvenc) != NV_ENC_SUCCESS) return false;
+        const NVENCSTATUS status = pfnCreate(&m_nvenc);
+        if (status != NV_ENC_SUCCESS) {
+            FreeLibrary(m_hNvencDll);
+            m_hNvencDll = nullptr;
+            return fail("NvEncodeAPICreateInstance", status);
+        }
     }
 
     NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS openParams{};
@@ -1928,7 +1969,7 @@ bool D3D11NvencPipeline::StartNvencSession() {
     openParams.apiVersion = NVENCAPI_VERSION;
 
     NVENCSTATUS status = m_nvenc.nvEncOpenEncodeSessionEx(&openParams, &m_hEncoder);
-    if (status != NV_ENC_SUCCESS) return false;
+    if (status != NV_ENC_SUCCESS) return fail("nvEncOpenEncodeSessionEx", status);
 
     while (!m_free_bitstream_buffers.empty()) m_free_bitstream_buffers.pop();
     while (!m_in_flight_bitstream_buffers.empty()) m_in_flight_bitstream_buffers.pop();
@@ -1943,10 +1984,15 @@ bool D3D11NvencPipeline::StartNvencSession() {
     GUID presetGuid{};
     NV_ENC_TUNING_INFO tuningInfo{};
     NV_ENC_CONFIG encConfig{};
-    uint32_t reqRingSize = 8;
-
-    if (!ResolveEncoderProfile(codecGuid, profileGuid, presetGuid, tuningInfo, encConfig, reqRingSize)) {
-        return false;
+    status = ResolveEncoderProfile(codecGuid, profileGuid, presetGuid, tuningInfo, encConfig);
+    if (status != NV_ENC_SUCCESS) {
+        if (m_config.encoder_config.codec == TELEM_CODEC_AV1) {
+            const uint32_t preset = Av1Preset(m_config);
+            if (preset < 1 || preset > 7) {
+                return fail("ResolveEncoderProfile", status, "AV1 preset must be P1-P7");
+            }
+        }
+        return failNvenc("nvEncGetEncodePresetConfigEx", status);
     }
 
     NV_ENC_INITIALIZE_PARAMS initParams{};
@@ -1965,13 +2011,24 @@ bool D3D11NvencPipeline::StartNvencSession() {
     initParams.encodeConfig = &encConfig;
 
     status = m_nvenc.nvEncInitializeEncoder(m_hEncoder, &initParams);
-    if (status != NV_ENC_SUCCESS) {
-        const char* errStr = (m_nvenc.nvEncGetLastErrorString) ? m_nvenc.nvEncGetLastErrorString(m_hEncoder) : "N/A";
-        printf("[NVENC INIT ERROR] nvEncInitializeEncoder failed: %d (0x%08X), error: %s\n", status, status, errStr ? errStr : "null");
-        printf("[INIT PARAMS] w=%u h=%u fps=%u/%u bitDepth=%u\n", initParams.encodeWidth, initParams.encodeHeight, initParams.frameRateNum, initParams.frameRateDen, m_config.bit_depth);
-        fflush(stdout);
-        return false;
-    }
+    if (status != NV_ENC_SUCCESS) return failNvenc("nvEncInitializeEncoder", status);
+
+    wchar_t guid[39]{};
+    StringFromGUID2(initParams.presetGUID, guid, 39);
+    const auto& rc = initParams.encodeConfig->rcParams;
+    const bool isAv1 = IsEqualGUID(initParams.encodeGUID, NV_ENC_CODEC_AV1_GUID);
+    printf("[NVENC CONFIG] codec=%s preset_guid=%ls tuning=%u rc=%u target_bps=%u max_bps=%u vbv_bits=%u "
+           "multipass=%u lookahead=%u b_frames=%d aq=%u temporal_aq=%u b_ref=%u temporal_filter=%u ring=%u\n",
+           isAv1 ? "av1" : "hevc", guid, static_cast<unsigned>(initParams.tuningInfo),
+           static_cast<unsigned>(rc.rateControlMode), rc.averageBitRate, rc.maxBitRate, rc.vbvBufferSize,
+           static_cast<unsigned>(rc.multiPass), rc.enableLookahead ? rc.lookaheadDepth : 0u,
+           initParams.encodeConfig->frameIntervalP - 1, rc.enableAQ, rc.enableTemporalAQ,
+           static_cast<unsigned>(isAv1 ? encConfig.encodeCodecConfig.av1Config.useBFramesAsRef
+                                       : encConfig.encodeCodecConfig.hevcConfig.useBFramesAsRef),
+           static_cast<unsigned>(isAv1 ? encConfig.encodeCodecConfig.av1Config.tfLevel
+                                       : encConfig.encodeCodecConfig.hevcConfig.tfLevel),
+           m_config.ring_size);
+    fflush(stdout);
 
     // Register persistent ring textures
     m_ring_registered_handles.clear();
@@ -1989,7 +2046,7 @@ bool D3D11NvencPipeline::StartNvencSession() {
         reg.bufferUsage = NV_ENC_INPUT_IMAGE;
 
         status = m_nvenc.nvEncRegisterResource(m_hEncoder, &reg);
-        if (status != NV_ENC_SUCCESS) return false;
+        if (status != NV_ENC_SUCCESS) return failNvenc("nvEncRegisterResource", status);
         m_ring_registered_handles.push_back(reg.registeredResource);
     }
 
@@ -2004,7 +2061,7 @@ bool D3D11NvencPipeline::StartNvencSession() {
         NV_ENC_CREATE_BITSTREAM_BUFFER bs{};
         bs.version = NV_ENC_CREATE_BITSTREAM_BUFFER_VER;
         status = m_nvenc.nvEncCreateBitstreamBuffer(m_hEncoder, &bs);
-        if (status != NV_ENC_SUCCESS) return false;
+        if (status != NV_ENC_SUCCESS) return failNvenc("nvEncCreateBitstreamBuffer", status);
         m_all_bitstream_buffers.push_back(bs.bitstreamBuffer);
         m_free_bitstream_buffers.push(bs.bitstreamBuffer);
     }
@@ -2019,7 +2076,12 @@ void D3D11NvencPipeline::EndNvencSession() {
 
     while (!m_free_bitstream_buffers.empty()) m_free_bitstream_buffers.pop();
     while (!m_in_flight_bitstream_buffers.empty()) m_in_flight_bitstream_buffers.pop();
-    while (!m_in_flight_bitstream_ownership.empty()) m_in_flight_bitstream_ownership.pop();
+    while (!m_in_flight_bitstream_ownership.empty()) {
+        if (void* mapped = m_in_flight_bitstream_ownership.front().mapped_input) {
+            m_nvenc.nvEncUnmapInputResource(m_hEncoder, mapped);
+        }
+        m_in_flight_bitstream_ownership.pop();
+    }
 
     for (HANDLE h : m_ring_completion_events) {
         if (h) CloseHandle(h);
@@ -2087,10 +2149,15 @@ bool D3D11NvencPipeline::EncodeFrame(int ring_slot, uint32_t session_frame_idx, 
     picParams.encodePicFlags = 0;
 
     status = m_nvenc.nvEncEncodePicture(m_hEncoder, &picParams);
-    m_nvenc.nvEncUnmapInputResource(m_hEncoder, mapRes.mappedResource);
-    if (ring_slot == 0) {
-        m_slot0_mapped_handle = nullptr;
-        m_slot0_map_state = "UNMAPPED";
+    const bool accepted = status == NV_ENC_SUCCESS || status == NV_ENC_ERR_NEED_MORE_INPUT;
+    // AV1 lookahead and frame reordering can retain the input after submission.
+    const bool keepMapped = accepted && m_config.encoder_config.codec == TELEM_CODEC_AV1;
+    if (!keepMapped) {
+        m_nvenc.nvEncUnmapInputResource(m_hEncoder, mapRes.mappedResource);
+        if (ring_slot == 0) {
+            m_slot0_mapped_handle = nullptr;
+            m_slot0_map_state = "UNMAPPED";
+        }
     }
 
     if (pDiag) {
@@ -2098,7 +2165,7 @@ bool D3D11NvencPipeline::EncodeFrame(int ring_slot, uint32_t session_frame_idx, 
         pDiag->pending_count = (uint32_t)m_in_flight_bitstream_buffers.size();
     }
 
-    if (status != NV_ENC_SUCCESS && status != NV_ENC_ERR_NEED_MORE_INPUT) {
+    if (!accepted) {
         printf("[NVENC ERROR] nvEncEncodePicture failed: %d\n", status);
         m_free_bitstream_buffers.push(curBs);
         return false;
@@ -2113,7 +2180,7 @@ bool D3D11NvencPipeline::EncodeFrame(int ring_slot, uint32_t session_frame_idx, 
         m_slot_in_flight[ring_slot] = global_frame_idx;
     }
     m_in_flight_bitstream_buffers.push(curBs);
-    m_in_flight_bitstream_ownership.push({curBs, global_frame_idx, ring_slot});
+    m_in_flight_bitstream_ownership.push({curBs, global_frame_idx, ring_slot, keepMapped ? mapRes.mappedResource : nullptr});
     double t_sub1 = GetQpcTimeSec();
 
     double t_bs0 = GetQpcTimeSec();
@@ -2189,6 +2256,13 @@ bool D3D11NvencPipeline::ProcessBitstreamQueue(HANDLE hOutputFile, bool blocking
         if (rel_slot >= 0 && rel_slot < (int)m_slot_in_flight.size() &&
             m_slot_in_flight[rel_slot] == (int)submitted_input_frame) {
             m_slot_in_flight[rel_slot] = -1;
+        }
+        if (ownership.mapped_input) {
+            m_nvenc.nvEncUnmapInputResource(m_hEncoder, ownership.mapped_input);
+            if (rel_slot == 0) {
+                m_slot0_mapped_handle = nullptr;
+                m_slot0_map_state = "UNMAPPED";
+            }
         }
         if (rel_slot == 0) {
             m_slot0_last_encoded = (int)submitted_input_frame;
@@ -2308,9 +2382,16 @@ bool D3D11NvencPipeline::StartExport(const std::wstring& output_hevc_path, uint3
     if (m_is_active) return false;
     if (!m_configured || !m_video_opened) return false;
 
-    m_is_active = true;
+    if (m_worker_thread.joinable()) return false;
+    {
+        std::lock_guard<std::mutex> lock(m_progress_mutex);
+        m_progress = {};
+        m_progress.is_active = 1;
+        m_progress.total_frames = frame_count;
+    }
     m_cancel_requested = false;
     m_is_finished = false;
+    m_is_active = true;
 
     m_worker_thread = std::thread(&D3D11NvencPipeline::FrameLoopThread, this, output_hevc_path, start_frame, frame_count, include_hud);
     return true;
@@ -2344,30 +2425,27 @@ void D3D11NvencPipeline::FrameLoopThread(std::wstring output_path, uint32_t star
         }
     }
 
-    if (!StartNvencSession()) {
-        std::lock_guard<std::mutex> lock(m_progress_mutex);
-        m_progress.error_code = -1;
-        strcpy_s(m_progress.error_message, "StartNvencSession failed");
+    TelemProgressInfo initProgress{};
+    initProgress.total_frames = frame_count;
+    if (!StartNvencSession(initProgress)) {
+        EndNvencSession();
+        CloseDecoder();
+        initProgress.is_finished = 1;
+        {
+            std::lock_guard<std::mutex> lock(m_progress_mutex);
+            m_progress = initProgress;
+        }
         m_is_active = false;
         m_is_finished = true;
-        if (hOutputFile != INVALID_HANDLE_VALUE) {
-            CloseHandle(hOutputFile);
-        }
+        if (hOutputFile != INVALID_HANDLE_VALUE) CloseHandle(hOutputFile);
         return;
     }
 
     // Initialize progress & stats
     {
         std::lock_guard<std::mutex> lock(m_progress_mutex);
-        m_progress.completed_frames = 0;
-        m_progress.total_frames = frame_count;
-        m_progress.elapsed_sec = 0.0;
-        m_progress.current_fps = 0.0;
-        m_progress.is_active = 1;
-        m_progress.is_cancelled = 0;
-        m_progress.is_finished = 0;
-        m_progress.error_code = 0;
-        m_progress.error_message[0] = '\0';
+        initProgress.is_active = 1;
+        m_progress = initProgress;
 
         memset(&m_stats, 0, sizeof(m_stats));
         m_stats.ram_start_bytes = QueryRam();
@@ -2390,9 +2468,15 @@ void D3D11NvencPipeline::FrameLoopThread(std::wstring output_path, uint32_t star
 
     if (start_frame > 0) {
         if (!SeekToGlobalFrame(start_frame)) {
-            std::lock_guard<std::mutex> lock(m_progress_mutex);
-            m_progress.error_code = -2;
-            strcpy_s(m_progress.error_message, "SeekToGlobalFrame failed");
+            EndNvencSession();
+            CloseDecoder();
+            {
+                std::lock_guard<std::mutex> lock(m_progress_mutex);
+                m_progress.is_active = 0;
+                m_progress.is_finished = 1;
+                m_progress.error_code = -2;
+                strcpy_s(m_progress.error_message, "SeekToGlobalFrame failed");
+            }
             m_is_active = false;
             m_is_finished = true;
             if (hOutputFile != INVALID_HANDLE_VALUE) {
