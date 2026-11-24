@@ -228,7 +228,11 @@ def _download_pascal_from_gh_actions(
     if art is None:
         raise RuntimeError(f"Artifact '{artifact_name}' not found in run {target_run}")
     zip_dst = tmp_dir / f"{artifact_name}.zip"
-    with urllib.request.urlopen(urllib.request.Request(art["archive_download_url"], headers=headers), timeout=300) as r, open(zip_dst, "wb") as f:
+    download_headers = {key: value for key, value in headers.items() if key != "Authorization"}
+    request = urllib.request.Request(art["archive_download_url"], headers=download_headers)
+    # GitHub redirects to signed storage, which must not receive the API token.
+    request.add_unredirected_header("Authorization", headers["Authorization"])
+    with urllib.request.urlopen(request, timeout=300) as r, open(zip_dst, "wb") as f:
         shutil.copyfileobj(r, f, 1 << 20)
     return zip_dst
 
