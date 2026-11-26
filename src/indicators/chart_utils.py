@@ -766,8 +766,13 @@ def _build_chart_bg(
     axis_font_size: Optional[float] = None,
     axis_outline: int = 0,
     decimal_places: int = 0,
+    axis_out: Optional[dict] = None,
 ) -> tuple[Image.Image, list[tuple[float, float]], float, float, int]:
-    """Build and return static chart background (image, points, plot_y1, plot_y2, thickness)."""
+    """Build and return static chart background (image, points, plot_y1, plot_y2, thickness).
+
+    ``axis_out`` (optional): receives ``{"rect": (plot_x1, plot_y1, plot_x2, plot_y2)}`` of THIS
+    chart's axes, whether they came from ``_CHART_AXIS_CACHE`` or were just built.
+    """
     ss = max(1, int(supersample))
     out_w, out_h = width, height
     width *= ss
@@ -995,6 +1000,8 @@ def _build_chart_bg(
         if len(_CHART_AXIS_CACHE) >= 64:
             _CHART_AXIS_CACHE.clear()
         _CHART_AXIS_CACHE[axis_cache_key] = (img.copy(), plot_x1, plot_y1, plot_x2, plot_y2)
+    if axis_out is not None:
+        axis_out["rect"] = (plot_x1, plot_y1, plot_x2, plot_y2)
 
     points: list[tuple[float, float]] = []
     if has_data:

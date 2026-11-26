@@ -302,7 +302,7 @@ def _cursor_tile_bbox(
     left = math.floor(cursor_x - dot_r)
     top = min(plot_y1 + offset_y, math.floor(py - dot_r))
     right = math.ceil(cursor_x + dot_r) + 1
-    bottom = max(plot_y2 + offset_y, math.ceil(py + dot_r) + 1)
+    bottom = max(plot_y2 + offset_y + 1, math.ceil(py + dot_r) + 1)
     dst_left, dst_top = max(left, clip_left), max(top, clip_top)
     dst_right, dst_bottom = min(right, clip_right), min(bottom, clip_bottom)
     if dst_right <= dst_left or dst_bottom <= dst_top:
@@ -420,18 +420,17 @@ def _split_value_unit(v_str, unit, show_units):
     return v_str, "", ""
 
 
-def _chart_text_parts(v_str, cfg, unit, font, chart_w, chart_h, tox, toy):
+def _chart_text_parts(v_str, cfg, unit, font, chart_w, chart_h, tox, toy, canvas_w, canvas_h):
     """Draw origins of the current value text in chart-image coordinates.
 
     Returns ``[(text, x, y), ...]``.  The value keeps the legacy right-aligned
     anchor (``chart_w - width + Pos X``, ``Pos Y``).  ``Unit X/Y`` are fractions
-    of the chart width/height (the same scale as ``Pos X/Y``) and move only the
+    of the canvas width/height (RTX layout contract) and move only the
     unit; with both at zero the value and unit are one string, byte-identical
     to the legacy render.
     """
     show_units = bool(cfg.get("show_units", True))
-    udx = int(round(float(cfg.get("unit_offset_x", 0.0) or 0.0) * chart_w))
-    udy = int(round(float(cfg.get("unit_offset_y", 0.0) or 0.0) * chart_h))
+    udx, udy = chart_unit_offsets(cfg, canvas_w, canvas_h)
     probe = _text_probe()
     if not v_str:
         # Value hidden, units shown: the unit stays on its configured position.
@@ -465,7 +464,7 @@ def _parts_ink_bbox(parts, font, outline):
 
 
 def _chart_text_padding(v_str, label, cfg, unit, font, outline,
-                        chart_w, chart_h, final_h, tox, toy):
+                        chart_w, chart_h, final_h, tox, toy, canvas_w, canvas_h):
     """Transparent margin the chart image needs so the title, value and unit
     are never cut at the chart rectangle.
 
@@ -481,7 +480,7 @@ def _chart_text_padding(v_str, label, cfg, unit, font, outline,
     key = _static_cache_key(
         "chart_text_pad_v1", str(getattr(font, "path", "")),
         int(getattr(font, "size", 0)), outline, chart_w, chart_h, final_h,
-        tox, toy, label, sample, str(unit or ""),
+        tox, toy, label, sample, v_str, str(unit or ""), canvas_w, canvas_h,
         bool(cfg.get("show_value", True)), bool(cfg.get("show_units", True)),
         float(cfg.get("unit_offset_x", 0.0) or 0.0),
         float(cfg.get("unit_offset_y", 0.0) or 0.0),
@@ -490,8 +489,9 @@ def _chart_text_padding(v_str, label, cfg, unit, font, outline,
     if cached is not None:
         return cached
     value_parts = _chart_text_parts(
-        sample, cfg, unit, font, chart_w, chart_h, tox, toy)
-    parts = list(value_parts)
+        sample, cfg, unit, font, chart_w, chart_h, tox, toy, canvas_w, canvas_h)
+    parts = list(value_parts) + _chart_text_parts(
+        v_str, cfg, unit, font, chart_w, chart_h, tox, toy, canvas_w, canvas_h)
     if label:
         parts.append((label, 4 + tox, outline + toy))
     box = _parts_ink_bbox(parts, font, outline)
@@ -502,9 +502,10 @@ def _chart_text_padding(v_str, label, cfg, unit, font, outline,
         # Every margin is even: the compositor places the image with
         # round(centre - size / 2), and only an even shift is immune to
         # half-pixel (banker's) rounding flips of the chart body.
-        pad = tuple(v + (v % 2) for v in (
-            max(0, -box[0]), max(0, -box[1]),
-            max(0, box[2] - width), max(0, box[3] - final_h)))
+        px = max(0, -box[0], box[2] - width)
+        py = max(0, -box[1], box[3] - final_h)
+        px, py = px + px % 2, py + py % 2
+        pad = (px, py, px, py)
     # Is the value text inside the legacy header restore zone (right half,
     # above the plot)?  Only then may the worker scratch buffer be reused.
     vbox = _parts_ink_bbox(value_parts, font, outline)
@@ -595,6 +596,58 @@ def _pad_center_shift(pad, rotation):
     if rotation == 270:
         return -dy, dx
     return dx, dy
+
+
+def chart_unit_offsets(cfg, canvas_w, canvas_h):
+    """Unit X / Unit Y of the Text tab in canvas pixels (same scale as text.py)."""
+    try:
+        return (int(round(float(cfg.get("unit_offset_x", 0.0) or 0.0) * canvas_w)),
+                int(round(float(cfg.get("unit_offset_y", 0.0) or 0.0) * canvas_h)))
+    except (TypeError, ValueError):
+        return 0, 0
+
+
+def split_value_unit(v_str, unit):
+    """``"85 rpm"`` -> ``("85 ", "rpm")``; ``(v_str, "")`` when the text carries no unit."""
+    unit = str(unit or "")
+    if not v_str or not unit or not v_str.endswith(unit) or len(v_str) <= len(unit):
+        return v_str, ""
+    return v_str[:-len(unit)], unit
+
+
+def value_unit_layout(v_str, unit, font, chart_w, tox, toy, unit_dx, unit_dy):
+    """Draw origins of the chart value text inside the chart image (width ``chart_w + 8``).
+
+    Returns ``[(text, x, y), ...]``.  Without a unit offset this is the single legacy string,
+    right-aligned at ``chart_w + tox``.  With Unit X/Y the number keeps exactly that position and
+    the unit is a second string moved by the offset from where it would otherwise follow.
+    """
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1), (0, 0, 0, 0)))
+    x0 = chart_w - probe.textbbox((0, 0), v_str, font=font)[2] + tox
+    head, tail = split_value_unit(v_str, unit) if (unit_dx or unit_dy) else (v_str, "")
+    if not tail:
+        return [(v_str, x0, toy)]
+    advance = int(round(probe.textlength(head, font=font)))
+    return [(head.rstrip(), x0, toy), (tail, x0 + advance + unit_dx, toy + unit_dy)]
+
+
+def text_overflow_padding(pieces, font, outline, width, height):
+    """Symmetric (pad_x, pad_y) that keeps every glyph of ``pieces`` inside the image.
+
+    Decided on the glyph boxes without the stroke, so the legacy layout (value on the top edge,
+    its stroke clipped by a few rows) needs no padding and stays pixel-identical; when padding
+    is needed it also covers the stroke.
+    """
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1), (0, 0, 0, 0)))
+    over_x = over_y = 0
+    for text, x, y in pieces:
+        left, top, right, bottom = probe.textbbox((x, y), text, font=font)
+        over_x = max(over_x, -left, right - width)
+        over_y = max(over_y, -top, bottom - height)
+    extra = int(outline) + 1
+    return (over_x + extra if over_x > 0 else 0), (over_y + extra if over_y > 0 else 0)
+
+
 
 
 def _render_value_text_masks(v_str, font, text_color, outline):
@@ -932,9 +985,9 @@ def _render_chart_indicator(
     # chart rectangle (Pos X/Y, Unit X/Y).  Grow the image by a transparent
     # margin instead of clipping the text; the chart body keeps its pixels.
     (pad_l, pad_t, pad_r, pad_b), text_in_legacy_zone = _chart_text_padding(
-        v_str, label, cfg, unit, font, outline, chart_w, chart_h, final_h, tox, toy)
+        v_str, label, cfg, unit, font, outline, chart_w, chart_h, final_h, tox, toy, canvas_w, canvas_h)
     value_parts = _chart_text_parts(
-        v_str, cfg, unit, font, chart_w, chart_h, tox, toy)
+        v_str, cfg, unit, font, chart_w, chart_h, tox, toy, canvas_w, canvas_h)
     img_w = chart_w + 8 + pad_l + pad_r
     img_h = final_h + pad_t + pad_b
     body_x = 4 + pad_l
@@ -1020,11 +1073,9 @@ def _render_chart_indicator(
             f"{value:.{decimal_places}f} {unit}".strip()
             if value is not None else f"-- {unit}".strip()
         )
-        # A detached unit (Unit X/Y) makes the value tile the union rectangle
-        # of two far-apart texts.  The GPU *replaces* that rectangle, which
-        # would wipe any other HUD widget lying between them, so such a chart
-        # is handed over as one full image (GPU "over" blend) instead.
-        if split_mode and not prefix_dynamic and len(value_parts) <= 1:
+        # A detached unit must not replace a rectangle spanning unrelated HUD widgets.
+        # The reference-asset capture consumes these tiles off-canvas and opts in explicitly.
+        if split_mode and not prefix_dynamic and (len(value_parts) <= 1 or cfg.get("_chart_capture_split", False)):
             # ETAP 5K: hand the exporter a static layer + two small dynamic
             # tiles instead of a full per-frame chart image.  No final_static
             # copy, no full tobytes, no full 1160x511 texture upload.
@@ -1058,8 +1109,13 @@ def _render_chart_indicator(
                 (time.perf_counter() - cursor_started) * 1000.0,
             )
             labels_started = time.perf_counter()
+            value_base = final_static
+            if ci is not None:
+                value_base = final_static.copy()
+                _draw_post_paste_cursor(value_base, points, ci, plot_y1, plot_y2, calc_thickness,
+                                        (255, 255, 255), line_clr, body_x, body_y, chart_w, chart_h)
             value_tile, (v_left, v_top) = _render_value_text_tile(
-                final_static, final_key, value_parts, font, text_color,
+                value_base, None, value_parts, font, text_color,
                 outline, pad_l, pad_t,
             )
             profiler.record(

@@ -1695,8 +1695,12 @@ def _build_legacy_indicators(layout: dict, auto_ranges: Optional[dict] = None) -
             except Exception:
                 dec_places = 0
 
-            from src.indicators.chart_utils import get_history_chart_background, _CHART_AXIS_CACHE
-            get_history_chart_background(
+            # Axis geometry of THIS chart: computed by the reference builder itself.  Reading
+            # list(_CHART_AXIS_CACHE.values())[-1] returned another chart's axes after any cache hit
+            # (process-state dependent geometry, e.g. on the second export of a session).
+            from src.indicators.chart_utils import _build_chart_bg
+            _axis_out: dict = {}
+            _build_chart_bg(
                 [100.0, 100.0], int(chart_w), int(chart_h),
                 line_color=(255, 0, 0), line_thickness=2, fill_alpha=40,
                 fill_color=(255, 0, 0), show_axes=True, grid_color=(68, 68, 68, 60),
@@ -1705,10 +1709,10 @@ def _build_legacy_indicators(layout: dict, auto_ranges: Optional[dict] = None) -
                 custom_max_val=custom_max, label_count=label_count, label_units=False,
                 unit=cfg.get("unit", ""), show_average=False, label_font_size=None,
                 font_path=None, show_x_axis_values=True, show_y_axis_values=True,
-                axis_font_size=fs, axis_outline=outline_w, decimal_places=dec_places
+                axis_font_size=fs, axis_outline=outline_w, decimal_places=dec_places,
+                axis_out=_axis_out,
             )
-            axis_data = list(_CHART_AXIS_CACHE.values())[-1]
-            _, ax_x1, ax_y1, ax_x2, ax_y2 = axis_data
+            ax_x1, ax_y1, ax_x2, ax_y2 = _axis_out["rect"]
 
             desc.x = cx
             desc.y = cy
@@ -1932,8 +1936,12 @@ def apply_ref_charts_to_native(dll: ctypes.CDLL, handle: Any, layout: dict, prov
     cap: dict = {}
     keys = set(descs)
     chart_mod.get_history_chart_background = capture_bg
+    # Capture-only split is never composited into a shared HUD replacement rectangle.
+    capture_layout = dict(layout)
+    capture_layout["indicators"] = {k: dict(v, _chart_capture_split=True) if k in keys else v
+                                     for k, v in layout.get("indicators", {}).items()}
     try:
-        compose_overlay(canvas_w, canvas_h, layout, font_path, gpu_capture_keys=keys, gpu_capture=cap,
+        compose_overlay(canvas_w, canvas_h, capture_layout, font_path, gpu_capture_keys=keys, gpu_capture=cap,
                         split_chart_keys=keys, reuse_canvas=False, fast_preview=False, **f0)
     finally:
         chart_mod.get_history_chart_background = orig_bg
@@ -1962,14 +1970,12 @@ def apply_ref_charts_to_native(dll: ctypes.CDLL, handle: Any, layout: dict, prov
             continue
         static = c["static"].convert("RGBA")
         px, py0 = int(c["bbox"][0]), int(c["bbox"][1])
-        # The shared chart renderer may add a transparent text margin around the
-        # chart; native draws its own value text, so keep the legacy rectangle.
+        # Retain text margins in the uploaded static layer. Geometry below uses
+        # the unpadded chart origin, so axes/cursor never move with Unit X/Y.
         _pl, _pt, _pr, _pb = c.get("pad", (0, 0, 0, 0))
-        if _pl or _pt or _pr or _pb:
-            static = static.crop((_pl, _pt, static.width - _pr, static.height - _pb))
-            px, py0 = px + _pl, py0 + _pt
+        px, py0 = px + _pl, py0 + _pt
         chart_w, chart_h = int(g["chart_w"]), int(g["chart_h"])
-        margin_top = static.height - 4 - chart_h
+        margin_top = static.height - _pt - _pb - 4 - chart_h
         points = g["points"]
         ts = list(getattr(hist, "timestamps", None) or [])
         vals = list(hist)
@@ -2028,16 +2034,54 @@ def apply_ref_charts_to_native(dll: ctypes.CDLL, handle: Any, layout: dict, prov
                     yy = points[k][1]
                 cx_track[i] = px + 4 + cursor_x
                 cy_track[i] = py0 + margin_top + yy
+        cfg = (layout.get("indicators", {}) or {}).get(key, {})
+        unit_meta = (f0.get("extra_indicators") or {}).get(key)
+        unit = str(unit_meta[1]) if isinstance(unit_meta, (tuple, list)) and len(unit_meta) > 1 and unit_meta[1] else str(cfg.get("unit", ""))
+        tox = int(round(float(cfg.get("text_offset_x", 0.0)) * chart_w))
+        toy = int(round(float(cfg.get("text_offset_y", 0.0)) * chart_h))
+        value_decimals, value_suffix = _ref_value_format(key, cfg, unit)
+        value_right_x = float(px + chart_w + tox)
+        # Unit X/Y (Text tab): the DLL draws "<value><suffix>" as one right-aligned string and has
+        # no separate unit position.  The unit is constant text, so with an offset it is drawn into
+        # the static layer with the reference renderer's own geometry (chart.value_unit_layout) and
+        # the DLL draws the bare number where the reference draws it.  Without an offset nothing changes.
+        static_x, static_y = px - _pl, py0 - _pt
+        unit_dx, unit_dy = chart_mod.chart_unit_offsets(cfg, canvas_w, canvas_h)
+        if (unit_dx or unit_dy) and value_suffix.strip():
+            from PIL import Image, ImageDraw
+            from src.indicators.helpers import load_font
+            unit_font = load_font(resolve_indicator_font_path(cfg.get("font"), font_path),
+                                  max(8, s(cfg.get("font_size") if "font_size" in cfg else cfg.get("size", 0.02),
+                                           min(canvas_w, canvas_h))))
+            sample = f"0{value_suffix}"
+            pieces = chart_mod.value_unit_layout(sample, value_suffix.strip(), unit_font, chart_w, tox, toy, unit_dx, unit_dy)
+            if len(pieces) == 2:
+                (_num, num_x, _num_y), (unit_text, unit_x, unit_y) = pieces
+                unit_x, unit_y = unit_x + _pl, unit_y + _pt
+                probe = ImageDraw.Draw(Image.new("RGBA", (1, 1), (0, 0, 0, 0)))
+                # right edge of the number: independent of the digits, the full string is right-aligned
+                value_right_x = float(px + num_x + probe.textbbox((0, 0), "0", font=unit_font)[2])
+                left, top, right, bottom = probe.textbbox((unit_x, unit_y), unit_text, font=unit_font, stroke_width=outline)
+                pad_l, pad_t = max(0, -left), max(0, -top)
+                pad_r, pad_b = max(0, right - static.width), max(0, bottom - static.height)
+                if pad_l or pad_t or pad_r or pad_b:
+                    grown = Image.new("RGBA", (static.width + pad_l + pad_r, static.height + pad_t + pad_b), (0, 0, 0, 0))
+                    grown.paste(static, (pad_l, pad_t))
+                    static = grown
+                    static_x, static_y = px - _pl - pad_l, py0 - _pt - pad_t
+                else:
+                    static = static.copy()
+                tc = chart_mod.parse_hex_color(cfg.get("text_color", "#FFFFFF")) or (255, 255, 255)
+                ImageDraw.Draw(static).text((unit_x + pad_l, unit_y + pad_t), unit_text, font=unit_font,
+                                            fill=(tc[0], tc[1], tc[2], 255), stroke_width=outline, stroke_fill=(0, 0, 0, 255))
+                value_suffix = ""
         data = static.tobytes("raw", "RGBA")
         dll.telem_nvenc_set_chart_static(handle, key.encode("ascii"), data, static.width, static.height,
-                                         float(px), float(py0))
+                                         float(static_x), float(static_y))
         for suffix, arr in (("#cx", cx_track), ("#cy", cy_track)):
             dll.telem_nvenc_set_chart_samples(handle, (key + suffix).encode("ascii"),
                                               (ctypes.c_float * n)(*arr), n)
         cs = desc.style.chart
-        cfg = (layout.get("indicators", {}) or {}).get(key, {})
-        unit_meta = (f0.get("extra_indicators") or {}).get(key)
-        unit = str(unit_meta[1]) if isinstance(unit_meta, (tuple, list)) and len(unit_meta) > 1 and unit_meta[1] else str(cfg.get("unit", ""))
         cs.ref_chart = 1
         cs.plot_top = float(py0 + margin_top + g["plot_y1"])
         cs.plot_bottom = float(py0 + margin_top + g["plot_y2"])
@@ -2047,11 +2091,9 @@ def apply_ref_charts_to_native(dll: ctypes.CDLL, handle: Any, layout: dict, prov
         cs.dot_outline_color = 0xFF000000 | (int(lc[0]) << 16) | (int(lc[1]) << 8) | int(lc[2])
         cs.clip_left, cs.clip_top = float(px + 4), float(py0 + margin_top)
         cs.clip_right, cs.clip_bottom = float(px + 4 + chart_w), float(py0 + margin_top + chart_h)
-        tox = int(round(float(cfg.get("text_offset_x", 0.0)) * chart_w))
-        toy = int(round(float(cfg.get("text_offset_y", 0.0)) * chart_h))
-        cs.value_right_x = float(px + chart_w + tox)
+        cs.value_right_x = value_right_x
         cs.value_top_y = float(py0 + toy)
-        cs.value_decimals, cs.value_suffix = _ref_value_format(key, cfg, unit)
+        cs.value_decimals, cs.value_suffix = value_decimals, value_suffix
         cs.text_stroke = float(outline)
         cs.value_font_size = float(max(8, s(cfg.get("font_size") if "font_size" in cfg else cfg.get("size", 0.02),
                                             min(canvas_w, canvas_h))))
@@ -2478,11 +2520,23 @@ def export_nvidia_native_d3d11(
                 f"Użyj materiałów o zgodnym klatkażu."
             )
 
+    # Frame-index contract (src/ffmpeg/nvidia_cut_plan.py): the DLL decodes the UNCUT source
+    # clips; a cut export is a list of contiguous source segments. ``video_timeline`` of a cut
+    # export is the timeline left after the cuts (its clips are retained fragments), so it must
+    # not size the source clips - that made the DLL either decode the head of the file instead
+    # of the retained fragment, or demand HUD states for the whole uncut film.
+    provider = kwargs.get("prepared_hud_provider")
+    from src.ffmpeg.nvidia_cut_plan import (
+        build_state_table, plan_audio_segments, plan_native_export, provider_index_map, provider_source_frames,
+    )
+    cut_index_map = provider_index_map(provider)
+    source_timeline = kwargs.get("source_video_timeline") if cut_index_map is not None else video_timeline
+
     # Synchronize per-clip frame counts with canonical VideoTimeline when available
     # so that export_frames matches PreparedHUDFrameProvider 1:1 (eliminating format.duration vs stream.duration drift).
-    if video_timeline is not None and getattr(video_timeline, "clip_count", 0) == len(probed_clips_info):
+    if source_timeline is not None and getattr(source_timeline, "clip_count", 0) == len(probed_clips_info):
         try:
-            tl_counts = video_timeline.output_frame_counts(effective_target_fps)
+            tl_counts = source_timeline.output_frame_counts(effective_target_fps)
             if len(tl_counts) == len(probed_clips_info) and sum(tl_counts) > 0:
                 for idx, c_info in enumerate(probed_clips_info):
                     tl_f = int(tl_counts[idx])
@@ -2492,15 +2546,17 @@ def export_nvidia_native_d3d11(
         except Exception as _tl_exc:
             print(f"[NVIDIA NATIVE] timeline frame count sync warning: {_tl_exc}", flush=True)
 
-    provider = kwargs.get("prepared_hud_provider")
+    # Frames of the uncut prepared HUD model: the provider itself, or the model a cut view points into.
+    hud_source_frames = (provider_source_frames(provider) if cut_index_map is not None
+                         else int(getattr(provider, "frames", 0) or 0))
     if (
         provider is not None
-        and getattr(provider, "frames", 0) > 0
+        and hud_source_frames
         and len(probed_clips_info) == 1
-        and abs(probed_clips_info[0]["nb_frames"] - int(provider.frames)) <= 2
+        and abs(probed_clips_info[0]["nb_frames"] - hud_source_frames) <= 2
     ):
-        probed_clips_info[0]["nb_frames"] = int(provider.frames)
-        probed_clips_info[0]["dur_s"] = int(provider.frames) / effective_target_fps
+        probed_clips_info[0]["nb_frames"] = hud_source_frames
+        probed_clips_info[0]["dur_s"] = hud_source_frames / effective_target_fps
 
     clips_desc: List[TelemVideoClipDesc] = []
     global_frame_cursor = 0
@@ -2527,7 +2583,21 @@ def export_nvidia_native_d3d11(
         global_time_cursor += clip_desc.duration_sec
 
     total_timeline_frames = global_frame_cursor
-    export_frames = total_timeline_frames if max_frames is None else min(max_frames, total_timeline_frames)
+    if cut_index_map is not None and hud_source_frames and hud_source_frames != total_timeline_frames:
+        from src.prepared_hud_frames import HUDFrameRangeMismatch
+        raise HUDFrameRangeMismatch(
+            f"FRAME RANGE MISMATCH: mapa klatek po wycięciach odnosi się do modelu HUD o {hud_source_frames} klatkach, "
+            f"a dekodowane źródło ma {total_timeline_frames} klatek "
+            f"({len(clips_desc)} klip(ów): {[int(c.frame_count) for c in clips_desc]})")
+    # start_frame / max_frames are OUTPUT frames (the exported MP4); the plan maps them to source segments.
+    export_plan = plan_native_export(
+        provider_frames=int(getattr(provider, "frames", 0) or 0),
+        source_frames=total_timeline_frames,
+        index_map=cut_index_map,
+        start_frame=int(start_frame),
+        max_frames=max_frames,
+    )
+    export_frames = export_plan.export_frames
 
     # 3. Setup Telemetry States & Indicators
     from src.render_progress import HudPrepProgressTracker
@@ -2578,18 +2648,27 @@ def export_nvidia_native_d3d11(
     prep_tracker.complete_phase("indicators")
 
     from src.prepared_native_hud import native_states, prepare_native_states, native_states_ready
-    is_ready_ns, ns_reason = native_states_ready(provider, required_frames=int(start_frame) + int(export_frames))
-    if not is_ready_ns and int(start_frame) + int(export_frames) <= int(getattr(provider, "frames", 0) or 0):
+    required_records = export_plan.out_start + export_frames  # provider records the export reads
+    is_ready_ns, ns_reason = native_states_ready(provider, required_frames=required_records)
+    if not is_ready_ns and required_records <= int(getattr(provider, "frames", 0) or 0):
         # Recover missing/cleaned-up nvidia_states.bin from intact provider in-place if needed
         print(f"[NVIDIA HUD READY] regenerating native_states.bin ({ns_reason})...", flush=True)
         prepare_native_states(provider)
-    # The DLL frame loop reads m_telemetry_table[start_frame + i] (global index), so the table must
-    # begin at frame 0. Uploading only [start_frame, start_frame + export_frames) made every frame of a
-    # start_frame > 0 export fall back to table.back() (the last state). start_frame == 0 is unchanged.
-    states = native_states(provider, 0, int(start_frame) + export_frames)
+    # The DLL frame loop reads m_telemetry_table[start_frame + i] (SOURCE frame index), so the table
+    # must begin at source frame 0. Uploading only [start_frame, start_frame + export_frames) made every
+    # frame of a start_frame > 0 export fall back to table.back() (the last state).
+    if export_plan.cut:
+        # ``states``: the exported OUTPUT records in output order; ``dll_states``: the same records
+        # placed at the SOURCE frame the DLL decodes them with (table[map[o]] = states[o]).
+        states = native_states(provider, export_plan.out_start, export_frames)
+        dll_states = build_state_table(export_plan, states, TelemFrameState)
+    else:
+        states = native_states(provider, 0, required_records)
+        dll_states = states
     hud_ready_msg = (
         f"[NVIDIA HUD READY] provider_frames={provider.frames} start_frame={start_frame} "
-        f"export_frames={export_frames} fps={provider.fps:.3f} path={getattr(provider, 'native_states_path', None)}"
+        f"export_frames={export_frames} fps={provider.fps:.3f} path={getattr(provider, 'native_states_path', None)} "
+        f"| frame plan: {export_plan.describe()} table_rows={len(dll_states)}"
     )
     print(hud_ready_msg, flush=True)
     if export_log_path:
@@ -2669,7 +2748,10 @@ def export_nvidia_native_d3d11(
 
     audio_concat_path: Optional[Path] = None
     vt_clips = list(getattr(video_timeline, "clips", ()) or ())
-    if vt_clips:
+    if export_plan.cut:
+        # Same frame plan as the video: exactly the exported source frames, per source clip.
+        audio_segments = plan_audio_segments(export_plan, clips_desc, target_fps_num / float(target_fps_den))
+    elif vt_clips:
         audio_segments = audio_segments_from_timeline(video_timeline)
     else:
         audio_fps = target_fps_num / float(target_fps_den)
@@ -3008,15 +3090,15 @@ def export_nvidia_native_d3d11(
         route_lons = (ctypes.c_double * len(route_points))(*[float(pt[2]) for pt in route_points])
         dll.telem_nvenc_set_map_route(handle, route_lats, route_lons, len(route_points))
 
-    if states:
-        if isinstance(states, ctypes.Array):
-            c_states = states
+    if dll_states:
+        if isinstance(dll_states, ctypes.Array):
+            c_states = dll_states
         else:
-            c_states = (TelemFrameState * len(states))(*states)
-        if not dll.telem_nvenc_set_telemetry(handle, telemetry_array_for_dll(dll, c_states, len(states)), len(states)):
+            c_states = (TelemFrameState * len(dll_states))(*dll_states)
+        if not dll.telem_nvenc_set_telemetry(handle, telemetry_array_for_dll(dll, c_states, len(dll_states)), len(dll_states)):
             dll.telem_nvenc_destroy(handle)
             proc_mux.kill()
-            raise RuntimeError(f"telem_nvenc_set_telemetry failed (count={len(states)})")
+            raise RuntimeError(f"telem_nvenc_set_telemetry failed (count={len(dll_states)})")
 
     indicators_accepted = True
     if indicators_list:
@@ -3066,6 +3148,49 @@ def export_nvidia_native_d3d11(
 
     t_start = time.perf_counter()
     native_include_hud = 0 if kwargs.get("include_hud") is False or kwargs.get("render_mode") == "video_only" else 1
+    # One start_export per contiguous SOURCE segment of the frame plan, all into the same mux pipe
+    # (every NVENC session starts with parameter sets + IDR, so the elementary streams concatenate).
+    plan_segments = export_plan.segments
+    segment_stats: list = []          # TelemPipelineStats of every finished segment but the last
+    frames_before = [0]               # OUTPUT frames completed by the finished segments
+    segment_failure: Optional[str] = None
+
+    def _start_plan_segment(seg_no: int) -> bool:
+        seg = plan_segments[seg_no]
+        if seg_no > 0 and not dll.telem_nvenc_set_video_sequence(handle, c_clips, len(clips_desc)):
+            return False  # the frame loop closes the decoder when a segment ends
+        out_arg, dup = c_output_arg, None
+        if len(plan_segments) > 1:
+            # The DLL closes the handle it is given when a segment ends; keep ours for the next one.
+            dup = wintypes.HANDLE()
+            this_process = wintypes.HANDLE(-1)
+            if not kernel32.DuplicateHandle(this_process, h_write_v, this_process, ctypes.byref(dup),
+                                            wintypes.DWORD(0), wintypes.BOOL(False), wintypes.DWORD(2)):
+                return False
+            out_arg = f"HANDLE:{int(dup.value)}"
+        started = bool(dll.telem_nvenc_start_export(handle, out_arg, seg.src_start, seg.count, native_include_hud))
+        if not started and dup is not None:
+            kernel32.CloseHandle(dup)
+        if started:
+            # StartExport transfers ownership of the handle it was given to the DLL worker.
+            # Single segment: that is our pipe handle itself.  Several segments: a duplicate,
+            # ours stays open for the next segment and is closed in ``finally``.
+            dll_write_started[0] = True
+            if dup is None:
+                h_write_v.value = None
+        if started and len(plan_segments) > 1:
+            seg_msg = (f"[NVIDIA CUT SEGMENT] {seg_no + 1}/{len(plan_segments)} "
+                       f"out={seg.out_start}..{seg.out_start + seg.count - 1} "
+                       f"src={seg.src_start}..{seg.src_start + seg.count - 1} frames={seg.count}")
+            print(seg_msg, flush=True)
+            if export_log_path:
+                from src.export_log import append_export_log
+                append_export_log(export_log_path, seg_msg)
+        return started
+
+    segment_no = 0
+    dll_write_started = [False]       # a DLL worker holds a write end of the video pipe
+
     progress = TelemProgressInfo()
     live_comp_stats = TelemCompressionStats()
     last_qp_poll_mono = 0.0
@@ -3095,16 +3220,14 @@ def export_nvidia_native_d3d11(
     try:
         from src.monitoring.export_perf_sampler import ExportPerfSampler, enabled as _perf_enabled
         if _perf_enabled():
-            perf_sampler = ExportPerfSampler(lambda: int(progress.completed_frames), output_tmp_path,
+            perf_sampler = ExportPerfSampler(lambda: frames_before[0] + int(progress.completed_frames), output_tmp_path,
                                              label=f"NVIDIA_NATIVE_{profile_name}")
             perf_sampler.start()
     except Exception as _perf_exc:
         print(f"[EXPORT PERF] unavailable: {_perf_exc}", flush=True)
     try:
-        if not dll.telem_nvenc_start_export(handle, c_output_arg, start_frame, export_frames, native_include_hud):
+        if not _start_plan_segment(0):
             raise RuntimeError("StartExport failed")
-        # StartExport transfers ownership of the write handle to the DLL worker.
-        h_write_v.value = None
         prep_tracker.finish()
 
         _native_loop_cnt = 0
@@ -3119,7 +3242,7 @@ def export_nvidia_native_d3d11(
             dll.telem_nvenc_get_progress(handle, ctypes.byref(progress))
             if _native_loop_cnt % 10 == 1 or _native_loop_cnt <= 5:
                 print(
-                    f"[NATIVE LOOP #{_native_loop_cnt}] done={progress.completed_frames}/{export_frames} "
+                    f"[NATIVE LOOP #{_native_loop_cnt}] done={frames_before[0] + progress.completed_frames}/{export_frames} "
                     f"fps={progress.current_fps:.1f} act={progress.is_active} fin={progress.is_finished} "
                     f"err={progress.error_code} msg='{progress.error_message.decode(errors='ignore')}' "
                     f"mux_rc={proc_mux.poll()}",
@@ -3131,7 +3254,7 @@ def export_nvidia_native_d3d11(
                 if not progress.is_finished:
                     dll.telem_nvenc_cancel(handle)
                 break
-            cur_completed = progress.completed_frames
+            cur_completed = frames_before[0] + progress.completed_frames
             cur_video_time_s = cur_completed * target_fps_den / float(target_fps_num)
 
             now_mono = time.perf_counter()
@@ -3207,10 +3330,52 @@ def export_nvidia_native_d3d11(
                             from src.export_log import append_export_log
                             append_export_log(export_log_path, err_prev)
 
+            if progress.is_finished and not progress.is_cancelled and segment_no + 1 < len(plan_segments):
+                # Segment done: join its frame loop, verify it, then render the next source segment.
+                dll.telem_nvenc_wait_completion(handle, 10000)
+                dll.telem_nvenc_get_progress(handle, ctypes.byref(progress))
+                seg = plan_segments[segment_no]
+                if progress.error_code != 0 or int(progress.completed_frames) != seg.count:
+                    segment_failure = (
+                        f"segment {segment_no + 1}/{len(plan_segments)} (src {seg.src_start}..{seg.src_start + seg.count - 1}): "
+                        f"completed={int(progress.completed_frames)}/{seg.count} err={progress.error_code} "
+                        f"'{progress.error_message.decode(errors='ignore')}'")
+                    break
+                seg_stats = TelemPipelineStats()
+                dll.telem_nvenc_get_stats(handle, ctypes.byref(seg_stats))
+                segment_stats.append(seg_stats)
+                frames_before[0] += seg.count
+                segment_no += 1
+                if not _start_plan_segment(segment_no):
+                    segment_failure = f"segment {segment_no + 1}/{len(plan_segments)}: StartExport failed"
+                    break
+                # The DLL resets its progress inside the new frame loop (after the NVENC session
+                # opens): until then get_progress still shows the finished previous segment.
+                reset_deadline = time.perf_counter() + 15.0
+                while time.perf_counter() < reset_deadline:
+                    dll.telem_nvenc_get_progress(handle, ctypes.byref(progress))
+                    if not progress.is_finished or progress.error_code != 0:
+                        break
+                    if cancel_event is not None and cancel_event.is_set():
+                        break
+                    time.sleep(0.0005)
+                continue
+
             if progress.is_finished or progress.is_cancelled:
                 break
 
             time.sleep(0.05)
+
+        if not cancelled and segment_failure is None and export_plan.cut:
+            # A cut export must deliver exactly the planned frames of its last segment too.
+            dll.telem_nvenc_wait_completion(handle, 10000)
+            dll.telem_nvenc_get_progress(handle, ctypes.byref(progress))
+            seg = plan_segments[segment_no]
+            if progress.error_code != 0 or int(progress.completed_frames) != seg.count:
+                segment_failure = (
+                    f"segment {segment_no + 1}/{len(plan_segments)} (src {seg.src_start}..{seg.src_start + seg.count - 1}): "
+                    f"completed={int(progress.completed_frames)}/{seg.count} err={progress.error_code} "
+                    f"'{progress.error_message.decode(errors='ignore')}'")
 
         # 8. Wait Completion & Muxer Termination
         if (on_render_progress and not cancelled and not progress.error_code
@@ -3242,6 +3407,19 @@ def export_nvidia_native_d3d11(
 
         pipe_stats = TelemPipelineStats()
         dll.telem_nvenc_get_stats(handle, ctypes.byref(pipe_stats))
+        if segment_stats:
+            # The DLL keeps statistics per start_export: report the whole export (frame-weighted).
+            parts = [*segment_stats, pipe_stats]
+            total_done = sum(int(p.completed_frames) for p in parts)
+            total_wall = sum(float(p.wall_time_sec) for p in parts)
+            for field in ("decode_acquire_ms", "telemetry_lookup_ms", "hud_d2d_ms", "vp_composite_ms",
+                          "nvenc_submit_ms", "bitstream_handling_ms"):
+                setattr(pipe_stats, field,
+                        sum(float(getattr(p, field)) * int(p.completed_frames) for p in parts) / total_done if total_done else 0.0)
+            pipe_stats.total_bitstream_bytes = sum(int(p.total_bitstream_bytes) for p in parts)
+            pipe_stats.completed_frames = total_done
+            pipe_stats.wall_time_sec = total_wall
+            pipe_stats.throughput_fps = total_done / total_wall if total_wall > 0 else 0.0
         pipe_log_msg = (
             f"[NVIDIA PIPELINE STATS] frames={pipe_stats.completed_frames} wall={pipe_stats.wall_time_sec:.2f}s "
             f"fps={pipe_stats.throughput_fps:.1f} decode_ms={pipe_stats.decode_acquire_ms:.2f} "
@@ -3320,7 +3498,7 @@ def export_nvidia_native_d3d11(
             perf_sampler.stop()
         if h_write_v.value:
             kernel32.CloseHandle(h_write_v)
-        elif not progress.is_finished:
+        if dll_write_started[0] and not progress.is_finished:
             dll.telem_nvenc_cancel(handle)
 
         try:
@@ -3370,6 +3548,12 @@ def export_nvidia_native_d3d11(
             technical_message=f"NVENC {native_code}: {message}",
             details={"nvenc_error_code": native_code},
         )
+
+    if segment_failure is not None:
+        # Never promote an export that lost frames of a retained fragment.
+        raise RuntimeError(
+            f"NVIDIA Native: eksport z wycięciami przerwany - {segment_failure}. "
+            f"Plan klatek: {export_plan.describe()}. Plik roboczy: {output_tmp_path}")
 
     if proc_mux.returncode not in (None, 0):
         from src.ffmpeg.render_errors import EncoderError, MuxError, classify_mux_error
