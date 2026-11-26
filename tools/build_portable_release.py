@@ -87,12 +87,51 @@ WORKTREE_FILES = [
         "LICENSE-APACHE", "LICENSE-MIT", "README.md",
         "telemetry_parser/__init__.py", "telemetry_parser/telemetry_parser.cp314-win_amd64.pyd")],
 ]
-WORKTREE_DIRS = [("src/assets/icons/png", "src/assets/icons/png", "*.png")]
+# src/assets/icons/png/*.png are the 256x256 masters src/indicators/icons.py rasterises from the tracked SVGs
+# on first use (an untracked cache that differs between installations). The release renders every master
+# with the same function, so the package is complete and never writes into its own folder at run time.
+_ICON_CHILD = r"""
+import os, sys
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+sys.path.insert(0, sys.argv[1])
+from PySide6.QtGui import QGuiApplication
+app = QGuiApplication([])
+from pathlib import Path
+from src.indicators import icons
+svg, png = Path(sys.argv[1], "src/assets/icons/svg"), Path(sys.argv[1], "src/assets/icons/png")
+png.mkdir(parents=True, exist_ok=True)
+n = 0
+for s in sorted(svg.glob("*.svg")):
+    img = icons._rasterize_svg_master(s, 256)
+    if img is None:
+        raise SystemExit(f"cannot rasterise {s.name}")
+    img.save(png / (s.stem + ".png"), "PNG")
+    n += 1
+print(n)
+"""
+
+
+def render_icon_masters(target: Path) -> dict[str, Any]:
+    r = subprocess.run([sys.executable, "-I", "-c", _ICON_CHILD, str(target)], capture_output=True, text=True,
+                       cwd=str(target), timeout=300)
+    if r.returncode != 0:
+        raise RuntimeError(f"icon master rendering failed: {(r.stderr or r.stdout)[-800:]}")
+    png_dir = target / "src/assets/icons/png"
+    svgs = sorted(p.stem for p in (target / "src/assets/icons/svg").glob("*.svg"))
+    if sorted(p.stem for p in png_dir.glob("*.png")) != svgs:
+        raise RuntimeError("icon masters do not match the SVG set")
+    # cross-check against masters already cached in this checkout (same rasteriser => identical bytes)
+    mismatched = [p.name for p in (REPO / "src/assets/icons/png").glob("*.png")
+                  if (png_dir / p.name).is_file() and sha256(p) != sha256(png_dir / p.name)]
+    return {"rendered": len(svgs), "differs_from_worktree_cache": mismatched}
 
 # The AMD DLL is an MSVC build (MSVCP140/VCRUNTIME140/_1); ship them app-locally
 # from the Visual Studio redistributable folder (redistributable per the VS
 # licence) so the DLL loads without a separately installed VC++ redist.
 VC_REDIST_DLLS = ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+# telem_gpmf_native.pyd imports MSVCP140 too (Python ships only vcruntime140/_1): app-local next to the
+# extension, which Windows searches when Python loads it (LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR).
+VC_REDIST_DIRS = ("runtime/amd/bin", "runtime/common/telemetry/gpmf")
 
 APP_REQUIREMENTS = ["PySide6", "numpy", "Pillow", "opencv-python", "fitparse", "orjson",
                     "python-mpv", "pyopencl", "requests", "garminconnect"]
@@ -137,7 +176,7 @@ def _runtime_manifest() -> tuple[dict[str, str], dict[str, str]]:
     """runtime/runtime_manifest.json as {repo path: sha256} and {repo path: provided_by repo path}."""
     data = json.loads((REPO / "runtime" / "runtime_manifest.json").read_text(encoding="utf-8"))
     pinned, provided = {}, {}
-    for vendor in ("common", "amd", "intel", "nvidia"):
+    for vendor in ("common", "amd", "intel", "nvidia", "generic"):
         for e in data.get(vendor, []):
             pinned["runtime/" + e["path"]] = e["sha256"]
             if e.get("provided_by"):
@@ -279,7 +318,8 @@ numpy (BSD), Pillow (MIT-CMU), opencv-python (Apache 2.0, bundled FFmpeg LGPL),
   requests/urllib3/idna/certifi/charset-normalizer (Apache 2.0/MIT/BSD/MPL-2.0),
   garminconnect and dependencies: see each package's dist-info in python/Lib/site-packages.
 telemetry_parser (runtime/common/telemetry/telemetry_parser): MIT OR Apache-2.0.
-Microsoft Visual C++ runtime (msvcp140.dll, vcruntime140*.dll in runtime/amd/bin):
+Microsoft Visual C++ runtime (msvcp140.dll, vcruntime140*.dll in runtime/amd/bin and
+  runtime/common/telemetry/gpmf):
   Visual Studio redistributable files (Microsoft.VC14x.CRT).
 Fonts: none are shipped. Missing glyphs fall back to Windows system fonts (Segoe UI / Arial).
 """
@@ -326,8 +366,13 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
     nvidia_rel = f"runtime/{NVIDIA_DLL}"
     runtime_sources = {}
     if nvidia:
-        provision_nvidia(nvidia, target / nvidia_rel)
-        runtime_sources[nvidia_rel] = nvidia["download_url"]
+        if matches(REPO / nvidia_rel, nvidia):
+            # verified local copy of the pinned release build: no GitHub access needed to package
+            copy_checked(nvidia_rel, nvidia_rel, target, pin=nvidia["sha256"])
+            runtime_sources[nvidia_rel] = f"{REPO / nvidia_rel} (= {nvidia['download_url']})"
+        else:
+            provision_nvidia(nvidia, target / nvidia_rel)
+            runtime_sources[nvidia_rel] = nvidia["download_url"]
     for manifest_name, subdir in (
         ("ffmpeg_runtime_manifest.json", "bin"),
         ("ffmpeg_runtime_pascal_manifest.json", "bin_pascal"),
@@ -360,16 +405,14 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
             runtime_sources[path] = entry["download_url"]
     for src_rel, dst_rel in WORKTREE_FILES:
         copy_checked(src_rel, dst_rel, target)
-    for src_rel, dst_rel, pattern in WORKTREE_DIRS:
-        src_dir = REPO / src_rel
-        files = sorted(src_dir.glob(pattern))
-        if not files:
-            raise RuntimeError(f"Missing assets: {src_dir}/{pattern}")
-        for f in files:
-            copy_checked(f"{src_rel}/{f.name}", f"{dst_rel}/{f.name}", target)
+    icon_masters = render_icon_masters(target)
     vc = find_vc_redist()
-    for name in VC_REDIST_DLLS:
-        shutil.copy2(vc / name, target / "runtime/amd/bin" / name)
+    for subdir in VC_REDIST_DIRS:
+        for name in VC_REDIST_DLLS:
+            shutil.copy2(vc / name, target / subdir / name)
+    # Manifests the release was verified against (tools/runtime_dist_check.py --manifest-root DIST).
+    for rel in ("runtime/runtime_manifest.json",):
+        (target / rel).write_bytes(git("show", f"{full_commit}:{rel}"))
 
     (target / "Start_SportCamHUD.cmd").write_text(LAUNCHER.replace("\n", "\r\n"), encoding="ascii")
     (target / "THIRD_PARTY_NOTICES.txt").write_text(NOTICES, encoding="utf-8")
@@ -397,7 +440,7 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
         "runtime/common/ffmpeg/ffmpeg.exe", "runtime/common/ffmpeg/ffprobe.exe", "libmpv-2.dll",
         "runtime/common/telemetry/gpmf/telem_gpmf_native.pyd",
         "runtime/common/telemetry/telemetry_parser/telemetry_parser/telemetry_parser.cp314-win_amd64.pyd",
-        *[f"runtime/amd/bin/{n}" for n in VC_REDIST_DLLS],
+        *[f"{d}/{n}" for d in VC_REDIST_DIRS for n in VC_REDIST_DLLS],
     ]
     key_files.extend(runtime_sources)
     files = []
@@ -424,6 +467,7 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
         "native_modules": ["runtime/common/telemetry/gpmf/telem_gpmf_native.pyd",
                            "runtime/common/telemetry/telemetry_parser/telemetry_parser/telemetry_parser.cp314-win_amd64.pyd"],
         "vc_redist_source": str(vc),
+        "icon_masters": icon_masters,
         "file_count": len(files) + 1,
         "total_bytes": total,
         "files": files,

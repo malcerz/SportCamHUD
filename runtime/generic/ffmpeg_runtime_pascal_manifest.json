@@ -10,6 +10,7 @@
   "nvenc_api": "13.0",
   "min_nvidia_driver": "570.00",
   "runtime_subdir": "generic/bin_pascal",
+  "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/runtime-p10-48/sportcamhud-runtime-generic-ffmpeg-nvenc130-pascal-win-x64.zip",
   "files": {
     "avcodec-63.dll": {
       "size": 30998528,

@@ -17,12 +17,55 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from user_data_isolation import isolate_user_dirs  # noqa: E402
 
+# TEMP containment (P10.48): the whole session - tests, the application code under test, harnesses and every
+# subprocess - writes temporary files below one private directory that is removed at the end. What a test
+# leaves behind is recorded per test and printed as "[TEMP AUDIT]" (reporting, not hiding, leaks).
+_SESSION_TMP = Path(tempfile.mkdtemp(prefix="telem_tests_tmp_"))
+for _k in ("TEMP", "TMP", "TMPDIR"):
+    os.environ[_k] = str(_SESSION_TMP)
+tempfile.tempdir = str(_SESSION_TMP)
+_TEMP_LEAKS: dict[str, list[str]] = {}
+_TEMP_IGNORED = ("pytest-of-", "telem_tests_userdata_")
+
 _USER_DATA_ROOT = Path(tempfile.mkdtemp(prefix="telem_tests_userdata_"))
 isolate_user_dirs(_USER_DATA_ROOT)
 
 
+def _rmtree(path) -> None:
+    """rmtree that also removes read-only files (copied Windows fonts are ReadOnly) and never follows
+    junctions (Python >= 3.12 treats them as links)."""
+    import stat
+
+    def _force(func, p, _exc):
+        try:
+            os.chmod(p, stat.S_IWRITE)
+            func(p)
+        except OSError:
+            pass
+    shutil.rmtree(path, onexc=_force)
+
+
+def _temp_entries() -> set[str]:
+    try:
+        return {p.name for p in _SESSION_TMP.iterdir() if not p.name.startswith(_TEMP_IGNORED)}
+    except OSError:
+        return set()
+
+
 def pytest_unconfigure(config):
-    shutil.rmtree(_USER_DATA_ROOT, ignore_errors=True)
+    left = sorted(_temp_entries())
+    if _TEMP_LEAKS or left:
+        print(f"\n[TEMP AUDIT] {sum(map(len, _TEMP_LEAKS.values()))} entries left in TEMP by "
+              f"{len(_TEMP_LEAKS)} tests; {len(left)} at session end (removed with the session TEMP)")
+        for nodeid, names in sorted(_TEMP_LEAKS.items()):
+            print(f"[TEMP AUDIT] {nodeid}: {', '.join(names[:6])}{' ...' if len(names) > 6 else ''}")
+    audit = os.environ.get("TELEM_TEST_TEMP_AUDIT")
+    if audit:
+        import json
+        Path(audit).write_text(json.dumps({"per_test": _TEMP_LEAKS, "session_end": left}, indent=1),
+                               encoding="utf-8")
+    _rmtree(_USER_DATA_ROOT)
+    _rmtree(_SESSION_TMP)
 
 
 import pytest  # noqa: E402
@@ -116,7 +159,11 @@ def _per_test_isolation(request):
         (cfg / "def_layout.json").write_bytes(_REPO_DEF_LAYOUT_BYTES)
     _TEST_CONFIG["dir"] = cfg
     _reset_signal_singleton(request)
+    temp_before = _temp_entries()
     yield
+    leaked = sorted(_temp_entries() - temp_before)
+    if leaked:
+        _TEMP_LEAKS[request.node.nodeid] = leaked
     try:
         from src.ffmpeg.intel_native_exporter import clear_hud_data_store
         clear_hud_data_store()

@@ -28,6 +28,10 @@ def isolate_harness_config(argv, base_dir):
         if index < len(argv) and Path(argv[index]).is_file():
             source = Path(argv[index]).resolve()
     directory = Path(tempfile.mkdtemp(prefix="SportCamHUD_harness_"))
+    # The private harness configuration belongs to this process only; remove it on exit so harness
+    # runs leave no SportCamHUD_harness_* directories in TEMP (P10.48). Never active for normal starts.
+    import atexit
+    atexit.register(shutil.rmtree, directory, ignore_errors=True)
     if source.is_file():
         shutil.copy2(source, directory / "def_layout.json")
     os.environ["TELEM_CONFIG_DIR"] = str(directory)

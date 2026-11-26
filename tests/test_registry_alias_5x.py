@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _legacy_registry():
     """registry.py as of 8af7934 (substring matching), loaded in isolation."""
-    src = subprocess.check_output(["git", "show", "8af7934:src/indicators/registry.py"], cwd=ROOT, text=True)
+    from tests._legacy_source import legacy_source
+    src = legacy_source("8af7934", "src/indicators/registry.py")
     mod = types.ModuleType("legacy_registry")
     exec(compile(src, "legacy_registry", "exec"), mod.__dict__)
     return mod

@@ -306,7 +306,11 @@ def test_intel_and_cpu_pipeline_unchanged():
     assert cpu_cmd[cpu_cmd.index("-pix_fmt", cpu_cmd.index("-c:v")) + 1] == "yuv420p"
     assert _encoder_args(cpu_cmd) == _encoder_args(cpu_cmd_r)
     assert "overlay_cuda" not in cpu_fc_r
-    assert "vflip,hflip" in cpu_fc_r
+    # CPU rot180 uses the display-matrix path (command_builder.cpu_rot180_metadata): the HUD canvas is
+    # rotated in Python, the pixels are not flipped and rotate=180 is written into the container afterwards.
+    assert "vflip" not in cpu_fc_r and "hflip" not in cpu_fc_r
+    assert cpu_cmd_r[cpu_cmd_r.index("-metadata:s:v:0") + 1] == "rotate=180"
+    assert cpu_cmd[cpu_cmd.index("-metadata:s:v:0") + 1] == "rotate=0"
 
 
 # ── NVIDIA ROT180 CUDA fast-path (production default) ────────────────────────
@@ -444,8 +448,11 @@ def _make_mini_mp4() -> bytes:
     def box(typ: str, payload: bytes) -> bytes:
         return struct.pack(">I", 8 + len(payload)) + typ.encode() + payload
 
-    # tkhd v0: version(1)+flags(3) + 8 header fields (32B) + matrix(36B)
-    tkhd_payload = bytes([0, 0, 0, 0]) + b"\x00" * 32 + b"\x00" * 36
+    # tkhd v0 (ISO/IEC 14496-12 8.3.2, 84-byte payload): version(1)+flags(3), creation/modification/
+    # track_ID/reserved/duration (20B), reserved (8B), layer/alternate_group/volume/reserved (8B),
+    # matrix (36B, starts at payload byte 40), width/height (8B). The former 72-byte shell (32B header,
+    # no width/height) is not a valid tkhd and the parser rightly rejected it (P10.44 diagnosis).
+    tkhd_payload = bytes([0, 0, 0, 0]) + b"\x00" * 36 + b"\x00" * 36 + b"\x00" * 8
     hdlr_payload = bytes(4) + b"\x00\x00\x00\x00" + b"vide" + b"\x00" * 12
     mdia = box("mdia", box("hdlr", hdlr_payload))
     trak = box("trak", box("tkhd", tkhd_payload) + mdia)
@@ -461,7 +468,7 @@ def _make_mini_mp4_no_video_track() -> bytes:
     def box(typ: str, payload: bytes) -> bytes:
         return struct.pack(">I", 8 + len(payload)) + typ.encode() + payload
 
-    tkhd_payload = bytes([0, 0, 0, 0]) + b"\x00" * 32 + b"\x00" * 36
+    tkhd_payload = bytes([0, 0, 0, 0]) + b"\x00" * 36 + b"\x00" * 36 + b"\x00" * 8   # valid 84-byte tkhd v0
     hdlr_payload = bytes(4) + b"\x00\x00\x00\x00" + b"soun" + b"\x00" * 12
     mdia = box("mdia", box("hdlr", hdlr_payload))
     trak = box("trak", box("tkhd", tkhd_payload) + mdia)
@@ -484,11 +491,14 @@ def test_displaymatrix_valid_mp4_pass(tmp_path):
     data = p.read_bytes()
     mo, me = find_video_tkhd_matrix(data)
     matrix = data[mo:me]
+    # ISO/IEC 14496-12 matrix {a, b, u, c, d, v, x, y, w} for 180 degrees: a = d = -1.0 (16.16),
+    # translation x = W, y = H (16.16), w = 1.0 (2.30). The previous expectation (rows shifted, no w) could
+    # never be reached because the 72-byte fixture was rejected before any write.
+    neg1, zero = b"\xff\xff\x00\x00", b"\x00\x00\x00\x00"
     expected = (
-        b"\x00\x00\x00\x00" + b"\xff\xff\x00\x00" + b"\x00\x00\x00\x00" +
-        b"\x00\x00\x00\x00" + b"\x00\x00\x00\x00" + b"\xff\xff\x00\x00" +
-        b"\x00\x00\x00\x00" +
-        (3840 << 16).to_bytes(4, "big") + (2160 << 16).to_bytes(4, "big")
+        neg1 + zero + zero +
+        zero + neg1 + zero +
+        (3840 << 16).to_bytes(4, "big") + (2160 << 16).to_bytes(4, "big") + b"\x40\x00\x00\x00"
     )
     assert matrix == expected
     assert not list(tmp_path.glob("*.tmp"))
@@ -523,13 +533,25 @@ def test_rot180_injection_failure_is_controlled_error():
     import src.ffmpeg.displaymatrix as dm
     from src.ffmpeg.streaming import _inject_rot180_displaymatrix
 
-    with patch.object(dm, "write_rotation_180_displaymatrix") as m:
+    # The writer is followed by an independent ffprobe verification (added after this test was written);
+    # both are mocked so the test exercises only the error contract, not a real file.
+    with patch.object(dm, "write_rotation_180_displaymatrix") as m, \
+            patch.object(dm, "verify_rotation_180_with_ffprobe") as v:
         m.return_value = True
+        v.return_value = (True, 180, "rotation=-180")
         assert _inject_rot180_displaymatrix("out.mp4", 3840, 2160) is True
         m.assert_called_once_with("out.mp4", 3840, 2160)
-        # writer returns False (structural problem) -> controlled RuntimeError
+        v.assert_called_once()
+        # writer returns False (structural problem) -> controlled RuntimeError, ffprobe not consulted
         m.return_value = False
-        with pytest.raises(RuntimeError):
+        v.reset_mock()
+        with pytest.raises(RuntimeError, match="could not be written"):
+            _inject_rot180_displaymatrix("out.mp4", 3840, 2160)
+        v.assert_not_called()
+        # written but the independent verification disagrees -> controlled RuntimeError
+        m.return_value = True
+        v.return_value = (False, 0, "rotation=0")
+        with pytest.raises(RuntimeError, match="independent ffprobe verification failed"):
             _inject_rot180_displaymatrix("out.mp4", 3840, 2160)
 
 

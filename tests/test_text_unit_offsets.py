@@ -24,7 +24,8 @@ def render(cfg=None, *, width=1920, height=1080, fs=42, unit="km/h", renderer=_r
 
 @pytest.fixture(scope="module")
 def legacy_renderer():
-    source = subprocess.check_output(["git", "show", "cbe0dd4:src/indicators/text.py"], cwd=ROOT, text=True)
+    from tests._legacy_source import legacy_source
+    source = legacy_source("cbe0dd4", "src/indicators/text.py")
     module = types.ModuleType("legacy_5w_text")
     exec(compile(source, "legacy_5w_text", "exec"), module.__dict__)
     return module._render_text_indicator

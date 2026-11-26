@@ -22,10 +22,13 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
+    "cryptography>=42",  # tests/test_socket_ssl_safety.py (self-signed TLS server)
+    "pybind11>=2.12",    # tests/test_native_gpmf_build_guard.py (build_native_gpmf.py configuration)
 ]
 
 tools = [
     "py7zr>=0.20",
+    "pefile>=2023.2.7",  # tools/runtime_dist_check.py (native import closure)
 ]
 
 [project.scripts]

@@ -174,13 +174,25 @@ def install(app, window, ctrl):
         except Exception as exc:
             record('window_grab_error', error=repr(exc))
 
+    def shutdown(code):
+        # Normal application shutdown (closeEvent + controller cleanup) before leaving the event loop:
+        # app.exit() alone left SportCamHUD_prepared_gen_* (prepared HUD generations) in TEMP (P10.43).
+        timer.stop()
+        try:
+            window.close()
+            if hasattr(ctrl, 'cleanup_temporary_resources'):
+                ctrl.cleanup_temporary_resources()
+        except Exception as exc:
+            record('shutdown_error', error=repr(exc))
+        app.exit(code)
+
     def next_load():
         state['index'] += 1
         if state['index'] >= len(videos):
             (output/'results.json').write_text(json.dumps(rows, indent=2, default=str), encoding='utf-8')
             record('harness_done')
             code = 0 if all(row['pass'] for row in rows) else 2
-            QTimer.singleShot(args.hold_seconds * 1000, lambda: app.exit(code))
+            QTimer.singleShot(args.hold_seconds * 1000, lambda: shutdown(code))
             return
         if args.gps_audit and state['index'] > 0:
             from src.project_preparation import ProjectMapPreparation

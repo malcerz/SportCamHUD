@@ -11,9 +11,16 @@ from src.indicators.compositor import compose_overlay
 from src.indicators.chart_utils import _chart_segment_ranges
 
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 FIT_PATH = ROOT / "Video" / "Jazda_na_rowerze_w_porze_lunchu.fit"
 LAYOUT_PATH = ROOT / "presets" / "cycling_dashboard_v10.json"
+
+# Real recorded activity (private test material, never committed). Without it the segment/pause
+# expectations below cannot be checked: BLOCKED, not PASS and not a code failure.
+if not FIT_PATH.is_file():
+    pytest.skip(f"BLOCKED: test material Video/{FIT_PATH.name} not available", allow_module_level=True)
 
 
 def _load_env(scope="activity"):

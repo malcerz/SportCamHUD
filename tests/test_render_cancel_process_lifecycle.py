@@ -33,7 +33,17 @@ class _FakeProcess:
 
 def test_cancel_process_uses_bounded_terminate_fallback(monkeypatch):
     proc = _FakeProcess(terminate_exits=False)
-    monkeypatch.setattr(streaming.os, "name", "posix")
+
+    class _PosixOsView:
+        """streaming's view of ``os`` with name='posix'. Patching streaming.os.name changed the global
+        os.name, so the per-test teardown could no longer create a Path (P10.43 teardown ERROR)."""
+        name = "posix"
+
+        def __getattr__(self, attr):
+            return getattr(_real_os, attr)
+
+    import os as _real_os
+    monkeypatch.setattr(streaming, "os", _PosixOsView())
     outcomes = iter([False, False, True])
     monkeypatch.setattr(streaming, "_wait_process_bounded", lambda *_args: next(outcomes))
 

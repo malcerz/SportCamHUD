@@ -18,10 +18,8 @@ from src.indicators.widget_cache import WidgetRenderCache, reset_widget_cache
 
 def test_bar_owned_miss_hit_and_reference_parity_matrix():
     reference = types.ModuleType("bar_5n_reference")
-    source = subprocess.check_output(
-        ["git", "show", "8465744675c5e75b1ce19a6edde7792ee6da7adc:src/indicators/bar.py"],
-        text=True, encoding="utf-8",
-    )
+    from tests._legacy_source import legacy_source
+    source = legacy_source("8465744675c5e75b1ce19a6edde7792ee6da7adc", "src/indicators/bar.py")
     exec(compile(source, "bar_5n_reference", "exec"), reference.__dict__)
     for canvas in ((960, 540), (3840, 2160)):
         for style, orientation in (("ruler", "horizontal"), ("ruler", "vertical"), ("segments", "horizontal")):

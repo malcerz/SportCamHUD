@@ -28,12 +28,19 @@ def _cfg():
     }
 
 
+# Progressive reveal (prefix_dynamic in src/indicators/chart.py) applies to the rolling-window scope only.
+# ChartHistory.time_scope now defaults to "activity" (whole activity drawn, cursor at current time), which
+# this test predates, so the histories under test carry the window scope explicitly.
+SCOPE = "window"
+
+
 def _history(seconds, values, end=None):
     timestamps = [BASE + timedelta(seconds=value) for value in seconds]
     return ChartHistory(
         list(values), timestamps,
         chart_start_dt=BASE,
         chart_end_dt=BASE + timedelta(seconds=end if end is not None else seconds[-1]),
+        time_scope=SCOPE,
     )
 
 
@@ -45,6 +52,7 @@ def _render_pair(history, current_seconds, key="fit_cadence_text"):
         # Naive reference: only the visible values, but the same immutable
         # activity domain as the optimized progressive-reveal renderer.
         chart_start_dt=history.chart_start_dt, chart_end_dt=history.chart_end_dt,
+        time_scope=history.time_scope,
     )
     cfg = _cfg()
     legacy_key = "fit_power_text"

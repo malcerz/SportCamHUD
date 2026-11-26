@@ -1,6 +1,6 @@
 {
   "$schema": "runtime_manifest_schema_v1",
-  "description": "BikeRideHUD Vendor Isolated Runtime Manifest",
+  "description": "SportCamHUD vendor-isolated runtime manifest (paths relative to runtime/)",
   "common": [
     {
       "path": "common/ffmpeg/ffmpeg.exe",
@@ -9,7 +9,8 @@
       "purpose": "Standard static ffmpeg.exe binary for media processing",
       "required": true,
       "origin": "Z:\\BikeRideHUD-main\\ffmpeg.exe",
-      "vendor": "common"
+      "vendor": "common",
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/runtime-p10-48/sportcamhud-runtime-common-ffmpeg-win-x64.zip"
     },
     {
       "path": "common/ffmpeg/ffprobe.exe",
@@ -18,7 +19,8 @@
       "purpose": "Standard static ffprobe.exe binary for media processing",
       "required": true,
       "origin": "Z:\\BikeRideHUD-main\\ffprobe.exe",
-      "vendor": "common"
+      "vendor": "common",
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/runtime-p10-48/sportcamhud-runtime-common-ffmpeg-win-x64.zip"
     },
     {
       "path": "telemetry_parser/telemetry_parser/telemetry_parser.cp314-win_amd64.pyd",
@@ -27,7 +29,8 @@
       "purpose": "DJI Action telemetry parsing native extension for Python 3.14",
       "required": true,
       "origin": "Z:\\BikeRideHUD-main\\runtime\\telemetry_parser\\telemetry_parser\\telemetry_parser.cp314-win_amd64.pyd",
-      "vendor": "common"
+      "vendor": "common",
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/runtime-p10-48/sportcamhud-runtime-common-telemetry-win-x64.zip"
     },
     {
       "path": "common/telemetry/gpmf/telem_gpmf_native.pyd",
@@ -35,7 +38,8 @@
       "size": 403456,
       "purpose": "GPMF parser binary, Python 3.14 ABI; 2026-11-10 rebuild: ACC/GYRO returned as [ts,x,y,z] float64 ndarrays, no GIL-yield sleeps; output bit-identical to a47757fc (speed_samples logic as in a47757fc, not the uncompiled GPSFix filter in gpmf_bindings.cpp)",
       "vendor": "common",
-      "required": true
+      "required": true,
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/runtime-p10-48/sportcamhud-runtime-common-telemetry-win-x64.zip"
     }
   ],
   "amd": [
@@ -46,14 +50,15 @@
       "purpose": "AMD Native D3D11 VideoProcessor + AMF HEVC/AV1 encoding pipeline",
       "required": true,
       "origin": "Z:\\BikeRideHUD-main\\native\\d3d11_amf_pipeline\\bin\\telem_amd_native.dll",
-      "vendor": "amd"
+      "vendor": "amd",
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/runtime-p10-48/sportcamhud-runtime-amd-native-win-x64.zip"
     },
     {
       "path": "amd/bin/libwinpthread-1.dll",
       "sha256": "1bbd639c9be4bc7517beb0fac9ac13502d270e9bf07fcd223de8cc40d9c15408",
       "size": 66467,
-      "purpose": "MinGW POSIX thread support library required by telem_amd_native.dll",
-      "required": true,
+      "purpose": "Not imported by telem_amd_native.dll (MSVC build: MSVCP140/VCRUNTIME140/_1, shipped app-locally by tools/build_portable_release.py); kept for older MinGW AMD builds, not shipped",
+      "required": false,
       "origin": "C:\\Program Files\\Git\\mingw64\\bin\\libwinpthread-1.dll",
       "vendor": "amd"
     }
@@ -66,7 +71,8 @@
       "purpose": "Intel Native D3D11 VideoProcessor + oneVPL (HEVC Main10/AV1/H.264, VBR); runtime output size via intel_native_set_output_size (GPU VP downscale 4K->1080p/720p)",
       "required": true,
       "origin": "src/native/intel/d3d11_intel_pipeline/telem_intel_native.c (LLVM-MinGW 20261006, clang 23.1.3, tools/build_intel_native.py; Raporty/RAPORT_INTEL_VBR_AND_RESOLUTION_FIX.md)",
-      "vendor": "intel"
+      "vendor": "intel",
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/runtime-p10-48/sportcamhud-runtime-intel-native-win-x64.zip"
     },
     {
       "path": "intel/bin/avcodec-63.dll",
@@ -158,6 +164,26 @@
       "required": false,
       "origin": "native/d3d11_nvenc_pipeline (llvm-mingw-20261006 clang 23.1.3, PE 2026-10-29T12:41:15Z)",
       "vendor": "nvidia"
+    }
+  ],
+  "generic": [
+    {
+      "path": "generic/bin/telem_d3d11_generic.dll",
+      "sha256": "12bfc1be5adf322a95d3fab70dc419d2a15224b0623e4c0f482c563d9bfb3eca",
+      "size": 104960,
+      "purpose": "Generic D3D11 pipeline (D3D11 VideoProcessor + D2D HUD composite + libav NVENC/AMF/QSV encode); hardware-verified P10.42-P10.47; imports avcodec-63/avformat-63/avutil-61 of runtime/generic/bin or bin_pascal. Not the experimental Generic GPU HUD RC1/RC2.",
+      "required": true,
+      "vendor": "generic",
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/runtime-p10-48/sportcamhud-runtime-generic-native-win-x64.zip"
+    },
+    {
+      "path": "generic/bin/telem_trackup_rotate.dll",
+      "sha256": "8b2e9790c798ad7320c083be426e0e8b2cdbb4cec8de4831ef9718c4403e8a7e",
+      "size": 15872,
+      "purpose": "Track-Up map rotation helper used by Generic D3D11 (src/ffmpeg/generic_d3d11.py)",
+      "required": true,
+      "vendor": "generic",
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/runtime-p10-48/sportcamhud-runtime-generic-native-win-x64.zip"
     }
   ],
   "schema_version": 1

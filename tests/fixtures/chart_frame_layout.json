@@ -1,0 +1,42 @@
+{
+  "global": {
+    "text_outline": 3,
+    "font": "Arial"
+  },
+  "indicators": {
+    "fit_cadence_text": {
+      "enabled": true,
+      "form": "chart",
+      "source": "fit",
+      "unit": "rpm",
+      "label": "Cadence",
+      "show_label": true,
+      "size": 25.0,
+      "x": 50.0,
+      "y": 80.0,
+      "font_size": 2.5,
+      "text_offset_x": 0.0,
+      "text_offset_y": 0.0,
+      "min_val": 0,
+      "max_val": 140,
+      "text_color": "#FFFFFF"
+    },
+    "fit_heart_rate_text": {
+      "enabled": true,
+      "form": "chart",
+      "source": "fit",
+      "unit": "bpm",
+      "label": "Heart rate",
+      "show_label": true,
+      "size": 25.0,
+      "x": 50.0,
+      "y": 80.0,
+      "font_size": 2.5,
+      "text_offset_x": 0.0,
+      "text_offset_y": 0.0,
+      "min_val": 0,
+      "max_val": 140,
+      "text_color": "#FFFFFF"
+    }
+  }
+}

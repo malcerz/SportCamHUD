@@ -260,7 +260,7 @@ def test_consecutive_intel_queue_dispatch_contract() -> None:
 # ── Test D2: Fallback records root cause if native fails ──────────────────────
 
 def test_intel_fallback_records_root_cause_on_failure() -> None:
-    """If native export fails or raises, root cause is logged and fallback is entered."""
+    """If native export fails, the root cause is logged and the export stops (no automatic FFmpeg path)."""
     from src.ffmpeg.streaming import stream_overlay_to_ffmpeg
 
     log_buffer = io.StringIO()
@@ -302,16 +302,22 @@ def test_intel_fallback_records_root_cause_on_failure() -> None:
         mock_proc.wait.return_value = 0
         mock_popen.return_value = mock_proc
 
+        raised = None
         try:
             stream_overlay_to_ffmpeg(
                 input_files=["clip1.mp4"],
                 output_file="out1.mp4",
                 **common_args
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            raised = exc
 
+    # Current contract (AGENTS.md section 3, no silent path change after a hardware failure): a failed Intel
+    # Native export is reported with its root cause and the export stops; it is not re-encoded through
+    # FFmpeg QSV automatically. (The test was written for the earlier automatic-fallback behaviour.)
     logs = log_buffer.getvalue()
+    assert "[INTEL_NATIVE_ENTERED] entered=YES" in logs
     assert "[INTEL_NATIVE_RESULT] success=NO" in logs
-    assert "[INTEL_NATIVE_FALLBACK_REASON] export_intel_native_d3d11 returned False" in logs
-    assert "[INTEL_FFMPEG_FALLBACK_ENTERED]" in logs
+    assert isinstance(raised, RuntimeError) and "automatyczna zmiana ścieżki jest wyłączona" in str(raised)
+    assert "[INTEL_NATIVE_EXCEPTION] RuntimeError: Intel Native nie ukończył eksportu" in logs
+    assert "[INTEL_FFMPEG_FALLBACK_ENTERED]" not in logs

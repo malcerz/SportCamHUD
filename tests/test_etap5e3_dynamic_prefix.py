@@ -29,12 +29,18 @@ def _cfg(show_average=False):
     }
 
 
+# Progressive reveal (prefix_dynamic in src/indicators/chart.py) applies to the rolling-window scope only;
+# ChartHistory.time_scope now defaults to "activity", which this test predates (P10.48).
+SCOPE = "window"
+
+
 def _history(values, seconds):
     timestamps = [BASE + timedelta(seconds=value) for value in seconds]
     return ChartHistory(
         list(values), timestamps,
         chart_start_dt=BASE,
         chart_end_dt=timestamps[-1],
+        time_scope=SCOPE,
     )
 
 
@@ -74,6 +80,7 @@ def test_repeated_state_matches_naive_correct_prefix_and_preserves_zero_gap():
         prefix = ChartHistory(
             list(history[:count]), list(history.timestamps[:count]),
             chart_start_dt=history.chart_start_dt, chart_end_dt=history.chart_end_dt,
+            time_scope=history.time_scope,
         )
         reference = render_value_indicator(
             640, 360, layout, "", "fit_power_text", 40.0, "BPM", "Heart Rate",

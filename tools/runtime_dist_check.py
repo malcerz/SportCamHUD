@@ -65,7 +65,7 @@ def verify_dist(dist: Path) -> dict:
     notes: list[str] = []
     checked = 0
     manifest = json.loads((REPO / "runtime" / "runtime_manifest.json").read_text(encoding="utf-8"))
-    for vendor in ("common", "amd", "intel", "nvidia"):
+    for vendor in ("common", "amd", "intel", "nvidia", "generic"):
         for e in manifest.get(vendor, []):
             p = runtime / e["path"]
             if not p.is_file() and e.get("provided_by"):
@@ -142,8 +142,50 @@ def verify_dist(dist: Path) -> dict:
             forbidden.append(rel)
     problems += [f"dead backup in distribution: {b}" for b in backups]
     problems += [f"superseded binary in distribution: {f}" for f in forbidden]
+    closure = native_import_closure(dist)
+    problems += closure["problems"]
+    notes += closure["notes"]
     return {"dist": str(dist), "ok": not problems, "manifest_files_checked": checked, "intel": intel_info,
-            "problems": problems, "notes": notes}
+            "native_imports_checked": closure["checked"], "problems": problems, "notes": notes}
+
+
+# Not part of Windows: must be shipped app-locally even when this build machine has them in System32
+# (VC++ redistributable, Python). Everything else must be a Windows/driver DLL (System32) or an API set.
+APP_LOCAL_REQUIRED = {"msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "python3.dll", "python314.dll"}
+
+
+def native_import_closure(dist: Path) -> dict:
+    """Every import of every shipped DLL/PYD (outside python/) resolves inside the distribution or Windows."""
+    problems, notes, checked = [], [], 0
+    try:
+        import pefile  # noqa: F401
+    except ImportError:
+        return {"problems": [], "notes": ["pefile not installed: native import closure not checked"], "checked": 0}
+    system32 = Path(__import__("os").environ.get("SystemRoot", r"C:\Windows")) / "System32"
+    runtime = dist / "runtime"
+    common_dirs = [dist / "python", dist, runtime / "common" / "ffmpeg", runtime / "generic" / "bin"]
+    for p in sorted(dist.rglob("*")):
+        rel = p.relative_to(dist).as_posix()
+        if not p.is_file() or p.suffix.lower() not in (".dll", ".pyd") or rel.startswith("python/"):
+            continue
+        dirs = [p.parent, *common_dirs]
+        try:
+            imports = _imports(p)
+        except Exception as exc:
+            notes.append(f"cannot read imports of {rel}: {exc}")
+            continue
+        checked += 1
+        for dep in imports:
+            d = dep.lower()
+            if d.startswith(("api-ms-win-", "ext-ms-win-")):
+                continue
+            if any((x / dep).is_file() for x in dirs):
+                continue
+            if d not in APP_LOCAL_REQUIRED and (system32 / dep).is_file():
+                continue
+            problems.append(f"{rel} imports {dep}, which is neither shipped next to it/in the loader "
+                            f"directories nor a Windows DLL")
+    return {"problems": problems, "notes": notes, "checked": checked}
 
 
 _LOAD_CHILD = r"""

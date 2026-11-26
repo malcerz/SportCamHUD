@@ -8,6 +8,8 @@ optional (all default to the previous behaviour):
   --start-frame N / --max-frames N   export a short range (frames of the exported, i.e. cut, timeline)
   --then-cuts JSON --then-out MP4    direct mode: afterwards replace the cuts and export again (re-export)
   --cancel-after-frames N queue modes: cancel on native encoded progress, then use --then-cuts/--then-out
+  --cancel-in-segment K   queue mode, NVIDIA Native cut plan: cancel through the GUI once segment K (1-based)
+                          has started encoding, then requeue the same job and export it again (P10.48)
   --timeout S             per-export time limit (default 900)
   --no-export             load project and render tab, then perform normal shutdown
 """
@@ -77,6 +79,34 @@ def main():
         for path in (out_mp4, then_out):
             assert not Path(path).exists(), f"refusing to overwrite lifecycle output: {path}"
         import threading
+
+    cancel_segment = take("--cancel-in-segment")
+    segment_starts = []                      # (segment number, monotonic time) of NVIDIA Native cut segments
+    if cancel_segment is not None:
+        cancel_segment = int(cancel_segment)
+        assert mode == "queue" and cancel_segment >= 2 and cancel_after is None
+        import src.ffmpeg.nvidia_native_exporter as _nv_exporter
+        _real_loader = _nv_exporter.load_native_pipeline
+
+        class _SegmentSpy:
+            """Pass-through view of the NVIDIA DLL recording each set_video_sequence call: call 1 opens segment 1
+            (before StartExport), call K opens segment K after segment K-1 was decoded."""
+
+            def __init__(self, dll):
+                self._dll = dll
+
+            def __getattr__(self, name):
+                attr = getattr(self._dll, name)
+                if name != "telem_nvenc_set_video_sequence":
+                    return attr
+
+                def set_video_sequence(*a):
+                    ok = attr(*a)
+                    segment_starts.append((len(segment_starts) + 1, time.monotonic()))
+                    return ok
+                return set_video_sequence
+
+        _nv_exporter.load_native_pipeline = lambda *a, **k: _SegmentSpy(_real_loader(*a, **k))
 
     no_export = "--no-export" in args
     if no_export:
@@ -329,7 +359,47 @@ def main():
                 from src.export_ranges import restore_from_options
                 result["restored_from_json"] = [list(c) for c in restore_from_options(blob)]
             render_tab.btn_queue_start.click()
-            if cancel_after is not None:
+            if cancel_segment is not None:
+                out_dir = Path(job.output_path).parent
+                before = {p.name for p in out_dir.iterdir()}
+                assert wait_until(lambda: any(s >= cancel_segment for s, _ in segment_starts)
+                                  or job.render_status in ("done", "error", "cancelled"), timeout_s), "segment start"
+                assert any(s >= cancel_segment for s, _ in segment_starts), \
+                    f"job ended ({job.render_status}) before segment {cancel_segment} started: {segment_starts}"
+                wait_until(lambda: False, 0.12)          # let segment K encode a few frames before cancelling
+                render_tab.btn_cancel.click()
+                t_cancel = time.monotonic()
+                assert wait_until(lambda: job.render_status in ("cancelled", "error", "done")
+                                  and not render_tab._rendering, timeout_s), "cancel did not finish"
+                for _ in range(20):
+                    app.processEvents()
+                    time.sleep(0.02)
+                result["cancel"] = dict(
+                    segment=cancel_segment, segments_started=[s for s, _ in segment_starts],
+                    segment_started_before_cancel_s=round(t_cancel - max(t for s, t in segment_starts
+                                                                         if s == cancel_segment), 3),
+                    status=job.render_status, error=getattr(job, "render_error", ""),
+                    finished_signals=len(finished), output_exists=Path(job.output_path).exists(),
+                    new_files_in_output_dir=sorted({p.name for p in out_dir.iterdir()} - before),
+                    errors=list(errors))
+                assert job.render_status == "cancelled", result["cancel"]
+                assert not finished and not result["cancel"]["output_exists"], result["cancel"]
+                del errors[:]
+                segment_starts.clear()
+                # Retry: the same queued job (same immutable cut snapshot), same application and queue.
+                assert q.requeue_job(job.job_id), "requeue refused"
+                t0 = time.monotonic()
+                if job.render_status == "queued" and not render_tab._rendering:
+                    render_tab.btn_queue_start.click()
+                ok = wait_until(lambda: job.render_status in ("done", "error", "cancelled")
+                                and not render_tab._rendering and bool(finished), timeout_s)
+                result["retry"] = dict(status=job.render_status, error=getattr(job, "render_error", ""),
+                                       segments_started=[s for s, _ in segment_starts],
+                                       finished_signals=len(finished), wall_s=round(time.monotonic() - t0, 2))
+                result["same_application_pid"] = os.getpid()
+                result["queue_statuses"] = [j.render_status for j in q._jobs]
+                result["output_path"] = job.output_path
+            elif cancel_after is not None:
                 assert wait_until(lambda: getattr((getattr(ctrl, "render_process_holder", None) or {}).get("process"), "frames_in", 0)
                                   >= cancel_after, timeout_s), "no native encoding progress before cancel"
                 process_a = ctrl.render_process_holder["process"]
