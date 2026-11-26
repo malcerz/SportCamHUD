@@ -331,8 +331,18 @@ def main() -> int:
             "output": str(out_mp4),
             "max_frames": args.frames,
         }
+        if args.frames and args.frames > 0:
+            # Intel/AMD Native exporters honour the frame limit only through TELEM_MAX_FRAMES;
+            # options["max_frames"] alone is ignored by them (P10.47).
+            os.environ["TELEM_MAX_FRAMES"] = str(int(args.frames))
         if args.profile:
             options["encoder_profile"] = args.profile
+            if str(args.encoder).strip().lower() == "cpu":
+                # The CPU path reads cpu_profile (default "quality"), not encoder_profile (P10.47).
+                options["cpu_profile"] = args.profile
+                if hasattr(win._render_tab, "cmb_cpu_profile"):
+                    win._render_tab.cmb_cpu_profile.setCurrentIndex(
+                        {"fast": 0, "balanced": 1, "quality": 2}.get(args.profile, 1))
             if str(args.encoder).strip().lower() in ("amd", "amd_native"):
                 # AMD Native reads amd_encoder_quality (GUI: cmb_amd_quality), not encoder_profile;
                 # without this the layout's saved quality silently replaces --profile.
@@ -450,6 +460,7 @@ def main() -> int:
                 result.pop(k, None)
             os.environ["TELEM_GENERIC_STATS_JSON"] = str((args.out_dir / "restart_generic_stats.json").resolve())
             restart_opts = dict(options, output=str(restart_mp4), max_frames=args.restart_frames)
+            os.environ["TELEM_MAX_FRAMES"] = str(int(args.restart_frames))  # Native exporters read the limit from env
             t_start = time.time()
             # Exercise the same GUI lifecycle as the Export button, including a
             # fresh power monitor and preview session after cancellation.

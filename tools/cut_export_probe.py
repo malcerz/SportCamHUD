@@ -184,6 +184,8 @@ def main():
                     options["start_frame"] = int(start_frame)
                 if max_frames is not None:
                     options["max_frames"] = int(max_frames)
+                    # Intel/AMD Native exporters read the frame limit only from TELEM_MAX_FRAMES (P10.47).
+                    os.environ["TELEM_MAX_FRAMES"] = str(int(max_frames))
                 return _real_start_render(options, job)
 
             render_tab._start_render = _ranged_start_render
