@@ -112,7 +112,7 @@ print(n)
 
 
 def render_icon_masters(target: Path) -> dict[str, Any]:
-    r = subprocess.run([sys.executable, "-I", "-c", _ICON_CHILD, str(target)], capture_output=True, text=True,
+    r = subprocess.run([sys.executable, "-I", "-B", "-c", _ICON_CHILD, str(target)], capture_output=True, text=True,
                        cwd=str(target), timeout=300)
     if r.returncode != 0:
         raise RuntimeError(f"icon master rendering failed: {(r.stderr or r.stdout)[-800:]}")
@@ -134,7 +134,53 @@ VC_REDIST_DLLS = ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
 VC_REDIST_DIRS = ("runtime/amd/bin", "runtime/common/telemetry/gpmf")
 
 APP_REQUIREMENTS = ["PySide6", "numpy", "Pillow", "opencv-python", "fitparse", "orjson",
-                    "python-mpv", "pyopencl", "requests", "garminconnect"]
+                    "python-mpv", "pyopencl", "requests", "garminconnect",
+                    # src/ffmpeg/generic_hud_workers.py, shared_memory.py, amd_native_exporter.py, application.py
+                    "psutil"]
+# Imports in src/ that are allowed to be unresolvable in the bundle: POSIX-only branches and the optional
+# (disabled) YouTube upload client, both guarded in the code.
+OPTIONAL_IMPORTS = {"fcntl", "google", "google_auth_oauthlib", "googleapiclient"}
+
+_IMPORT_SCAN_CHILD = r"""
+import ast, importlib.util, json, sys
+from pathlib import Path
+pkg = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(pkg))
+for extra in ("runtime/common/telemetry/gpmf", "runtime/common/telemetry/telemetry_parser"):
+    sys.path.insert(0, str(pkg / extra))
+mods = {}
+for f in [*pkg.joinpath("src").rglob("*.py"), *pkg.glob("*.py")]:
+    for node in ast.walk(ast.parse(f.read_text(encoding="utf-8", errors="replace"))):
+        names = [a.name for a in node.names] if isinstance(node, ast.Import) else (
+            [node.module] if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module else [])
+        for n in names:
+            mods.setdefault(n.split(".")[0], f.relative_to(pkg).as_posix())
+missing = {}
+for m, where in sorted(mods.items()):
+    try:
+        ok = importlib.util.find_spec(m) is not None
+    except Exception:
+        ok = False
+    if not ok:
+        missing[m] = where
+print(json.dumps({"modules": len(mods), "missing": missing}))
+"""
+
+
+def verify_bundled_imports(target: Path) -> dict[str, Any]:
+    """Every module src/ imports must resolve with the bundled interpreter alone (-s -E -B, Windows PATH)."""
+    windir = os.environ.get("SystemRoot", r"C:\Windows")
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PYTHON", "VIRTUAL_ENV"))}
+    env["PATH"] = f"{windir}\\System32;{windir}"
+    r = subprocess.run([str(target / "python" / "python.exe"), "-s", "-E", "-B", "-c", _IMPORT_SCAN_CHILD,
+                        str(target)], capture_output=True, text=True, cwd=str(target), env=env, timeout=300)
+    if r.returncode != 0:
+        raise RuntimeError(f"bundled import scan failed: {(r.stderr or r.stdout)[-800:]}")
+    scan = json.loads(r.stdout.strip().splitlines()[-1])
+    required_missing = {m: w for m, w in scan["missing"].items() if m not in OPTIONAL_IMPORTS}
+    if required_missing:
+        raise RuntimeError(f"modules imported by the application are missing from the bundle: {required_missing}")
+    return {"modules": scan["modules"], "optional_missing": sorted(scan["missing"])}
 PY_EXCLUDE_DIRS = {"__pycache__", "test", "tests", "idlelib", "tkinter", "turtledemo", "ensurepip",
                    "tcl", "Doc", "include", "libs", "Scripts", "site-packages"}
 
@@ -207,7 +253,25 @@ def copy_checked(src_rel: str, dst_rel: str, target: Path, *, pin: str | None = 
     shutil.copy2(src, dst)
 
 
+def _public_source(value: str) -> str:
+    """Release URL or repository-relative path of a staged binary (never an absolute build-machine path)."""
+    if "(= " in value:
+        return value.split("(= ", 1)[1].rstrip(")")
+    if value.startswith("https://"):
+        return value
+    try:
+        return Path(value).resolve().relative_to(REPO).as_posix()
+    except ValueError:
+        return Path(value).name
+
+
 def find_vc_redist() -> Path:
+    override = os.environ.get("SPORTCAMHUD_VC_REDIST_DIR")      # a Microsoft.VC14x.CRT folder (x64)
+    if override:
+        path = Path(override)
+        if not all((path / n).is_file() for n in VC_REDIST_DLLS):
+            raise RuntimeError(f"SPORTCAMHUD_VC_REDIST_DIR lacks {VC_REDIST_DLLS}: {path}")
+        return path
     roots = [Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")),
              Path(os.environ.get("ProgramFiles", r"C:\Program Files"))]
     cands = []
@@ -274,7 +338,7 @@ def bundle_python(target: Path) -> dict[str, Any]:
             shutil.copy2(src, dst)
     return {
         "python_version": sys.version.split()[0],
-        "python_source": str(base),
+        "python_source": base.name,                     # e.g. pythoncore-3.14-64 (no user path)
         "packages": {d.metadata["Name"]: d.version for d in sorted(dists, key=lambda d: d.metadata["Name"].lower())},
     }
 
@@ -410,9 +474,12 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
     for subdir in VC_REDIST_DIRS:
         for name in VC_REDIST_DLLS:
             shutil.copy2(vc / name, target / subdir / name)
-    # Manifests the release was verified against (tools/runtime_dist_check.py --manifest-root DIST).
-    for rel in ("runtime/runtime_manifest.json",):
-        (target / rel).write_bytes(git("show", f"{full_commit}:{rel}"))
+    # Manifest the release was verified against, without the historical build-machine "origin" paths.
+    shipped = json.loads(git("show", f"{full_commit}:runtime/runtime_manifest.json"))
+    for vendor in ("common", "amd", "intel", "nvidia", "generic"):
+        for e in shipped.get(vendor, []):
+            e.pop("origin", None)
+    (target / "runtime/runtime_manifest.json").write_text(json.dumps(shipped, indent=2) + "\n", encoding="utf-8")
 
     (target / "Start_SportCamHUD.cmd").write_text(LAUNCHER.replace("\n", "\r\n"), encoding="ascii")
     (target / "THIRD_PARTY_NOTICES.txt").write_text(NOTICES, encoding="utf-8")
@@ -423,6 +490,8 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
                                     capture_output=True, text=True).stdout.splitlines()[:1]
 
     py_info = bundle_python(target) if with_python else {"python_version": None, "packages": {}}
+    if with_python:
+        py_info["import_scan"] = verify_bundled_imports(target)
 
     violations = []
     for p in target.rglob("*"):
@@ -462,11 +531,13 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
         "build_date_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "amd_native": amd_check,
         "ffmpeg_version": ffmpeg_version[0] if ffmpeg_version else None,
-        "binary_sources": {**{dst: str(REPO / src) for src, dst in WORKTREE_FILES}, **runtime_sources},
+        # build-machine paths are reduced to repository-relative paths / release URLs (no user names in the package)
+        "binary_sources": {**{dst: src for src, dst in WORKTREE_FILES},
+                           **{k: _public_source(v) for k, v in runtime_sources.items()}},
         "key_sha256": {k: sha256(target / k) for k in key_files},
         "native_modules": ["runtime/common/telemetry/gpmf/telem_gpmf_native.pyd",
                            "runtime/common/telemetry/telemetry_parser/telemetry_parser/telemetry_parser.cp314-win_amd64.pyd"],
-        "vc_redist_source": str(vc),
+        "vc_redist_source": f"{vc.parent.parent.name}/{vc.parent.name}/{vc.name}",
         "icon_masters": icon_masters,
         "file_count": len(files) + 1,
         "total_bytes": total,

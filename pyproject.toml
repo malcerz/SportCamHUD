@@ -17,6 +17,7 @@ dependencies = [
     "python-mpv>=1.0",
     "pyopencl>=2024.1",
     "requests>=2.31",
+    "psutil>=5.9",
 ]
 
 [project.optional-dependencies]

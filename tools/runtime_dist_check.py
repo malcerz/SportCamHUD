@@ -70,6 +70,9 @@ def verify_dist(dist: Path) -> dict:
             p = runtime / e["path"]
             if not p.is_file() and e.get("provided_by"):
                 p = runtime / e["provided_by"]
+            if not p.is_file() and e["path"].startswith("telemetry_parser/"):
+                # portable layout (build_portable_release.py, src/runtime_paths.get_telemetry_parser_dir)
+                p = runtime / "common" / "telemetry" / e["path"]
             if not p.is_file():
                 (problems if e.get("required", True) else notes).append(f"missing {e['path']}")
                 continue
