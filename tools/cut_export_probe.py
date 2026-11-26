@@ -31,6 +31,11 @@ faulthandler.enable(all_threads=False)
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 os.chdir(ROOT)
+try:
+    from src.ffmpeg.generic_d3d11 import load_generic_dll
+    load_generic_dll()
+except Exception as _preload_exc:
+    print(f"[PROBE] load_generic_dll preload notice: {_preload_exc}", flush=True)
 FFPROBE = str(ROOT / "runtime" / "common" / "ffmpeg" / "ffprobe.exe")
 
 

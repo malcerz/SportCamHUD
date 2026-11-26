@@ -90,6 +90,18 @@ def verify_dist(dist: Path) -> dict:
             checked += 1
             if sha256(p) != e["sha256"] or p.stat().st_size != e["size"]:
                 problems.append(f"SHA-256/size mismatch generic/bin/{name}")
+    generic_pascal_bin = runtime / "generic" / "bin_pascal"
+    pascal_manifest = REPO / "runtime" / "generic" / "ffmpeg_runtime_pascal_manifest.json"
+    if generic_pascal_bin.is_dir() and pascal_manifest.is_file():
+        generic_p = json.loads(pascal_manifest.read_text(encoding="utf-8"))
+        for name, e in generic_p["files"].items():
+            p = generic_pascal_bin / name
+            if not p.is_file():
+                problems.append(f"missing generic/bin_pascal/{name}")
+                continue
+            checked += 1
+            if sha256(p) != e["sha256"] or p.stat().st_size != e["size"]:
+                problems.append(f"SHA-256/size mismatch generic/bin_pascal/{name}")
 
     intel = runtime / INTEL_DLL
     intel_info = {"present": intel.is_file()}

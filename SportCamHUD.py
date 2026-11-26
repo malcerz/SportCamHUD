@@ -31,8 +31,9 @@ sys.path.insert(0, _REPOSITORY_ROOT)
 try:
     from src.ffmpeg.generic_d3d11 import load_generic_dll
     load_generic_dll()
-except Exception:
-    pass
+except Exception as _preload_exc:
+    if _preload_exc.__class__.__name__ == "PascalRuntimeMissingError":
+        print(f"[GENERIC D3D11] ERROR: {_preload_exc}", file=sys.stderr, flush=True)
 
 from src.telemetry_extract import (  # noqa: E402
     ensure_records_list,

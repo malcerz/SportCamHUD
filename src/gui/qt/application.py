@@ -9,8 +9,9 @@ from pathlib import Path
 try:
     from src.ffmpeg.generic_d3d11 import load_generic_dll
     load_generic_dll()
-except Exception:
-    pass
+except Exception as _preload_exc:
+    if _preload_exc.__class__.__name__ == "PascalRuntimeMissingError":
+        print(f"[GENERIC D3D11] ERROR: {_preload_exc}", file=sys.stderr, flush=True)
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication

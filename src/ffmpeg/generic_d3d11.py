@@ -26,6 +26,12 @@ from typing import Optional
 ABI_VERSION = 2
 DLL_NAME = "telem_d3d11_generic.dll"
 FFMPEG_RUNTIME = ("avcodec-63.dll", "avformat-63.dll", "avutil-61.dll")
+FFMPEG_PRELOAD_ORDER = ("avutil-61.dll", "swresample-7.dll", "swscale-10.dll", "avcodec-63.dll", "avformat-63.dll")
+_NVENC_13_1_MIN_DRIVER_MAJOR = 610
+
+
+class PascalRuntimeMissingError(FileNotFoundError):
+    """Raised when Pascal / R580 hardware requires runtime/generic/bin_pascal and it is missing or incomplete."""
 
 VENDOR_NAMES = {0x10DE: "NVIDIA", 0x1002: "AMD", 0x1022: "AMD", 0x8086: "Intel", 0x1414: "Microsoft"}
 # Vendor-native encoder first.  Media Foundation is opt-in only
@@ -200,8 +206,106 @@ def runtime_dir() -> Path:
     return Path(get_runtime_dir()) / "generic" / "bin"
 
 
+def pascal_ffmpeg_runtime_dir() -> Path:
+    """Return the optional NVENC API 13.0 FFmpeg runtime directory for Pascal / R580 drivers."""
+    from src.runtime_paths import get_runtime_dir
+    return Path(get_runtime_dir()) / "generic" / "bin_pascal"
+
+
+def _detect_nvidia_driver_version() -> Optional[tuple[int, ...]]:
+    """Query the installed NVIDIA driver version tuple (e.g. (582, 78)) or None."""
+    try:
+        import re
+        import subprocess
+        from src.runtime_paths import _hidden_startupinfo
+        res = subprocess.run(
+            ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
+            capture_output=True, text=True, timeout=5, startupinfo=_hidden_startupinfo(),
+        )
+        if res.returncode != 0:
+            return None
+        for line in res.stdout.splitlines():
+            m = re.search(r"(\d+(?:\.\d+)+)", line.strip())
+            if m:
+                return tuple(int(p) for p in m.group(1).split("."))
+    except Exception:
+        pass
+    return None
+
+
+def _missing_pascal_dlls(pascal_dir: Path) -> list[str]:
+    """Return any FFmpeg 9.0.1 NVENC 13.0 DLLs missing from ``pascal_dir``."""
+    return [name for name in FFMPEG_PRELOAD_ORDER if not (pascal_dir / name).is_file()]
+
+
+def _raise_pascal_runtime_missing(why: str, pascal_dir: Path, missing: list[str]) -> None:
+    raise PascalRuntimeMissingError(
+        f"{why} requires the NVENC API 13.0 FFmpeg runtime in '{pascal_dir}', "
+        f"but the following required DLL(s) are missing: {', '.join(missing)}. "
+        "Refusing to fall back silently to the incompatible NVENC 13.1 runtime in runtime/generic/bin. "
+        "Install the verified Pascal runtime via: "
+        "'python tools/provision_runtime.py --vendors generic_pascal' "
+        "(or build from pinned sources via "
+        "'python tools/build_generic_ffmpeg_nvenc13.py --fetch --build --verify --install')."
+    )
+
+
+def resolve_ffmpeg_runtime_dir(bin_dir: Optional[Path] = None) -> tuple[Path, str, str]:
+    """Select the FFmpeg shared runtime directory for Generic D3D11.
+
+    Returns ``(ffmpeg_dir, variant, reason)`` where ``variant`` is one of
+    ``'default'`` (gyan.dev 9.0.1 in ``runtime/generic/bin``), ``'pascal'``
+    (NVENC API 13.0 FFmpeg 9.0.1 in ``runtime/generic/bin_pascal``), or ``'override'``.
+
+    Pascal/R580 hardware requires ``bin_pascal`` so that AMD, Intel STABLE, and
+    RTX (driver >= 610) machines continue using the exact untouched
+    ``runtime/generic/bin`` binaries required by Intel/AMD parity checks.
+    Raises ``PascalRuntimeMissingError`` when Pascal/R580 requires ``bin_pascal``
+    but those DLLs are absent or incomplete, instead of silently using NVENC 13.1.
+    """
+    default_dir = Path(bin_dir) if bin_dir is not None else runtime_dir()
+    env_dir = os.environ.get("TELEM_GENERIC_FFMPEG_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir).resolve(), "override", "TELEM_GENERIC_FFMPEG_DIR"
+
+    pascal_dir = pascal_ffmpeg_runtime_dir()
+    variant_env = os.environ.get("TELEM_GENERIC_FFMPEG_VARIANT", "").strip().lower()
+    if variant_env in ("pascal", "nvenc13", "p400"):
+        missing = _missing_pascal_dlls(pascal_dir)
+        if missing:
+            _raise_pascal_runtime_missing(f"TELEM_GENERIC_FFMPEG_VARIANT={variant_env}", pascal_dir, missing)
+        return pascal_dir, "pascal", f"TELEM_GENERIC_FFMPEG_VARIANT={variant_env}"
+    if variant_env in ("default", "gyan", "standard"):
+        return default_dir, "default", f"TELEM_GENERIC_FFMPEG_VARIANT={variant_env}"
+
+    try:
+        from src.runtime_paths import classify_nvidia_architecture, detect_nvidia_gpus
+        gpus = detect_nvidia_gpus()
+    except Exception:
+        gpus = []
+
+    if gpus:
+        pascal_gpu = next((g for g in gpus if classify_nvidia_architecture(g) == "pascal"), None)
+        drv = _detect_nvidia_driver_version()
+        drv_needs_nvenc13 = drv is not None and drv[0] < _NVENC_13_1_MIN_DRIVER_MAJOR
+        if pascal_gpu is not None or drv_needs_nvenc13:
+            why = (
+                f"NVIDIA Pascal GPU ({pascal_gpu.name})"
+                if pascal_gpu is not None
+                else f"NVIDIA driver {'.'.join(map(str, drv))} < {_NVENC_13_1_MIN_DRIVER_MAJOR} (NVENC 13.0)"
+            )
+            missing = _missing_pascal_dlls(pascal_dir)
+            if not missing:
+                return pascal_dir, "pascal", why
+            _raise_pascal_runtime_missing(why, pascal_dir, missing)
+
+    return default_dir, "default", "standard FFmpeg runtime"
+
+
 _lib = None
 _lib_lock = threading.Lock()
+_preloaded_ffmpeg_handles: list = []
+_loaded_ffmpeg_info: dict[str, str] = {}
 
 
 def _module_path(name: str) -> str:
@@ -398,9 +502,17 @@ def loaded_generic_abi() -> int:
     return _loaded_abi
 
 
+def loaded_ffmpeg_runtime_info() -> dict[str, str]:
+    """Metadata for the FFmpeg runtime variant active in the current process."""
+    if _lib is None:
+        ffmpeg_dir, variant, reason = resolve_ffmpeg_runtime_dir()
+        return {"variant": variant, "dir": str(ffmpeg_dir), "reason": reason, "loaded": "false"}
+    return dict(_loaded_ffmpeg_info)
+
+
 def load_generic_dll():
     """Load the DLL; refuse when the FFmpeg runtime already comes from elsewhere."""
-    global _lib, _loaded_abi
+    global _lib, _loaded_abi, _loaded_ffmpeg_info
     with _lib_lock:
         if _lib is not None:
             return _lib
@@ -412,18 +524,36 @@ def load_generic_dll():
             print(f"[GENERIC D3D11] DLL override: {dll_path}", flush=True)
         if not dll_path.exists():
             raise FileNotFoundError(f"Generic D3D11 runtime missing: {dll_path}")
+        ffmpeg_dir, ffmpeg_variant, ffmpeg_reason = resolve_ffmpeg_runtime_dir(bin_dir)
+        expected_ff_dir = ffmpeg_dir
         for name in FFMPEG_RUNTIME:
             loaded = _module_path(name)
-            if loaded and Path(loaded).resolve().parent != bin_dir.resolve():
+            if loaded and Path(loaded).resolve().parent != expected_ff_dir.resolve():
                 raise RuntimeError(f"RUNTIME_SEPARATION: {name} already loaded from {loaded}; "
-                                   f"Generic D3D11 requires {bin_dir}")
+                                   f"Generic D3D11 ({ffmpeg_variant}) requires {expected_ff_dir}")
+        if expected_ff_dir.resolve() != bin_dir.resolve():
+            if ffmpeg_variant == "pascal":
+                missing = _missing_pascal_dlls(expected_ff_dir)
+                if missing:
+                    _raise_pascal_runtime_missing(ffmpeg_reason, expected_ff_dir, missing)
+            elif not (expected_ff_dir / "avcodec-63.dll").is_file():
+                raise FileNotFoundError(f"Generic D3D11 FFmpeg ({ffmpeg_variant}) runtime missing: {expected_ff_dir}")
+            os.add_dll_directory(str(expected_ff_dir.resolve()))
+            for name in FFMPEG_PRELOAD_ORDER:
+                dep_path = expected_ff_dir / name
+                if dep_path.is_file():
+                    _preloaded_ffmpeg_handles.append(ctypes.CDLL(str(dep_path)))
         os.add_dll_directory(str(bin_dir))
+        if override and dll_path.parent.resolve() != bin_dir.resolve():
+            os.add_dll_directory(str(dll_path.parent.resolve()))
         lib = ctypes.CDLL(str(dll_path))
         _install_qsv_compatibility_hooks(lib._handle)
         for name in FFMPEG_RUNTIME:
             loaded = _module_path(name)
-            if not loaded or Path(loaded).resolve().parent != bin_dir.resolve():
+            if not loaded or Path(loaded).resolve().parent != expected_ff_dir.resolve():
                 raise RuntimeError(f"RUNTIME_SEPARATION: {name} resolved to {loaded or 'nothing'}")
+        print(f"[GENERIC D3D11] FFmpeg runtime: variant={ffmpeg_variant} dir={expected_ff_dir} ({ffmpeg_reason})",
+              flush=True)
         lib.tg_get_abi_version.restype = ctypes.c_int
         lib.tg_get_last_error.restype = ctypes.c_char_p
         lib.tg_get_libav_version.restype = ctypes.c_char_p
@@ -449,6 +579,12 @@ def load_generic_dll():
         if abi not in (1, 2):
             raise RuntimeError(f"Generic D3D11 ABI {abi}, expected 1 or {ABI_VERSION}")
         _loaded_abi = abi
+        _loaded_ffmpeg_info = {
+            "variant": ffmpeg_variant,
+            "dir": str(expected_ff_dir),
+            "reason": ffmpeg_reason,
+            "loaded": "true",
+        }
         _lib = lib
         return lib
 
@@ -699,6 +835,8 @@ def resolve_generic_selection(width: int, height: int, main10: bool, target_kbps
     """Pick adapter + encoder before the export starts; CPU fallback when nothing passes."""
     try:
         adapters = enumerate_adapters()
+    except PascalRuntimeMissingError:
+        raise
     except Exception as exc:
         return GenericSelection(None, None, [], f"DLL/DXGI unavailable: {exc}", True)
     adapter = select_adapter(adapters, requested_adapter)
@@ -737,7 +875,8 @@ def capability_matrix(width: int = 3840, height: int = 2160, target_kbps: int = 
                     row["encoders"].append(probe_encoder_isolated(a, enc, width, height, m10, target_kbps))
         rows.append(row)
     return {"abi": lib.tg_get_abi_version(), "libav": lib.tg_get_libav_version().decode(),
-            "libav_abi_check": verify_libav_abi(), "runtime_dir": str(runtime_dir()), "adapters": rows}
+            "libav_abi_check": verify_libav_abi(), "runtime_dir": str(runtime_dir()),
+            "ffmpeg_runtime": loaded_ffmpeg_runtime_info(), "adapters": rows}
 
 
 def verify_libav_abi() -> str:
