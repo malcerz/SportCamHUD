@@ -110,7 +110,22 @@ def install(app, window, ctrl):
             state['first_gui_frame_s'] = time.perf_counter() - state['start']
         record('gui_frame', size=[img.width(), img.height()], visible=vis, hidden=hid, pixmap=px)
     ctrl.signals.sig_preview_frame_ready.connect(on_gui_frame)
-    ctrl.signals.sig_hud_preparation.connect(lambda s: record('hud_progress', snapshot=s))
+    def on_hud_progress(snapshot):
+        state['hud_snapshot'] = snapshot
+        record('hud_progress', snapshot=snapshot)
+    ctrl.signals.sig_hud_preparation.connect(on_hud_progress)
+
+    def hud_frame_state(prep):
+        # The application closes its preparation tracker (prep -> None) in the same call that
+        # finishes 'hud_frame' when that is the last active stage, so a finished load is
+        # identified from the last published snapshot (P10.43; previously never reachable).
+        if prep is not None:
+            return prep.state_of('hud_frame')
+        snap = state.get('hud_snapshot') or {}
+        if (getattr(ctrl, 'project_ready', False) and snap.get('state') == 'HUD_READY'
+                and snap.get('generation') == getattr(ctrl, '_project_load_generation', None)):
+            return next((st.get('state') for st in snap.get('stages', []) if st.get('key') == 'hud_frame'), None)
+        return None
     ctrl.signals.sig_hud_model_ready.connect(lambda: record('hud_model_ready',
         provider_ready=getattr(ctrl, '_prepared_hud_provider', None) is not None))
     ctrl.signals.sig_hud_data_prepared.connect(lambda result: record('hud_worker_delivered',
@@ -137,6 +152,27 @@ def install(app, window, ctrl):
         if window.preview.isVisible():
             screen.grabWindow(0, pos.x(), pos.y(), rect.width(), rect.height()).save(
                 str(output/f'{state["index"]}_{label}_preview.png'))
+
+    def save_layers():
+        # Layer evidence that does not depend on desktop capture: MPV's own decoded video frame
+        # (screenshot-raw, rotation applied by the player) and the HUD overlay pixmap.
+        idx = state['index']
+        player = getattr(ctrl, 'mpv_player', None)
+        try:
+            if player is not None:
+                player.screenshot_raw('video').save(str(output/f'{idx}_mpv_video.png'))
+        except Exception as exc:
+            record('mpv_screenshot_error', error=repr(exc))
+        try:
+            pm = window.preview.hud_overlay.hud_pixmap
+            if pm is not None and not pm.isNull():
+                pm.save(str(output/f'{idx}_hud_overlay.png'))
+        except Exception as exc:
+            record('hud_pixmap_error', error=repr(exc))
+        try:
+            window.grab().save(str(output/f'{idx}_window_grab.png'))
+        except Exception as exc:
+            record('window_grab_error', error=repr(exc))
 
     def next_load():
         state['index'] += 1
@@ -191,8 +227,9 @@ def install(app, window, ctrl):
             map_prep=map_snap,
             rescued=state['rescue'], preview_visible=window.preview.isVisible(),
             preview_hidden=window.preview.isHidden(), prepared=ctrl._prepared_hud_provider is not None,
-            hud_frame=prep.state_of('hud_frame') if prep else None))
+            hud_frame=hud_frame_state(prep)))
         grab('visible' if passed else 'timeout')
+        save_layers()
         provider = ctrl._prepared_hud_provider
         if args.reopen_saved and state['index'] == 0:
             saved = ctrl._save_project_layout()
@@ -224,7 +261,7 @@ def install(app, window, ctrl):
                    and preview.isVisible() and pixmap is not None and not pixmap.isNull()
                    and (not preview.is_using_mpv() or preview.hud_overlay.isVisible())
                    and ctrl._last_preview_hud_data is not None
-                   and prep is not None and prep.state_of('hud_frame') == 'done')
+                   and hud_frame_state(prep) == 'done')
         if visible:
             if state['visible'] is None:
                 state['visible'] = elapsed

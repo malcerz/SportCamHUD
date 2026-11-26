@@ -3058,6 +3058,9 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
             _stop_ffmpeg_process(process, cancel_started, graceful_timeout=0.0)
         except Exception:
             pass
+        if generic_plan is not None and cancel_event is not None and cancel_event.is_set():
+            from src.ffmpeg.attempt_output import discard_cancelled_attempt
+            discard_cancelled_attempt(generic_work_path, output_file)
         raise
     finally:
         # Never release SHM while its writer can still be reading it. Abort
@@ -3141,8 +3144,10 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
         raise RuntimeError(f"FFmpeg failed with exit code {rc}\n{extra}")
 
     if is_cancelled:
-        if generic_plan is not None and os.path.exists(generic_work_path):
-            print(f"[PARTIAL KEPT] cancelled attempt kept: {generic_work_path}", flush=True)
+        if generic_plan is not None:
+            # A cancelled direct/queue Generic attempt must not leave an incomplete MP4 behind.
+            from src.ffmpeg.attempt_output import discard_cancelled_attempt
+            discard_cancelled_attempt(generic_work_path, output_file)
         return total_piped
 
     if generic_plan is not None:

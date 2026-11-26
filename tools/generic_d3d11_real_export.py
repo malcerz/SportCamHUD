@@ -155,6 +155,8 @@ def main() -> int:
     ap.add_argument("--preview", choices=("on", "off"), default="on")
     ap.add_argument("--capture-preview", action="store_true")
     ap.add_argument("--hud-resolution", default="")
+    ap.add_argument("--nvidia-backend", default="",
+                    help="GUI NVIDIA backend value, e.g. legacy_cuda (FFmpeg CUDA) or native_d3d11")
     ap.add_argument("--nvidia-quality", default="")
     ap.add_argument("--timeout", type=float, default=3600)
     ap.add_argument("--cancel-at-frame", type=int, default=0,
@@ -331,6 +333,8 @@ def main() -> int:
             options["hud_resolution_scale"] = args.hud_resolution
         if args.nvidia_quality:
             options["nvidia_quality"] = args.nvidia_quality
+        if args.nvidia_backend:
+            options["nvidia_backend"] = args.nvidia_backend
         t_start = time.time()
         result["render_start_epoch"] = t_start
         if hasattr(win, "_render_tab"):

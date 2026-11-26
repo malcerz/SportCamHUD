@@ -231,6 +231,34 @@ def test_nv_cuda_no_rotation_keeps_gpu_chain():
     assert cmd[pix_idx + 1] == "cuda"
 
 
+def test_nv_cuda_restores_visible_size_after_overlay():
+    """P10.43: overlay_cuda returns 32-line-aligned pool frames (2160 -> 2176).
+    The encoder input must be cropped back to the render size on the GPU,
+    after the last overlay and before the preview split, for every layout."""
+    from src.ffmpeg_pipeline import _build_stream_ffmpeg_cmd
+    base = dict(
+        ffmpeg_exe="ffmpeg",
+        input_args=["-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-i", "test.mp4"],
+        output_file="out.mp4", overlay_w=3840, overlay_h=2160, generation_fps=30.0,
+        encoder="nv", gpu=0, video_bitrate="40M", resolution_name="source",
+        container_rotation=180, rotation_degrees=180, hwaccel="cuda",
+    )
+    window = "crop=3840:2160:0:0,scale_cuda=3840:2160:format=yuv420p:use_filters=0:passthrough=0"
+    for extra in ({}, {"hud_regions": [(0, 0, 0, 0, 64, 64), (100, 100, 64, 0, 64, 64)]},
+                  {"nvidia_preview_port": 5555}):
+        cmd, fc = _build_stream_ffmpeg_cmd(render_w=3840, render_h=2160, **base, **extra)
+        assert f"[nv_pool]{window}[vtemp]" in fc
+        assert fc.count("[vtemp]") == (2 if "nvidia_preview_port" in extra else 1)
+        last_overlay = fc.rfind("overlay_cuda")
+        assert last_overlay < fc.index("[nv_pool]" + window)
+        if "nvidia_preview_port" in extra:
+            assert fc.index(window) < fc.index("split=2")
+        assert "hwdownload" not in fc.split("[vprev_in]")[0]
+    _cmd, fc = _build_stream_ffmpeg_cmd(render_w=1920, render_h=1080,
+                                        **{**base, "resolution_name": "1080p"})
+    assert "[nv_pool]crop=1920:1080:0:0,scale_cuda=1920:1080:" in fc
+
+
 def test_intel_and_cpu_pipeline_unchanged():
     """Intel and CPU (libx265) must keep their exact compression settings
     regardless of rotation - they already use the CPU chain."""

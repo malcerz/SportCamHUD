@@ -56,6 +56,22 @@ RESOLUTION_MAP: dict[str, tuple[int, int] | None] = {
     "480p": (854, 480),
 }
 
+
+def cuda_visible_window(width: int, height: int) -> str:
+    """Filter chain that restores the visible size after ``overlay_cuda``.
+
+    ``scale_cuda`` allocates its frame pool with 32-line alignment (2160 ->
+    2176, 1080 -> 1088).  ``overlay_cuda`` copies the main frame into a fresh
+    pool buffer and returns it at the pool size, so NVENC received 3840x2176
+    without a conformance window.  The picture occupies the top-left
+    ``width`` x ``height``; ``crop`` marks that window on the CUDA frame and a
+    same-size ``scale_cuda`` (passthrough disabled, fixed-function kernel)
+    copies exactly that window on the GPU.  Verified bit-exact against the
+    pre-overlay frame.
+    """
+    return (f"crop={int(width)}:{int(height)}:0:0,"
+            f"scale_cuda={int(width)}:{int(height)}:format=yuv420p:use_filters=0:passthrough=0")
+
 # NVIDIA rotation=180 CUDA fast-path (production default).
 #
 # For encoder == "nv" and effective rotation == 180 the CUDA fast-path
@@ -918,6 +934,8 @@ intel_codec: str = "hevc",
                 ov_input = "[1:v]setpts=PTS-STARTPTS,format=rgba,format=yuva420p,hwupload_cuda[ov]"
             ov_op = f"overlay_cuda=x={scaled_hud_x}:y={scaled_hud_y}:shortest=1"
             filter_complex = f"{base_filter};{ov_input};[base][ov]{ov_op}[vtemp]"
+        filter_complex = filter_complex.replace("[vtemp]", "[nv_pool]", 1)
+        filter_complex += f";[nv_pool]{cuda_visible_window(render_w, render_h)}[vtemp]"
     elif encoder == "amd" and use_gpu_compositor and not needs_cpu_rotation:
         if "-init_hw_device" not in input_args:
             input_args = ["-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl", *input_args]

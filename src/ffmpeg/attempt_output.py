@@ -63,6 +63,36 @@ def log_prior_partials(final_path: str | Path, log=print) -> list[Path]:
     return prior
 
 
+def discard_cancelled_attempt(work_path: str | Path, final_path: str | Path, log=print,
+                              attempts: int = 30, delay_s: float = 0.1) -> str:
+    """Delete the work file created by THIS cancelled attempt (P10.43).
+
+    Only the exact per-attempt path from :func:`new_attempt_path` is touched: never the requested
+    output, never partials of earlier attempts and never any other user file. Windows may hold the
+    handle briefly after the mux process exits, so the unlink is retried. Returns ``removed``,
+    ``absent``, ``refused`` (path is not this attempt's work file) or ``locked``.
+    """
+    work, final = Path(work_path), Path(final_path)
+    if (work == final or work.parent != final.parent or not work.name.startswith(final.stem + ".")
+            or not work.name.endswith(".tmp.mp4")):
+        log(f"[CANCEL CLEANUP] refused: {work} is not a per-attempt work file of {final.name}", flush=True)
+        return "refused"
+    for i in range(max(1, attempts)):
+        try:
+            work.unlink()
+            log(f"[CANCEL CLEANUP] removed cancelled attempt work file: {work}", flush=True)
+            return "removed"
+        except FileNotFoundError:
+            return "absent"
+        except PermissionError:
+            if i + 1 < attempts:
+                time.sleep(delay_s)
+        except OSError:
+            break
+    log(f"[CANCEL CLEANUP] could not remove cancelled attempt work file (locked): {work}", flush=True)
+    return "locked"
+
+
 def orient_partial(path: str | Path, width: int, height: int, rot180: bool) -> str:
     """Best-effort: write the 180° display matrix into a finalized (moov present) partial MP4.
 
