@@ -33,9 +33,14 @@ import tarfile
 from pathlib import Path
 from typing import Any
 
-from provision_runtime import NVIDIA_DLL, provision_nvidia
+from provision_runtime import NVIDIA_DLL, matches, provision_nvidia
 
 REPO = Path(__file__).resolve().parents[1]
+
+GENERIC_NATIVE_SHA256 = {
+    "runtime/generic/bin/telem_d3d11_generic.dll": "12bfc1be5adf322a95d3fab70dc419d2a15224b0623e4c0f482c563d9bfb3eca",
+    "runtime/generic/bin/telem_trackup_rotate.dll": "8b2e9790c798ad7320c083be426e0e8b2cdbb4cec8de4831ef9718c4403e8a7e",
+}
 
 # Pinned production native builds (verified before copy).
 EXPECTED_SHA256 = {
@@ -143,7 +148,7 @@ def _runtime_manifest() -> tuple[dict[str, str], dict[str, str]]:
 RUNTIME_MANIFEST_SHA256, RUNTIME_PROVIDED_BY = _runtime_manifest()
 
 
-def copy_checked(src_rel: str, dst_rel: str, target: Path) -> None:
+def copy_checked(src_rel: str, dst_rel: str, target: Path, *, pin: str | None = None) -> None:
     src = REPO / src_rel
     if not src.is_file() and src_rel in RUNTIME_PROVIDED_BY:
         src = REPO / RUNTIME_PROVIDED_BY[src_rel]
@@ -153,7 +158,7 @@ def copy_checked(src_rel: str, dst_rel: str, target: Path) -> None:
     expected = EXPECTED_SHA256.get(src_rel)
     if expected and digest != expected:
         raise RuntimeError(f"SHA-256 mismatch for {src_rel}: {digest} (expected {expected})")
-    pinned = RUNTIME_MANIFEST_SHA256.get(src_rel)
+    pinned = pin or RUNTIME_MANIFEST_SHA256.get(src_rel)
     if pinned and digest != pinned:
         raise RuntimeError(f"SHA-256 mismatch for {src_rel}: {digest} (runtime_manifest.json {pinned})")
     if digest in FORBIDDEN_SHA256:
@@ -262,6 +267,9 @@ FFmpeg (runtime/common/ffmpeg/ffmpeg.exe, ffprobe.exe): gyan.dev "full_build",
   (https://www.gyan.dev/ffmpeg/builds/ and https://ffmpeg.org/download.html).
 FFmpeg shared libraries for the Intel backend (runtime/intel/bin/av*.dll, sw*.dll):
   FFmpeg project, licence per their build configuration (LGPL/GPL); source at ffmpeg.org.
+Generic D3D11 uses separate FFmpeg shared builds in runtime/generic/bin and
+  runtime/generic/bin_pascal. Source, build configuration and exact binaries
+  are identified in the accompanying FFmpeg runtime manifests.
 libmpv (libmpv-2.dll): mpv project, GPLv2+/LGPLv2.1+ depending on build; source at mpv.io.
 Python (python/): Python Software Foundation License.
 PySide6 / Qt 6 (python/Lib/site-packages/PySide6, shiboken6): LGPLv3 (dynamically
@@ -316,8 +324,36 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
     nvidia = next((e for e in runtime_manifest.get("nvidia", [])
                    if e["path"] == NVIDIA_DLL and e.get("download_url")), None)
     nvidia_rel = f"runtime/{NVIDIA_DLL}"
+    runtime_sources = {}
     if nvidia:
         provision_nvidia(nvidia, target / nvidia_rel)
+        runtime_sources[nvidia_rel] = nvidia["download_url"]
+    for manifest_name, subdir in (
+        ("ffmpeg_runtime_manifest.json", "bin"),
+        ("ffmpeg_runtime_pascal_manifest.json", "bin_pascal"),
+    ):
+        rel = f"runtime/generic/{manifest_name}"
+        if not git("ls-tree", "--name-only", full_commit, "--", rel):
+            continue
+        raw = git("show", f"{full_commit}:{rel}")
+        manifest = json.loads(raw)
+        for name, pin in manifest["files"].items():
+            path = f"runtime/generic/{subdir}/{name}"
+            copy_checked(path, path, target, pin=pin["sha256"])
+            runtime_sources[path] = str(REPO / path)
+        (target / rel).write_bytes(raw)
+    if any(path.startswith("runtime/generic/") for path in runtime_sources):
+        for path, digest in GENERIC_NATIVE_SHA256.items():
+            copy_checked(path, path, target, pin=digest)
+            runtime_sources[path] = str(REPO / path)
+    for entry in runtime_manifest.get("nvidia", []):
+        path = f"runtime/{entry['path']}"
+        if path == nvidia_rel or not (REPO / path).exists():
+            continue
+        if not matches(REPO / path, entry):
+            raise RuntimeError(f"NVIDIA runtime does not match the pin for {full_commit}: {path}")
+        copy_checked(path, path, target, pin=entry["sha256"])
+        runtime_sources[path] = str(REPO / path)
     for src_rel, dst_rel in WORKTREE_FILES:
         copy_checked(src_rel, dst_rel, target)
     for src_rel, dst_rel, pattern in WORKTREE_DIRS:
@@ -359,8 +395,7 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
         "runtime/common/telemetry/telemetry_parser/telemetry_parser/telemetry_parser.cp314-win_amd64.pyd",
         *[f"runtime/amd/bin/{n}" for n in VC_REDIST_DLLS],
     ]
-    if nvidia:
-        key_files.append(nvidia_rel)
+    key_files.extend(runtime_sources)
     files = []
     total = 0
     for p in sorted(target.rglob("*")):
@@ -380,7 +415,7 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
         "build_date_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "amd_native": amd_check,
         "ffmpeg_version": ffmpeg_version[0] if ffmpeg_version else None,
-        "binary_sources": {dst: str(REPO / src) for src, dst in WORKTREE_FILES},
+        "binary_sources": {**{dst: str(REPO / src) for src, dst in WORKTREE_FILES}, **runtime_sources},
         "key_sha256": {k: sha256(target / k) for k in key_files},
         "native_modules": ["runtime/common/telemetry/gpmf/telem_gpmf_native.pyd",
                            "runtime/common/telemetry/telemetry_parser/telemetry_parser/telemetry_parser.cp314-win_amd64.pyd"],
@@ -389,8 +424,6 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
         "total_bytes": total,
         "files": files,
     }
-    if nvidia:
-        manifest["binary_sources"][nvidia_rel] = nvidia["download_url"]
     (target / "portable_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return {"target": str(target), "commit": full_commit, "files": len(files) + 1,
             "total_mb": round(total / 1e6, 1), "app_version": app_version,
