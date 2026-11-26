@@ -2800,8 +2800,13 @@ def export_nvidia_native_d3d11(
     duration_s = export_frames * target_fps_den / float(target_fps_num)
 
     from src.ffmpeg.gpmf_export import inline_gpmf_mux_args
+    from src.runtime_paths import get_nvidia_ffmpeg_exe
 
-    video_ts_args = raw_video_timestamp_args("ffmpeg", v_fmt, target_fps_num, target_fps_den)
+    # The shipped FFmpeg (runtime/nvidia/ffmpeg if present, else runtime/common/ffmpeg - the binary the
+    # NVIDIA Native exports were validated with). A bare "ffmpeg" depended on PATH: on a clean Windows 11
+    # without FFmpeg installed the live mux could not start (ENOENT, P10.48 isolated package smoke test).
+    mux_ffmpeg = str(get_nvidia_ffmpeg_exe())
+    video_ts_args = raw_video_timestamp_args(mux_ffmpeg, v_fmt, target_fps_num, target_fps_den)
     print(
         f"[NVIDIA LIVE MUX] audio={live_audio.mode} segments={len(audio_segments)} "
         f"video_ts={'setts' if video_ts_args else 'none'}",
@@ -2810,7 +2815,7 @@ def export_nvidia_native_d3d11(
     if has_audio:
         gpmf_inputs, gpmf_maps = inline_gpmf_mux_args(inline_gpmf_plan, 1 + live_audio.input_count)
         cmd_mux = [
-            "ffmpeg", "-hide_banner", "-loglevel", "warning", "-y",
+            mux_ffmpeg, "-hide_banner", "-loglevel", "warning", "-y",
             "-f", v_fmt, "-r", f"{target_fps_num}/{target_fps_den}",
             *video_ts_args,
             "-i", "-",
@@ -2830,7 +2835,7 @@ def export_nvidia_native_d3d11(
     else:
         gpmf_inputs, gpmf_maps = inline_gpmf_mux_args(inline_gpmf_plan, 1)
         cmd_mux = [
-            "ffmpeg", "-hide_banner", "-loglevel", "warning", "-y",
+            mux_ffmpeg, "-hide_banner", "-loglevel", "warning", "-y",
             "-f", v_fmt, "-r", f"{target_fps_num}/{target_fps_den}",
             *video_ts_args,
             "-i", "-",

@@ -137,9 +137,10 @@ APP_REQUIREMENTS = ["PySide6", "numpy", "Pillow", "opencv-python", "fitparse", "
                     "python-mpv", "pyopencl", "requests", "garminconnect",
                     # src/ffmpeg/generic_hud_workers.py, shared_memory.py, amd_native_exporter.py, application.py
                     "psutil"]
-# Imports in src/ that are allowed to be unresolvable in the bundle: POSIX-only branches and the optional
-# (disabled) YouTube upload client, both guarded in the code.
-OPTIONAL_IMPORTS = {"fcntl", "google", "google_auth_oauthlib", "googleapiclient"}
+# Imports in src/ that are allowed to be unresolvable in the bundle: POSIX-only branches, the optional
+# (disabled) YouTube upload client, both guarded in the code, and the test harnesses in tools/ that
+# application.py imports only for --test-* command lines (tools/ is not shipped).
+OPTIONAL_IMPORTS = {"fcntl", "google", "google_auth_oauthlib", "googleapiclient", "tools"}
 
 _IMPORT_SCAN_CHILD = r"""
 import ast, importlib.util, json, sys
