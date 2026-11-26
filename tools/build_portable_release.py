@@ -33,6 +33,8 @@ import tarfile
 from pathlib import Path
 from typing import Any
 
+from provision_runtime import NVIDIA_DLL, provision_nvidia
+
 REPO = Path(__file__).resolve().parents[1]
 
 # Pinned production native builds (verified before copy).
@@ -58,10 +60,8 @@ FORBIDDEN_SHA256 = {
 COMMIT_PATHS = [
     "SportCamHUD.py", "TeleMGP.py", "telemetry_fit.py", "telemetry_gpx.py",
     "pyproject.toml", "README.md", "Start_SportCamHUD.cmd", "def_layout.json",
-    "presets", "src", "runtime/common/telemetry/gpmf/telem_gpmf_native.pyd",
+    "presets", "src",
 ]
-# Inside src/native only the prebuilt GPMF parser is runtime; sources are not shipped.
-COMMIT_SRC_NATIVE_KEEP = {"runtime/common/telemetry/gpmf/telem_gpmf_native.pyd"}
 COMMIT_EXCLUDE_DIRS = {"__pycache__", "bikeridehud.egg-info"}
 
 # Untracked runtime files from the working tree: (source, destination).
@@ -70,6 +70,7 @@ WORKTREE_FILES = [
     ("wzor/rower_ico.png", "wzor/rower_ico.png"),
     ("runtime/common/ffmpeg/ffmpeg.exe", "runtime/common/ffmpeg/ffmpeg.exe"),
     ("runtime/common/ffmpeg/ffprobe.exe", "runtime/common/ffmpeg/ffprobe.exe"),
+    ("runtime/common/telemetry/gpmf/telem_gpmf_native.pyd", "runtime/common/telemetry/gpmf/telem_gpmf_native.pyd"),
     ("runtime/amd/bin/telem_amd_native.dll", "runtime/amd/bin/telem_amd_native.dll"),
     ("runtime/intel/bin/telem_intel_native.dll", "runtime/intel/bin/telem_intel_native.dll"),
     # FFmpeg 9.0.1 imported by telem_intel_native.dll (avformat/avcodec/avutil, avcodec -> swresample) plus swscale;
@@ -119,7 +120,7 @@ def export_commit(commit: str, target: Path) -> str:
             parts = Path(m.name).parts
             if any(p in COMMIT_EXCLUDE_DIRS for p in parts):
                 continue
-            if m.name.startswith("src/native/") and m.name not in COMMIT_SRC_NATIVE_KEEP:
+            if m.name.startswith("src/native/"):
                 continue
             dst = target / m.name
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -311,6 +312,12 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
     target.mkdir(parents=True, exist_ok=True)
 
     full_commit = export_commit(commit, target)
+    runtime_manifest = json.loads(git("show", f"{full_commit}:runtime/runtime_manifest.json"))
+    nvidia = next((e for e in runtime_manifest.get("nvidia", [])
+                   if e["path"] == NVIDIA_DLL and e.get("download_url")), None)
+    nvidia_rel = f"runtime/{NVIDIA_DLL}"
+    if nvidia:
+        provision_nvidia(nvidia, target / nvidia_rel)
     for src_rel, dst_rel in WORKTREE_FILES:
         copy_checked(src_rel, dst_rel, target)
     for src_rel, dst_rel, pattern in WORKTREE_DIRS:
@@ -352,6 +359,8 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
         "runtime/common/telemetry/telemetry_parser/telemetry_parser/telemetry_parser.cp314-win_amd64.pyd",
         *[f"runtime/amd/bin/{n}" for n in VC_REDIST_DLLS],
     ]
+    if nvidia:
+        key_files.append(nvidia_rel)
     files = []
     total = 0
     for p in sorted(target.rglob("*")):
@@ -380,6 +389,8 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
         "total_bytes": total,
         "files": files,
     }
+    if nvidia:
+        manifest["binary_sources"][nvidia_rel] = nvidia["download_url"]
     (target / "portable_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return {"target": str(target), "commit": full_commit, "files": len(files) + 1,
             "total_mb": round(total / 1e6, 1), "app_version": app_version,

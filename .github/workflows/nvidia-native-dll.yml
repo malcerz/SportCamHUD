@@ -1,0 +1,85 @@
+name: NVIDIA Native DLL
+
+on:
+  push:
+    branches: [fix/nvidia-native-av1-presets]
+    paths:
+      - .github/workflows/nvidia-native-dll.yml
+      - tools/build_nvidia_native.py
+      - tools/provision_runtime.py
+      - runtime/runtime_manifest.json
+      - src/native/nvidia/d3d11_nvenc_pipeline/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nvidia-native-dll-publication
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'malcerz/SportCamHUD' && github.ref == 'refs/heads/fix/nvidia-native-av1-presets'
+    runs-on: windows-2022
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: nvidia-native-av1-ac15fed
+      PACKAGE_NAME: telem-nvenc-native-win-x64.zip
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch pinned WinLibs x64
+        shell: pwsh
+        run: |
+          $release = '14.2.0posix-19.1.1-12.0.0-ucrt-r2'
+          $name = 'winlibs-x86_64-posix-seh-gcc-14.2.0-llvm-19.1.1-mingw-w64ucrt-12.0.0-r2.7z'
+          $archive = Join-Path $env:RUNNER_TEMP $name
+          curl.exe --fail --location --retry 2 --max-time 240 "https://github.com/brechtsanders/winlibs_mingw/releases/download/$release/$name" --output $archive
+          if ($LASTEXITCODE -ne 0) { throw 'WinLibs download failed' }
+          if ((Get-FileHash $archive).Hash -ne '590b878568e86ef73e8ad4e806c6e91f19842891a289f0c0ab01970b520c31a1') {
+            throw 'WinLibs SHA-256 mismatch'
+          }
+          7z x $archive "-o$env:RUNNER_TEMP\winlibs" -y
+          if ($LASTEXITCODE -ne 0) { throw 'WinLibs extraction failed' }
+          "$env:RUNNER_TEMP\winlibs\mingw64\bin" >> $env:GITHUB_PATH
+      - name: Build and verify against the runtime manifest
+        shell: pwsh
+        run: |
+          python tools/build_nvidia_native.py --output build/nvidia-dist/telem_nvenc_native.dll --package "build/nvidia-dist/$env:PACKAGE_NAME"
+          if ($LASTEXITCODE -ne 0) { throw 'DLL build failed' }
+          @'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0, "tools")
+          from provision_runtime import NVIDIA_DLL, verify_nvidia_package
+          package = os.environ["PACKAGE_NAME"]
+          url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{os.environ['RELEASE_TAG']}/{package}"
+          manifest = json.loads(Path("runtime/runtime_manifest.json").read_text(encoding="utf-8"))
+          pin = next(e for e in manifest["nvidia"] if e["path"] == NVIDIA_DLL)
+          if pin["download_url"] != url:
+              raise RuntimeError("Workflow release URL differs from the runtime pin")
+          verify_nvidia_package(Path("build/nvidia-dist") / package, pin)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'DLL package validation failed' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nvidia-native-win-x64
+          path: build/nvidia-dist/telem-nvenc-native-win-x64.zip
+          if-no-files-found: error
+      - name: Publish the prerelease asset
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view $env:RELEASE_TAG --json url
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:RELEASE_TAG "build/nvidia-dist/$env:PACKAGE_NAME" --target $env:GITHUB_SHA --title 'NVIDIA Native AV1 DLL (ac15fed)' --notes 'Windows x64 DLL and SHA-256 manifest for fix/nvidia-native-av1-presets.' --prerelease --latest=false
+            if ($LASTEXITCODE -ne 0) { throw 'GitHub release creation failed' }
+          }
+          python -c "import sys; sys.path.insert(0, 'tools'); import provision_runtime as p; from pathlib import Path; p.provision_nvidia(next(e for e in p.entries() if e['path'] == 'runtime/' + p.NVIDIA_DLL), Path('build/nvidia-release-check/telem_nvenc_native.dll'))"
+          if ($LASTEXITCODE -ne 0) { throw 'Published release asset validation failed' }
