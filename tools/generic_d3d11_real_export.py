@@ -160,6 +160,8 @@ def main() -> int:
     ap.add_argument("--nvidia-quality", default="")
     ap.add_argument("--intel-codec", default="",
                     help="GUI Intel codec value, e.g. hevc, hevc_sdr, h264")
+    ap.add_argument("--amd-hdr-mode", default="", choices=("", "preserve_hlg", "tonemap_sdr"),
+                    help="GUI 'Tryb HDR' value for HLG sources on AMD Native (default: layout/GUI setting)")
     ap.add_argument("--timeout", type=float, default=3600)
     ap.add_argument("--cancel-at-frame", type=int, default=0,
                     help="send the GUI cancel request (as the Cancel button) once this frame is reported")
@@ -331,6 +333,12 @@ def main() -> int:
         }
         if args.profile:
             options["encoder_profile"] = args.profile
+            if str(args.encoder).strip().lower() in ("amd", "amd_native"):
+                # AMD Native reads amd_encoder_quality (GUI: cmb_amd_quality), not encoder_profile;
+                # without this the layout's saved quality silently replaces --profile.
+                options["amd_encoder_quality"] = args.profile.upper()
+        if args.amd_hdr_mode:
+            options["amd_hdr_mode"] = args.amd_hdr_mode
         if args.hud_resolution:
             options["hud_resolution_scale"] = args.hud_resolution
         if args.nvidia_quality:
