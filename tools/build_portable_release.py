@@ -348,12 +348,16 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
             runtime_sources[path] = str(REPO / path)
     for entry in runtime_manifest.get("nvidia", []):
         path = f"runtime/{entry['path']}"
-        if path == nvidia_rel or not (REPO / path).exists():
+        if path == nvidia_rel:
             continue
-        if not matches(REPO / path, entry):
-            raise RuntimeError(f"NVIDIA runtime does not match the pin for {full_commit}: {path}")
-        copy_checked(path, path, target, pin=entry["sha256"])
-        runtime_sources[path] = str(REPO / path)
+        if (REPO / path).exists():
+            if not matches(REPO / path, entry):
+                raise RuntimeError(f"NVIDIA runtime does not match the pin for {full_commit}: {path}")
+            copy_checked(path, path, target, pin=entry["sha256"])
+            runtime_sources[path] = str(REPO / path)
+        elif entry.get("download_url"):
+            provision_nvidia(entry, target / path)
+            runtime_sources[path] = entry["download_url"]
     for src_rel, dst_rel in WORKTREE_FILES:
         copy_checked(src_rel, dst_rel, target)
     for src_rel, dst_rel, pattern in WORKTREE_DIRS:

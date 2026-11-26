@@ -151,11 +151,12 @@
     },
     {
       "path": "nvidia/bin/telem_nvenc_p400.dll",
-      "sha256": "b6255731c3104bff8b358abbdc6741b726ed20d7dae17613914b7d6a1acaa79b",
-      "size": 1783808,
-      "purpose": "NVIDIA Native D3D11 + NVENC pipeline for Pascal (compute capability <= 6.x). Unchanged by P1.3.",
+      "sha256": "9ae958ea1983b430921e23389365dd81f308897d82744056ebaef353f280ace3",
+      "size": 1745920,
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/nvidia-native-pascal-9ae958ea/telem-nvenc-p400-win-x64.zip",
+      "purpose": "NVIDIA Native D3D11 + NVENC pipeline for Pascal (compute capability <= 6.x, NVENC API 13.0, 648-byte TelemFrameState ABI, hardware-verified on Quadro P400).",
       "required": false,
-      "origin": "native/d3d11_nvenc_pipeline",
+      "origin": "native/d3d11_nvenc_pipeline (llvm-mingw-20261006 clang 23.1.3, PE 2026-10-29T12:41:15Z)",
       "vendor": "nvidia"
     }
   ],

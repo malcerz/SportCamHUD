@@ -158,6 +158,8 @@ def main() -> int:
     ap.add_argument("--nvidia-backend", default="",
                     help="GUI NVIDIA backend value, e.g. legacy_cuda (FFmpeg CUDA) or native_d3d11")
     ap.add_argument("--nvidia-quality", default="")
+    ap.add_argument("--intel-codec", default="",
+                    help="GUI Intel codec value, e.g. hevc, hevc_sdr, h264")
     ap.add_argument("--timeout", type=float, default=3600)
     ap.add_argument("--cancel-at-frame", type=int, default=0,
                     help="send the GUI cancel request (as the Cancel button) once this frame is reported")
@@ -335,6 +337,10 @@ def main() -> int:
             options["nvidia_quality"] = args.nvidia_quality
         if args.nvidia_backend:
             options["nvidia_backend"] = args.nvidia_backend
+        if args.intel_codec:
+            options["intel_codec"] = args.intel_codec
+        elif str(args.encoder).strip().lower() == "intel":
+            options["intel_codec"] = "hevc"
         t_start = time.time()
         result["render_start_epoch"] = t_start
         if hasattr(win, "_render_tab"):

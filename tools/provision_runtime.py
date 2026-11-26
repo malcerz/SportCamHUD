@@ -102,14 +102,14 @@ def matches(path: Path, entry: dict) -> bool:
 
 
 def verify_nvidia_package(package, entry: dict) -> bytes:
-    name = Path(NVIDIA_DLL).name
+    name = Path(entry.get("path") or NVIDIA_DLL).name
     with zipfile.ZipFile(package) as archive:
         if (sorted(archive.namelist()) != sorted([name, "manifest.json"])
                 or archive.getinfo(name).file_size != entry["size"]
                 or archive.getinfo("manifest.json").file_size > 4096):
             raise ValueError("Invalid NVIDIA DLL package layout or size")
         manifest = json.loads(archive.read("manifest.json"))
-        expected = {key: entry[key] for key in ("size", "sha256", "source_commit")}
+        expected = {key: entry[key] for key in ("size", "sha256", "source_commit") if key in entry}
         if not isinstance(manifest, dict) or manifest.get("file") != name or any(
                 manifest.get(key) != value for key, value in expected.items()):
             raise ValueError("NVIDIA package manifest does not match the repository pin")
