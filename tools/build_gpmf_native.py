@@ -76,20 +76,24 @@ def main() -> int:
     cxx = [SOURCE / "gpmf_bindings.cpp", SOURCE / "gpmf_extractor.cpp"]
     cc = [GPMF / "GPMF_parser.c", GPMF / "GPMF_utils.c", GPMF / "demo" / "GPMF_mp4reader.c"]
     output = args.output.resolve()
-    with tempfile.TemporaryDirectory(prefix="telem-gpmf-build-") as tmp:
+    # Relative object paths + stripped symbols: two builds of one commit are byte-identical.
+    with tempfile.TemporaryDirectory(prefix="telem-gpmf-build-") as scratch:
+        (Path(scratch) / "obj").mkdir()
         objects = []
         for src in cxx + cc:
-            obj = Path(tmp) / (src.stem + ".o")
+            obj = f"obj/{src.stem}.o"                     # relative to the scratch dir: no random path
             lang = ["-x", "c", "-std=c11"] if src.suffix == ".c" else ["-x", "c++", "-std=c++17"]
             subprocess.run([gxx, "-c", "-O2", "-DNDEBUG", *lang,
-                            *["-I" + i for i in includes], src.as_posix(), "-o", obj],
-                           cwd=ROOT, check=True, timeout=300)
+                            *["-I" + (ROOT / i).as_posix() if not Path(i).is_absolute() else "-I" + i
+                              for i in includes],
+                            (ROOT / src).as_posix(), "-o", obj],
+                           cwd=scratch, check=True, timeout=300)
             objects.append(obj)
-        pyd = Path(tmp) / MODULE
-        subprocess.run([gxx, "-shared", "-Wl,--no-insert-timestamp", "-o", pyd, *objects,
+        pyd = Path(scratch) / "obj" / MODULE
+        subprocess.run([gxx, "-shared", "-s", "-Wl,--no-insert-timestamp", "-o", f"obj/{MODULE}", *objects,
                         f"-L{py_libs}", f"-lpython{PY_ABI[0]}{PY_ABI[1]}",
                         "-static-libgcc", "-static-libstdc++", "-pthread", "-static"],
-                       cwd=ROOT, check=True, timeout=300)
+                       cwd=scratch, check=True, timeout=300)
         data = pyd.read_bytes()
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(data)
