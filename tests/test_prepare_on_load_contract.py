@@ -186,9 +186,35 @@ def test_failed_preparation_reports_before_export(monkeypatch):
     reqs = pp.map_requirements(layout, track, consumers)
     mgr = pp.ProjectMapPreparation()
     monkeypatch.setattr(pp, "_MAX_ROUNDS", 1)
+    monkeypatch.setattr(pp, "_accepted_missing", set())
+    # P10.53B: unavailable tiles never fail the project or the export.  The
+    # preparation ends READY with a user-facing warning; the export draws the
+    # route and every prepared tile, the attempted-but-missing ones without
+    # imagery (not a contract violation).
     mgr.schedule(pp.map_signature(layout, track, consumers, None), reqs)
-    assert not mgr.wait(15)
-    assert mgr.state == "error" and "niedostępnych" in mgr.error
+    assert mgr.wait(15)
+    assert mgr.state == "ready" and mgr.error == ""
+    assert "niedostępnych" in mgr.warning and mgr.missing == sum(len(r.tiles) for r in reqs)
+    monkeypatch.setattr(pp.ProjectMapPreparation, "_instance", mgr)
+    ok, message, gate_reqs = pp.map_export_gate(layout, track, "intel", 3840)
+    assert ok and "niekompletna" in message
+    seed = pp.export_map_seed(gate_reqs)
+    assert len(seed["accepted_missing"]) == mgr.missing
+    tile = reqs[0].tiles[0]
+    pp.contract.begin_export("test")
+    try:
+        pp.contract.note_map_miss(reqs[0].style, tile)
+        assert pp.contract.map_misses() == 0
+    finally:
+        pp.contract.end_export()
+
+
+def test_unattempted_missing_tiles_still_block_export(monkeypatch):
+    _client(monkeypatch)
+    track = _track(n=40)
+    layout = _layout()
+    monkeypatch.setattr(pp, "_accepted_missing", set())
+    mgr = pp.ProjectMapPreparation()
     monkeypatch.setattr(pp.ProjectMapPreparation, "_instance", mgr)
     ok, message, _ = pp.map_export_gate(layout, track, "intel", 3840)
     assert not ok and "nie jest gotowy" in message and "Eksport nie pobiera" in message

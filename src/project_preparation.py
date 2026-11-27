@@ -82,6 +82,17 @@ class PrepareContract:
         """A renderer asked for a tile that is not prepared (would draw grey)."""
         if not self._depth:
             return
+        if is_accepted_missing(style, tile):
+            # The project preparation tried this tile and the provider did
+            # not deliver it: the frame keeps the route on the map background
+            # (reported to the user), it is not a contract violation.
+            with self._lock:
+                first = ("map_absent", str(style)) not in self.violations
+                self.violations.append(("map_absent", str(style)))
+            if first:
+                print(f"[MAP TILE UNAVAILABLE] style={style} tile={tuple(tile)} drawn without imagery "
+                      f"label={self.label} pid={os.getpid()}", flush=True)
+            return
         with self._lock:
             self.violations.append(("map_miss", str(style)))
         print(f"[PREPARE CONTRACT VIOLATION] map tile not prepared style={style} tile={tuple(tile)} "
@@ -113,6 +124,40 @@ class PrepareContract:
 
 
 contract = PrepareContract()
+
+
+# ── Tiles the provider could not deliver (P10.53B) ────────────────────────
+# Process-local; handed to export processes inside the map seed.  A tile is
+# only accepted as missing after the project preparation attempted it.
+
+_accepted_missing_lock = threading.Lock()
+_accepted_missing: set = set()
+
+
+def _missing_key(style: str, tile) -> tuple:
+    z, x, y = tile
+    return (str(style), int(z), int(x), int(y))
+
+
+def set_accepted_missing_tiles(entries: Iterable[tuple]) -> None:
+    """Replace the accepted-missing set with ``(style, z, x, y)`` entries."""
+    with _accepted_missing_lock:
+        _accepted_missing.clear()
+        _accepted_missing.update(_missing_key(e[0], e[1:]) for e in entries)
+
+
+def add_accepted_missing_tiles(entries: Iterable[tuple]) -> None:
+    with _accepted_missing_lock:
+        _accepted_missing.update(_missing_key(e[0], e[1:]) for e in entries)
+
+
+def is_accepted_missing(style: str, tile) -> bool:
+    try:
+        key = _missing_key(style, tile)
+    except Exception:
+        return False
+    with _accepted_missing_lock:
+        return key in _accepted_missing
 
 
 class export_phase:
@@ -448,6 +493,10 @@ class ProjectMapPreparation:
         self.signature: Any = None
         self.state = "idle"          # idle | preparing | ready | error
         self.error = ""
+        # READY with missing tiles (provider unavailable / timeout / no key):
+        # the user-facing reason and the count of tiles drawn without imagery.
+        self.warning = ""
+        self.missing = 0
         self.required = 0
         self.prepared = 0
         self.downloaded = 0
@@ -468,6 +517,7 @@ class ProjectMapPreparation:
     def snapshot(self) -> dict:
         with self._lock:
             return {"generation": self.generation, "state": self.state, "error": self.error,
+                    "warning": self.warning, "missing": self.missing,
                     "required": self.required, "prepared": self.prepared,
                     "downloaded": self.downloaded,
                     "elapsed_s": round((self.finished_at or time.perf_counter()) - self.started_at, 3)
@@ -505,6 +555,8 @@ class ProjectMapPreparation:
             self.prepared = 0
             self.downloaded = 0
             self.error = ""
+            self.warning = ""
+            self.missing = 0
             self.state = "preparing"
             self.started_at = time.perf_counter()
             self.finished_at = 0.0
@@ -529,12 +581,15 @@ class ProjectMapPreparation:
                     return
                 self.state = "ready" if ok else "error"
                 self.error = "" if ok else message
+                self.warning = message if ok else ""
                 self.finished_at = time.perf_counter()
-                entry = {"generation": generation, "ok": ok, "error": message,
+                entry = {"generation": generation, "ok": ok, "error": "" if ok else message,
+                         "warning": self.warning, "missing": self.missing,
                          "required": self.required, "downloaded": self.downloaded,
                          "elapsed_s": round(self.finished_at - self.started_at, 3)}
                 self.history.append(entry)
-            print(f"[PROJECT MAP PREPARE] {'READY' if ok else 'ERROR'} {entry}", flush=True)
+            tag = ("READY_PARTIAL" if self.warning else "READY") if ok else "ERROR"
+            print(f"[PROJECT MAP PREPARE] {tag} {entry}", flush=True)
             if on_done is not None:
                 try:
                     on_done(ok, message)
@@ -582,28 +637,43 @@ class ProjectMapPreparation:
         if pinned:
             from src.integrations.esri import esri_client
             esri_client.pin(pinned)
+        warnings = []
         for req in requirements:
             if not current():
                 return False, "anulowano"
             caps = MapProviderRegistry.get_capabilities(req.style)
             if not caps.supports_live_tiles:
-                return False, f"Dostawca mapy '{req.style}' nie udostępnia kafelków"
-            if req.provider == "satellite":
-                ok, message, fetched = self._prepare_esri(req, current, progress, total_done)
-            else:
-                ok, message, fetched = self._prepare_tilecache(req, current, progress, total_done)
+                warnings.append(f"Dostawca mapy '{req.style}' nie udostępnia kafelków")
+                continue
+            try:
+                if req.provider == "satellite":
+                    ok, message, fetched = self._prepare_esri(req, current, progress, total_done)
+                else:
+                    ok, message, fetched = self._prepare_tilecache(req, current, progress, total_done)
+            except Exception as exc:  # a provider failure never fails the project
+                ok, message, fetched = False, f"Mapa '{req.style}': {type(exc).__name__}: {exc}", 0
             if not current():
                 return False, "anulowano"
             with self._lock:
                 self.downloaded += fetched
             if not ok:
-                return False, message
+                if message == "anulowano":
+                    return False, message
+                # Unavailable tiles, timeouts or a missing key: keep the route
+                # and every prepared tile; the rest is drawn without imagery.
+                warnings.append(message)
             total_done += len(req.tiles)
             progress(total_done)
         missing = missing_tiles(requirements)
         absent = sum(len(v) for v in missing.values())
+        style_of = {req.key: req.style for req in requirements}
+        set_accepted_missing_tiles((style_of[key], *tile) for key, tiles in missing.items() for tile in tiles)
+        self.missing = absent
         if absent:
-            return False, f"Mapa: brak {absent} wymaganych kafelków po przygotowaniu"
+            total = sum(len(r.tiles) for r in requirements)
+            reason = "; ".join(dict.fromkeys(w for w in warnings if w)) or "dostawca nie dostarczył kafelków"
+            return True, (f"brak {absent}/{total} kafelków mapy — trasa i dostępne kafelki zostaną użyte "
+                          f"({reason})")
         return True, ""
 
     def _prepare_esri(self, req, current, progress, base) -> tuple[bool, str, int]:
@@ -622,8 +692,26 @@ class ProjectMapPreparation:
 
         ESRI_PREPARATION_BUDGET_S = float(os.environ.get("TELEM_ESRI_PREPARE_BUDGET_S", "20.0"))
         t_deadline = time.monotonic() + ESRI_PREPARATION_BUDGET_S
+        esri_client.last_fetch_failure = ""
 
         fetched = 0
+        # Persistent disk tiles past their short HTTP max-age: revalidate once
+        # (conditional request, 304 keeps the stored bytes).  A failure keeps
+        # the stored tile usable (stale-if-error), like CARTO/OSM.
+        fresh = esri_client.has_tiles(req.tiles, fresh_only=True)
+        usable = esri_client.has_tiles(req.tiles)
+        stale = [t for t in req.tiles if t in usable and t not in fresh]
+        for i in range(0, len(stale), _BATCH):
+            if not current():
+                return False, "anulowano", fetched
+            if time.monotonic() >= t_deadline or time.monotonic() < esri_client._retry_at:
+                break
+            fetched += esri_client.fetch_tiles(stale[i:i + _BATCH], cancel_check=current)
+            if _is_credential_error(esri_client.status):
+                return False, f"Mapa Esri: {esri_client.status}", fetched
+        if stale:
+            print(f"[ESRI CACHE] persistent tiles revalidated={len(stale)} fresh={len(fresh)} "
+                  f"required={len(req.tiles)}", flush=True)
         for _round in range(_MAX_ROUNDS):
             if not current():
                 return False, "anulowano", fetched
@@ -686,8 +774,9 @@ class ProjectMapPreparation:
         have = esri_client.has_tiles(req.tiles)
         if len(have) != len(req.tiles):
             missing_count = len(req.tiles) - len(have)
+            reason = getattr(esri_client, "last_fetch_failure", "") or esri_client.status
             return False, (f"Mapa Esri: {missing_count}/{len(req.tiles)} kafelków "
-                           f"niedostępnych ({esri_client.status})"), fetched
+                           f"niedostępnych ({reason})"), fetched
         return True, "", fetched
 
     def _prepare_tilecache(self, req, current, progress, base) -> tuple[bool, str, int]:
@@ -731,6 +820,17 @@ def map_export_gate(layout: dict, gps_track: list, backend: str, out_w: int,
           f"per_map={[(r.key, r.provider, r.per_consumer) for r in reqs]}", flush=True)
     if absent:
         state = ProjectMapPreparation.instance().snapshot()
+        style_of = {r.key: r.style for r in reqs}
+        unattempted = sum(1 for key, tiles in missing.items() for t in tiles
+                          if not is_accepted_missing(style_of.get(key, ""), t))
+        if unattempted == 0 and state.get("state") != "preparing":
+            # Every missing tile was attempted by the preparation and is not
+            # available from the provider: export the route and the prepared
+            # tiles instead of failing (P10.53B).
+            print(f"[PREPARE CONTRACT] map gate PARTIAL backend={backend} missing={sum(absent.values())} "
+                  f"drawn without imagery; reason={state.get('warning') or '-'}", flush=True)
+            return True, (f"Mapa niekompletna: {sum(absent.values())} kafelków niedostępnych — "
+                          f"eksport użyje trasy i dostępnych kafelków"), reqs
         reason = state.get("error") or ("przygotowanie mapy w toku" if state.get("state") == "preparing"
                                         else "mapa nie została przygotowana")
         return False, (f"Projekt nie jest gotowy do eksportu: brak {sum(absent.values())} kafelków mapy "
@@ -740,15 +840,27 @@ def map_export_gate(layout: dict, gps_track: list, backend: str, out_w: int,
 
 def export_map_seed(reqs: Iterable[MapRequirement]) -> Optional[dict]:
     """Prepared Esri imagery for export processes (credential-bound, memory only)."""
+    reqs = list(reqs)
+    accepted = [(r.style, *t) for r in reqs for t in r.tiles if is_accepted_missing(r.style, t)]
     keys = [t for r in reqs if r.provider == "satellite" for t in r.tiles]
-    if not keys:
-        return None
-    from src.integrations.esri import esri_client
-    return esri_client.session_seed(keys)
+    seed = None
+    if keys:
+        from src.integrations.esri import esri_client
+        seed = esri_client.session_seed(keys)
+    if accepted:
+        seed = dict(seed or {})
+        seed["accepted_missing"] = accepted
+    return seed
 
 
 def install_export_map_seed(seed: Optional[dict]) -> int:
     if not seed:
+        return 0
+    accepted = seed.get("accepted_missing") or ()
+    if accepted:
+        add_accepted_missing_tiles(accepted)
+        print(f"[MAP TILE UNAVAILABLE] accepted_missing={len(accepted)} pid={os.getpid()}", flush=True)
+    if not seed.get("tiles"):
         return 0
     from src.integrations.esri import esri_client
     return esri_client.apply_session_seed(seed)

@@ -34,6 +34,8 @@ from typing import Any
 
 from PySide6.QtCore import QTimer, QUrl
 
+import shiboken6
+
 from PIL import Image
 
 
@@ -61,6 +63,23 @@ from src.telemetry_processed_cache import (
 )
 
 from src.telemetry_extract import ensure_records_list, load_json_with_fallback
+
+
+# Map status of a READY preparation with unavailable tiles (P10.53B).
+MAP_STATUS_PARTIAL_PREFIX = "Mapa: niekompletna — "
+
+
+def _qt_alive(*objects) -> bool:
+    """False when any given Qt object's C++ side was already deleted."""
+    for obj in objects:
+        if obj is None:
+            continue
+        try:
+            if not shiboken6.isValid(obj):
+                return False
+        except Exception:
+            return False
+    return True
 
 from src.telemetry_file_validation import (
 
@@ -1693,11 +1712,27 @@ class ProjectMixin:
 
         def finished(ok: bool, message: str) -> None:
 
-            self.signals.sig_map_status.emit("Mapa: gotowa" if ok else f"Mapa: {message}")
+            if ok and message:
 
-            if hasattr(self, "layout") and isinstance(self.layout, dict):
+                # READY with unavailable tiles: the route and prepared tiles
 
-                self.layout.setdefault("_indicator_availability", {})["track_map"] = ok
+                # stay; tell the user what is missing (P10.53B).
+
+                self.signals.sig_map_status.emit(f"{MAP_STATUS_PARTIAL_PREFIX}{message}")
+
+            else:
+
+                self.signals.sig_map_status.emit("Mapa: gotowa" if ok else f"Mapa: {message}")
+
+            if hasattr(self, "layout") and isinstance(self.layout, dict) and ok:
+
+                # Only a successful (possibly partial) preparation publishes
+
+                # availability.  A failure must not hide the map: that changed
+
+                # the map signature and re-scheduled the preparation forever.
+
+                self.layout.setdefault("_indicator_availability", {})["track_map"] = True
 
             self.signals.sig_map_ready.emit()
 
@@ -2538,7 +2573,7 @@ class ProjectMixin:
 
             return
 
-        if text == "Mapa: gotowa":
+        if text == "Mapa: gotowa" or text.startswith(MAP_STATUS_PARTIAL_PREFIX):
 
             prep.finish("map")
 
@@ -2556,11 +2591,19 @@ class ProjectMixin:
 
         widget = getattr(self, "video_preview_widget", None)
 
+        # Queued map/HUD signals can arrive after closeEvent deleted the
+        # preview's C++ widgets (P10.53B): nothing to compose then.
+        if widget is not None and not _qt_alive(widget, getattr(widget, "stacked_widget", None)):
+            return
+
         # During project loading the preview is realised off-screen (the Loading
         # screen stays visible); a composed frame only needs a valid geometry.
-        visible = widget is None or (
-            widget.is_geometry_ready()
-            and (widget.isVisible() or bool(getattr(widget, "_prep_offscreen", False))))
+        try:
+            visible = widget is None or (
+                widget.is_geometry_ready()
+                and (widget.isVisible() or bool(getattr(widget, "_prep_offscreen", False))))
+        except RuntimeError:  # C++ object deleted during shutdown
+            return
 
         from src.project_preparation import ProjectMapPreparation
 

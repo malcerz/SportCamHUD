@@ -294,19 +294,48 @@ def main() -> int:
                 "label_visible": bool(lbl.isVisible()), "stats_text": rt.lbl_stats.text()[:200]})
             win.grab().save(str(args.out_dir / "gui_window.png"))
             lbl.grab().save(str(args.out_dir / "gui_preview_label.png"))
+            try_fullscreen()
+            print(f"[REAL EXPORT] GUI grab {json.dumps(gui_grab)}", flush=True)
+
+        def try_fullscreen() -> None:
+            """Open the export preview full screen once it shows a frame, grab it, close it (P10.53B)."""
+            lbl = win._render_tab.hud_preview_label
+            if gui_grab.get("fullscreen_closed") is not None:
+                return
+            source = getattr(lbl, "_source", None)
+            if source is None or source.isNull():
+                gui_grab["fullscreen_pending"] = gui_grab.get("fullscreen_pending", 0) + 1
+                return
             lbl.showFullscreen()
-            app.processEvents()
+            t_fs = time.monotonic()
+            while time.monotonic() - t_fs < 0.4:
+                app.processEvents()
+                time.sleep(0.02)
             gui_grab["fullscreen_opened"] = lbl._fullscreen is not None
+            view = getattr(lbl, "_fullscreen_view", None)
+            if view is not None:
+                vpm = view.pixmap()
+                gui_grab["fullscreen_view_size"] = [view.width(), view.height()]
+                gui_grab["fullscreen_pixmap"] = ([vpm.width(), vpm.height()]
+                                                 if vpm is not None and not vpm.isNull() else [0, 0])
+                gui_grab["fullscreen_source"] = [source.width(), source.height()]
+                view.grab().save(str(args.out_dir / "gui_preview_fullscreen.png"))
             lbl.closeFullscreen()
             app.processEvents()
             gui_grab["fullscreen_closed"] = lbl._fullscreen is None
-            print(f"[REAL EXPORT] GUI grab {json.dumps(gui_grab)}", flush=True)
+            print(f"[REAL EXPORT] fullscreen {json.dumps(gui_grab)}", flush=True)
 
         def on_progress(*a):
             now = time.time()
             if args.grab_gui_at and not gui_grab and isinstance(a[0], int) and a[0] >= args.grab_gui_at:
                 gui_grab["started"] = True  # processEvents() inside grab_gui re-enters this slot
                 grab_gui()
+            elif gui_grab.get("fullscreen_pending") and not gui_grab.get("_fs_busy"):
+                gui_grab["_fs_busy"] = True
+                try:
+                    try_fullscreen()
+                finally:
+                    gui_grab["_fs_busy"] = False
             for tg_item in toggles:
                 if not tg_item[2] and isinstance(a[0], int) and a[0] >= tg_item[1]:
                     tg_item[2] = True

@@ -610,9 +610,29 @@ class TileCache:
             return None
         return dict(zip(('cached_at','expires_at','etag','last_modified','data','provider','service','version','user_context'), (*row, *key[:4])))
 
+    @staticmethod
+    def _is_usable(style: str, cached_at: float | None, expires_at: float | None) -> bool:
+        """Can a stored tile be drawn (Preview/export) without the network?
+
+        CARTO/OSM/custom: same as "not expired" (unchanged policy).  Esri
+        World Imagery answers with a short HTTP max-age (minutes to hours);
+        that only asks for revalidation.  The stored, key-bound tile stays
+        usable up to the provider's ``cache_max_age`` (30 days), so the disk
+        cache survives between runs like CARTO/OSM (P10.53B).
+        """
+        if MapProviderRegistry.resolve_provider_id(style) != "satellite":
+            return not TileCache._is_expired(style, cached_at, expires_at)
+        if expires_at is not None and cached_at is not None and float(expires_at) <= float(cached_at):
+            # no-cache / no freshness lifetime: never used without revalidation.
+            return not TileCache._is_expired(style, cached_at, expires_at)
+        caps = MapProviderRegistry.get_capabilities(style)
+        if caps.cache_max_age is None or cached_at is None:
+            return True
+        return (time.time() - float(cached_at)) <= float(caps.cache_max_age) * 86400.0
+
     def has(self, z, x, y, style, **identity):
         meta = self.get_tile_metadata(z, x, y, style, **identity)
-        return bool(meta and not self._is_expired(style, meta['cached_at'], meta['expires_at']))
+        return bool(meta and meta.get('data') and self._is_usable(style, meta['cached_at'], meta['expires_at']))
 
     def has_many(self, tiles, style):
         return {t for t in tiles if self.has(*t, style)}
@@ -624,7 +644,7 @@ class TileCache:
             MapTileStats.tiles_requested += 1
             MapTileStats.requested_keys.add(logical_key)
         meta = self.get_tile_metadata(z, x, y, style, **identity)
-        if not meta or self._is_expired(style, meta['cached_at'], meta['expires_at']):
+        if not meta or not meta.get('data') or not self._is_usable(style, meta['cached_at'], meta['expires_at']):
             with MapTileStats._lock:
                 MapTileStats.network_misses += 1
             return None

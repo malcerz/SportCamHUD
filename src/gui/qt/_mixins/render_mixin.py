@@ -49,6 +49,41 @@ def _start_mark(name: str) -> None:
     if os.environ.get("TELEM_HUD_STARTUP_TRACE") == "1":
         print(f"[START MARK] {name} qpc_s={time.perf_counter():.9f}", flush=True)
 
+def nvidia_native_export_stats(pipeline_stats, *, provider_frames: int, start_frame: int = 0,
+                               max_frames=None) -> dict:
+    """Frame count and FPS of one NVIDIA Native export (P10.53B).
+
+    The prepared HUD model covers the whole (cut) project, so its frame
+    count is not the export's: a 120-frame export of a 1131-frame model
+    reported 1131 frames and 1131 / wall FPS.  The DLL's own counters are
+    authoritative (summed over cut segments by the exporter):
+
+    * ``frames_rendered`` / ``total_overlay_frames`` - frames the DLL encoded;
+    * ``real_export_fps`` / ``render_fps`` / ``pipeline_fps`` - DLL active
+      pipeline throughput (completed frames / DLL wall time);
+    * ``frame_render_seconds`` - DLL wall time.
+
+    ``user_effective_fps`` (frames / whole session wall time) is derived by
+    the common finish code from ``frames_rendered``.  Without DLL counters
+    (child process) the planned export length is reported, no FPS is invented.
+    """
+    planned = max(0, int(provider_frames or 0) - max(0, int(start_frame or 0)))
+    if max_frames:
+        try:
+            planned = min(planned, max(0, int(max_frames)))
+        except (TypeError, ValueError):
+            pass
+    out = {"total_overlay_frames": planned, "frames_rendered": planned, "frames_source": "plan"}
+    done = int(getattr(pipeline_stats, "completed_frames", 0) or 0) if pipeline_stats is not None else 0
+    if done > 0:
+        wall = float(getattr(pipeline_stats, "wall_time_sec", 0.0) or 0.0)
+        out.update(total_overlay_frames=done, frames_rendered=done, frames_source="nvidia_dll")
+        if wall > 0.0:
+            fps = done / wall
+            out.update(real_export_fps=fps, render_fps=fps, pipeline_fps=fps, frame_render_seconds=wall)
+    return out
+
+
 class RenderMixin:
     def _export_project_constants(self, ffprobe_exe: str) -> dict:
         """Per-video constants an export reads, prepared once per loaded video.
@@ -2012,6 +2047,10 @@ active_process_holder=getattr(self, "render_process_holder", {}),
                 effective_timeline = prepared_export.timeline
                 effective_layout = dict(effective_layout, cut_regions=[])
             _nvidia_in_process = export_nvidia_native_d3d11
+            if isinstance(self.render_process_holder, dict):
+                # Queue: never report the previous job's DLL statistics.
+                for _stale_key in ("pipeline_stats", "compression_stats"):
+                    self.render_process_holder.pop(_stale_key, None)
             if use_nvidia_child:
                 from src.ffmpeg.nvidia_child_process import run_nvidia_render_child
                 success = run_nvidia_render_child(
@@ -2077,10 +2116,15 @@ active_process_holder=getattr(self, "render_process_holder", {}),
             _comp = (self.render_process_holder or {}).get("compression_stats")
             _avg_qp = float(getattr(_comp, "avg_qp", getattr(_comp, "mean_qp", 0.0)) or 0.0) if (_comp is not None and getattr(_comp, "frames_analyzed", 0) > 0) else 0.0
             return {
-                "total_overlay_frames": int(getattr(prepared_export, "frames", 0) or 0),
                 "png_duration": 0,
                 "avg_qp": _avg_qp,
                 "preview_stats": dict(options.get("_nvidia_preview_counters") or {}),
+                **nvidia_native_export_stats(
+                    (self.render_process_holder or {}).get("pipeline_stats"),
+                    provider_frames=int(getattr(prepared_export, "frames", 0) or 0),
+                    start_frame=int(options.get("start_frame", 0) or 0),
+                    max_frames=options.get("max_frames"),
+                ),
             }
 
         # AMD's native D3D11/MF/AMF stack must not remain loaded in the long-

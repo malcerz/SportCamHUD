@@ -242,12 +242,20 @@ class _PrefetchHTTPSHandler(urllib.request.HTTPSHandler):
         self._custom_context = context
 
     def https_open(self, req):
+        # P10.53B: on Python 3.12+ http.client._create_https_context requires
+        # ``http_version``; the bare call raised TypeError for every Preview
+        # tile, and that failure put the shared Esri client into a 30 s
+        # back-off that starved the project map preparation.
         ctx = self._custom_context
         if ctx is None:
-            if hasattr(http.client, "_create_https_context"):
-                ctx = http.client._create_https_context()
+            factory = getattr(http.client, "_create_https_context", None)
+            if factory is not None:
+                try:
+                    ctx = factory(11)  # HTTP/1.1, as urllib.request.HTTPSHandler does
+                except TypeError:
+                    ctx = factory()
             else:
-                ctx = getattr(self, "_context", None)
+                ctx = getattr(self, "_context", None) or ssl.create_default_context()
         return self.do_open(_PrefetchHTTPSConnection, req, context=ctx)
 
 

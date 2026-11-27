@@ -6450,7 +6450,10 @@ class RenderTab(QWidget):
 
             self._cpu_power_monitor = None
 
-        self._render_total = max(self._render_total, snapshot.total_frames)
+        if getattr(snapshot, "phase", "") in ("render", "finalize") and snapshot.total_frames:
+            # P10.53B: a "prep" snapshot carries the preparation work units
+            # (e.g. all HUD model frames) in total_frames, not export frames.
+            self._render_total = max(self._render_total, int(snapshot.total_frames))
 
         if snapshot.global_percent > self._render_target:
 

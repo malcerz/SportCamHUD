@@ -359,6 +359,10 @@ def main():
                 from src.export_ranges import restore_from_options
                 result["restored_from_json"] = [list(c) for c in restore_from_options(blob)]
             render_tab.btn_queue_start.click()
+            for _ in range(5):
+                app.processEvents()
+            # P10.53A: starting the queue keeps the user on the Rendering tab.
+            result["tab_after_queue_start"] = window.tabs.tabText(window.tabs.currentIndex())
             if cancel_segment is not None:
                 out_dir = Path(job.output_path).parent
                 before = {p.name for p in out_dir.iterdir()}
@@ -473,6 +477,12 @@ def main():
                 result["output_path"] = job_b.output_path
             else:
                 ok = wait_until(lambda: job.render_status in ("done", "error", "cancelled") and not render_tab._rendering, timeout_s)
+            # P10.53B: per-job queue statistics as the queue card shows them.
+            result["queue_jobs"] = [dict(job_id=j.job_id, status=j.render_status,
+                                         average_fps=getattr(j, "average_fps", None),
+                                         effective_fps=getattr(j, "effective_fps", None),
+                                         elapsed_s=getattr(j, "elapsed_s", None))
+                                    for j in q._jobs]
             result["hud_view"] = hud_view_info()
             result["job_status"] = job.render_status
             result["job_error"] = getattr(job, "render_error", "")

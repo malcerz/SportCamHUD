@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import socket
 import threading
@@ -125,6 +126,7 @@ class EsriClient:
         self._pinned = set()
         self._decoded = []  # FIFO of keys whose RGBA is kept decoded
         self.layout_error = ""
+        self.last_fetch_failure = ""
 
     def clear_ram(self):
         """Purge all in-memory tile buffers and decoded RGBA images."""
@@ -193,11 +195,22 @@ class EsriClient:
         with self._lock:
             return len(self._pinned)
 
-    def has_tiles(self, keys):
-        """Network-free: which of ``keys`` this session or valid disk cache holds for the current key."""
+    def has_tiles(self, keys, *, fresh_only=False):
+        """Network-free: which of ``keys`` this session or the disk cache holds for the current key.
+
+        By default a stored tile counts while it is usable (key-bound, within
+        the 30-day ``cache_max_age``), even after its short HTTP max-age; with
+        ``fresh_only`` only tiles that need no revalidation count.
+        """
         key = get_map_api_key("esri")
-        if not key or not self._validated_key or self._validated_key != key:
+        if not key:
             return set()
+        if not self._validated_key or self._validated_key != key:
+            # Offline start: the persistent disk cache of this key (its
+            # user_context hash) stays usable without contacting Esri.
+            if fresh_only:
+                return set()
+            return self._disk_usable_keys(keys)
         with self._lock:
             have = set()
             to_check_disk = []
@@ -212,13 +225,47 @@ class EsriClient:
                     for tk in to_check_disk:
                         z, x, y = tk
                         meta = cache.get_tile_metadata(z, x, y, "satellite")
-                        if meta and meta.get("user_context") == uctx and not cache._is_expired("satellite", meta.get("cached_at"), meta.get("expires_at")):
-                            if meta.get("data"):
+                        if meta and meta.get("user_context") == uctx and meta.get("data"):
+                            if fresh_only:
+                                ok = not cache._is_expired("satellite", meta.get("cached_at"), meta.get("expires_at"))
+                            else:
+                                ok = cache._is_usable("satellite", meta.get("cached_at"), meta.get("expires_at"))
+                            if ok:
                                 self._store(tk, meta["data"])
                                 have.add(tk)
                 except Exception:
                     pass
             return have
+
+    def _disk_usable_keys(self, keys):
+        """Usable disk tiles of the current key without a validated session (no network)."""
+        have = set()
+        try:
+            from src.moving_map import get_shared_tile_cache
+            cache = get_shared_tile_cache()
+            uctx = get_esri_user_context()
+            for z, x, y in keys:
+                tk = (int(z), int(x), int(y))
+                meta = cache.get_tile_metadata(*tk, "satellite")
+                if (meta and meta.get("user_context") == uctx and meta.get("data")
+                        and cache._is_usable("satellite", meta.get("cached_at"), meta.get("expires_at"))):
+                    have.add(tk)
+        except Exception:
+            pass
+        return have
+
+    def _stale_disk_data(self, z, x, y):
+        """Stored bytes of a usable (possibly HTTP-stale) tile of the current key, else None."""
+        try:
+            from src.moving_map import get_shared_tile_cache
+            cache = get_shared_tile_cache()
+            meta = cache.get_tile_metadata(int(z), int(x), int(y), "satellite")
+            if (meta and meta.get("user_context") == get_esri_user_context() and meta.get("data")
+                    and cache._is_usable("satellite", meta.get("cached_at"), meta.get("expires_at"))):
+                return meta["data"]
+        except Exception:
+            pass
+        return None
 
     def session_bytes(self, keys=None):
         with self._lock:
@@ -309,6 +356,11 @@ class EsriClient:
         except ValueError as exc:
             raise EsriError("Nieprawidłowy format klucza lub nagłówka żądania") from None
         except Exception as exc:
+            if os.environ.get("TELEM_ESRI_TRACE") == "1":  # diagnostics only; the URL token is not printed
+                import traceback
+                print("[ESRI TRACE] " + "".join(traceback.format_exception_only(type(exc), exc)).strip()
+                      .replace(quote(key, safe=""), "<token>"), flush=True)
+                traceback.print_tb(exc.__traceback__)
             raise EsriError(f"Błąd odpowiedzi Esri ({type(exc).__name__})") from None
 
     def _validate(self, key, opener=None):
@@ -358,6 +410,10 @@ class EsriClient:
                 self._status = "Brak klucza"
                 raise EsriError(self.status)
             if not force and time.monotonic() < self._retry_at:
+                stale = self._stale_disk_data(z, x, y) if not _is_credential_error(self._status) else None
+                if stale is not None:
+                    self._store((int(z), int(x), int(y)), stale)
+                    return stale
                 raise EsriError(self._status)
 
             from src.moving_map import get_shared_tile_cache
@@ -447,10 +503,19 @@ class EsriClient:
                     self._decoded = []
                 self._status = str(exc)
                 self._retry_at = time.monotonic() + 30
+                if not _is_credential_error(str(exc)):
+                    stale = self._stale_disk_data(z, x, y)
+                    if stale is not None:  # stale-if-error: keep the persistent tile
+                        self._store((int(z), int(x), int(y)), stale)
+                        return stale
                 raise
             except Exception as exc:
                 self._status = f"Błąd przetwarzania kafelka Esri ({type(exc).__name__})"
                 self._retry_at = time.monotonic() + 30
+                stale = self._stale_disk_data(z, x, y)
+                if stale is not None:
+                    self._store((int(z), int(x), int(y)), stale)
+                    return stale
                 raise EsriError(self._status) from None
 
     def fetch_tiles(self, keys, *, max_workers=6, stats=None, cancel_check=None):
@@ -533,7 +598,7 @@ class EsriClient:
                             cache.delete_tile(z, x, y, "satellite", user_context=uctx)
                         else:
                             cache.touch(z, x, y, "satellite", time.time(), expires_at, etag=etag, last_modified=last_mod, user_context=uctx)
-                        return tile_key, meta["data"], None, not (no_store or no_cache) and expires_at > time.time()
+                        return tile_key, meta["data"], None, _reusable(no_store, no_cache, expires_at)
                 data = res_data
                 with Image.open(io.BytesIO(data)) as image:
                     if image.size != (256, 256) or image.format not in ("JPEG", "PNG"):
@@ -554,7 +619,7 @@ class EsriClient:
                         user_context=uctx,
                         no_store=no_store,
                     )
-                return tile_key, data, None, not (no_store or no_cache) and expires_at > time.time()
+                return tile_key, data, None, _reusable(no_store, no_cache, expires_at)
             except (socket.timeout, TimeoutError, urllib.error.URLError) as exc:
                 with results_lock:
                     failures.append(str(exc))
@@ -611,12 +676,20 @@ class EsriClient:
                 self._status = "Połączono"
             if failures:
                 first_fail = failures[0]
+                self.last_fetch_failure = f"{first_fail} ({len(failures)}/{len(missing)} kafelków)"
                 if _is_credential_error(first_fail):
                     self._retry_at = time.monotonic() + 300
+                elif results:
+                    # Partial failure (single tiles timed out / refused): a
+                    # short pause, so the next preparation round retries
+                    # them instead of waiting out the whole budget.
+                    self._retry_at = time.monotonic() + _PARTIAL_RETRY_S
                 else:
                     self._retry_at = time.monotonic() + 30
                 if not results:
                     self._status = first_fail
+                print(f"[ESRI FETCH] failed={len(failures)}/{len(missing)} ok={len(results)} "
+                      f"first={first_fail!r}", flush=True)
         stats["failed"] = len(failures)
         return len(results)
 
@@ -679,7 +752,7 @@ class EsriClient:
                     cache = get_shared_tile_cache()
                     meta = cache.get_tile_metadata(int(z), int(x), int(y), "satellite")
                     uctx = get_esri_user_context()
-                    if meta and meta.get("user_context") == uctx and not cache._is_expired("satellite", meta.get("cached_at"), meta.get("expires_at")):
+                    if meta and meta.get("user_context") == uctx and cache._is_usable("satellite", meta.get("cached_at"), meta.get("expires_at")):
                         if meta.get("data"):
                             self._store(tile_key, meta["data"])
                             cached = self._tiles.get(tile_key)
@@ -703,6 +776,16 @@ class EsriClient:
             return True, "Połączono"
         except EsriError as exc:
             return False, str(exc)
+
+
+_PARTIAL_RETRY_S = 2.0
+
+
+def _reusable(no_store, no_cache, expires_at) -> bool:
+    """May the session keep a fetched tile in memory?  (``expires_at`` may be None.)"""
+    if no_store or no_cache:
+        return False
+    return expires_at is None or expires_at > time.time()
 
 
 _CREDENTIAL_ERRORS = ("klucz", "uprawnie", "401", "403", "498", "499", "autoryzac", "format klucza", "basemap")
