@@ -98,6 +98,13 @@ def score_candidate(
             + 0.15 * dur_score
         )
 
+    # An activity whose real UTC range fully covers the video (a clip or a GoPro
+    # chapter recorded mid-ride) is a valid candidate even though its start and
+    # duration differ from the video's: offer it for selection, never discard
+    # it.  Auto-accept still needs the full score (P10.51 / P10.48A).
+    if not ignore_time_match and overlap_score >= 0.999:
+        total_score = max(total_score, SELECTION_THRESHOLD)
+
     return max(0.0, min(1.0, float(total_score)))
 
 

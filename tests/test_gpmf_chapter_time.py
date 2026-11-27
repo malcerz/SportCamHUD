@@ -196,3 +196,20 @@ def test_real_chapters_are_contiguous():
         seconds=_duration(first))
     start_second = datetime.strptime(REAL["K:/GoPro/_Test/GX020414.mp4"], "%Y-%m-%d %H:%M:%S.%f")
     assert abs((start_second - end_first).total_seconds()) < 0.2
+
+
+def test_activity_covering_a_mid_ride_chapter_is_offered_not_discarded():
+    # GX020414 alone: 13:21:31 - 13:35:27 UTC inside a FIT 11:56:20 - 13:45:51
+    from src.integrations.activity_matcher import SELECTION_THRESHOLD, rank_and_evaluate_candidates
+    from src.integrations.activity_provider import ActivityCandidate
+    utc = timezone.utc
+    fit = ActivityCandidate(activity_id="x", provider="local", name="ride.fit", sport_type="FIT",
+                            start_dt=datetime(2026, 11, 1, 11, 56, 20, tzinfo=utc),
+                            end_dt=datetime(2026, 11, 1, 13, 45, 51, tzinfo=utc), duration_s=6571.0)
+    decision, ranked = rank_and_evaluate_candidates(
+        [fit], datetime(2026, 11, 1, 13, 21, 31, tzinfo=utc), datetime(2026, 11, 1, 13, 35, 27, tzinfo=utc))
+    assert decision == "NEEDS_SELECTION" and ranked[0][1] >= SELECTION_THRESHOLD
+    # a partial overlap keeps the old scoring (no floor)
+    decision, _ = rank_and_evaluate_candidates(
+        [fit], datetime(2026, 11, 1, 13, 40, 0, tzinfo=utc), datetime(2026, 11, 1, 14, 40, 0, tzinfo=utc))
+    assert decision == "NO_MATCH"

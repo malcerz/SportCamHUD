@@ -34,12 +34,13 @@
     },
     {
       "path": "common/telemetry/gpmf/telem_gpmf_native.pyd",
-      "sha256": "52bfceb3ca23bcb50e7bd946f6f863aba0a3ccf425187d65af913fafd80a944a",
-      "size": 403456,
-      "purpose": "GPMF parser binary, Python 3.14 ABI; 2026-11-10 rebuild: ACC/GYRO returned as [ts,x,y,z] float64 ndarrays, no GIL-yield sleeps; output bit-identical to a47757fc (speed_samples logic as in a47757fc, not the uncompiled GPSFix filter in gpmf_bindings.cpp)",
+      "sha256": "befea03c3f3001a2ff651f2bae87e787a45fac4853df50224257485bf4fe74b1",
+      "size": 670720,
+      "purpose": "GPMF parser binary, Python 3.14 ABI; P10.51 build (tools/build_gpmf_native.py, WinLibs g++ 14.2.0, pybind11 3.1.0): GoPro chapter files anchored at their own start (session-relative STMP), same rule as src/multifile.py; all channels otherwise identical to the 2026-11-10 module",
       "vendor": "common",
       "required": true,
-      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/runtime-p10-48/sportcamhud-runtime-common-telemetry-win-x64.zip"
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/gpmf-native-2b4d693/telem-gpmf-native-win-x64.zip",
+      "source_commit": "2b4d6939ebc63d93f2da91a6c85904d353f43831"
     }
   ],
   "amd": [

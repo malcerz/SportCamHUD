@@ -415,7 +415,7 @@ class RenderPreparationService:
             tz_spec if tz_spec is not None else resolve_display_timezone(layout))
         # Map geometry/headings come from ONE selected source (FIT > GPX > GPMF);
         # caches built before that contract carried the camera route.
-        key_dict["map_gps_contract"] = "fit_gpx_gpmf_validated_v1:" + str(
+        key_dict["map_gps_contract"] = "fit_gpx_gpmf_validated_v2_external_first:" + str(
             ((layout or {}).get("indicators", {}).get("track_map", {}) or {}).get("gps_source", "auto")
         ).strip().lower()
         compass_cfg = (layout or {}).get("indicators", {}).get("compass", {})

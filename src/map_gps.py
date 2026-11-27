@@ -96,10 +96,15 @@ def validated_track(raw, source='unknown'):
 
 def select_source(tracks, requested='auto'):
     requested = str(requested or 'auto').lower().strip()
-    order = ([requested] if requested in ('fit', 'gpx', 'gpmf') else []) + ['fit', 'gpx', 'gpmf']
+    # A valid external route (FIT, then GPX) always precedes the camera GPS.
+    # "gpmf" is the legacy camera preference of older layouts: it selects the
+    # GoPro route only when neither FIT nor GPX has a usable one (P10.48A).
+    order = ([requested] if requested in ('fit', 'gpx') else []) + ['fit', 'gpx', 'gpmf']
     selected = next((s for s in dict.fromkeys(order) if len(tracks.get(s, ())) >= 2), 'none')
     fallback = ''
-    if requested in ('fit', 'gpx', 'gpmf') and selected != requested:
+    if requested == 'gpmf' and selected in ('fit', 'gpx'):
+        fallback = f'gpmf: external {selected} GPS route preferred over the camera'
+    elif requested in ('fit', 'gpx', 'gpmf') and selected != requested:
         fallback = f'{requested}: no usable GPS route; selected {selected}'
     elif selected == 'gpmf' and requested == 'auto':
         fallback = 'FIT and GPX have no usable GPS route'
