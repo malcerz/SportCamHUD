@@ -472,7 +472,30 @@ def _vectorize_linear_speed(
         left=0.0, right=max(0.0, float(sample_vals[-1]))
     )
     interp_vals = np.maximum(0.0, interp_vals)
-    return [float(v) for v in interp_vals]
+    result: list[Optional[float]] = [float(v) for v in interp_vals]
+
+    src_start = getattr(samples, "source_start", None)
+    missing_gaps = bool(getattr(samples, "missing_in_gaps", False))
+    trailing_after = getattr(samples, "trailing_no_fix_after", None)
+    if src_start is not None or missing_gaps or trailing_after is not None:
+        if src_start is not None:
+            ss_naive = src_start.replace(tzinfo=None) if src_start.tzinfo is not None else src_start
+            ss_rel = (ss_naive - ref_dt).total_seconds()
+            for k in np.flatnonzero(target_ts_arr < ss_rel).tolist():
+                result[k] = None
+        if trailing_after is not None:
+            ta_naive = trailing_after.replace(tzinfo=None) if trailing_after.tzinfo is not None else trailing_after
+            ta_rel = (ta_naive - ref_dt).total_seconds()
+            for k in np.flatnonzero(target_ts_arr > ta_rel).tolist():
+                result[k] = None
+        if missing_gaps and len(sample_ts) > 1:
+            seg_starts = set(int(i) for i in (getattr(samples, "segment_start_indices", ()) or ()))
+            for idx in range(1, len(sample_ts)):
+                if idx in seg_starts or (sample_ts[idx] - sample_ts[idx - 1]) > 3.0:
+                    gap_mask = (target_ts_arr > sample_ts[idx - 1]) & (target_ts_arr < sample_ts[idx])
+                    for k in np.flatnonzero(gap_mask).tolist():
+                        result[k] = None
+    return result
 
 
 def _vectorize_linear_distance(
@@ -481,7 +504,7 @@ def _vectorize_linear_distance(
     target_ts_arr: np.ndarray,
     ref_dt: datetime,
 ) -> list[Optional[float]]:
-    """Vectorized distance interpolation, including merged-FIT gap holds."""
+    """Vectorized distance interpolation, including merged-FIT and fix-loss gap holds."""
     if not samples:
         return [None] * len(target_dts)
     if isinstance(samples[0][1], (tuple, list)):
@@ -520,7 +543,33 @@ def _vectorize_linear_altitude(
         target_ts_arr, sample_ts, sample_vals,
         left=float(sample_vals[0]), right=float(sample_vals[-1])
     )
-    return [float(v) for v in interp_vals]
+    result: list[Optional[float]] = [float(v) for v in interp_vals]
+
+    src_start = getattr(samples, "source_start", None)
+    missing_gaps = bool(getattr(samples, "missing_in_gaps", False))
+    trailing_after = getattr(samples, "trailing_no_fix_after", None)
+    if src_start is not None or missing_gaps or trailing_after is not None:
+        if missing_gaps:
+            for k in np.flatnonzero(target_ts_arr < sample_ts[0]).tolist():
+                result[k] = None
+        elif src_start is not None:
+            ss_naive = src_start.replace(tzinfo=None) if src_start.tzinfo is not None else src_start
+            ss_rel = (ss_naive - ref_dt).total_seconds()
+            for k in np.flatnonzero(target_ts_arr < ss_rel).tolist():
+                result[k] = None
+        if trailing_after is not None:
+            ta_naive = trailing_after.replace(tzinfo=None) if trailing_after.tzinfo is not None else trailing_after
+            ta_rel = (ta_naive - ref_dt).total_seconds()
+            for k in np.flatnonzero(target_ts_arr > ta_rel).tolist():
+                result[k] = None
+        if missing_gaps and len(sample_ts) > 1:
+            seg_starts = set(int(i) for i in (getattr(samples, "segment_start_indices", ()) or ()))
+            for idx in range(1, len(sample_ts)):
+                if idx in seg_starts or (sample_ts[idx] - sample_ts[idx - 1]) > 3.0:
+                    gap_mask = (target_ts_arr > sample_ts[idx - 1]) & (target_ts_arr < sample_ts[idx])
+                    for k in np.flatnonzero(gap_mask).tolist():
+                        result[k] = None
+    return result
 
 
 def _vectorize_linear_roll(

@@ -1,14 +1,14 @@
-"""The standard native GPMF build keeps the production speed logic; the GPSFix filter is opt-in and sandboxed."""
+"""Verify native GPMF unified GPSFix/DOP filtering and build script safety guards (P10.53C)."""
 from __future__ import annotations
 
 import importlib.util
-import re
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 BINDINGS = ROOT / "src" / "native" / "common" / "gpmf" / "gpmf_bindings.cpp"
+EXTRACTOR = ROOT / "src" / "native" / "common" / "gpmf" / "gpmf_extractor.cpp"
 MACRO = "TELEM_GPMF_EXPERIMENTAL_GPSFIX_FILTER"
 
 
@@ -19,15 +19,18 @@ def _load_build_module():
     return module
 
 
-def test_gpsfix_filter_exists_only_inside_the_experimental_macro_block():
-    text = BINDINGS.read_text(encoding="utf-8")
-    block = re.search(rf"#ifdef {MACRO}\s*\n(.*?)#else\s*\n(.*?)#endif", text, re.S)
-    assert block, "speed filter must be wrapped in #ifdef/#else/#endif"
-    experimental, production = block.group(1), block.group(2)
-    assert "pt.fix == 2" in experimental
-    assert "pt.fix" not in production
-    assert "pt.speed3d > 1e-4" in production            # production logic: speed3d, else speed2d
-    assert text.count("pt.fix") == experimental.count("pt.fix")      # no filter anywhere else
+def test_unified_gpsfix_filter_is_active_in_production_native_gpmf():
+    bindings_text = BINDINGS.read_text(encoding="utf-8")
+    extractor_text = EXTRACTOR.read_text(encoding="utf-8")
+    assert MACRO not in bindings_text, "old experimental macro must be retired in favor of unified P10.53C filter"
+    assert '"gps_filter_version"' in bindings_text
+    assert '"p10_53c_v1"' in bindings_text
+    assert '"gps_quality"' in bindings_text
+    assert '"gps_fix_samples"' in bindings_text
+    assert '"gps_dop_samples"' in bindings_text
+    assert "IsValidFix2D" in extractor_text
+    assert "IsValidFix3D" in extractor_text
+    assert "IsValidDop" in extractor_text
 
 
 class _Recorder:

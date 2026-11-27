@@ -85,8 +85,20 @@ def validated_track(raw, source='unknown'):
     stable = max(clusters, key=lambda c: (len(pts(c)) >= 3 and moving(c), len(pts(c)), span(c)), default=[])
     selected = pts(stable) if len(pts(stable)) >= 3 else unique
     rejected_jumps = len(unique) - len(selected)
+    raw_gap_epochs = set()
+    for gi in (getattr(raw, "segment_start_indices", ()) or ()):
+        try:
+            if 0 < int(gi) < len(raw):
+                raw_gap_epochs.add(epoch(raw[int(gi)][0]))
+        except Exception:
+            pass
+    selected_gaps = tuple(
+        idx for idx in range(1, len(selected))
+        if epoch(selected[idx][0]) in raw_gap_epochs
+    )
     result = MapTrack(selected)
     result.source = source
+    result.segment_start_indices = selected_gaps
     result.stats = dict(source=source, input=len(raw or ()), valid=len(result),
         rejected=invalid+rejected_jumps, invalid=invalid, isolated_jumps=rejected_jumps,
         bounds=dict(lat_min=min(p[1] for p in result), lat_max=max(p[1] for p in result),

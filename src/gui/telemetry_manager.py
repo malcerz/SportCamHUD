@@ -640,41 +640,73 @@ class TelemetryDataManager:
         # Speed from ExifTool
         if self._extract_samples_exiftool:
             raw_speed = self._extract_samples_exiftool(flat)
-            if raw_speed and self._smooth_values:
-                speeds = [s for _, s in raw_speed]
-                smoothed = self._smooth_values(speeds, window=5)
-                self.speed_samples = [
-                    (raw_speed[i][0], smoothed[i])
-                    for i in range(len(raw_speed))
-                ]
+            if raw_speed:
+                if self._smooth_fn:
+                    self.speed_samples = self._smooth_gpmf_series(raw_speed, window=5)
+                elif self._smooth_values:
+                    speeds = [s for _, s in raw_speed]
+                    smoothed = self._smooth_values(speeds, window=5)
+                    smoothed_pts = [
+                        (raw_speed[i][0], smoothed[i])
+                        for i in range(len(raw_speed))
+                    ]
+                    self.speed_samples = (
+                        raw_speed.copy_with_samples(smoothed_pts)
+                        if hasattr(raw_speed, "copy_with_samples")
+                        else smoothed_pts
+                    )
+                else:
+                    self.speed_samples = raw_speed
+            else:
+                self.speed_samples = []
 
         try:
             from src.telemetry_extract import extract_speed_3d_samples_exiftool
             raw_spd_3d = extract_speed_3d_samples_exiftool(flat)
-            if raw_spd_3d and self._smooth_values:
-                spds_3d = [s for _, s in raw_spd_3d]
-                sm_3d = self._smooth_values(spds_3d, window=5)
-                self.speed_3d_samples = [(raw_spd_3d[i][0], sm_3d[i]) for i in range(len(raw_spd_3d))]
+            if raw_spd_3d:
+                if self._smooth_fn:
+                    self.speed_3d_samples = self._smooth_gpmf_series(raw_spd_3d, window=5)
+                elif self._smooth_values:
+                    spds_3d = [s for _, s in raw_spd_3d]
+                    sm_3d = self._smooth_values(spds_3d, window=5)
+                    sm_pts = [(raw_spd_3d[i][0], sm_3d[i]) for i in range(len(raw_spd_3d))]
+                    self.speed_3d_samples = (
+                        raw_spd_3d.copy_with_samples(sm_pts)
+                        if hasattr(raw_spd_3d, "copy_with_samples")
+                        else sm_pts
+                    )
+                else:
+                    self.speed_3d_samples = raw_spd_3d
             else:
-                self.speed_3d_samples = raw_spd_3d or []
+                self.speed_3d_samples = []
         except Exception:
             self.speed_3d_samples = []
 
-        if self.speed_samples:
+        if self.start_dt_utc is None and self.speed_samples:
             self.start_dt_utc = self.speed_samples[0][0]
 
         # Altitude from ExifTool
         if self._extract_altitude_exiftool:
             raw_alt = self._extract_altitude_exiftool(flat)
-            if raw_alt and self._smooth_values:
-                alts = [a for _, a in raw_alt]
-                smoothed_alts = self._smooth_values(alts, window=5)
-                self.alt_samples = [
-                    (raw_alt[i][0], smoothed_alts[i])
-                    for i in range(len(raw_alt))
-                ]
+            if raw_alt:
+                if self._smooth_fn:
+                    self.alt_samples = self._smooth_gpmf_series(raw_alt, window=5)
+                elif self._smooth_values:
+                    alts = [a for _, a in raw_alt]
+                    smoothed_alts = self._smooth_values(alts, window=5)
+                    sm_pts = [
+                        (raw_alt[i][0], smoothed_alts[i])
+                        for i in range(len(raw_alt))
+                    ]
+                    self.alt_samples = (
+                        raw_alt.copy_with_samples(sm_pts)
+                        if hasattr(raw_alt, "copy_with_samples")
+                        else sm_pts
+                    )
+                else:
+                    self.alt_samples = raw_alt
             else:
-                self.alt_samples = raw_alt or []
+                self.alt_samples = []
 
     def load_dji_telemetry(self, camera_data: dict) -> None:
         """Apply camera-only canonical data; never clear FIT/GPX or GPS fields.
@@ -746,6 +778,20 @@ class TelemetryDataManager:
             self.gyroscope_samples = _run("gyroscope_extract", lambda: self._extract_gyroscope(records, lambda d, t: progress_cb("gyroscope_extract", d, t, "GPMF: gyroscope")) if progress_cb else self._extract_gyroscope(records))
             self._set_vector_series(self.gyroscope_samples, "gyro")
 
+        try:
+            from src.telemetry_extract import (
+                extract_gps_dop_samples,
+                extract_gps_fix_samples,
+                extract_gps_quality_stats,
+            )
+            self.gps_fix_samples = extract_gps_fix_samples(records)
+            self.gps_dop_samples = extract_gps_dop_samples(records)
+            self.gps_quality = extract_gps_quality_stats(records)
+        except Exception:
+            self.gps_fix_samples = []
+            self.gps_dop_samples = []
+            self.gps_quality = {}
+
         # Determine start_dt_utc
         if self._find_gps_anchor:
             anchor_t0 = _time.perf_counter()
@@ -799,13 +845,42 @@ class TelemetryDataManager:
             except Exception:
                 pass
 
+    def _smooth_gpmf_series(self, series, window: Optional[int] = None):
+        """Smooth a GPMF GPS series per contiguous segment while preserving GpmfGpsSeries metadata."""
+        if not series or not self._smooth_fn:
+            return series
+        from src.telemetry_resolver import GpmfGpsSeries
+        win = self.smoothing_window if window is None else int(window)
+        seg_starts = tuple(getattr(series, "segment_start_indices", ()) or ())
+        if seg_starts:
+            cuts = sorted({i for i in seg_starts if 0 < i < len(series)})
+            bounds = [0, *cuts, len(series)]
+            smoothed = []
+            for a, b in zip(bounds, bounds[1:]):
+                smoothed.extend(self._smooth_fn(list(series[a:b]), "moving_average", win))
+        else:
+            smoothed = self._smooth_fn(series, "moving_average", win)
+        if isinstance(series, GpmfGpsSeries):
+            return GpmfGpsSeries(
+                smoothed,
+                source_start=series.source_start,
+                zero_before_first=series.zero_before_first,
+                segment_start_indices=series.segment_start_indices,
+                missing_in_gaps=series.missing_in_gaps,
+                trailing_no_fix_after=series.trailing_no_fix_after,
+            )
+        return smoothed
+
     def smooth_all_gpmf(self) -> None:
-        """Smooth GPMF speed and altitude samples."""
-        if self._smooth_fn:
-            if self.speed_samples:
-                self.speed_samples = self._smooth_fn(self.speed_samples, "moving_average", self.smoothing_window)
-            if self.alt_samples:
-                self.alt_samples = self._smooth_fn(self.alt_samples, "moving_average", self.smoothing_window)
+        """Smooth GPMF speed and altitude samples per contiguous GPS segment."""
+        if not self._smooth_fn:
+            return
+        if self.speed_samples:
+            self.speed_samples = self._smooth_gpmf_series(self.speed_samples)
+        if self.speed_3d_samples:
+            self.speed_3d_samples = self._smooth_gpmf_series(self.speed_3d_samples)
+        if self.alt_samples:
+            self.alt_samples = self._smooth_gpmf_series(self.alt_samples)
 
     def _set_vector_series_from_array(self, arr: Any, prefix: str, tz_aware: bool = True) -> None:
         """Vectorized NumPy processing of one 4D vector series [ts, x, y, z]."""

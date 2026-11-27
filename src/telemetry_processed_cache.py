@@ -28,7 +28,8 @@ import numpy as np
 # prevents shifting GPMF timed/vector streams forward by the initial GPS lock delay.
 # Version 6 records GPMF GPSFix validation for cumulative distance (excluding fix=0 jumps and gap bridging) and autoscale range isolation.
 # Version 7 (P10.51): start_dt_utc of GoPro chapter files is the chapter start (session-relative STMP).
-PROCESSED_CACHE_VERSION = 7
+# Version 8 (P10.53C): unified GPMF GPS fix/DOP filtering (native & Python) with GpmfGpsSeries boundary/gap metadata.
+PROCESSED_CACHE_VERSION = 8
 PROCESSED_CACHE_SUFFIX = ".telemetry.npz"
 
 _SCALAR_FIELDS = (
@@ -387,12 +388,31 @@ def write_processed_cache(source_path: Path, telemetry: Any) -> Path:
         else:
             arrays[vf] = np.zeros((0, 4), dtype=np.float64)
 
+    gps_series_meta: dict[str, Any] = {}
+    for gfield in ("speed_samples", "speed_3d_samples", "alt_samples", "track_samples", "track_3d_samples", "gps_track"):
+        stream = getattr(telemetry, gfield, None)
+        if stream is not None and (
+            hasattr(stream, "zero_before_first")
+            or hasattr(stream, "missing_in_gaps")
+            or hasattr(stream, "segment_start_indices")
+            or hasattr(stream, "trailing_no_fix_after")
+        ):
+            t_after = getattr(stream, "trailing_no_fix_after", None)
+            gps_series_meta[gfield] = {
+                "zero_before_first": bool(getattr(stream, "zero_before_first", False)),
+                "missing_in_gaps": bool(getattr(stream, "missing_in_gaps", False)),
+                "segment_start_indices": [int(i) for i in (getattr(stream, "segment_start_indices", ()) or ())],
+                "trailing_no_fix_after": t_after.isoformat() if isinstance(t_after, datetime) else None,
+            }
+
     meta = {
         "version": PROCESSED_CACHE_VERSION,
         "source_size": stat.st_size,
         "source_mtime_ns": stat.st_mtime_ns,
         "start_dt_utc": start_dt_str,
         "tz_aware": tz_aware,
+        "gps_series_meta": gps_series_meta,
+        "gps_quality": getattr(telemetry, "gps_quality", None),
     }
     meta_json = json.dumps(meta, separators=(",", ":")).encode("utf-8")
     arrays["__meta__"] = np.frombuffer(meta_json, dtype=np.uint8)
@@ -499,41 +519,63 @@ def read_processed_cache(source_path: Path) -> dict[str, Any] | None:
             result["start_dt_utc"] = None
 
         # 2. Scalar streams
+        gps_series_meta = meta.get("gps_series_meta") or {}
+        from src.telemetry_resolver import GpmfGpsSeries
+
+        def _maybe_wrap_gps(fname: str, items: list):
+            gmeta = gps_series_meta.get(fname)
+            if not isinstance(gmeta, dict):
+                return items
+            t_raw = gmeta.get("trailing_no_fix_after")
+            t_dt = datetime.fromisoformat(t_raw) if isinstance(t_raw, str) and t_raw else None
+            return GpmfGpsSeries(
+                items,
+                source_start=items[0][0] if items else None,
+                zero_before_first=bool(gmeta.get("zero_before_first", False)),
+                segment_start_indices=tuple(int(i) for i in (gmeta.get("segment_start_indices") or ())),
+                missing_in_gaps=bool(gmeta.get("missing_in_gaps", False)),
+                trailing_no_fix_after=t_dt,
+            )
+
         for f in _SCALAR_FIELDS:
             arr = arrays.get(f)
             if arr is None or len(arr) == 0:
-                result[f] = []
+                result[f] = _maybe_wrap_gps(f, [])
                 continue
             aware = tz_aware.get(f, True)
             ts_col = arr[:, 0]
             val_col = arr[:, 1]
             if aware:
-                result[f] = [
+                items = [
                     (from_ts(t, tz=utc), None if isnan(v) else v)
                     for t, v in zip(ts_col, val_col)
                 ]
             else:
-                result[f] = [
+                items = [
                     (from_ts(t, tz=utc).replace(tzinfo=None), None if isnan(v) else v)
                     for t, v in zip(ts_col, val_col)
                 ]
+            result[f] = _maybe_wrap_gps(f, items)
 
         # 3. GPS Track
         arr_gps = arrays.get("gps_track")
         if arr_gps is None or len(arr_gps) == 0:
-            result["gps_track"] = []
+            result["gps_track"] = _maybe_wrap_gps("gps_track", [])
         else:
             aware = tz_aware.get("gps_track", True)
             if aware:
-                result["gps_track"] = [
+                gitems = [
                     (from_ts(t, tz=utc), lat, lon)
                     for t, lat, lon in zip(arr_gps[:, 0], arr_gps[:, 1], arr_gps[:, 2])
                 ]
             else:
-                result["gps_track"] = [
+                gitems = [
                     (from_ts(t, tz=utc).replace(tzinfo=None), lat, lon)
                     for t, lat, lon in zip(arr_gps[:, 0], arr_gps[:, 1], arr_gps[:, 2])
                 ]
+            result["gps_track"] = _maybe_wrap_gps("gps_track", gitems)
+        if meta.get("gps_quality") is not None:
+            result["gps_quality"] = meta["gps_quality"]
 
         # 4. Vector streams (accel, gyro): array-backed LazySampleList
         for vf in _VECTOR_FIELDS:
@@ -566,43 +608,64 @@ def apply_processed_cache_arrays(
     utc = timezone.utc
     from_ts = datetime.fromtimestamp
     isnan = math.isnan
+    gps_series_meta = meta.get("gps_series_meta") or {}
+    from src.telemetry_resolver import GpmfGpsSeries
+
+    def _maybe_wrap_gps_apply(fname: str, items: list):
+        gmeta = gps_series_meta.get(fname)
+        if not isinstance(gmeta, dict):
+            return items
+        t_raw = gmeta.get("trailing_no_fix_after")
+        t_dt = datetime.fromisoformat(t_raw) if isinstance(t_raw, str) and t_raw else None
+        return GpmfGpsSeries(
+            items,
+            source_start=items[0][0] if items else None,
+            zero_before_first=bool(gmeta.get("zero_before_first", False)),
+            segment_start_indices=tuple(int(i) for i in (gmeta.get("segment_start_indices") or ())),
+            missing_in_gaps=bool(gmeta.get("missing_in_gaps", False)),
+            trailing_no_fix_after=t_dt,
+        )
 
     for f in _SCALAR_FIELDS:
         arr = arrays.get(f)
         setattr(telemetry, f"{f[:f.rfind('_')]}_array" if "_" in f else f"{f}_array", arr)
         if arr is None or len(arr) == 0:
-            setattr(telemetry, f, [])
+            setattr(telemetry, f, _maybe_wrap_gps_apply(f, []))
             continue
         aware = tz_aware.get(f, True)
         ts_col = arr[:, 0]
         val_col = arr[:, 1]
         if aware:
-            setattr(telemetry, f, [
+            items = [
                 (from_ts(t, tz=utc), None if isnan(v) else v)
                 for t, v in zip(ts_col, val_col)
-            ])
+            ]
         else:
-            setattr(telemetry, f, [
+            items = [
                 (from_ts(t, tz=utc).replace(tzinfo=None), None if isnan(v) else v)
                 for t, v in zip(ts_col, val_col)
-            ])
+            ]
+        setattr(telemetry, f, _maybe_wrap_gps_apply(f, items))
 
     arr_gps = arrays.get("gps_track")
     telemetry.gps_array = arr_gps
     if arr_gps is None or len(arr_gps) == 0:
-        telemetry.gps_track = []
+        telemetry.gps_track = _maybe_wrap_gps_apply("gps_track", [])
     else:
         aware = tz_aware.get("gps_track", True)
         if aware:
-            telemetry.gps_track = [
+            gitems = [
                 (from_ts(t, tz=utc), lat, lon)
                 for t, lat, lon in zip(arr_gps[:, 0], arr_gps[:, 1], arr_gps[:, 2])
             ]
         else:
-            telemetry.gps_track = [
+            gitems = [
                 (from_ts(t, tz=utc).replace(tzinfo=None), lat, lon)
                 for t, lat, lon in zip(arr_gps[:, 0], arr_gps[:, 1], arr_gps[:, 2])
             ]
+        telemetry.gps_track = _maybe_wrap_gps_apply("gps_track", gitems)
+    if meta.get("gps_quality") is not None:
+        telemetry.gps_quality = meta["gps_quality"]
 
     # Vector streams: ACCL & GYRO
     arr_accl = arrays.get("accelerometer_samples")

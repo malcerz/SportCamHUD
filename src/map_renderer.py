@@ -438,9 +438,25 @@ def render_map_overlay(
         else:
             points_px.append(None)
 
+    gap_indices: set[int] = set()
+    try:
+        from src.moving_map import _compute_track_gap_indices
+        gap_indices = _compute_track_gap_indices(gps_track)
+    except Exception:
+        gap_indices = set()
+
     segments: list[tuple[int, int]] = []
     if not hide_track:
-        for pt in points_px:
+        for idx, pt in enumerate(points_px):
+            if idx in gap_indices and len(segments) >= 2:
+                if outline_w > 0:
+                    td.line(segments, fill=track_outline_color,
+                            width=max(1, (track_width + 2 * outline_w) * aa), joint="curve")
+                td.line(segments, fill=track_color,
+                        width=max(1, track_width * aa), joint="curve")
+                segments = []
+            elif idx in gap_indices:
+                segments = []
             if pt is None:
                 if len(segments) >= 2:
                     if outline_w > 0:

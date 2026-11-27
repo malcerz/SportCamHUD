@@ -20,6 +20,39 @@ constexpr double DEG2RAD = PI / 180.0;
 constexpr double RAD2DEG = 180.0 / PI;
 constexpr double EARTH_RADIUS_M = 6371000.0;
 
+// Unified GPMF GPS fix/DOP validation constants (P10.53C — identical rule in src/telemetry_extract.py).
+constexpr double MAX_VALID_GPS_DOP = 20.0;
+constexpr double MAX_GPS_SPEED_KMH = 500.0;
+constexpr double MAX_GPS_STEP_DT_S = 3.0;
+constexpr double MAX_GPS_VERT_RATE_MPS = 35.0;
+constexpr double MIN_GPS_3D_HORIZ_M = 0.2;
+constexpr double TRAILING_NO_FIX_GRACE_S = 0.5;
+
+bool IsValidCoords(double lat, double lon) {
+    return std::isfinite(lat) && std::isfinite(lon) &&
+           lat >= -90.0 && lat <= 90.0 && lon >= -180.0 && lon <= 180.0 &&
+           !(lat == 0.0 && lon == 0.0);
+}
+
+bool IsValidDop(const GpsPoint& pt) {
+    if (!pt.has_dop) return true;
+    return std::isfinite(pt.dop) && pt.dop >= 0.0 && pt.dop <= MAX_VALID_GPS_DOP;
+}
+
+bool IsValidFix2D(const GpsPoint& pt) {
+    if (!IsValidCoords(pt.lat, pt.lon)) return false;
+    if (!IsValidDop(pt)) return false;
+    if (!pt.has_fix) return true;
+    return pt.fix == 2 || pt.fix == 3;
+}
+
+bool IsValidFix3D(const GpsPoint& pt) {
+    if (!IsValidCoords(pt.lat, pt.lon)) return false;
+    if (!IsValidDop(pt)) return false;
+    if (!pt.has_fix) return true;
+    return pt.fix == 3;
+}
+
 struct VectorBlock {
     uint64_t stmp = 0;
     uint32_t tsmp = 0;
@@ -213,6 +246,7 @@ GpmfResult ExtractGpmfData(const std::string& mp4_path, bool metadata_only) {
 
                 // 1. GPS9
                 if (key == STR2FOURCC("GPS9")) {
+                    result.gps_quality.gps_format = "GPS9";
                     GPMF_stream find_stream = strm;
                     uint64_t stmp = 0;
                     if (GPMF_FindPrev(&find_stream, STR2FOURCC("STMP"), GPMF_CURRENT_LEVEL) == GPMF_OK) {
@@ -236,8 +270,9 @@ GpmfResult ExtractGpmfData(const std::string& mp4_path, bool metadata_only) {
                             // absolute position/time and must not become the
                             // global telemetry anchor (GX010246 exposes this
                             // as stale 2021 blocks before the real 2026 data).
-                            if (lat >= -90.0 && lat <= 90.0 && lon >= -180.0 && lon <= 180.0 &&
-                                !(lat == 0.0 && lon == 0.0)) {
+                            // Note: time anchor preserves P10.51 rule (do NOT shift
+                            // film anchor to first valid fix; preserve IMU/DST/chapter sync).
+                            if (IsValidCoords(lat, lon)) {
                                 double ts = GPS_EPOCH_UNIX + days * 86400.0 + secs;
                                 if (first_gps9_abs_ts <= 0.0) {
                                     first_gps9_abs_ts = ts;
@@ -247,13 +282,17 @@ GpmfResult ExtractGpmfData(const std::string& mp4_path, bool metadata_only) {
                                         ? ((double)stmp / 1000000.0 - session_offset_s) + (double)s * 0.1
                                         : 0.0;
                                 }
-                                raw_gps.push_back({ts, lat, lon, alt, s2d, s3d, dop, (int32_t)fix});
+                                int32_t fix_int = std::isfinite(fix) ? (int32_t)std::llround(fix) : 0;
+                                raw_gps.push_back({ts, lat, lon, alt, s2d, s3d, dop, fix_int, true, true});
                             }
                         }
                     }
                 }
-                // 2. GPS5 (Hero 5/6 legacy)
+                // 2. GPS5 (Hero 5/6/7/8/9/10/11 legacy)
                 else if (key == STR2FOURCC("GPS5")) {
+                    if (result.gps_quality.gps_format == "none") {
+                        result.gps_quality.gps_format = "GPS5";
+                    }
                     // Check GPSU in same STRM
                     GPMF_stream find_stream = strm;
                     if (first_gpsu_ts <= 0.0 && GPMF_FindPrev(&find_stream, STR2FOURCC("GPSU"), GPMF_CURRENT_LEVEL) == GPMF_OK) {
@@ -282,6 +321,30 @@ GpmfResult ExtractGpmfData(const std::string& mp4_path, bool metadata_only) {
                             }
                         }
                     }
+                    // Read GPSF (fix: 0=none, 2=2D, 3=3D) and GPSP (DOP * 100) from same STRM
+                    bool gps5_has_fix = false;
+                    int32_t gps5_fix = -1;
+                    GPMF_stream gpsf_stream = strm;
+                    if (GPMF_FindPrev(&gpsf_stream, STR2FOURCC("GPSF"), GPMF_CURRENT_LEVEL) == GPMF_OK) {
+                        double fix_val = 0.0;
+                        if (GPMF_ScaledData(&gpsf_stream, &fix_val, sizeof(double), 0, 1, GPMF_TYPE_DOUBLE) == GPMF_OK &&
+                            std::isfinite(fix_val)) {
+                            gps5_fix = (int32_t)std::llround(fix_val);
+                            gps5_has_fix = true;
+                        }
+                    }
+                    bool gps5_has_dop = false;
+                    double gps5_dop = std::nan("");
+                    GPMF_stream gpsp_stream = strm;
+                    if (GPMF_FindPrev(&gpsp_stream, STR2FOURCC("GPSP"), GPMF_CURRENT_LEVEL) == GPMF_OK) {
+                        double dop_raw = 0.0;
+                        if (GPMF_ScaledData(&gpsp_stream, &dop_raw, sizeof(double), 0, 1, GPMF_TYPE_DOUBLE) == GPMF_OK &&
+                            std::isfinite(dop_raw)) {
+                            // GPMF spec: GPSP is Dilution of Precision * 100 (e.g. 500 = DOP 5.0, 9999 = 99.99)
+                            gps5_dop = dop_raw / 100.0;
+                            gps5_has_dop = true;
+                        }
+                    }
                     double in_time = 0, out_time = 0;
                     GetPayloadTime(mp4, p, &in_time, &out_time);
                     // Media time 0 of this file = GPSU - its file-local position.
@@ -296,9 +359,9 @@ GpmfResult ExtractGpmfData(const std::string& mp4_path, bool metadata_only) {
                             double alt = buf[s * elements + 2];
                             double s2d = buf[s * elements + 3] * 3.6;
                             double s3d = buf[s * elements + 4] * 3.6;
-                            if (lat >= -90.0 && lat <= 90.0 && lon >= -180.0 && lon <= 180.0) {
+                            if (IsValidCoords(lat, lon)) {
                                 double ts = base_time + s * dt_step;
-                                raw_gps.push_back({ts, lat, lon, alt, s2d, s3d, 1.0, 3});
+                                raw_gps.push_back({ts, lat, lon, alt, s2d, s3d, gps5_dop, gps5_fix, gps5_has_fix, gps5_has_dop});
                             }
                         }
                     }
@@ -498,31 +561,183 @@ GpmfResult ExtractGpmfData(const std::string& mp4_path, bool metadata_only) {
     result.start_dt_utc = anchor_ts;
     result.start_dt_str = FormatUtcIso(anchor_ts);
 
-    // Navigation streams derived from GPS
+    // Navigation streams derived from fix/DOP-qualified GPS (P10.53C)
+    result.gps_quality.max_dop_threshold = MAX_VALID_GPS_DOP;
+    result.gps_quality.raw_samples = (uint32_t)result.gps.size();
+
     if (!result.gps.empty()) {
-        double cum_m = 0.0;
-        result.cumulative_distance.push_back({result.gps[0].timestamp, 0.0});
+        double cum_2d_m = 0.0;
+        bool has_prev_2d = false;
+        GpsPoint prev_2d{};
+        bool had_invalid_2d = false;
+        bool saw_invalid_after_2d = false;
 
-        for (size_t i = 1; i < result.gps.size(); i++) {
-            const auto& prev = result.gps[i - 1];
-            const auto& curr = result.gps[i];
-            double dist = HaversineM(prev.lat, prev.lon, curr.lat, curr.lon);
-            cum_m += dist;
-            result.cumulative_distance.push_back({curr.timestamp, cum_m});
+        double cum_3d_m = 0.0;
+        bool has_prev_3d = false;
+        GpsPoint prev_3d{};
+        bool had_invalid_3d = false;
+        bool saw_invalid_after_3d = false;
 
-            // Heading (bearing)
-            double brg = CalculateBearing(prev.lat, prev.lon, curr.lat, curr.lon);
-            result.heading.push_back({curr.timestamp, brg});
+        for (const auto& pt : result.gps) {
+            if (pt.has_fix) {
+                result.gps_quality.has_fix_field = true;
+                if (pt.fix == 0) result.gps_quality.fix_0_count++;
+                else if (pt.fix == 2) result.gps_quality.fix_2_count++;
+                else if (pt.fix == 3) result.gps_quality.fix_3_count++;
+                else result.gps_quality.fix_unknown_count++;
+            } else {
+                result.gps_quality.fix_unknown_count++;
+            }
+            if (pt.has_dop) {
+                result.gps_quality.has_dop_field = true;
+            }
 
-            // Slope (%) = (delta_alt / horizontal_dist) * 100
-            double slope_pct = dist > 0.5 ? ((curr.alt - prev.alt) / dist) * 100.0 : 0.0;
-            result.slope.push_back({curr.timestamp, slope_pct});
+            // --- 2D-qualified stream (position/map, 2D distance, 2D speed, heading) ---
+            if (!IsValidFix2D(pt)) {
+                had_invalid_2d = true;
+                if (has_prev_2d) saw_invalid_after_2d = true;
+                if (!IsValidCoords(pt.lat, pt.lon)) {
+                    result.gps_quality.rejected_coords++;
+                } else if (pt.has_fix && pt.fix != 2 && pt.fix != 3) {
+                    result.gps_quality.rejected_no_fix++;
+                } else if (!IsValidDop(pt)) {
+                    result.gps_quality.rejected_dop++;
+                }
+            } else {
+                saw_invalid_after_2d = false;
+                bool is_gap_2d = false;
+                double step_2d = 0.0;
+                if (has_prev_2d) {
+                    double dt_s = pt.timestamp - prev_2d.timestamp;
+                    if (had_invalid_2d || dt_s > MAX_GPS_STEP_DT_S || dt_s <= 0.0) {
+                        is_gap_2d = true;
+                        step_2d = 0.0;
+                    } else {
+                        double d = HaversineM(prev_2d.lat, prev_2d.lon, pt.lat, pt.lon);
+                        double max_plausible_m = std::max(500.0, dt_s * MAX_GPS_SPEED_KMH / 3.6);
+                        if (!std::isfinite(d) || d > max_plausible_m) {
+                            is_gap_2d = true;
+                            step_2d = 0.0;
+                        } else {
+                            step_2d = d;
+                        }
+                    }
+                    cum_2d_m += step_2d;
+                } else {
+                    result.gps_quality.first_valid_2d_ts = pt.timestamp;
+                }
+
+                if (is_gap_2d) {
+                    result.gps_2d_segment_start_indices.push_back(result.valid_gps_2d.size());
+                }
+                result.valid_gps_2d.push_back(pt);
+                result.cumulative_distance.push_back({pt.timestamp, cum_2d_m});
+
+                double spd2 = -1.0;
+                if (std::isfinite(pt.speed2d) && pt.speed2d >= 0.0 && pt.speed2d <= MAX_GPS_SPEED_KMH) {
+                    spd2 = pt.speed2d;
+                } else if (std::isfinite(pt.speed3d) && pt.speed3d >= 0.0 && pt.speed3d <= MAX_GPS_SPEED_KMH) {
+                    spd2 = pt.speed3d;
+                }
+                if (spd2 >= 0.0) {
+                    if (is_gap_2d && !result.speed_2d.empty()) {
+                        result.speed_2d_segment_start_indices.push_back(result.speed_2d.size());
+                    }
+                    result.speed_2d.push_back({pt.timestamp, spd2});
+                }
+
+                // Heading (bearing) only across contiguous valid 2D segments
+                if (has_prev_2d && !is_gap_2d) {
+                    double brg = CalculateBearing(prev_2d.lat, prev_2d.lon, pt.lat, pt.lon);
+                    result.heading.push_back({pt.timestamp, brg});
+                }
+
+                prev_2d = pt;
+                has_prev_2d = true;
+                had_invalid_2d = false;
+            }
+
+            // --- 3D-qualified stream (altitude, 3D speed, 3D distance, slope) ---
+            if (!IsValidFix3D(pt)) {
+                had_invalid_3d = true;
+                if (has_prev_3d) saw_invalid_after_3d = true;
+            } else {
+                saw_invalid_after_3d = false;
+                bool is_gap_3d = false;
+                double step_3d = 0.0;
+                double horiz_m = 0.0;
+                if (has_prev_3d) {
+                    double dt_s = pt.timestamp - prev_3d.timestamp;
+                    if (had_invalid_3d || dt_s > MAX_GPS_STEP_DT_S || dt_s <= 0.0) {
+                        is_gap_3d = true;
+                        step_3d = 0.0;
+                    } else {
+                        double d_2d = HaversineM(prev_3d.lat, prev_3d.lon, pt.lat, pt.lon);
+                        double max_plausible_m = std::max(500.0, dt_s * MAX_GPS_SPEED_KMH / 3.6);
+                        if (!std::isfinite(d_2d) || d_2d > max_plausible_m) {
+                            is_gap_3d = true;
+                            step_3d = 0.0;
+                        } else {
+                            horiz_m = d_2d;
+                            if (d_2d < MIN_GPS_3D_HORIZ_M || !std::isfinite(pt.alt) || !std::isfinite(prev_3d.alt)) {
+                                step_3d = d_2d;
+                            } else {
+                                double dh = std::abs(pt.alt - prev_3d.alt);
+                                if ((dh / dt_s) > MAX_GPS_VERT_RATE_MPS) {
+                                    dh = 0.0;
+                                }
+                                step_3d = std::sqrt(d_2d * d_2d + dh * dh);
+                            }
+                        }
+                    }
+                    cum_3d_m += step_3d;
+                } else {
+                    result.gps_quality.first_valid_3d_ts = pt.timestamp;
+                }
+
+                if (is_gap_3d) {
+                    result.gps_3d_segment_start_indices.push_back(result.cumulative_distance_3d.size());
+                }
+                result.cumulative_distance_3d.push_back({pt.timestamp, cum_3d_m});
+
+                if (std::isfinite(pt.alt)) {
+                    if (is_gap_3d && !result.altitude.empty()) {
+                        result.alt_segment_start_indices.push_back(result.altitude.size());
+                    }
+                    result.altitude.push_back({pt.timestamp, pt.alt});
+                }
+                if (std::isfinite(pt.speed3d) && pt.speed3d >= 0.0 && pt.speed3d <= MAX_GPS_SPEED_KMH) {
+                    if (is_gap_3d && !result.speed_3d.empty()) {
+                        result.speed_3d_segment_start_indices.push_back(result.speed_3d.size());
+                    }
+                    result.speed_3d.push_back({pt.timestamp, pt.speed3d});
+                }
+
+                if (has_prev_3d && !is_gap_3d && std::isfinite(pt.alt) && std::isfinite(prev_3d.alt)) {
+                    double slope_pct = horiz_m > 0.5 ? ((pt.alt - prev_3d.alt) / horiz_m) * 100.0 : 0.0;
+                    result.slope.push_back({pt.timestamp, slope_pct});
+                }
+
+                prev_3d = pt;
+                has_prev_3d = true;
+                had_invalid_3d = false;
+            }
         }
-        if (!result.heading.empty()) {
-            result.heading.insert(result.heading.begin(), {result.gps[0].timestamp, result.heading[0].value});
+
+        result.gps_quality.valid_2d_samples = (uint32_t)result.valid_gps_2d.size();
+        result.gps_quality.valid_3d_samples = (uint32_t)result.cumulative_distance_3d.size();
+
+        if (has_prev_2d && saw_invalid_after_2d) {
+            result.gps_2d_trailing_no_fix_after = prev_2d.timestamp + TRAILING_NO_FIX_GRACE_S;
         }
-        if (!result.slope.empty()) {
-            result.slope.insert(result.slope.begin(), {result.gps[0].timestamp, result.slope[0].value});
+        if (has_prev_3d && saw_invalid_after_3d) {
+            result.gps_3d_trailing_no_fix_after = prev_3d.timestamp + TRAILING_NO_FIX_GRACE_S;
+        }
+        if (!result.heading.empty() && !result.valid_gps_2d.empty()) {
+            result.heading.insert(result.heading.begin(), {result.valid_gps_2d[0].timestamp, result.heading[0].value});
+        }
+        if (!result.slope.empty() && !result.cumulative_distance_3d.empty()) {
+            result.slope.insert(result.slope.begin(), {result.cumulative_distance_3d[0].timestamp, result.slope[0].value});
         }
     }
 

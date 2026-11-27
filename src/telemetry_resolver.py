@@ -272,12 +272,17 @@ class NumericPresentationPlan:
     field: str = ""
     source_start: datetime | None = None
     source_samples: Any = None
+    zero_before_first: bool = False
+    missing_in_gaps: bool = False
+    trailing_no_fix_after: datetime | None = None
 
     def __post_init__(self):
         if self.coverage_start is not None:
             object.__setattr__(self, 'coverage_start', _normalize_datetime(self.coverage_start))
         if self.coverage_end is not None:
             object.__setattr__(self, 'coverage_end', _normalize_datetime(self.coverage_end))
+        if self.trailing_no_fix_after is not None:
+            object.__setattr__(self, 'trailing_no_fix_after', _normalize_datetime(self.trailing_no_fix_after))
 
     def value_at(self, target_dt: datetime, *, active_time_mapper: Any = None) -> float | None:
         if target_dt is None:
@@ -350,8 +355,15 @@ class NumericPresentationPlan:
                     if src_start is not None and target < _normalize_datetime(src_start):
                         return None
                     return 0.0
+                if self.zero_before_first and self.field in ('distance', 'dist', 'track'):
+                    return 0.0
                 return None
-            if idx >= len(self.raw_samples) or self.strategy in ('raw_step', 'hold', 'counter_step'):
+            if idx >= len(self.raw_samples):
+                if self.trailing_no_fix_after is not None and target > self.trailing_no_fix_after:
+                    return None
+                val = float(self.raw_samples[-1][1])
+                return val
+            if self.strategy in ('raw_step', 'hold', 'counter_step'):
                 val = float(self.raw_samples[min(idx, len(self.raw_samples)) - 1][1])
                 return val
             left = self.raw_samples[idx - 1]
@@ -365,6 +377,8 @@ class NumericPresentationPlan:
             if (idx in self.segment_start_indices or
                     (self.median_interval is not None and
                      span > self.median_interval * max(1.0, self.gap_multiplier))):
+                if self.missing_in_gaps and target > left_dt:
+                    return None
                 val = float(left[1])
                 return val
             if active_time_mapper is not None:
@@ -631,10 +645,15 @@ def numeric_presentation_plan(samples, field, *, coverage_start=None, coverage_e
     last_dt = _normalize_datetime(samples[-1][0])
     src_start = getattr(samples, 'source_start', None)
     norm_src_start = _normalize_datetime(src_start)
+    zero_before = bool(getattr(samples, 'zero_before_first', False))
+    missing_gaps = bool(getattr(samples, 'missing_in_gaps', False))
+    trailing_after = _normalize_datetime(getattr(samples, 'trailing_no_fix_after', None))
+    seg_starts = tuple(getattr(samples, 'segment_start_indices', ()))
     key = (id(samples), canonical, len(samples), first_dt, last_dt,
            norm_cov_start,
            norm_cov_end,
-           norm_src_start, id(timeline), id(active_time_mapper))
+           norm_src_start, zero_before, missing_gaps, trailing_after, seg_starts,
+           id(timeline), id(active_time_mapper))
     cached = _NUMERIC_PLAN_CACHE.get(key)
     if cached is not None:
         return cached[1]
@@ -642,12 +661,15 @@ def numeric_presentation_plan(samples, field, *, coverage_start=None, coverage_e
     cadence, _ = _presentation_meta(samples, canonical)
     plan = NumericPresentationPlan(
         tuple(samples), (), (), (), norm_cov_start, norm_cov_end, strategy,
-        cadence, 5.0, tuple(getattr(samples, 'segment_start_indices', ())),
+        cadence, 5.0, seg_starts,
         total_render_duration_s=None,
         timeline=timeline or active_time_mapper,
         field=canonical,
         source_start=norm_src_start,
         source_samples=samples,
+        zero_before_first=zero_before,
+        missing_in_gaps=missing_gaps,
+        trailing_no_fix_after=trailing_after,
     )
     if len(_NUMERIC_PLAN_CACHE) >= 128:
         _NUMERIC_PLAN_CACHE.popitem(last=False)
@@ -867,15 +889,28 @@ def interpolate_presentation_value(
             if src_start is not None and target < _naive_dt(src_start):
                 return None
             return 0.0
+        if getattr(samples, 'zero_before_first', False) and field_name in ('distance', 'dist', 'track'):
+            return 0.0
         if field_semantics(field_name).presentation_strategy == 'monotonic_depletion' and samples:
             src_start = getattr(samples, 'source_start', None)
             if src_start is not None and target >= _naive_dt(src_start):
                 return round(float(samples[0][1]), 2)
         return None
     if idx >= len(samples):
+        trailing_after = _naive_dt(getattr(samples, 'trailing_no_fix_after', None))
+        if trailing_after is not None and target > trailing_after:
+            return None
         return samples[-1][1]
     left_dt, left_value = samples[idx - 1]
     right_dt, right_value = samples[idx]
+    missing_gaps = bool(getattr(samples, 'missing_in_gaps', False))
+    if missing_gaps and target > _naive_dt(left_dt):
+        if idx in getattr(samples, 'segment_start_indices', ()):
+            return None
+        cadence_chk, _ = _presentation_meta(samples, field_name)
+        span_chk = (_naive_dt(right_dt) - _naive_dt(left_dt)).total_seconds()
+        if cadence_chk is not None and span_chk > max(1e-9, cadence_chk * max(1.0, float(gap_multiplier))):
+            return None
     # Exact raw samples are exact for ordinary fields. Quantized duplicate
     # samples resolve against their plateau change event instead.
     if target == _naive_dt(left_dt) and not (
@@ -1044,6 +1079,34 @@ class NormalizedFitDistance(list):
         super().__init__(samples)
         self.segment_start_indices = tuple(segment_start_indices)
         self.normalization = normalization
+
+
+class GpmfGpsSeries(list):
+    """Fix-validated GPMF GPS stream carrying boundary and fix-loss gap semantics (P10.53C).
+
+    - ``source_start``: first valid fix timestamp (speed/alt before it resolve to ``None``).
+    - ``zero_before_first``: True for cumulative distance (0.0 m before first valid fix).
+    - ``segment_start_indices``: sample indices starting a new contiguous segment after fix loss / >3 s gap.
+    - ``missing_in_gaps``: True for instantaneous GPS metrics (speed/altitude -> ``None`` in fix-loss gaps).
+    - ``trailing_no_fix_after``: UTC timestamp after which trailing no-fix samples occurred (speed/alt -> ``None``).
+    """
+
+    def __init__(
+        self,
+        samples=(),
+        *,
+        source_start: datetime | None = None,
+        zero_before_first: bool = False,
+        segment_start_indices: tuple[int, ...] = (),
+        missing_in_gaps: bool = False,
+        trailing_no_fix_after: datetime | None = None,
+    ) -> None:
+        super().__init__(samples)
+        self.source_start = source_start
+        self.zero_before_first = bool(zero_before_first)
+        self.segment_start_indices = tuple(int(i) for i in (segment_start_indices or ()))
+        self.missing_in_gaps = bool(missing_in_gaps)
+        self.trailing_no_fix_after = trailing_no_fix_after
 
 
 def distance_m_to_km(value_m: Any) -> float | None:
@@ -1256,11 +1319,11 @@ def resolve_distance_samples(
             data = fit_data or {}
             track_3d = data.get("track_3d", []) or []
             if track_3d:
-                return list(track_3d)
+                return track_3d if isinstance(track_3d, (NormalizedFitDistance, GpmfGpsSeries)) else list(track_3d)
             return []
         if source == "gpx":
-            return list(gpx_track_3d or [])
-        return list(gpmf_track_3d or [])
+            return gpx_track_3d if isinstance(gpx_track_3d, GpmfGpsSeries) else list(gpx_track_3d or [])
+        return gpmf_track_3d if isinstance(gpmf_track_3d, GpmfGpsSeries) else list(gpmf_track_3d or [])
 
     # 2D mode (default)
     if source == "fit":
@@ -1275,7 +1338,7 @@ def resolve_distance_samples(
         return list(data.get("track", []) or [])
     if source == "gpx":
         return list(gpx_track or [])
-    return list(gpmf_track or [])
+    return gpmf_track if isinstance(gpmf_track, GpmfGpsSeries) else list(gpmf_track or [])
 
 
 def distance_max_m(samples: list | None) -> float | None:
@@ -1392,9 +1455,10 @@ def resolve_samples_from_sources(
                 return res
         return []
     if logical_field in ("distance", "dist", "track"):
+        gpmf_trk = getattr(gpmf, "track_samples", None)
         return resolve_distance_samples(
             source,
-            gpmf_track=list(getattr(gpmf, "track_samples", []) or []),
+            gpmf_track=gpmf_trk if isinstance(gpmf_trk, GpmfGpsSeries) else list(gpmf_trk or []),
             fit_data=fit_data,
             gpx_track=list(getattr(gpx, "gpx_track_samples", []) or []),
         )

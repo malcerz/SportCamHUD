@@ -152,13 +152,17 @@ def derive_heading_samples(
     smoothing_window_s = max(0.0, float(smoothing_window_s))
     max_segment_speed_kmh = max(1.0, float(max_segment_speed_kmh))
 
+    explicit_gaps = frozenset(int(i) for i in (getattr(gps_track, "segment_start_indices", ()) or ()))
     points = []
-    for raw in gps_track:
+    mapped_gaps: set[int] = set()
+    for raw_idx, raw in enumerate(gps_track):
         if not _valid_position(raw):
             continue
         dt = _naive_dt(raw[0])
         if points and dt <= points[-1][0]:
             continue
+        if raw_idx in explicit_gaps and points:
+            mapped_gaps.add(len(points))
         points.append((dt, float(raw[1]), float(raw[2])))
     if not points:
         return []
@@ -205,7 +209,7 @@ def derive_heading_samples(
         seg_dt_s[q] = dt_s
         seg_m[q] = metres
         seg_kmh[q] = kmh
-        if dt_s > max_lookback_s or kmh > max_segment_speed_kmh or not math.isfinite(metres):
+        if q in mapped_gaps or dt_s > max_lookback_s or kmh > max_segment_speed_kmh or not math.isfinite(metres):
             blocker = q
         last_blocker[q] = blocker
     seg_m_array = None  # float64 copy of seg_m, built only if a long look-back needs it
@@ -224,7 +228,8 @@ def derive_heading_samples(
         direct_m = seg_m[index]
         segment_speed = seg_kmh[index]
         discontinuity = (
-            direct_dt_s > max_lookback_s
+            index in mapped_gaps
+            or direct_dt_s > max_lookback_s
             or not math.isfinite(segment_speed)
             or segment_speed > max_segment_speed_kmh
         )

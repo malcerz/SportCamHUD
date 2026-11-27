@@ -49,6 +49,7 @@ from src.telemetry_resolver import (
 )
 
 _SPEED_FIELDS = ("speed", "enhanced_speed", "ground_speed")
+_DISTANCE_FIELDS = ("distance", "dist", "track")
 _DEPLETION_BATTERY = ("garmin_battery_percent", "gopro_battery")
 _GAP_MULTIPLIER = 5.0
 
@@ -262,6 +263,9 @@ def _interpolate(ctx, ser, samples, field, precision, policy, mapper, fb) -> np.
     quant = _uses_quantized_events(samples, field)
     cadence, native_decimals = _presentation_meta(samples, field)
     seg_starts = tuple(getattr(samples, "segment_start_indices", ()) or ())
+    zero_before = bool(getattr(samples, "zero_before_first", False))
+    missing_gaps = bool(getattr(samples, "missing_in_gaps", False))
+    trailing_after = getattr(samples, "trailing_no_fix_after", None)
     out = np.empty(n, dtype=object)
     idx = np.searchsorted(ser.ts, t, side="right")
 
@@ -273,6 +277,8 @@ def _interpolate(ctx, ser, samples, field, precision, policy, mapper, fb) -> np.
             _put(out, m0, 0.0)
             if src is not None:
                 _put(out, m0 & (t < _one_us(src)), None)
+        elif zero_before and field in _DISTANCE_FIELDS:
+            _put(out, m0, 0.0)
         elif field_semantics(field).presentation_strategy == "monotonic_depletion":
             _put(out, m0, None)
             src = getattr(samples, "source_start", None)
@@ -282,7 +288,10 @@ def _interpolate(ctx, ser, samples, field, precision, policy, mapper, fb) -> np.
             _put(out, m0, None)
     # idx >= len: after the last sample
     me = idx >= ns
-    _put(out, me, samples[-1][1])
+    if me.any():
+        _put(out, me, samples[-1][1])
+        if trailing_after is not None:
+            _put(out, me & (t > _one_us(trailing_after)), None)
 
     mid = ~(m0 | me)
     if not mid.any():
@@ -291,6 +300,20 @@ def _interpolate(ctx, ser, samples, field, precision, policy, mapper, fb) -> np.
     ro = idx[rows]  # right index; left = ro - 1
     lo = ro - 1
     left_raw = ser.raw[lo]
+    if missing_gaps:
+        span_chk = (ser.ts[ro] - ser.ts[lo]) / 1e6
+        gap_hit = np.zeros(rows.size, dtype=bool)
+        if seg_starts:
+            gap_hit |= np.isin(ro, np.fromiter(seg_starts, dtype=np.int64))
+        if cadence is not None:
+            gap_hit |= span_chk > max(1e-9, cadence * max(1.0, _GAP_MULTIPLIER))
+        gap_hit &= t[rows] > ser.ts[lo]
+        if gap_hit.any():
+            _put(out, rows[gap_hit], None)
+            keep = ~gap_hit
+            if not keep.any():
+                return out
+            rows, ro, lo, left_raw = rows[keep], ro[keep], lo[keep], left_raw[keep]
     exact = ser.ts[lo] == t[rows]
     if quant and policy_name != "step":
         exact[:] = False
@@ -421,6 +444,9 @@ def _plan_linear(ctx, ser, samples, field, mapper, fb) -> np.ndarray:
     n, ns, t = ctx.n, ser.n, ctx.us
     cadence, _ = _presentation_meta(samples, field)
     seg_starts = tuple(getattr(samples, "segment_start_indices", ()) or ())
+    zero_before = bool(getattr(samples, "zero_before_first", False))
+    missing_gaps = bool(getattr(samples, "missing_in_gaps", False))
+    trailing_after = getattr(samples, "trailing_no_fix_after", None)
     out = np.empty(n, dtype=object)
     idx = np.searchsorted(ser.ts, t, side="right")
 
@@ -431,11 +457,15 @@ def _plan_linear(ctx, ser, samples, field, mapper, fb) -> np.ndarray:
             _put(out, m0, 0.0)
             if src is not None:
                 _put(out, m0 & (t < _one_us(src)), None)
+        elif zero_before and field in _DISTANCE_FIELDS:
+            _put(out, m0, 0.0)
         else:
             _put(out, m0, None)
     me = idx >= ns
     if me.any():
         _put(out, me, float(samples[-1][1]))
+        if trailing_after is not None:
+            _put(out, me & (t > _one_us(trailing_after)), None)
     mid = ~(m0 | me)
     if not mid.any():
         return out
@@ -446,10 +476,12 @@ def _plan_linear(ctx, ser, samples, field, mapper, fb) -> np.ndarray:
     lv, rv = f[lo], f[ro]
     span = (ser.ts[ro] - ser.ts[lo]) / 1e6
     hold = span <= 0.0
+    gap_break = np.zeros(rows.size, dtype=bool)
     if seg_starts:
-        hold |= np.isin(ro, np.fromiter(seg_starts, dtype=np.int64))
+        gap_break |= np.isin(ro, np.fromiter(seg_starts, dtype=np.int64))
     if cadence is not None:
-        hold |= span > cadence * max(1.0, _GAP_MULTIPLIER)
+        gap_break |= span > cadence * max(1.0, _GAP_MULTIPLIER)
+    hold |= gap_break
     if mapper is not None:
         live = np.flatnonzero(~hold)
         if live.size:
@@ -462,6 +494,10 @@ def _plan_linear(ctx, ser, samples, field, mapper, fb) -> np.ndarray:
         val = lv + (rv - lv) * frac
     val = np.where(hold, lv, val)
     out[rows] = val.tolist()
+    if missing_gaps:
+        none_mask = gap_break & (t[rows] > ser.ts[lo])
+        if none_mask.any():
+            _put(out, rows[none_mask], None)
     return out
 
 

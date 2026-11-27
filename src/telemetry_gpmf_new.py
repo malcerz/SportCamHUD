@@ -533,6 +533,8 @@ def to_exiftool_json(parsed: list[tuple[str, Any]], source_file: str,
     pending_orio: Any = None
     pending_siun: Any = None
     pending_unit: Any = None
+    pending_gpsf: Optional[int] = None
+    pending_gpsp: Optional[float] = None
 
     # Jeśli nie ma GPSU, użyj start_dt jako podstawy czasu (z metadanych wideo)
     if start_dt is not None and current_block_start_dt is None:
@@ -557,15 +559,53 @@ def to_exiftool_json(parsed: list[tuple[str, Any]], source_file: str,
 
         elif key == "GPSU":
             try:
+                parsed_gpsu: Optional[datetime] = None
                 if isinstance(val, (list, tuple)) and len(val) >= 7:
                     year, month, day, hour, minute, sec, ms = (int(x) for x in val[:7])
-                    last_gpsu_dt = datetime(year, month, day, hour, minute, sec, ms * 1000, tzinfo=timezone.utc)
+                    parsed_gpsu = datetime(year, month, day, hour, minute, sec, ms * 1000, tzinfo=timezone.utc)
+                elif isinstance(val, (str, bytes)):
+                    s_val = (
+                        val.decode("ascii", errors="ignore").strip("\x00").strip()
+                        if isinstance(val, bytes)
+                        else val.strip()
+                    )
+                    if len(s_val) >= 12 and s_val[:12].isdigit():
+                        yy = int(s_val[0:2])
+                        year = 2000 + yy if yy < 80 else 1900 + yy
+                        month = int(s_val[2:4])
+                        day = int(s_val[4:6])
+                        hour = int(s_val[6:8])
+                        minute = int(s_val[8:10])
+                        sec = int(s_val[10:12])
+                        ms = 0
+                        if "." in s_val[12:]:
+                            frac_digits = "".join(ch for ch in s_val.split(".", 1)[1] if ch.isdigit())
+                            if frac_digits:
+                                ms = min(999, int(round(float("0." + frac_digits) * 1000.0)))
+                        parsed_gpsu = datetime(year, month, day, hour, minute, sec, ms * 1000, tzinfo=timezone.utc)
+                if parsed_gpsu is not None:
+                    last_gpsu_dt = parsed_gpsu
                     current_block_start_dt = last_gpsu_dt
                     creation_time_fallback = False
                     out[f"Doc{doc}:GPSDateTime"] = _fmt_dt(last_gpsu_dt)
                     out[f"Doc{doc}:SampleTime"] = "0.000"
             except Exception:
                 pass
+
+        elif key == "GPSF":
+            try:
+                raw_fix = val[0] if isinstance(val, (list, tuple)) and val else val
+                pending_gpsf = int(round(float(raw_fix)))
+            except (TypeError, ValueError):
+                pending_gpsf = None
+
+        elif key == "GPSP":
+            try:
+                raw_dop = val[0] if isinstance(val, (list, tuple)) and val else val
+                # GPMF spec: GPSP stores Dilution of Precision * 100 (e.g. 500 -> DOP 5.0, 9999 -> 99.99)
+                pending_gpsp = float(raw_dop) / 100.0
+            except (TypeError, ValueError):
+                pending_gpsp = None
 
         elif key in ("GPS5", "GPS9"):
             gps9_samples = _decode_gps9_real_samples(val, type_str, scal)
@@ -664,6 +704,10 @@ def to_exiftool_json(parsed: list[tuple[str, Any]], source_file: str,
                     out[f"{prefix}:GPSLatitude"] = lat
                     out[f"{prefix}:GPSLongitude"] = lon
                     out[f"{prefix}:GPSAltitude"] = f"{alt} m"
+                    if pending_gpsf is not None:
+                        out[f"{prefix}:GPSFix"] = pending_gpsf
+                    if pending_gpsp is not None and math.isfinite(pending_gpsp):
+                        out[f"{prefix}:GPSDOP"] = pending_gpsp
                     if s2d is not None:
                         out[f"{prefix}:GPSSpeed"] = s2d
                     if s3d is not None:
@@ -680,6 +724,8 @@ def to_exiftool_json(parsed: list[tuple[str, Any]], source_file: str,
             if current_block_start_dt is not None:
                 num_samples = usable // step
                 current_block_start_dt += timedelta(seconds=num_samples * 0.1)
+            pending_gpsf = None
+            pending_gpsp = None
             doc += 1
 
         elif key == "GPSA":

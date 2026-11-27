@@ -66,7 +66,18 @@ def missing_native_channels(native_data: dict[str, Any] | None) -> tuple[str, ..
     # Always expect temperature if any IMU is present
     if "ACCL" in present or "GYRO" in present:
         expected_keys.add("temperature_samples")
-        
+
+    # P10.53C: when the native module already parsed GPS with fix/DOP filtering,
+    # empty GPS channels mean 0 valid-fix samples (e.g. indoor/garage start),
+    # NOT a missing/unparsed channel that requires legacy Python fallback.
+    gps_already_filtered = bool(
+        native_data.get("gps_filter_version")
+        or ("gps_quality" in native_data and isinstance(native_data.get("gps_quality"), dict))
+    )
+    if gps_already_filtered:
+        for gps_key in ("gps_track", "speed_samples", "speed_3d_samples", "alt_samples", "track_samples", "track_3d_samples"):
+            expected_keys.discard(gps_key)
+
     return tuple(key for key, count in native_channel_counts(native_data).items() if count == 0 and key in expected_keys)
 
 
@@ -223,7 +234,8 @@ def extract_gpmf_native(video_path: str | Path, metadata_only: bool = False) -> 
 
 
 # 2 (P10.51): chapter-file anchor (session-relative STMP) + anchor_method fields.
-GPMF_LIGHT_CACHE_VERSION = 2
+# 3 (P10.53C): first_gps comes strictly from fix/DOP-qualified GPS points.
+GPMF_LIGHT_CACHE_VERSION = 3
 _IN_MEMORY_LIGHT_CACHE: dict[str, tuple[int, int, dict[str, Any]]] = {}
 
 
@@ -334,6 +346,7 @@ def populate_telemetry_from_native(
     """Populate a TelemetryDataManager instance with data from native parser."""
     from src.telemetry_heading import derive_heading_samples
     from src.telemetry_slope import derive_slope_from_streams
+    from src.telemetry_resolver import GpmfGpsSeries
 
     def to_dt_list(samples: list) -> list:
         return [(datetime.fromtimestamp(ts, tz=timezone.utc), val) for ts, val in samples]
@@ -341,16 +354,95 @@ def populate_telemetry_from_native(
     def to_dt_track(track: list) -> list:
         return [(datetime.fromtimestamp(ts, tz=timezone.utc), lat, lon) for ts, lat, lon in track]
 
-    manager.speed_samples = to_dt_list(native_data.get("speed_samples", []))
-    manager.speed_3d_samples = to_dt_list(native_data.get("speed_3d_samples", []))
-    manager.alt_samples = to_dt_list(native_data.get("alt_samples", []))
-    manager.track_samples = to_dt_list(native_data.get("track_samples", []))
-    manager.track_3d_samples = to_dt_list(native_data.get("track_3d_samples", []))
-    manager.gps_track = to_dt_track(native_data.get("gps_track", []))
-    if not manager.speed_3d_samples and getattr(manager, "records", None):
+    def _opt_dt(ts_val: Any) -> Optional[datetime]:
+        if ts_val is None:
+            return None
+        try:
+            f = float(ts_val)
+            return datetime.fromtimestamp(f, tz=timezone.utc) if f > 0.0 else None
+        except (TypeError, ValueError):
+            return None
+
+    seg_2d = tuple(int(i) for i in (native_data.get("gps_2d_segment_start_indices") or ()))
+    seg_3d = tuple(int(i) for i in (native_data.get("gps_3d_segment_start_indices") or ()))
+    seg_spd2 = tuple(int(i) for i in (native_data.get("speed_2d_segment_start_indices") or seg_2d))
+    seg_spd3 = tuple(int(i) for i in (native_data.get("speed_3d_segment_start_indices") or seg_3d))
+    seg_alt = tuple(int(i) for i in (native_data.get("alt_segment_start_indices") or seg_3d))
+    trail_2d = _opt_dt(native_data.get("gps_2d_trailing_no_fix_after"))
+    trail_3d = _opt_dt(native_data.get("gps_3d_trailing_no_fix_after"))
+    is_filtered = bool(native_data.get("gps_filter_version") or "gps_quality" in native_data)
+
+    raw_spd2 = to_dt_list(native_data.get("speed_samples", []))
+    raw_spd3 = to_dt_list(native_data.get("speed_3d_samples", []))
+    raw_alt = to_dt_list(native_data.get("alt_samples", []))
+    raw_trk2 = to_dt_list(native_data.get("track_samples", []))
+    raw_trk3 = to_dt_list(native_data.get("track_3d_samples", []))
+    raw_gps = to_dt_track(native_data.get("gps_track", []))
+
+    if is_filtered:
+        manager.speed_samples = GpmfGpsSeries(
+            raw_spd2,
+            source_start=raw_spd2[0][0] if raw_spd2 else None,
+            zero_before_first=False,
+            segment_start_indices=seg_spd2,
+            missing_in_gaps=True,
+            trailing_no_fix_after=trail_2d,
+        )
+        manager.speed_3d_samples = GpmfGpsSeries(
+            raw_spd3,
+            source_start=raw_spd3[0][0] if raw_spd3 else None,
+            zero_before_first=False,
+            segment_start_indices=seg_spd3,
+            missing_in_gaps=True,
+            trailing_no_fix_after=trail_3d,
+        )
+        manager.alt_samples = GpmfGpsSeries(
+            raw_alt,
+            source_start=raw_alt[0][0] if raw_alt else None,
+            zero_before_first=False,
+            segment_start_indices=seg_alt,
+            missing_in_gaps=True,
+            trailing_no_fix_after=trail_3d,
+        )
+        manager.track_samples = GpmfGpsSeries(
+            raw_trk2,
+            source_start=raw_trk2[0][0] if raw_trk2 else None,
+            zero_before_first=True,
+            segment_start_indices=seg_2d,
+            missing_in_gaps=False,
+        )
+        manager.track_3d_samples = GpmfGpsSeries(
+            raw_trk3,
+            source_start=raw_trk3[0][0] if raw_trk3 else None,
+            zero_before_first=True,
+            segment_start_indices=seg_3d,
+            missing_in_gaps=False,
+        )
+        manager.gps_track = GpmfGpsSeries(
+            raw_gps,
+            source_start=raw_gps[0][0] if raw_gps else None,
+            zero_before_first=False,
+            segment_start_indices=seg_2d,
+            missing_in_gaps=False,
+        )
+    else:
+        manager.speed_samples = raw_spd2
+        manager.speed_3d_samples = raw_spd3
+        manager.alt_samples = raw_alt
+        manager.track_samples = raw_trk2
+        manager.track_3d_samples = raw_trk3
+        manager.gps_track = raw_gps
+
+    if "gps_quality" in native_data:
+        manager.gps_quality = dict(native_data.get("gps_quality") or {})
+    if "gps_fix_samples" in native_data:
+        manager.gps_fix_samples = to_dt_list(native_data.get("gps_fix_samples", []))
+    if "gps_dop_samples" in native_data:
+        manager.gps_dop_samples = to_dt_list(native_data.get("gps_dop_samples", []))
+    if not manager.speed_3d_samples and not is_filtered and getattr(manager, "records", None):
         from src.telemetry_extract import extract_speed_3d_samples
         manager.speed_3d_samples = extract_speed_3d_samples(manager.records)
-    if not manager.track_3d_samples and getattr(manager, "records", None):
+    if not manager.track_3d_samples and not is_filtered and getattr(manager, "records", None):
         from src.telemetry_extract import extract_track_3d_samples
         manager.track_3d_samples = extract_track_3d_samples(manager.records)
     # Keep high-rate IMU in contiguous NumPy/LazySampleList form.  This avoids

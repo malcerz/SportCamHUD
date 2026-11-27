@@ -45,28 +45,31 @@ py::dict ExtractGpmfDict(const std::string& mp4_path, bool metadata_only = false
     out["session_offset_s"] = res.session_offset_s;
     out["stmp_realtime"] = res.stmp_realtime;
 
-    // GPS & derived
+    // GPS & derived (P10.53C: unified fix/DOP-filtered streams)
+    out["gps_filter_version"] = "p10_53c_v1";
+
     py::list speed_samples;
-    py::list alt_samples;
-    py::list gps_track;
-    for (const auto& pt : res.gps) {
-#ifdef TELEM_GPMF_EXPERIMENTAL_GPSFIX_FILTER
-        // EXPERIMENTAL, NOT VALIDATED: speed only from fixed GPS points (GPSFix 2/3) using speed2d.
-        // Dropped samples (e.g. 374 of 1827 on GX010370, all of GX010418) change heading/slope inputs.
-        // Compiled only by `build_native_gpmf.py --experimental-gpsfix-filter` into a test directory.
-        if ((pt.fix == 2 || pt.fix == 3) && std::isfinite(pt.speed2d) && pt.speed2d >= 0.0) {
-            speed_samples.append(py::make_tuple(pt.timestamp, pt.speed2d));
-        }
-#else
-        // Production behaviour (shipped runtime module): speed3d when present, else speed2d; no GPSFix filter.
-        double spd = (pt.speed3d > 1e-4) ? pt.speed3d : pt.speed2d;
-        speed_samples.append(py::make_tuple(pt.timestamp, spd));
-#endif
-        alt_samples.append(py::make_tuple(pt.timestamp, pt.alt));
-        gps_track.append(py::make_tuple(pt.timestamp, pt.lat, pt.lon));
+    for (const auto& s : res.speed_2d) {
+        speed_samples.append(py::make_tuple(s.timestamp, s.value));
     }
     out["speed_samples"] = speed_samples;
+
+    py::list speed_3d_samples;
+    for (const auto& s : res.speed_3d) {
+        speed_3d_samples.append(py::make_tuple(s.timestamp, s.value));
+    }
+    out["speed_3d_samples"] = speed_3d_samples;
+
+    py::list alt_samples;
+    for (const auto& s : res.altitude) {
+        alt_samples.append(py::make_tuple(s.timestamp, s.value));
+    }
     out["alt_samples"] = alt_samples;
+
+    py::list gps_track;
+    for (const auto& pt : res.valid_gps_2d) {
+        gps_track.append(py::make_tuple(pt.timestamp, pt.lat, pt.lon));
+    }
     out["gps_track"] = gps_track;
 
     py::list track_samples;
@@ -74,6 +77,12 @@ py::dict ExtractGpmfDict(const std::string& mp4_path, bool metadata_only = false
         track_samples.append(py::make_tuple(s.timestamp, s.value));
     }
     out["track_samples"] = track_samples;
+
+    py::list track_3d_samples;
+    for (const auto& s : res.cumulative_distance_3d) {
+        track_3d_samples.append(py::make_tuple(s.timestamp, s.value));
+    }
+    out["track_3d_samples"] = track_3d_samples;
 
     py::list heading_samples;
     for (const auto& s : res.heading) {
@@ -86,6 +95,55 @@ py::dict ExtractGpmfDict(const std::string& mp4_path, bool metadata_only = false
         slope_samples.append(py::make_tuple(s.timestamp, s.value));
     }
     out["slope_samples"] = slope_samples;
+
+    // Fix & DOP quality diagnostics (all decoded GPS samples)
+    py::list gps_fix_samples;
+    py::list gps_dop_samples;
+    for (const auto& pt : res.gps) {
+        if (pt.has_fix) {
+            gps_fix_samples.append(py::make_tuple(pt.timestamp, pt.fix));
+        }
+        if (pt.has_dop && std::isfinite(pt.dop)) {
+            gps_dop_samples.append(py::make_tuple(pt.timestamp, pt.dop));
+        }
+    }
+    out["gps_fix_samples"] = gps_fix_samples;
+    out["gps_dop_samples"] = gps_dop_samples;
+
+    py::dict fix_counts;
+    fix_counts[py::int_(0)] = res.gps_quality.fix_0_count;
+    fix_counts[py::int_(2)] = res.gps_quality.fix_2_count;
+    fix_counts[py::int_(3)] = res.gps_quality.fix_3_count;
+    if (res.gps_quality.fix_unknown_count > 0) {
+        fix_counts[py::int_(-1)] = res.gps_quality.fix_unknown_count;
+    }
+    py::dict gps_quality;
+    gps_quality["raw_samples"] = res.gps_quality.raw_samples;
+    gps_quality["valid_2d_samples"] = res.gps_quality.valid_2d_samples;
+    gps_quality["valid_3d_samples"] = res.gps_quality.valid_3d_samples;
+    gps_quality["rejected_no_fix"] = res.gps_quality.rejected_no_fix;
+    gps_quality["rejected_dop"] = res.gps_quality.rejected_dop;
+    gps_quality["rejected_coords"] = res.gps_quality.rejected_coords;
+    gps_quality["has_fix_field"] = res.gps_quality.has_fix_field;
+    gps_quality["has_dop_field"] = res.gps_quality.has_dop_field;
+    gps_quality["max_dop_threshold"] = res.gps_quality.max_dop_threshold;
+    gps_quality["first_valid_2d_ts"] = res.gps_quality.first_valid_2d_ts > 0.0
+        ? py::object(py::float_(res.gps_quality.first_valid_2d_ts)) : py::none();
+    gps_quality["first_valid_3d_ts"] = res.gps_quality.first_valid_3d_ts > 0.0
+        ? py::object(py::float_(res.gps_quality.first_valid_3d_ts)) : py::none();
+    gps_quality["gps_format"] = res.gps_quality.gps_format;
+    gps_quality["fix_counts"] = fix_counts;
+    out["gps_quality"] = gps_quality;
+
+    out["gps_2d_segment_start_indices"] = res.gps_2d_segment_start_indices;
+    out["gps_3d_segment_start_indices"] = res.gps_3d_segment_start_indices;
+    out["speed_2d_segment_start_indices"] = res.speed_2d_segment_start_indices;
+    out["speed_3d_segment_start_indices"] = res.speed_3d_segment_start_indices;
+    out["alt_segment_start_indices"] = res.alt_segment_start_indices;
+    out["gps_2d_trailing_no_fix_after"] = res.gps_2d_trailing_no_fix_after > 0.0
+        ? py::object(py::float_(res.gps_2d_trailing_no_fix_after)) : py::none();
+    out["gps_3d_trailing_no_fix_after"] = res.gps_3d_trailing_no_fix_after > 0.0
+        ? py::object(py::float_(res.gps_3d_trailing_no_fix_after)) : py::none();
 
     // Motion vectors
     out["accelerometer_samples"] = TimedVectorsToArray(res.accl);
@@ -123,11 +181,8 @@ py::dict ExtractGpmfDict(const std::string& mp4_path, bool metadata_only = false
 
 PYBIND11_MODULE(telem_gpmf_native, m) {
     m.doc() = "High-performance native C++ GPMF parser for TeleM";
-#ifdef TELEM_GPMF_EXPERIMENTAL_GPSFIX_FILTER
-    m.attr("EXPERIMENTAL_GPSFIX_FILTER") = true;
-#else
+    m.attr("GPS_FIX_FILTER_VERSION") = "p10_53c_v1";
     m.attr("EXPERIMENTAL_GPSFIX_FILTER") = false;
-#endif
 
     py::class_<GpsPoint>(m, "GpsPoint")
         .def_readonly("timestamp", &GpsPoint::timestamp)
@@ -137,7 +192,27 @@ PYBIND11_MODULE(telem_gpmf_native, m) {
         .def_readonly("speed2d", &GpsPoint::speed2d)
         .def_readonly("speed3d", &GpsPoint::speed3d)
         .def_readonly("dop", &GpsPoint::dop)
-        .def_readonly("fix", &GpsPoint::fix);
+        .def_readonly("fix", &GpsPoint::fix)
+        .def_readonly("has_fix", &GpsPoint::has_fix)
+        .def_readonly("has_dop", &GpsPoint::has_dop);
+
+    py::class_<GpsQualitySummary>(m, "GpsQualitySummary")
+        .def_readonly("raw_samples", &GpsQualitySummary::raw_samples)
+        .def_readonly("valid_2d_samples", &GpsQualitySummary::valid_2d_samples)
+        .def_readonly("valid_3d_samples", &GpsQualitySummary::valid_3d_samples)
+        .def_readonly("rejected_no_fix", &GpsQualitySummary::rejected_no_fix)
+        .def_readonly("rejected_dop", &GpsQualitySummary::rejected_dop)
+        .def_readonly("rejected_coords", &GpsQualitySummary::rejected_coords)
+        .def_readonly("fix_0_count", &GpsQualitySummary::fix_0_count)
+        .def_readonly("fix_2_count", &GpsQualitySummary::fix_2_count)
+        .def_readonly("fix_3_count", &GpsQualitySummary::fix_3_count)
+        .def_readonly("fix_unknown_count", &GpsQualitySummary::fix_unknown_count)
+        .def_readonly("has_fix_field", &GpsQualitySummary::has_fix_field)
+        .def_readonly("has_dop_field", &GpsQualitySummary::has_dop_field)
+        .def_readonly("max_dop_threshold", &GpsQualitySummary::max_dop_threshold)
+        .def_readonly("first_valid_2d_ts", &GpsQualitySummary::first_valid_2d_ts)
+        .def_readonly("first_valid_3d_ts", &GpsQualitySummary::first_valid_3d_ts)
+        .def_readonly("gps_format", &GpsQualitySummary::gps_format);
 
     py::class_<Vector3>(m, "Vector3")
         .def_readonly("x", &Vector3::x)
@@ -158,9 +233,15 @@ PYBIND11_MODULE(telem_gpmf_native, m) {
 
     py::class_<GpmfResult>(m, "GpmfResult")
         .def_readonly("gps", &GpmfResult::gps)
+        .def_readonly("valid_gps_2d", &GpmfResult::valid_gps_2d)
+        .def_readonly("speed_2d", &GpmfResult::speed_2d)
+        .def_readonly("speed_3d", &GpmfResult::speed_3d)
+        .def_readonly("altitude", &GpmfResult::altitude)
         .def_readonly("cumulative_distance", &GpmfResult::cumulative_distance)
+        .def_readonly("cumulative_distance_3d", &GpmfResult::cumulative_distance_3d)
         .def_readonly("heading", &GpmfResult::heading)
         .def_readonly("slope", &GpmfResult::slope)
+        .def_readonly("gps_quality", &GpmfResult::gps_quality)
         .def_readonly("accl", &GpmfResult::accl)
         .def_readonly("gyro", &GpmfResult::gyro)
         .def_readonly("grav", &GpmfResult::grav)

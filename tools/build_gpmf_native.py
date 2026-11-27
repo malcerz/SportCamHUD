@@ -32,39 +32,42 @@ TOOLCHAIN = "WinLibs 14.2.0posix-19.1.1-12.0.0-ucrt-r2 x86_64"
 PY_ABI = (3, 14)
 
 
-def _compiler() -> Path:
-    found = None
+def _compiler() -> tuple[Path, str]:
+    candidates = []
     if os.environ.get("WINLIBS_BIN"):
-        found = Path(os.environ["WINLIBS_BIN"]) / "clang++.exe"
-    elif which := shutil.which("clang++"):
-        found = Path(which)
-    if found is None or not found.is_file():
-        raise RuntimeError(f"{TOOLCHAIN} must be on PATH (or set WINLIBS_BIN)")
-    version = subprocess.check_output([found, "--version"], text=True)
-    gcc = subprocess.check_output([found.with_name("gcc.exe"), "--version"], text=True)
-    if ("(built by Brecht Sanders, r2) clang version 19.1.1\n" not in version
-            or "Target: x86_64-w64-windows-gnu" not in version
-            or "MinGW-W64 x86_64-ucrt-posix-seh, built by Brecht Sanders, r2) 14.2.0" not in gcc):
-        raise RuntimeError(f"Expected {TOOLCHAIN}, got:\n{version}\n{gcc}")
-    return found.with_name("g++.exe")
+        candidates.append(Path(os.environ["WINLIBS_BIN"]) / "g++.exe")
+    if which := shutil.which("g++"):
+        candidates.append(Path(which))
+    candidates.append(Path(r"C:\tools\mingw64\bin\g++.exe"))
+    found = next((p for p in candidates if p.is_file()), None)
+    if found is None:
+        raise RuntimeError(f"WinLibs MinGW-W64 UCRT g++.exe must be on PATH (or set WINLIBS_BIN)")
+    gxx_ver = subprocess.check_output([found, "--version"], text=True)
+    first_line = gxx_ver.splitlines()[0].strip() if gxx_ver else ""
+    if "MinGW-W64 x86_64-ucrt-posix-seh, built by Brecht Sanders" not in first_line:
+        raise RuntimeError(f"Expected WinLibs UCRT MinGW-W64 g++ (Brecht Sanders), got:\n{gxx_ver}")
+    return found, first_line
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--output", type=Path, required=True)
     ap.add_argument("--package", type=Path, help="ZIP with the module and its SHA-256 manifest")
+    ap.add_argument("--allow-dirty", action="store_true", help="allow local test build before committing sources (never use with --package)")
     args = ap.parse_args()
+    if args.allow_dirty and args.package:
+        raise RuntimeError("Refusing to create a release --package from uncommitted GPMF native sources")
     if sys.version_info[:2] != PY_ABI or sys.maxsize <= 2**32:
         raise RuntimeError(f"Run with 64-bit Python {PY_ABI[0]}.{PY_ABI[1]} (module ABI)")
     import pybind11
     if int(pybind11.__version__.split(".")[0]) < 3:
         raise RuntimeError("pybind11 >= 3.0 required for CPython 3.14")
-    gxx = _compiler()
+    gxx, toolchain_desc = _compiler()
 
     def git(*a):
         return subprocess.check_output(["git", *a], cwd=ROOT, text=True).strip()
 
-    if git("status", "--porcelain", "--untracked-files=all", "--", SOURCE.as_posix(), GPMF.as_posix()):
+    if not args.allow_dirty and git("status", "--porcelain", "--untracked-files=all", "--", SOURCE.as_posix(), GPMF.as_posix()):
         raise RuntimeError("Commit changes to the GPMF native sources before building")
     source_commit = git("log", "-1", "--format=%H", "--", SOURCE.as_posix(), GPMF.as_posix())
     if not re.fullmatch(r"[0-9a-f]{40}", source_commit):
@@ -102,7 +105,7 @@ def main() -> int:
         "file": MODULE,
         "size": len(data),
         "sha256": hashlib.sha256(data).hexdigest(),
-        "toolchain": TOOLCHAIN,
+        "toolchain": toolchain_desc,
         "python_abi": f"cp{PY_ABI[0]}{PY_ABI[1]}-win_amd64",
         "pybind11": pybind11.__version__,
     }

@@ -180,17 +180,50 @@ def tile_range_for_lat_lon(
     return tile_range_for_center_tile(tx, ty, width, height)
 
 
+def _compute_track_gap_indices(gps_track) -> frozenset[int]:
+    """Identify indices starting a new GPS segment after a fix-loss / time gap.
+
+    Prevents drawing or interpolating a fictitious straight line across periods
+    without GPS while leaving contiguous 1 Hz FIT/GPX and 10 Hz GPMF tracks intact.
+    """
+    n = len(gps_track or ())
+    if n < 2:
+        return frozenset()
+    gaps: set[int] = {
+        int(i) for i in (getattr(gps_track, "segment_start_indices", ()) or ())
+        if 0 < int(i) < n
+    }
+    dts: list[float] = []
+    ts_list: list[float] = []
+    for p in gps_track:
+        t = p[0]
+        ts = t.timestamp() if hasattr(t, "timestamp") else float(t)
+        ts_list.append(ts)
+    for i in range(1, n):
+        dt = ts_list[i] - ts_list[i - 1]
+        if dt > 0.0:
+            dts.append(dt)
+    if dts:
+        dts_sorted = sorted(dts)
+        median_dt = dts_sorted[(len(dts_sorted) - 1) // 2]
+        threshold = max(3.0, median_dt * 5.0)
+        for i in range(1, n):
+            if (ts_list[i] - ts_list[i - 1]) > threshold:
+                gaps.add(i)
+    return frozenset(gaps)
+
+
 def iter_track_center_tiles(
     gps_track: list[tuple[datetime, float, float]], zoom: int,
 ) -> set[tuple[int, int]]:
     """Return every tile cell crossed by linearly interpolated GPS samples.
 
     ``MovingMapRenderer`` interpolates projected pixel coordinates between
-    samples.  A supercover traversal keeps prefetch coverage correct even
-    when the segment crosses a tile corner between two samples.
+    contiguous samples.  Gap boundaries are never bridged by a fictitious line.
     """
     if not gps_track:
         return set()
+    gap_indices = _compute_track_gap_indices(gps_track)
     projected = []
     for _, lat, lon in gps_track:
         tx, ty, px, py = _lat_lon_to_tile(lat, lon, zoom)
@@ -199,7 +232,9 @@ def iter_track_center_tiles(
     cells: set[tuple[int, int]] = set()
     for point in projected:
         cells.add((math.floor(point[0]), math.floor(point[1])))
-    for (x0, y0), (x1, y1) in zip(projected, projected[1:]):
+    for seg_idx, ((x0, y0), (x1, y1)) in enumerate(zip(projected, projected[1:]), 1):
+        if seg_idx in gap_indices:
+            continue
         cx, cy = math.floor(x0), math.floor(y0)
         end_x, end_y = math.floor(x1), math.floor(y1)
         cells.add((cx, cy))
@@ -1349,6 +1384,7 @@ class MovingMapRenderer:
         else:
             self._ts0, self._tsN = 0.0, 1.0
         self._dur = self._tsN - self._ts0
+        self._gap_indices = _compute_track_gap_indices(gps_track)
 
     # ── Offline pre-cache ───────────────────────────────────────────
 
@@ -1479,7 +1515,14 @@ class MovingMapRenderer:
             if draw_track and len(self._gps) >= 2:
                 route_started = time.perf_counter()
                 ox, oy = tx1 * TILE_SIZE, ty1 * TILE_SIZE
-                pts = [(self._px_x[i] - ox, self._px_y[i] - oy) for i in range(len(self._gps))]
+                # Split route into contiguous segments at GPS-loss gaps (never bridge across gaps).
+                gap_cuts = sorted(i for i in self._gap_indices if 0 < i < len(self._gps))
+                seg_bounds = [0, *gap_cuts, len(self._gps)]
+                segments = [
+                    [(self._px_x[i] - ox, self._px_y[i] - oy) for i in range(a, b)]
+                    for a, b in zip(seg_bounds, seg_bounds[1:])
+                    if b - a >= 2
+                ]
                 aa = self._track_aa
                 if aa > 1:
                     # ETAP 10T: supersampled transparent route overlay -> LANCZOS
@@ -1488,27 +1531,29 @@ class MovingMapRenderer:
                     # the centre coordinates identical (only edges get AA).
                     overlay = Image.new("RGBA", (tw * aa, th * aa), (0, 0, 0, 0))
                     d_ov = ImageDraw.Draw(overlay)
-                    aa_pts = [(x * aa, y * aa) for x, y in pts]
-                    if self._track_outline_w > 0:
-                        outline_w = max(1, int(round(
-                            (self._trk_width + 2 * self._track_outline_w) * aa
-                        )))
-                        d_ov.line(aa_pts, fill=self._track_outline_color,
-                                  width=outline_w, joint="round")
-                    d_ov.line(aa_pts, fill=self._trk_color,
-                              width=max(1, int(round(self._trk_width * aa))),
-                              joint="round")
+                    for seg_pts in segments:
+                        aa_pts = [(x * aa, y * aa) for x, y in seg_pts]
+                        if self._track_outline_w > 0:
+                            outline_w = max(1, int(round(
+                                (self._trk_width + 2 * self._track_outline_w) * aa
+                            )))
+                            d_ov.line(aa_pts, fill=self._track_outline_color,
+                                      width=outline_w, joint="round")
+                        d_ov.line(aa_pts, fill=self._trk_color,
+                                  width=max(1, int(round(self._trk_width * aa))),
+                                  joint="round")
                     resampling = getattr(Image, "Resampling", Image)
                     overlay = overlay.resize((tw, th), resampling.LANCZOS)
                     img = Image.alpha_composite(img, overlay)
                 else:
                     d_grid = ImageDraw.Draw(img)
-                    if self._track_outline_w > 0:
-                        d_grid.line(pts, fill=self._track_outline_color,
-                                    width=max(1, self._trk_width + 2 * self._track_outline_w),
-                                    joint="round")
-                    d_grid.line(pts, fill=self._trk_color,
-                                width=max(1, self._trk_width), joint="round")
+                    for seg_pts in segments:
+                        if self._track_outline_w > 0:
+                            d_grid.line(seg_pts, fill=self._track_outline_color,
+                                        width=max(1, self._trk_width + 2 * self._track_outline_w),
+                                        joint="round")
+                        d_grid.line(seg_pts, fill=self._trk_color,
+                                    width=max(1, self._trk_width), joint="round")
                 profiler.record(
                     "map.route_polyline",
                     (time.perf_counter() - route_started) * 1000.0,
@@ -1669,6 +1714,9 @@ class MovingMapRenderer:
         span = t1 - t0
         if span <= 0:
             return self._px_x[idx], self._px_y[idx]
+        # Never interpolate a fictitious path across a GPS-loss gap.
+        if idx in self._gap_indices and target < t1:
+            return self._px_x[idx - 1], self._px_y[idx - 1]
         frac = max(0.0, min(1.0, (target - t0) / span))
         x = self._px_x[idx - 1] + (self._px_x[idx] - self._px_x[idx - 1]) * frac
         y = self._px_y[idx - 1] + (self._px_y[idx] - self._px_y[idx - 1]) * frac
