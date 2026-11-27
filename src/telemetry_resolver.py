@@ -1384,6 +1384,13 @@ def resolve_samples_from_sources(
     same contract can be used by the GUI manager and FFmpeg worker cache.
     """
     source = source or "gpmf"
+    if logical_field in ("distance", "dist", "track") and source in ("auto", "default"):
+        # P10.52B: "auto" used to fall through to GPMF for distance.
+        for cand in ("fit", "gpx", "gpmf"):
+            res = resolve_samples_from_sources(logical_field, cand, gpmf=gpmf, fit_data=fit_data, gpx=gpx)
+            if res:
+                return res
+        return []
     if logical_field in ("distance", "dist", "track"):
         return resolve_distance_samples(
             source,
@@ -1392,14 +1399,18 @@ def resolve_samples_from_sources(
             gpx_track=list(getattr(gpx, "gpx_track_samples", []) or []),
         )
     if source in ("auto", "default", ""):
+        # P10.52B: mandatory automatic priority FIT -> GPX -> GPMF, the same order as
+        # indicators.availability.resolve_indicator_source (it was FIT -> GPMF -> GPX
+        # here).  GPX has no camera "temperature" stream, so camera temperature still
+        # resolves FIT -> GPMF and stays separate from the GPX ambient "atemp".
         if logical_field in ("heading", "compass"):
-            candidates = ("fit", "gpmf", "gpx")
+            candidates = ("fit", "gpx", "gpmf")
         elif logical_field in ("hr", "heart_rate", "cad", "cadence", "power", "battery", "battery_soc"):
             candidates = ("fit", "gpx")
         elif logical_field in ("iso", "exposure"):
             candidates = ("gpmf",)
         else:
-            candidates = ("fit", "gpmf", "gpx")
+            candidates = ("fit", "gpx", "gpmf")
         for cand in candidates:
             res = resolve_samples_from_sources(logical_field, cand, gpmf=gpmf, fit_data=fit_data, gpx=gpx)
             if res:

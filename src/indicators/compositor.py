@@ -233,6 +233,23 @@ def _get_reusable_canvas(
     return storage[key]
 
 
+_TEMPERATURE_UNIT_SPELLINGS = frozenset({"c", "°c", "ºc", "℃", "degc", "oc"})
+
+
+def _canonical_temperature_unit(key: str, cfg: dict[str, Any], unit: Any) -> Any:
+    """Celsius unit of a temperature indicator as the degree sign + C.
+
+    P10.52: layouts store the unit as "C" (or with the masculine ordinal "º",
+    or "℃"), which rendered as "21.4 C" / a missing glyph instead of "21.4 °C".
+    Only indicators whose key or field names a temperature are touched.
+    """
+    text = str(unit or "").strip()
+    if not text or text.lower().replace(" ", "") not in _TEMPERATURE_UNIT_SPELLINGS:
+        return unit
+    names = f"{key} {cfg.get('field', '') if isinstance(cfg, dict) else ''}".lower()
+    return "°C" if "temp" in names else unit
+
+
 def compose_overlay(
     canvas_w: int,
     canvas_h: int,
@@ -548,6 +565,7 @@ def compose_overlay(
         # An empty string in the layout must not suppress a sensible unit —
         # fall back to the default unit for the data source.
         unit = ind_cfg.get("unit") or default_unit
+        unit = _canonical_temperature_unit(key, ind_cfg, unit)
         label = ind_cfg.get("label", default_label)
 
         current_cfg = _effective_indicator_cfg(key, ind_cfg)

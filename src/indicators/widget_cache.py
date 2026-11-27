@@ -111,14 +111,19 @@ def compute_segment_bar_visual_signature(
     else:
         value_text = "--"
 
-    # Active segments & partial fraction
-    segments = max(1, int(cfg.get("segments", cfg.get("segment_count", 30))))
+    # Active segments & partial fraction -- the SAME rules as bar._render_segments
+    # (P10.52: the signature used its own default of 30 segments, preferred the
+    # legacy ``segments`` key and normalised percentage values twice, so two
+    # values with one label could share a signature while the renderer lit a
+    # different number of segments -> the cache returned a wrong fill).
+    from src.indicators.bar import _resolve_segment_count
+    segments = _resolve_segment_count(cfg)
     fill_mode = str(cfg.get("segment_fill_mode", "whole")).strip().lower()
     if fill_mode not in ("whole", "partial"):
         fill_mode = "whole"
 
     if display_value is not None:
-        frac = 0.0 if val_max_f <= val_min_f else max(0.0, min(1.0, (float(display_value) - val_min_f) / range_span))
+        frac = 0.0 if val_max_f <= val_min_f else max(0.0, min(1.0, (raw_val - val_min_f) / range_span))
         if fill_mode == "partial" and 0.0 < frac < 1.0:
             scaled = frac * segments
             active = min(segments, int(math.floor(scaled)))

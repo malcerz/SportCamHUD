@@ -1073,7 +1073,7 @@ static const char* kHlgCommonHlsl = R"(
     cbuffer HlgCB : register(b0) {
         uint outW; uint outH; uint inW; uint inH;
         uint arraySlice; uint rotate180; uint fullRange; uint fusedPreimage;
-        float hdrPeak; float sdrWhite; float hudWhite; float pad0;
+        float hdrPeak; float sdrWhite; float hudWhite; float hudMode;   // hudMode: 0 direct, 1 BT.2408
         float hdrPeakPq; float sdrWhitePq; float pad1; float pad2;   // PQ(hdrPeak), PQ(sdrWhite) from the CPU
     };
     float2 SrcUV(float2 p, float2 outDim) {
@@ -1190,8 +1190,17 @@ static const char* kHlgCopyHlsl = R"(
     }
 )";
 
-// sRGB HUD canvas (straight alpha) over P010 HLG, in place.  The HUD RGB codes
-// are SDR display-referred values: they are decoded with the BT.1886 EOTF used
+// sRGB HUD canvas (straight alpha) over P010 HLG, in place.
+//
+// P10.52B: default (hudMode 0) = the project-wide HUD rule used by the CPU
+// reference (FFmpeg overlay=format=yuv420p10), Generic D3D11 and NVIDIA Native:
+// the HUD RGB codes are written as HLG R'G'B' code values and encoded with the
+// BT.2020 matrix, so #FF0000 stays (1,0,0) and white stays 100% signal.  The
+// previous model below made AMD the only backend whose HUD red decoded as
+// (0.70,0.27,0.13) and white as 75% (reported as "red shown orange"); it stays
+// available with AMD_HLG_HUD_MODE=bt2408 (hudMode 1).
+//
+// hudMode 1 (BT.2408): the HUD RGB codes are SDR display-referred values: they are decoded with the BT.1886 EOTF used
 // to display the SDR export (so the HUD keeps its SDR appearance), scaled so
 // HUD white = hudWhite cd/m2 (BT.2408 graphics white, 203), converted
 // BT.709->BT.2020, mapped through the inverse HLG OOTF (Lw = hdrPeak) and the
@@ -1207,6 +1216,11 @@ static const char* kHlgHudHlsl = R"(
         return (e <= 1.0f / 12.0f) ? sqrt(3.0f * e) : (A * log(max(12.0f * e - B, 1e-6f)) + C);
     }
     float3 HudToHlgYCbCr(float3 srgbCode) {
+        if (hudMode < 0.5f) {
+            float3 d = saturate(srgbCode);
+            float yd0 = dot(d, float3(0.2627f, 0.6780f, 0.0593f));
+            return float3(yd0, (d.b - yd0) / 1.8814f, (d.r - yd0) / 1.4746f);
+        }
         float3 l709 = pow(saturate(srgbCode), 2.4f) * (hudWhite / hdrPeak);
         float3 l2020 = float3(dot(l709, float3(0.6274f, 0.3293f, 0.0433f)),
                               dot(l709, float3(0.0691f, 0.9195f, 0.0114f)),
@@ -1355,10 +1369,19 @@ bool D3D11VideoProcessorPipeline::ConvertHlgBase(
         const double y = std::pow(nits / 10000.0, 0.1593017578125);
         return static_cast<float>(std::pow((0.8359375 + 18.8515625 * y) / (1.0 + 18.6875 * y), 78.84375));
     };
-    struct { UINT outW, outH, inW, inH, slice, rot180, full, pre; float peak, white, hudWhite, pad;
+    // P10.52B: HUD encoding in HLG_PRESERVE (see kHlgHudHlsl).  Default = direct
+    // HLG code values like every other backend; AMD_HLG_HUD_MODE=bt2408 = old model.
+    static const float s_hudMode = [] {
+        const char* m = getenv("AMD_HLG_HUD_MODE");
+        const bool bt2408 = m && (_stricmp(m, "bt2408") == 0);
+        std::cout << "[AMF HDR] HLG HUD encoding=" << (bt2408 ? "BT2408_203NIT" : "DIRECT_HLG_CODE")
+                  << " (AMD_HLG_HUD_MODE)" << std::endl;
+        return bt2408 ? 1.0f : 0.0f;
+    }();
+    struct { UINT outW, outH, inW, inH, slice, rot180, full, pre; float peak, white, hudWhite, hudMode;
              float peakPq, whitePq, pad1, pad2; } cb = {
         m_width, m_height, desc.Width, desc.Height, 0u, m_streamRotation == 180 ? 1u : 0u,
-        m_sourceFullRange ? 1u : 0u, fusedWillNormalize ? 1u : 0u, 1000.0f, 203.0f, 203.0f, 0.0f,
+        m_sourceFullRange ? 1u : 0u, fusedWillNormalize ? 1u : 0u, 1000.0f, 203.0f, 203.0f, s_hudMode,
         pq(1000.0), pq(203.0), 0.0f, 0.0f };
     m_context->UpdateSubresource(m_hlgCB, 0, nullptr, &cb, 0, 0);
     ID3D11ShaderResourceView* srvs[2] = { yView, uvView };

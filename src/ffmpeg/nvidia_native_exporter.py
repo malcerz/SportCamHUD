@@ -1785,7 +1785,11 @@ def _build_legacy_indicators(layout: dict, auto_ranges: Optional[dict] = None) -
         desc.style.lean.show_value = 1 if cfg_lean.get("show_value", True) else 0
         desc.style.lean.max_angle = abs(float(cfg_lean.get("max_angle", 30.0)))
         desc.style.lean.sensitivity = float(cfg_lean.get("sensitivity", 1.0))
-        desc.style.lean.calibration = float(cfg_lean.get("calibration", cfg_lean.get("zero_offset", 0.0)))
+        # P10.52B: same rule as src.indicators.lean.lean_visual_angle -- the native shader
+        # adds this offset, so pass calibration (added) minus zero_offset (the roll that
+        # reads as 0 deg).  zero_offset used to be an alias of calibration (wrong sign).
+        from src.indicators.lean import lean_effective_offset
+        desc.style.lean.calibration = float(lean_effective_offset(cfg_lean))
         desc.style.lean.invert_axis = 1 if cfg_lean.get("invert_axis", False) else 0
         desc.style.lean.size_px = size_px
         desc.style.lean.text_color = parse_color_hex(cfg_lean.get("text_color"), 0xFFFFFFFF)

@@ -36,9 +36,12 @@ def test_lean_calibration_math():
     assert lean_visual_angle(0.0, {}) == 0.0
     assert lean_visual_angle(-6.0, {}) == -6.0
 
-    # Legacy zero_offset fallback
-    assert lean_visual_angle(0.0, {"zero_offset": 6.0}) == 6.0
-    assert lean_visual_angle(-6.0, {"zero_offset": 6.0}) == 0.0
+    # Legacy zero_offset = the roll reading shown as 0 deg: it is SUBTRACTED (P10.52;
+    # same rule as test_lean_imu_contract and telemetry_imu), and it combines with
+    # calibration instead of being ignored when both keys are present.
+    assert lean_visual_angle(6.0, {"zero_offset": 6.0}) == 0.0
+    assert lean_visual_angle(0.0, {"zero_offset": 6.0}) == -6.0
+    assert lean_visual_angle(6.0, {"calibration": 2.0, "zero_offset": 6.0}) == 2.0
 
 
 def test_lean_rotation_cache_and_parity():

@@ -912,7 +912,11 @@ def gauge_indicator_fields() -> list[FieldSchema]:
 
         _header_fields(with_icon=False, with_label=False) + _form_field()
 
-        + _text_tab_fields()
+        # P10.52: the gauge draws value and unit as one string; Unit X/Y had no
+
+        # effect there, so the panel no longer offers them for this form.
+
+        + [f for f in _text_tab_fields() if f.name not in ("unit_offset_x", "unit_offset_y")]
 
         + [FieldSchema("tick_profile", "choice", "Profil ticków", tab="Ticks",
 

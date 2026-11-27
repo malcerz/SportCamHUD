@@ -164,6 +164,71 @@ def _text_size(draw: ImageDraw.ImageDraw, text: str, font, stroke: int = 0) -> t
     return max(0, box[2] - box[0]), max(0, box[3] - box[1]), box
 
 
+def _bounded_text_box(
+    draw: ImageDraw.ImageDraw,
+    xy: tuple[float, float],
+    text: str,
+    *,
+    font,
+    stroke_width: int,
+    bounds: tuple[int, int],
+    anchor: str = "la",
+) -> tuple[float, float, float, float] | None:
+    """Glyph bbox that ``_draw_text_bounded`` would paint (after its clamp), or None."""
+    text_str = str(text or "")
+    if not text_str:
+        return None
+    x, y = float(xy[0]), float(xy[1])
+    if "°" in text_str:
+        _, _, box = measure_text_with_graphic_degree(draw, text_str, font, stroke_width=stroke_width, anchor=anchor)
+        box = (box[0] + x, box[1] + y, box[2] + x, box[3] + y)
+    else:
+        try:
+            box = draw.textbbox((x, y), text_str, font=font, anchor=anchor, stroke_width=stroke_width)
+        except TypeError:
+            box = draw.textbbox((x, y), text_str, font=font, stroke_width=stroke_width)
+    w, h = bounds
+    dx = -box[0] if box[0] < 0 else (w - box[2] if box[2] > w else 0.0)
+    dy = -box[1] if box[1] < 0 else (h - box[3] if box[3] > h else 0.0)
+    return (box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy)
+
+
+def _avoid_title_overlap_x(
+    value_box: tuple[float, float, float, float] | None,
+    title_box: tuple[float, float, float, float] | None,
+    marker_x: float,
+    raster_w: int,
+    gap: float,
+) -> float:
+    """Horizontal shift that keeps the moving value text off the bar title.
+
+    P10.52: a title moved into the value row (``label_offset_y``, e.g. SOLAR in the
+    reference layout) was overdrawn by the value that follows the marker ("8%").
+    The value keeps its row and moves to the side of the title nearest to the
+    marker; when that side has no room it uses the other one.  No overlap -> 0.
+    """
+    if not value_box or not title_box:
+        return 0.0
+    vx0, vy0, vx1, vy1 = value_box
+    tx0, ty0, tx1, ty1 = title_box
+    if vx1 + gap <= tx0 or vx0 >= tx1 + gap or vy1 <= ty0 or vy0 >= ty1:
+        return 0.0
+    to_left = (tx0 - gap) - vx1
+    to_right = (tx1 + gap) - vx0
+    fits_left = vx0 + to_left >= 0
+    fits_right = vx1 + to_right <= raster_w
+    prefer_left = marker_x <= (tx0 + tx1) / 2.0
+    if prefer_left and fits_left:
+        return to_left
+    if not prefer_left and fits_right:
+        return to_right
+    if fits_left:
+        return to_left
+    if fits_right:
+        return to_right
+    return 0.0
+
+
 def _draw_text_bounded(
     draw: ImageDraw.ImageDraw,
     xy: tuple[float, float],
@@ -557,7 +622,7 @@ def _render_ruler(
     raster_w = width + pad_x * 2 + side_left + side_right
 
     static_key = _static_cache_key(
-        "bar_ruler_v3",
+        "bar_ruler_v4",
         raster_w, height, width, track_y, pad_x, pad_top,
         title, font_path, title_fs, label_fs, value_fs, text_stroke,
         show_title, show_range, show_mid, show_value, range_units, decimals,
@@ -605,6 +670,12 @@ def _render_ruler(
                 stroke_width=text_stroke, stroke_fill=(0, 0, 0, 230),
                 bounds=(raster_w, height), anchor=label_anchor,
             )
+            title_box = _bounded_text_box(
+                d, label_xy, title, font=title_font, stroke_width=text_stroke,
+                bounds=(raster_w, height), anchor=label_anchor,
+            )
+        else:
+            title_box = None
 
         # Track + shadow.
         _line_with_shadow(d, (x1, track_y, x2, track_y), fill=track_color, width=line_w)
@@ -671,14 +742,14 @@ def _render_ruler(
         base_data = (
             base, pad_x, width, track_y, marker_radius, marker_border_w, marker_border,
             marker_color, show_value, title_h, title_gap, pad_top, value_font, text_color,
-            text_stroke, raster_w, height, ss, val_min, val_max
+            text_stroke, raster_w, height, ss, val_min, val_max, title_box
         )
         _STATIC_CACHE[static_key] = base_data
 
     (
         base, pad_x, width, track_y, marker_radius, marker_border_w, marker_border,
         marker_color, show_value, title_h, title_gap, pad_top, value_font, text_color,
-        text_stroke, raster_w, height, ss, val_min, val_max
+        text_stroke, raster_w, height, ss, val_min, val_max, title_box
     ) = base_data
 
     img = base.copy()
@@ -717,8 +788,20 @@ def _render_ruler(
             raw_oy = float(cfg.get("text_offset_y", 0.0))
             value_offset_x = int(round(float(cfg.get("value_offset_x", 0.0)) * canvas_w / 100.0 * ss + raw_ox * (width if abs(raw_ox) <= 1.0 else canvas_w / 100.0 * ss)))
             value_offset_y = int(round(float(cfg.get("value_offset_y", 0.0)) * canvas_h / 100.0 * ss + raw_oy * (height if abs(raw_oy) <= 1.0 else canvas_h / 100.0 * ss)))
+            value_xy = (marker_x + value_offset_x, value_y + value_offset_y)
+            if title_box is not None:
+                value_box = _bounded_text_box(
+                    d, value_xy, value_text, font=value_font, stroke_width=text_stroke,
+                    bounds=(raster_w, height), anchor="ma",
+                )
+                shift_x = _avoid_title_overlap_x(
+                    value_box, title_box, marker_x, raster_w,
+                    gap=max(2.0, 4 * ss * scale),
+                )
+                if shift_x:
+                    value_xy = (value_xy[0] + shift_x, value_xy[1])
             _draw_text_bounded(
-                d, (marker_x + value_offset_x, value_y + value_offset_y), value_text,
+                d, value_xy, value_text,
                 font=value_font, fill=text_color,
                 stroke_width=text_stroke, stroke_fill=(0, 0, 0, 230),
                 bounds=(raster_w, height), anchor="ma",
@@ -1167,17 +1250,17 @@ def _segment_gradient_stops(cfg: dict) -> tuple[str, ...]:
 # must always take effect even when a v10 preset still carries the legacy key.
 
 def _resolve_segment_count(cfg: dict) -> int:
-    """``segments`` wins; legacy ``segment_count`` is the fallback (default 20)."""
-    if "segments" in cfg:
-        try:
-            return max(2, int(cfg["segments"]))
-        except (TypeError, ValueError):
-            pass
-    if "segment_count" in cfg:
-        try:
-            return max(2, int(cfg["segment_count"]))
-        except (TypeError, ValueError):
-            pass
+    """``segment_count`` (GUI field) wins; legacy ``segments`` is the fallback (default 20).
+
+    P10.52: the order was inverted, so a preset that still carried the legacy
+    ``segments`` key ignored every GUI change of the segment count.
+    """
+    for name in ("segment_count", "segments"):
+        if name in cfg:
+            try:
+                return max(2, int(cfg[name]))
+            except (TypeError, ValueError):
+                pass
     return 20
 
 
@@ -2215,12 +2298,16 @@ def _render_bar_indicator_borrowed(
         # marker and scale keep their existing geometry and cannot overlap it.
         cfg = dict(cfg, show_value=False)
 
+    # P10.52: style renderers place the fill/marker with _fraction(value, val_min, val_max);
+    # they get the RAW value.  display_value (percent of the range for percentage bars) is
+    # already in formatted_text, and passing it here normalised the value twice (a battery
+    # bar with min/max other than 0..100 filled the wrong number of segments).
     if style in {"segment", "segments", "segmented", "segment_bar"}:
         img = _render_segments(
             canvas_w=canvas_w,
             canvas_h=canvas_h,
             font_path=font_path,
-            value=float(display_value) if value is not None else None,
+            value=raw_val if value is not None else None,
             unit=str(unit or ""),
             label=str(label or ""),
             cfg=cfg,
@@ -2237,7 +2324,7 @@ def _render_bar_indicator_borrowed(
             canvas_w=canvas_w,
             canvas_h=canvas_h,
             font_path=font_path,
-            value=float(display_value) if value is not None else None,
+            value=raw_val if value is not None else None,
             unit=str(unit or ""),
             label=str(label or ""),
             cfg=cfg,
@@ -2256,7 +2343,7 @@ def _render_bar_indicator_borrowed(
             canvas_w=canvas_w,
             canvas_h=canvas_h,
             font_path=font_path,
-            value=float(display_value) if value is not None else None,
+            value=raw_val if value is not None else None,
             unit=str(unit or ""),
             label=str(label or ""),
             cfg=cfg,

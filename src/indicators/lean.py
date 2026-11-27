@@ -78,11 +78,30 @@ def _clamp(v: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, float(v)))
 
 
+def lean_effective_offset(cfg: dict[str, Any]) -> float:
+    """Offset ADDED to the physical roll: ``calibration - zero_offset`` [deg].
+
+    One rule for every backend (Pillow preview/export, Generic, AMD, Intel and the
+    NVIDIA Native shader, which receives this value as its calibration).  Legacy
+    layouts that carry only ``zero_offset`` keep its documented meaning (the roll
+    that reads as 0 deg); GUI layouts write ``calibration`` and ``zero_offset=0``.
+    """
+    def _num(name: str) -> float:
+        try:
+            v = float(cfg.get(name, 0.0) or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+        return v if math.isfinite(v) else 0.0
+    return _num("calibration") - _num("zero_offset")
+
+
 def lean_visual_angle(roll_deg, cfg: dict[str, Any]) -> float:
     """Physical roll [deg] -> visual angle [deg].
 
-    Pipeline: (roll + calibration) -> invert -> sensitivity -> clamp.
-    Calibration offset default is 0.0° (backward compatibility).
+    Pipeline: (roll + calibration - zero_offset) -> invert -> sensitivity -> clamp.
+    ``calibration`` (GUI "Kalibracja / Offset") is added; ``zero_offset`` is the
+    roll reading that must display as 0° and is subtracted (module docstring,
+    telemetry_imu diagnostics).  Both default to 0.0° (backward compatibility).
     """
     if roll_deg is None:
         return 0.0
@@ -93,11 +112,13 @@ def lean_visual_angle(roll_deg, cfg: dict[str, Any]) -> float:
     except (TypeError, ValueError):
         return 0.0
 
-    calib = float(cfg.get("calibration", cfg.get("zero_offset", 0.0)))
+    # P10.52: zero_offset was read as an alias of calibration, i.e. ADDED (wrong
+    # sign) and ignored whenever calibration was present.
+    offset = lean_effective_offset(cfg)
     invert = bool(cfg.get("invert_axis", False))
     sensitivity = float(cfg.get("sensitivity", 1.0))
     max_angle = abs(float(cfg.get("max_angle", 30.0)))
-    angle = (roll_float + calib) * (-1.0 if invert else 1.0) * sensitivity
+    angle = (roll_float + offset) * (-1.0 if invert else 1.0) * sensitivity
     return _clamp(angle, -max_angle, max_angle)
 
 

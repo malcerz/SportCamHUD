@@ -1577,7 +1577,32 @@ class PropertyEditor(QWidget):
 
             )
 
+            # P10.52: the Segments tab shows the segment count twice (canonical
+            # ``segment_count`` and legacy ``segments``).  Keep both keys equal so
+            # whichever spin box the user edits is the one the renderer applies.
+            alias = self._SEGMENT_COUNT_ALIASES.get(field_name)
+            if alias and alias in self._field_widgets:
+                self._mirror_field_value(alias, value)
+                self.signals.sig_property_changed.emit(self._current_key, alias, value)
             self._update_dynamic_visibility()
+
+
+
+    _SEGMENT_COUNT_ALIASES = {"segment_count": "segments", "segments": "segment_count"}
+
+    def _mirror_field_value(self, name: str, value: Any) -> None:
+        """Show ``value`` in another field widget without emitting a change for it."""
+        w = self._field_widgets.get(name)
+        if w is None or not hasattr(w, "setValue"):
+            return
+        previous = self._suppress_emit
+        self._suppress_emit = True
+        try:
+            w.setValue(int(value))
+        except (TypeError, ValueError):
+            pass
+        finally:
+            self._suppress_emit = previous
 
 
 

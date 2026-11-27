@@ -916,8 +916,42 @@ def build_telemetry_cache(
     eff_fit_mapper = video_timeline if (video_timeline is not None and getattr(video_timeline, "clip_count", 0)) else getattr(fit, 'active_time_mapper', None)
     from src.indicators.availability import get_resolved_indicator_source
     layout_avail = layout.get("_indicator_availability")
+    def _resolved_src(ind_key, ind_cfg):
+        eff = ind_cfg.get("_resolved_source")
+        if not eff or eff in ("auto", "none"):
+            eff = get_resolved_indicator_source(
+                ind_key, ind_cfg,
+                speed_samples=speed_samples, track_samples=track_samples, alt_samples=alt_samples,
+                speed_3d_samples=speed_3d_s, track_3d_samples=track_3d_s,
+                iso_samples=iso_samples, exposure_samples=exposure_samples,
+                temperature_samples=temperature_samples,
+                gpx_speed_samples=gpx_spd, gpx_speed_3d_samples=gpx_spd_3d,
+                gpx_track_samples=gpx_trk, gpx_track_3d_samples=gpx_trk_3d,
+                gpx_alt_samples=gpx_alt, gpx_power_samples=gpx_power_samples,
+                gpx_atemp_samples=gpx_atemp_samples, gpx_hr_samples=gpx_hr_samples,
+                gpx_cad_samples=gpx_cad_samples, fit_data=fit
+            )
+        return eff
+
+    # P10.52B: FIT-named standard metrics (e.g. fit_distance_text) resolve FIT -> GPX ->
+    # GPMF per metric like the preview (frame_data.indicator_values).  Their FIT column
+    # stays empty without FIT, so a fallback source gets its own column here; with a
+    # FIT source nothing changes (the FIT column path below is kept).
+    from src.indicators.contract import indicator_metric
+    _metric_ftype = {"speed": "speed", "distance": "dist", "altitude": "alt"}
+    _fallback_fit_keys = []
+    for _k, _c in indicators.items():
+        if not (isinstance(_c, dict) and _k.startswith("fit_") and _c.get("enabled", True)):
+            continue
+        if indicator_metric(_k, _c) not in _metric_ftype:
+            continue
+        if layout_avail is not None and layout_avail.get(_k) is False:
+            continue
+        if _resolved_src(_k, _c) in ("gpx", "gpmf"):
+            _fallback_fit_keys.append(_k)
+
     for ind_key in ("speed_visual", "dist_visual", "alt_visual",
-                    "speed_text", "dist_text", "alt_text"):
+                    "speed_text", "dist_text", "alt_text", *_fallback_fit_keys):
         if ind_key not in indicators:
             continue
         ind_cfg = indicators.get(ind_key, {})
@@ -942,7 +976,10 @@ def build_telemetry_cache(
                 gpx_cad_samples=gpx_cad_samples, fit_data=fit
             )
         src = eff_src or ind_cfg.get("source", "gpmf")
-        ftype = "speed" if "speed" in ind_key else ("dist" if "dist" in ind_key else "alt")
+        if ind_key.startswith("fit_"):
+            ftype = _metric_ftype[indicator_metric(ind_key, ind_cfg)]
+        else:
+            ftype = "speed" if "speed" in ind_key else ("dist" if "dist" in ind_key else "alt")
         speed_mode = str(ind_cfg.get("speed_mode") or "2d").lower()
         dist_mode = str(ind_cfg.get("distance_mode") or "2d").lower()
 
@@ -994,9 +1031,17 @@ def build_telemetry_cache(
     distance_src = distance_ind.get(
         "source", "fit" if ("fit_distance_text" in indicators or fit) else ("gpx" if gpx_trk else "gpmf")
     )
+    # P10.52B: the configured source may be unavailable (FIT indicator, GPMF-only
+    # project); use the per-metric resolution, as the indicator itself does.
+    _dist_key = next((k for k in ("dist_visual", "dist_text", "fit_distance_text")
+                      if isinstance(indicators.get(k), dict) and indicators[k]), None)
+    if _dist_key is not None:
+        distance_src = _resolved_src(_dist_key, indicators[_dist_key]) or distance_src
+    if distance_src in ("none", "auto", ""):
+        distance_src = "fit" if fit else ("gpx" if gpx_trk else "gpmf")
     dist_arr = ind_arrs.get(
         "dist_visual",
-        ind_arrs.get("dist_text", get_source_linear(distance_src, "dist")),
+        ind_arrs.get("dist_text", ind_arrs.get("fit_distance_text", get_source_linear(distance_src, "dist"))),
     )
     if layout_avail is not None:
         dst_keys = [k for k in ("dist_visual", "dist_text") if k in indicators and indicators[k].get("enabled", True)]
