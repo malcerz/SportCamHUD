@@ -1,0 +1,169 @@
+{
+  "stats": {
+    "_queue_job_id": null,
+    "actual_backend": "nv",
+    "actual_encoder": "nv",
+    "avg_qp": 173.18333333333334,
+    "cpu_power_monitoring": {
+      "avg_w": null,
+      "current_w": null,
+      "energy_wh": null,
+      "max_w": null,
+      "partial": false,
+      "reason": "Core Temp: brak pami\u0119ci CoreTempMappingObjectEx (program nie dzia\u0142a); HWiNFO: brak opublikowanej pami\u0119ci HWiNFO_SENS_SM2; LibreHardwareMonitor: stance : Invalid namespace \nAt line:1 char:32\n+ ... nce='Stop'; Get-CimInstance -Namespace root/LibreHardwareMonitor -Cla ...\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n    + CategoryInfo          : MetadataError: (:) [Get-CimInstance], CimException\n    + FullyQualifiedErrorId : HRESULT 0x8004100e,Microsoft.Management.Infrastructure.CimCmdlets.GetCimInstanceCommand; OpenHardwareMonitor: stance : Invalid namespace \nAt line:1 char:32\n+ ... nce='Stop'; Get-CimInstance -Namespace root/OpenHardwareMonitor -Clas ...\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n    + CategoryInfo          : MetadataError: (:) [Get-CimInstance], CimException\n    + FullyQualifiedErrorId : HRESULT 0x8004100e,Microsoft.Management.Infrastructure.CimCmdlets.GetCimInstanceCommand",
+      "samples": 0,
+      "source": "CPU Package Power"
+    },
+    "fallback_reason": "none",
+    "frames_rendered": 1131,
+    "generation_id": 1,
+    "output_validation": {
+      "duration_s": 4.010667,
+      "has_audio": true,
+      "size_bytes": 12210982,
+      "state": "valid"
+    },
+    "png_duration": 0,
+    "power_monitoring": {
+      "avg_w": 48.02,
+      "current_w": 47.23,
+      "energy_wh": 0.0494,
+      "max_w": 49.51,
+      "partial": false,
+      "reason": "",
+      "samples": 15,
+      "source": "NVIDIA NVML"
+    },
+    "preview_stats": {
+      "displayed": 0,
+      "emitted": 1,
+      "polled": 1,
+      "received": 0
+    },
+    "render_fps": 358.365019011929,
+    "requested_encoder": "nv",
+    "requested_render_mode": "gpu",
+    "total_overlay_frames": 1131,
+    "total_wall_seconds": 3.1559999999954016,
+    "user_effective_fps": 358.365019011929
+  },
+  "output": "\\\\192.168.1.3\\_dev\\SportCamHUD-raporty\\Raporty\\GENERIC_P10_49_MAIN_CONSOLIDATION\\smoke\\NativeAV1P1\\nvidia_short_export.mp4",
+  "wall_s": 3.3,
+  "actual_indicators": [
+    {
+      "key": "alt_text",
+      "type": 3,
+      "source": "fit"
+    },
+    {
+      "key": "exposure_text",
+      "type": 0,
+      "source": "gpmf"
+    },
+    {
+      "key": "fit_cadence_text",
+      "type": 6,
+      "source": "fit"
+    },
+    {
+      "key": "fit_curVpower_text",
+      "type": 2,
+      "source": "fit"
+    },
+    {
+      "key": "fit_distance_text",
+      "type": 2,
+      "source": "fit"
+    },
+    {
+      "key": "fit_garmin_battery_percent_text",
+      "type": 4,
+      "source": "fit"
+    },
+    {
+      "key": "fit_gopro_battery_text",
+      "type": 0,
+      "source": "fit"
+    },
+    {
+      "key": "fit_heart_rate_text",
+      "type": 6,
+      "source": "fit"
+    },
+    {
+      "key": "fit_solar_text",
+      "type": 2,
+      "source": "fit"
+    },
+    {
+      "key": "fit_temperature_text",
+      "type": 3,
+      "source": "fit"
+    },
+    {
+      "key": "iso_text",
+      "type": 0,
+      "source": "gpmf"
+    },
+    {
+      "key": "lean_indicator",
+      "type": 8,
+      "source": "gyro"
+    },
+    {
+      "key": "speed_text",
+      "type": 5,
+      "source": "fit"
+    },
+    {
+      "key": "temp_text",
+      "type": 0,
+      "source": "gpmf"
+    },
+    {
+      "key": "time_display",
+      "type": 1,
+      "source": "gpmf"
+    },
+    {
+      "key": "compass",
+      "type": 5,
+      "source": "gpmf"
+    },
+    {
+      "key": "track_map",
+      "type": 7,
+      "source": "gpmf"
+    }
+  ],
+  "options": {
+    "encoder": "nv",
+    "nvidia_backend": "native_d3d11",
+    "nvidia_codec": "av1",
+    "nvidia_quality": "P1",
+    "resolution": "source",
+    "rotation": "auto",
+    "update_rate": "Full",
+    "bitrate": "40M",
+    "output": "\\\\192.168.1.3\\_dev\\SportCamHUD-raporty\\Raporty\\GENERIC_P10_49_MAIN_CONSOLIDATION\\smoke\\NativeAV1P1\\nvidia_short_export.mp4",
+    "start_frame": 0,
+    "max_frames": 120,
+    "hud_preview": true,
+    "export_logging_enabled": true,
+    "amd_export_logging_enabled": true
+  },
+  "preview": {
+    "frames": 1,
+    "w": 960,
+    "h": 540
+  },
+  "nvml": {
+    "active": false,
+    "gpu": "NVIDIA GeForce RTX 5070 Ti",
+    "avg_w": 48.02,
+    "max_w": 49.51,
+    "energy_wh": 0.0494,
+    "samples": 15
+  },
+  "export_log": "\\\\192.168.1.3\\_dev\\SportCamHUD-raporty\\Raporty\\GENERIC_P10_49_MAIN_CONSOLIDATION\\smoke\\NativeAV1P1\\nvidia_short_export.log"
+}

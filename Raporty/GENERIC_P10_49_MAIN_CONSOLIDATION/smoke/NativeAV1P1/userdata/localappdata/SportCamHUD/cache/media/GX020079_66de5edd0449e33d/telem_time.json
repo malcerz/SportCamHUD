@@ -1,0 +1,13 @@
+{
+  "_telem_time_cache": {
+    "version": 2,
+    "source_size": 228675046,
+    "source_mtime_ns": 1786517112091623600,
+    "duration_s": 37.7377
+  },
+  "absolute_start_dt": "2026-08-05T04:55:50.800000",
+  "timestamp_source": "gpmf_gps9",
+  "timestamp_reliable": true,
+  "timestamp_detail": "gps9_first_abs=2026-08-05T04:55:50.800+00:00 stmp=1665779072.0 tsmp=16661.0 local_s=None reason=stmp_not_file_local(1665.779s > duration 37.738s) (using GPS sample time as clip start)",
+  "timestamp_quality": "estimated"
+}

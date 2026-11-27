@@ -1,0 +1,23 @@
+{
+  "source_key": "GX020079_66de5edd0449e33d",
+  "source_path": "C:\\_DEV\\SportCamHUD-p10-41-rtx\\Video\\GX020079.mp4",
+  "cache_format_version": 2,
+  "created_at": "2026-11-27T06:43:07Z",
+  "artifacts": {
+    "telem_time": {
+      "size": 525,
+      "updated_at": "2026-11-27T06:43:07Z"
+    },
+    "gpmf_json": {
+      "size": 1664386,
+      "updated_at": "2026-11-27T06:43:07Z"
+    },
+    "telemetry_npz": {
+      "size": 562196,
+      "updated_at": "2026-11-27T06:43:08Z"
+    }
+  },
+  "source_size": 228675046,
+  "source_mtime_ns": 1786517112091623600,
+  "last_accessed_at": "2026-11-27T06:43:08Z"
+}

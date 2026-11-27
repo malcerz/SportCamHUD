@@ -1,0 +1,87 @@
+[
+  {
+    "key": "alt_text",
+    "type": 3,
+    "source": "fit"
+  },
+  {
+    "key": "exposure_text",
+    "type": 0,
+    "source": "gpmf"
+  },
+  {
+    "key": "fit_cadence_text",
+    "type": 6,
+    "source": "fit"
+  },
+  {
+    "key": "fit_curVpower_text",
+    "type": 2,
+    "source": "fit"
+  },
+  {
+    "key": "fit_distance_text",
+    "type": 2,
+    "source": "fit"
+  },
+  {
+    "key": "fit_garmin_battery_percent_text",
+    "type": 4,
+    "source": "fit"
+  },
+  {
+    "key": "fit_gopro_battery_text",
+    "type": 0,
+    "source": "fit"
+  },
+  {
+    "key": "fit_heart_rate_text",
+    "type": 6,
+    "source": "fit"
+  },
+  {
+    "key": "fit_solar_text",
+    "type": 2,
+    "source": "fit"
+  },
+  {
+    "key": "fit_temperature_text",
+    "type": 3,
+    "source": "fit"
+  },
+  {
+    "key": "iso_text",
+    "type": 0,
+    "source": "gpmf"
+  },
+  {
+    "key": "lean_indicator",
+    "type": 8,
+    "source": "gyro"
+  },
+  {
+    "key": "speed_text",
+    "type": 5,
+    "source": "fit"
+  },
+  {
+    "key": "temp_text",
+    "type": 0,
+    "source": "gpmf"
+  },
+  {
+    "key": "time_display",
+    "type": 1,
+    "source": "gpmf"
+  },
+  {
+    "key": "compass",
+    "type": 5,
+    "source": "gpmf"
+  },
+  {
+    "key": "track_map",
+    "type": 7,
+    "source": "gpmf"
+  }
+]

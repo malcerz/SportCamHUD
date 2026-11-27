@@ -1,0 +1,50 @@
+{
+ "cmb_encoder": [
+  {
+   "text": "auto",
+   "data": "auto"
+  },
+  {
+   "text": "nv",
+   "data": "nv"
+  },
+  {
+   "text": "cpu",
+   "data": "cpu"
+  },
+  {
+   "text": "generic",
+   "data": "generic"
+  }
+ ],
+ "cmb_nvidia_backend": [
+  {
+   "text": "NVIDIA Native D3D11",
+   "data": "native_d3d11"
+  },
+  {
+   "text": "NVIDIA CUDA",
+   "data": "legacy_cuda"
+  }
+ ],
+ "cmb_nvidia_codec": [
+  {
+   "text": "AV1 — 10-bit HDR",
+   "data": "av1"
+  },
+  {
+   "text": "H.265 — Main10 / HDR (Zalecany)",
+   "data": "hevc_main10"
+  },
+  {
+   "text": "H.264 — 8-bit SDR",
+   "data": "h264"
+  },
+  {
+   "text": "H.265 — 8-bit SDR",
+   "data": "hevc_sdr"
+  }
+ ],
+ "startup_s": 6.43,
+ "layout_unchanged": true
+}

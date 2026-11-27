@@ -1,0 +1,75 @@
+{
+  "args": [
+    "C:/Python/python.exe",
+    "-s",
+    "-E",
+    "SportCamHUD.py",
+    "--test-first-preview",
+    "--video",
+    "C:\\_DEV\\SportCamHUD-p10-41-rtx\\Video\\GX020079.mp4",
+    "--fit",
+    "C:\\_DEV\\SportCamHUD-p10-41-rtx\\Video\\GX020079.fit",
+    "--layout",
+    "C:\\_DEV\\SportCamHUD-generic\\def_layout.json",
+    "--evidence",
+    "Z:\\SportCamHUD-raporty\\Raporty\\GENERIC_P10_49_MAIN_CONSOLIDATION\\smoke\\gui-first-preview",
+    "--timeout",
+    "110",
+    "--visit-settings-first",
+    "--hold-seconds",
+    "0"
+  ],
+  "exit": 0,
+  "descendants_alive": [],
+  "temp_remaining": [],
+  "results": [
+    {
+      "video": "C:\\_DEV\\SportCamHUD-p10-41-rtx\\Video\\GX020079.mp4",
+      "mode": "COLD",
+      "pass": true,
+      "first_gui_frame_s": 10.370233499997994,
+      "first_visible_s": 10.381031999997504,
+      "elapsed_s": 10.381031999997504,
+      "ready_s": 10.381031999997504,
+      "map_prep_s": 6.982,
+      "planned_tiles": 74,
+      "downloaded_tiles": 20,
+      "tile_cache_hits": 54,
+      "tile_cache_misses": 20,
+      "telemetry_cache_hit": true,
+      "esri_session_bytes": 1921044,
+      "rss_mb": 670.15,
+      "system_ram_gb": 43.28,
+      "map_prep": {
+        "generation": 2,
+        "state": "ready",
+        "error": "",
+        "required": 74,
+        "prepared": 74,
+        "downloaded": 20,
+        "elapsed_s": 6.982,
+        "per_consumer": {
+          "track_map": {
+            "preview": {
+              "zoom": 13,
+              "footprint_px": 408,
+              "tiles": 25
+            },
+            "export:nvidia_native": {
+              "zoom": 15,
+              "footprint_px": 815,
+              "tiles": 49
+            }
+          }
+        }
+      },
+      "rescued": false,
+      "preview_visible": true,
+      "preview_hidden": false,
+      "prepared": true,
+      "hud_frame": "done",
+      "settings_hud_hidden": true,
+      "provider_reused_on_tabs": true
+    }
+  ]
+}
