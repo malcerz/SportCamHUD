@@ -34,13 +34,13 @@
     },
     {
       "path": "common/telemetry/gpmf/telem_gpmf_native.pyd",
-      "sha256": "befea03c3f3001a2ff651f2bae87e787a45fac4853df50224257485bf4fe74b1",
-      "size": 670720,
-      "purpose": "GPMF parser binary, Python 3.14 ABI; P10.51 build (tools/build_gpmf_native.py, WinLibs g++ 14.2.0, pybind11 3.1.0): GoPro chapter files anchored at their own start (session-relative STMP), same rule as src/multifile.py; all channels otherwise identical to the 2026-11-10 module",
+      "sha256": "178ad2de77afa72a065bac0b41e9d1dee48080ce8b216b91e33f34a433101f98",
+      "size": 685568,
+      "purpose": "GPMF parser binary, Python 3.14 ABI; P10.53C build (tools/build_gpmf_native.py, WinLibs UCRT g++ 16.2.0, pybind11 3.1.0): unified GPS9 and GPS5/GPSF/GPSP fix/DOP validation (gps_filter_version=p10_53c_v1), gap-safe 2D/3D distance, speed, altitude, heading, slope, and gps_quality stats; GoPro chapter anchors (P10.51) preserved. Previous build befea03c stays in release gpmf-native-2b4d693",
       "vendor": "common",
       "required": true,
-      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/gpmf-native-2b4d693/telem-gpmf-native-win-x64.zip",
-      "source_commit": "2b4d6939ebc63d93f2da91a6c85904d353f43831"
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/gpmf-native-238384f/telem-gpmf-native-win-x64.zip",
+      "source_commit": "238384f97acab41621be5fa6b199c0b6079b4215"
     }
   ],
   "amd": [
