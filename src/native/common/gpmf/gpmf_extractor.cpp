@@ -80,6 +80,35 @@ std::string FormatUtcIso(double ts) {
     return std::string(buf);
 }
 
+// P10.51 chapter time anchor.  GoPro STMP counts from the start of the
+// recording *session*; a chapter file (GX02..) therefore starts at a large
+// STMP.  The file-local position of a sample is STMP - session_offset, where
+// session_offset is the smallest STMP of the file's first payload when that
+// exceeds CHAPTER_STMP_MIN_S (0 for a first chapter).  STMP only maps to media
+// time when it advances in real time between payload 0 and 1 (not TimeWarp /
+// timelapse); otherwise the local position is unknown and taken as 0.
+// The SAME rule is implemented in src/multifile.py (_stmp_time_base).
+constexpr double CHAPTER_STMP_MIN_S = 2.0;
+constexpr double REALTIME_STMP_MIN_S = 0.5;
+constexpr double REALTIME_STMP_MAX_S = 2.0;
+
+// Smallest STMP (microseconds) of payload p, or -1 when the payload has none.
+double MinStmpOfPayload(size_t mp4, uint32_t p) {
+    uint32_t size = GetPayloadSize(mp4, p);
+    size_t res = GetPayloadResource(mp4, 0, size);
+    uint32_t* payload = GetPayload(mp4, res, p);
+    double best = -1.0;
+    GPMF_stream ms;
+    if (payload && GPMF_Init(&ms, payload, size) == GPMF_OK) {
+        while (GPMF_FindNext(&ms, STR2FOURCC("STMP"), (GPMF_LEVELS)(GPMF_RECURSE_LEVELS | GPMF_TOLERANT)) == GPMF_OK) {
+            double v = (double)BYTESWAP64(*(uint64_t*)GPMF_RawData(&ms));
+            if (best < 0.0 || v < best) best = v;
+        }
+    }
+    FreePayloadResource(mp4, res);
+    return best;
+}
+
 } // anonymous namespace
 
 GpmfResult ExtractGpmfData(const std::string& mp4_path, bool metadata_only) {
@@ -122,6 +151,20 @@ GpmfResult ExtractGpmfData(const std::string& mp4_path, bool metadata_only) {
     // streams to the GPS-lock instant.
     double first_gps9_abs_ts = 0.0;
     double first_gps9_local_s = 0.0;
+    double first_gpsu_local_s = 0.0;
+
+    // P10.51: file-local STMP base (see MinStmpOfPayload).
+    const double stmp_p0 = MinStmpOfPayload(mp4, 0);
+    const double stmp_p1 = payloads > 1 ? MinStmpOfPayload(mp4, 1) : -1.0;
+    const double session_offset_s = (stmp_p0 >= 0.0 && stmp_p0 / 1000000.0 >= CHAPTER_STMP_MIN_S)
+        ? stmp_p0 / 1000000.0 : 0.0;
+    bool stmp_realtime = true;
+    if (stmp_p0 >= 0.0 && stmp_p1 >= 0.0) {
+        const double d = (stmp_p1 - stmp_p0) / 1000000.0;
+        stmp_realtime = d >= REALTIME_STMP_MIN_S && d <= REALTIME_STMP_MAX_S;
+    }
+    result.session_offset_s = session_offset_s;
+    result.stmp_realtime = stmp_realtime;
     char camera_name[64] = {0};
 
     size_t res = 0;
@@ -198,7 +241,11 @@ GpmfResult ExtractGpmfData(const std::string& mp4_path, bool metadata_only) {
                                 double ts = GPS_EPOCH_UNIX + days * 86400.0 + secs;
                                 if (first_gps9_abs_ts <= 0.0) {
                                     first_gps9_abs_ts = ts;
-                                    first_gps9_local_s = (double)stmp * 1e-6 + (double)s * 0.1;
+                                    // File-local position of this sample (P10.51): STMP is
+                                    // session-relative in chapter files.
+                                    first_gps9_local_s = stmp_realtime
+                                        ? ((double)stmp / 1000000.0 - session_offset_s) + (double)s * 0.1
+                                        : 0.0;
                                 }
                                 raw_gps.push_back({ts, lat, lon, alt, s2d, s3d, dop, (int32_t)fix});
                             }
@@ -226,11 +273,19 @@ GpmfResult ExtractGpmfData(const std::string& mp4_path, bool metadata_only) {
 #else
                             first_gpsu_ts = (double)timegm(&t) + (fsec - (int)fsec);
 #endif
+                            // GPSU belongs to this STRM's STMP instant (P10.51).
+                            GPMF_stream stmp_stream = strm;
+                            uint64_t gpsu_stmp = 0;
+                            if (stmp_realtime && GPMF_FindPrev(&stmp_stream, STR2FOURCC("STMP"), GPMF_CURRENT_LEVEL) == GPMF_OK) {
+                                gpsu_stmp = BYTESWAP64(*(uint64_t*)GPMF_RawData(&stmp_stream));
+                                first_gpsu_local_s = (double)gpsu_stmp / 1000000.0 - session_offset_s;
+                            }
                         }
                     }
                     double in_time = 0, out_time = 0;
                     GetPayloadTime(mp4, p, &in_time, &out_time);
-                    double base_time = first_gpsu_ts > 0.0 ? (first_gpsu_ts + in_time) : in_time;
+                    // Media time 0 of this file = GPSU - its file-local position.
+                    double base_time = first_gpsu_ts > 0.0 ? ((first_gpsu_ts - first_gpsu_local_s) + in_time) : in_time;
                     double dt_step = samples > 1 ? ((double)(out_time - in_time) / samples) : 0.05;
 
                     std::vector<double> buf(samples * elements);
@@ -418,15 +473,27 @@ GpmfResult ExtractGpmfData(const std::string& mp4_path, bool metadata_only) {
     result.gps = std::move(deduped_gps);
 
     // Global timing anchor
+    // Same plausibility guard as src/multifile.py: a local position outside
+    // [-1 s, duration + 1 s] is unknowable -> use the GPS time itself.
+    auto plausible = [&](double local_s) {
+        return local_s >= -1.0 && (result.duration_sec <= 0.0 || local_s <= result.duration_sec + 1.0);
+    };
+    if (!plausible(first_gps9_local_s)) first_gps9_local_s = 0.0;
+    if (!plausible(first_gpsu_local_s)) first_gpsu_local_s = 0.0;
     double anchor_ts = 0.0;
     if (first_gps9_abs_ts > 0.0) {
-        // Align the first valid GPS9 block to its file-local STMP position.
+        // Align the first valid GPS9 sample to its file-local position.
         // This preserves the pre-lock interval before the first GPS sample.
         anchor_ts = first_gps9_abs_ts - first_gps9_local_s;
+        result.anchor_method = "gps9_stmp_v2";
+    } else if (first_gpsu_ts > 0.0) {
+        anchor_ts = first_gpsu_ts - first_gpsu_local_s;
+        result.anchor_method = "gpsu_stmp_v2";
     } else if (!result.gps.empty()) {
         anchor_ts = result.gps[0].timestamp;
-    } else if (first_gpsu_ts > 0.0) {
-        anchor_ts = first_gpsu_ts;
+        result.anchor_method = "first_gps_sample";
+    } else {
+        result.anchor_method = "none";
     }
     result.start_dt_utc = anchor_ts;
     result.start_dt_str = FormatUtcIso(anchor_ts);

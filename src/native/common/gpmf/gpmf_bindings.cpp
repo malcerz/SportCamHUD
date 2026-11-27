@@ -41,6 +41,9 @@ py::dict ExtractGpmfDict(const std::string& mp4_path, bool metadata_only = false
     out["payload_count"] = res.payload_count;
     out["start_dt_utc"] = res.start_dt_utc;
     out["start_dt_str"] = res.start_dt_str;
+    out["anchor_method"] = res.anchor_method;
+    out["session_offset_s"] = res.session_offset_s;
+    out["stmp_realtime"] = res.stmp_realtime;
 
     // GPS & derived
     py::list speed_samples;

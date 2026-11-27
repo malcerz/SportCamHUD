@@ -222,7 +222,8 @@ def extract_gpmf_native(video_path: str | Path, metadata_only: bool = False) -> 
         return None
 
 
-GPMF_LIGHT_CACHE_VERSION = 1
+# 2 (P10.51): chapter-file anchor (session-relative STMP) + anchor_method fields.
+GPMF_LIGHT_CACHE_VERSION = 2
 _IN_MEMORY_LIGHT_CACHE: dict[str, tuple[int, int, dict[str, Any]]] = {}
 
 
@@ -296,6 +297,10 @@ def get_gpmf_light_metadata(video_path: str | Path, use_cache: bool = True) -> d
         "start_dt_utc": raw.get("start_dt_utc"),
         "start_dt_str": raw.get("start_dt_str"),
         "first_gps": first_gps,
+        # P10.51: present only from a module with the chapter-aware anchor rule.
+        "anchor_method": raw.get("anchor_method"),
+        "session_offset_s": raw.get("session_offset_s"),
+        "stmp_realtime": raw.get("stmp_realtime"),
     }
 
     if stat:

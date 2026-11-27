@@ -27,7 +27,8 @@ import numpy as np
 # Version 5 records the GPMF GPS anchor timeline projection correction:
 # prevents shifting GPMF timed/vector streams forward by the initial GPS lock delay.
 # Version 6 records GPMF GPSFix validation for cumulative distance (excluding fix=0 jumps and gap bridging) and autoscale range isolation.
-PROCESSED_CACHE_VERSION = 6
+# Version 7 (P10.51): start_dt_utc of GoPro chapter files is the chapter start (session-relative STMP).
+PROCESSED_CACHE_VERSION = 7
 PROCESSED_CACHE_SUFFIX = ".telemetry.npz"
 
 _SCALAR_FIELDS = (

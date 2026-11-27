@@ -101,14 +101,16 @@ class TestFirstGpsSampleOffset:
         assert res.absolute_start_dt == datetime(2026, 8, 23, 10, 35, 0, 0)
 
     def test_stmp_not_file_local_uses_gps_sample_time(self):
-        # STMP=1665779072 (session-relative, exceeds 37.7 s duration)
-        # -> local offset unknowable -> clip start = GPS sample time
+        # STMP=1665779072 with no payload structure (no DVID) to derive the
+        # session offset from -> position implausible for a 37.7 s clip
+        # -> clip start = GPS sample time (P10.51 chapter files: see
+        # tests/test_gpmf_chapter_time.py)
         abs_t = datetime(2026, 8, 23, 10, 35, 0, 800000)
         parsed = _parsed_gps9([abs_t], stmp=1665779072, tsmp=16661, duration_s=37.7)
         res = _first_absolute_time_from_parsed(parsed, duration_s=37.7)
         assert res.timestamp_source == TIMESTAMP_SOURCE_GPMF_GPS9
         assert res.absolute_start_dt == datetime(2026, 8, 23, 10, 35, 0, 800000)
-        assert "not_file_local" in res.timestamp_detail
+        assert "implausible" in res.timestamp_detail
 
     def test_no_stmp_uses_gps_sample_time(self):
         abs_t = datetime(2026, 8, 23, 10, 35, 0, 800000)
@@ -158,10 +160,11 @@ class TestTimestampQuality:
         res = _first_absolute_time_from_parsed(parsed, duration_s=37.7)
         assert res.timestamp_quality == "estimated"
         assert res.timestamp_reliable is True  # still GPS-based, approximate start
-        assert "not_file_local" in res.timestamp_detail
+        assert "implausible" in res.timestamp_detail
 
     def test_gpsu_is_estimated(self):
-        res = _first_absolute_time_from_parsed([("GPSU", (2026, 8, 23, 10, 35, 0, 0))])
+        # GPSU counts inside a GPS5 stream (same rule as the native parser).
+        res = _first_absolute_time_from_parsed([("GPSU", (2026, 8, 23, 10, 35, 0, 0)), ("GPS5", b"")])
         assert res.timestamp_quality == "estimated"
         assert res.timestamp_source == TIMESTAMP_SOURCE_GPMF_GPSU
 
@@ -202,7 +205,7 @@ class TestTimestampQuality:
 
 class TestGpsuAndNoGps:
     def test_gpsu_source(self):
-        parsed = [("GPSU", (2026, 8, 23, 10, 35, 0, 0))]
+        parsed = [("GPSU", (2026, 8, 23, 10, 35, 0, 0)), ("GPS5", b"")]
         res = _first_absolute_time_from_parsed(parsed)
         assert res.timestamp_source == TIMESTAMP_SOURCE_GPMF_GPSU
         assert res.absolute_start_dt == datetime(2026, 8, 23, 10, 35, 0)

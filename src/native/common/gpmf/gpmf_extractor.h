@@ -59,6 +59,10 @@ struct GpmfResult {
     // Metadata
     double start_dt_utc = 0.0;
     std::string start_dt_str;
+    // P10.51 chapter anchor diagnostics (identical rule in src/multifile.py)
+    std::string anchor_method;
+    double session_offset_s = 0.0;
+    bool stmp_realtime = true;
     std::string camera_model;
     double duration_sec = 0.0;
     uint32_t payload_count = 0;

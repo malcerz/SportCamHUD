@@ -196,8 +196,25 @@ def _to_number(value: Any) -> Optional[float]:
 
 
 def _parse_gpsu_datetime(val: Any) -> Optional[datetime]:
-    """GPSU block: (year, month, day, hour, minute, sec, ms, ...) -> UTC."""
+    """GPSU block -> UTC.
+
+    The GoPro GPSU payload is the 16-char string ``yymmddhhmmss.sss`` (as
+    parse_gpmf returns it and as the native parser reads it with sscanf);
+    a pre-split (year, month, day, hour, minute, sec, ms, ...) tuple is also
+    accepted.
+    """
     try:
+        if isinstance(val, bytes):
+            val = val.decode("ascii", errors="ignore")
+        if isinstance(val, str):
+            text = val.strip().rstrip("\x00")
+            if len(text) >= 12 and text[:12].isdigit():
+                frac = float(text[10:]) if len(text) > 12 else float(text[10:12])
+                sec = int(frac)
+                return datetime(2000 + int(text[0:2]), int(text[2:4]), int(text[4:6]),
+                                int(text[6:8]), int(text[8:10]), sec,
+                                int(round((frac - sec) * 1000)) * 1000, tzinfo=_UTC)
+            return None
         if isinstance(val, (list, tuple)) and len(val) >= 7:
             year, month, day, hour, minute, sec, ms = (int(x) for x in val[:7])
             return datetime(
@@ -212,6 +229,44 @@ def _fmt_iso(dt: datetime) -> str:
     return dt.isoformat(timespec="milliseconds")
 
 
+# P10.51 chapter time anchor -- the SAME rule as the native parser
+# (src/native/common/gpmf/gpmf_extractor.cpp, MinStmpOfPayload):
+#   session_offset = min STMP of payload 0 if >= CHAPTER_STMP_MIN_S else 0
+#   STMP is real time when min STMP(payload 1) - min STMP(payload 0) is within
+#   [REALTIME_STMP_MIN_S, REALTIME_STMP_MAX_S] (not TimeWarp / timelapse)
+#   local_s(sample) = STMP/1e6 - session_offset + sample_idx * 0.1
+#   clip_start = GPS absolute time - local_s
+# GoPro STMP counts from the start of the recording session, so a chapter
+# file (GX02..) starts at a large STMP; neither the chapter number nor the
+# first GPS fix is taken as the file start.
+CHAPTER_STMP_MIN_S = 2.0
+REALTIME_STMP_MIN_S = 0.5
+REALTIME_STMP_MAX_S = 2.0
+GPMF_ANCHOR_RULE = "stmp_session_v2"
+
+
+def _stmp_time_base(parsed: list) -> tuple[float, bool]:
+    """``(session_offset_s, stmp_realtime)`` of a flat GPMF parse (payloads start at DVID)."""
+    mins: list[Optional[float]] = [None, None]
+    payload = -1
+    for key, val in parsed:
+        if key == "DVID":
+            payload += 1
+            if payload > 1:
+                break
+        elif key == "STMP" and 0 <= payload <= 1:
+            v = _to_number(val)
+            if v is not None and (mins[payload] is None or v < mins[payload]):
+                mins[payload] = v
+    p0, p1 = mins
+    offset = p0 / 1_000_000.0 if p0 is not None and p0 / 1_000_000.0 >= CHAPTER_STMP_MIN_S else 0.0
+    realtime = True
+    if p0 is not None and p1 is not None:
+        d = (p1 - p0) / 1_000_000.0
+        realtime = REALTIME_STMP_MIN_S <= d <= REALTIME_STMP_MAX_S
+    return offset, realtime
+
+
 def _first_absolute_time_from_parsed(
     parsed: list, duration_s: Optional[float] = None
 ) -> ClipTimestampResolution:
@@ -219,30 +274,39 @@ def _first_absolute_time_from_parsed(
 
     Uses the GPMF "Property Hierarchy" convention: within a STRM the last seen
     STMP/TSMP/TYPE/SCAL scope the following data block.  For the first valid
-    GPS9 sample:
+    GPS9 sample (else the first GPSU of a GPS5 stream):
 
-        candidate_local = STMP / 1_000_000  (+ sample_idx * 0.1)
-        clip_start     = GPS9_absolute_time - candidate_local
+        local_s    = STMP/1e6 - session_offset (+ sample_idx * 0.1)
+        clip_start = GPS absolute time - local_s
 
-    The STMP-based local offset is applied ONLY when it is plausibly file-local
-    (``candidate_local <= duration_s + tolerance``).  GoPro STMP is relative to
-    the *recording session*, so a later chapter can carry a STMP far larger than
-    the clip itself; in that case the file-local offset is unknowable from this
-    clip alone and the GPS sample's absolute time is used as the clip start
-    (sub-second error), which is still more authoritative than creation_time.
+    ``session_offset`` makes session-relative STMP of chapter files file-local
+    (see ``_stmp_time_base``); a delayed first GPS fix keeps its real position
+    on the clip timeline.  ``duration_s`` only validates the result.
     """
+    session_offset_s, realtime = _stmp_time_base(parsed)
     stmp: Optional[float] = None
-    tsmp: Optional[float] = None
     type_str: Optional[str] = None
     scal: Any = None
     gpsu_start: Optional[datetime] = None
     gpsu_detail = ""
+    pending_gpsu: Optional[tuple[datetime, Optional[float]]] = None
+    base = f"session_offset={session_offset_s:.6f}s stmp_realtime={realtime} rule={GPMF_ANCHOR_RULE}"
+
+    def _local(stmp_us: Optional[float], sample_idx: int) -> Optional[float]:
+        if not realtime:
+            return 0.0
+        # A missing STMP reads as 0, exactly like the native parser.
+        return ((stmp_us or 0.0) / 1_000_000.0 - session_offset_s) + sample_idx * 0.1
+
+    def _plausible(local_s: Optional[float]) -> bool:
+        if local_s is None:
+            return False
+        return local_s >= -1.0 and (duration_s is None or local_s <= duration_s + 1.0)
 
     for key, val in parsed:
         if key == "STMP":
             stmp = _to_number(val)
-        elif key == "TSMP":
-            tsmp = _to_number(val)
+            pending_gpsu = None
         elif key == "TYPE":
             type_str = (
                 val.decode("ascii", errors="ignore").rstrip("\x00")
@@ -253,81 +317,55 @@ def _first_absolute_time_from_parsed(
         elif key == "GPSU":
             dt = _parse_gpsu_datetime(val)
             if dt is not None and gpsu_start is None:
-                gpsu_start = dt
-                gpsu_detail = f"gpsu={_fmt_iso(dt)}"
+                pending_gpsu = (dt, stmp)
+        elif key == "GPS5":
+            # GPSU counts only inside a GPS5 stream (as in the native parser).
+            if pending_gpsu is not None and gpsu_start is None:
+                dt, g_stmp = pending_gpsu
+                local_s = _local(g_stmp, 0)
+                if not _plausible(local_s):
+                    local_s = 0.0
+                gpsu_start = dt - timedelta(seconds=local_s)
+                gpsu_detail = f"gpsu={_fmt_iso(dt)} stmp={g_stmp!r} local_s={local_s} {base}"
+            pending_gpsu = None
         elif key == "GPS9":
             try:
                 from src.telemetry_gpmf_new import _decode_gps9_real_samples
                 samples = _decode_gps9_real_samples(val, type_str, scal)
             except Exception:
                 samples = []
-            if samples:
-                for si, fields in enumerate(samples):
-                    lat, lon, _alt, _s2d, _s3d, days, secs, _dop, _fix = fields
-                    try:
-                        if not (-90 <= float(lat) <= 90 and -180 <= float(lon) <= 180):
-                            continue
-                        if float(lat) == 0.0 and float(lon) == 0.0:
-                            continue
-                    except (TypeError, ValueError):
+            for si, fields in enumerate(samples):
+                lat, lon, _alt, _s2d, _s3d, days, secs, _dop, _fix = fields
+                try:
+                    if not (-90 <= float(lat) <= 90 and -180 <= float(lon) <= 180):
                         continue
-                    try:
-                        from src.telemetry_gpmf_new import _gps9_datetime as _g9
-                        dt = _g9(days, secs)
-                    except Exception:
-                        dt = None
-                    if dt is None:
+                    if float(lat) == 0.0 and float(lon) == 0.0:
                         continue
-
-                    def _file_local(cand: Optional[float]) -> bool:
-                        if cand is None:
-                            return False
-                        if duration_s is None:
-                            return True
-                        return cand <= duration_s + 1.0
-
-                    local_s: Optional[float] = None
-                    local_reason = "no_stmp"
-                    if stmp is not None:
-                        cand = stmp / 1_000_000.0 + si * 0.1
-                        if _file_local(cand):
-                            local_s = cand
-                            local_reason = "stmp"
-                        else:
-                            local_reason = (
-                                f"stmp_not_file_local({cand:.3f}s > "
-                                f"duration {duration_s:.3f}s)"
-                            )
-                    elif tsmp is not None:
-                        cand = tsmp / 1_000_000.0 + si * 0.1
-                        if _file_local(cand):
-                            local_s = cand
-                            local_reason = "tsmp"
-                        else:
-                            local_reason = (
-                                f"tsmp_not_file_local({cand:.3f}s > "
-                                f"duration {duration_s:.3f}s)"
-                            )
-                    detail = (
-                        f"gps9_first_abs={_fmt_iso(dt)} "
-                        f"stmp={stmp!r} tsmp={tsmp!r} local_s={local_s} "
-                        f"reason={local_reason}"
-                    )
-                    if local_s is not None:
-                        start = dt - timedelta(seconds=local_s)
-                        return ClipTimestampResolution(
-                            _as_naive_utc(start), None,
-                            TIMESTAMP_SOURCE_GPMF_GPS9, True, detail,
-                            TIMESTAMP_QUALITY_EXACT,
-                        )
-                    # Local offset unknowable -> GPS sample time as clip start
-                    # (authoritative over creation_time, but only estimated).
+                except (TypeError, ValueError):
+                    continue
+                try:
+                    from src.telemetry_gpmf_new import _gps9_datetime as _g9
+                    dt = _g9(days, secs)
+                except Exception:
+                    dt = None
+                if dt is None:
+                    continue
+                local_s = _local(stmp, si)
+                detail = (f"gps9_first_abs={_fmt_iso(dt)} stmp={stmp!r} sample={si} "
+                          f"local_s={local_s} {base}")
+                if _plausible(local_s):
                     return ClipTimestampResolution(
-                        _as_naive_utc(dt), None,
-                        TIMESTAMP_SOURCE_GPMF_GPS9, True,
-                        detail + " (using GPS sample time as clip start)",
-                        TIMESTAMP_QUALITY_ESTIMATED,
+                        _as_naive_utc(dt - timedelta(seconds=local_s)), None,
+                        TIMESTAMP_SOURCE_GPMF_GPS9, True, detail,
+                        TIMESTAMP_QUALITY_EXACT if realtime else TIMESTAMP_QUALITY_ESTIMATED,
                     )
+                # Local position unknowable -> GPS sample time as clip start.
+                return ClipTimestampResolution(
+                    _as_naive_utc(dt), None,
+                    TIMESTAMP_SOURCE_GPMF_GPS9, True,
+                    detail + " (implausible local position; using GPS sample time)",
+                    TIMESTAMP_QUALITY_ESTIMATED,
+                )
             continue
 
     if gpsu_start is not None:
@@ -351,16 +389,25 @@ def _resolve_from_gpmf(
     try:
         from src.telemetry_native_gpmf import get_gpmf_light_metadata
         light_meta = get_gpmf_light_metadata(path)
-        if light_meta and light_meta.get("success") and light_meta.get("start_dt_utc"):
+        method = (light_meta or {}).get("anchor_method")
+        # A module without ``anchor_method`` predates the chapter-aware rule
+        # (P10.51) and anchors GX02.. files at the session start: parse in
+        # Python instead of trusting it.
+        if (light_meta and light_meta.get("success") and light_meta.get("start_dt_utc")
+                and method in ("gps9_stmp_v2", "gpsu_stmp_v2")):
             utc_ts = light_meta["start_dt_utc"]
             dt = datetime.fromtimestamp(utc_ts, tz=timezone.utc).replace(tzinfo=None)
-            detail = f"resolved from native gpmf light metadata ({light_meta.get('start_dt_str', '')})"
+            realtime = bool(light_meta.get("stmp_realtime", True))
+            detail = (f"resolved from native gpmf light metadata ({light_meta.get('start_dt_str', '')}) "
+                      f"method={method} session_offset={light_meta.get('session_offset_s')}s "
+                      f"stmp_realtime={realtime} rule={GPMF_ANCHOR_RULE}")
+            gps9 = method == "gps9_stmp_v2"
             return ClipTimestampResolution(
                 absolute_start_dt=dt,
-                timestamp_source=TIMESTAMP_SOURCE_GPMF_GPS9,
+                timestamp_source=TIMESTAMP_SOURCE_GPMF_GPS9 if gps9 else TIMESTAMP_SOURCE_GPMF_GPSU,
                 timestamp_reliable=True,
                 timestamp_detail=detail,
-                timestamp_quality=TIMESTAMP_QUALITY_EXACT,
+                timestamp_quality=TIMESTAMP_QUALITY_EXACT if (gps9 and realtime) else TIMESTAMP_QUALITY_ESTIMATED,
             )
     except Exception:
         pass
@@ -382,7 +429,8 @@ def _resolve_from_gpmf(
 
 
 # ── Central AppData cache for resolved clip timestamps ────────────────────────
-TELEM_TIME_CACHE_VERSION = 2
+# 3 (P10.51): chapter files anchored at their own start, not the session start.
+TELEM_TIME_CACHE_VERSION = 3
 
 
 def _telem_time_cache_paths(video_path: Path | str) -> tuple[Path, Path]:
