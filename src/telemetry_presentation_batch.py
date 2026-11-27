@@ -563,8 +563,21 @@ def target_seconds(ctx: BatchContext, ref_dt) -> Optional[np.ndarray]:
         return None
 
 
+def _format_local_texts_per_second(ctx: BatchContext, spec, to_local) -> tuple[list, list]:
+    """Texts across a DST transition: each unique UTC second converted by the zone."""
+    seconds = np.floor_divide(ctx.us, 1_000_000)
+    uniq, first, inverse = np.unique(seconds, return_index=True, return_inverse=True)
+    dates, times = [], []
+    for k in first.tolist():
+        local = to_local(ctx.dts[k], spec)
+        dates.append(local.strftime("%Y-%m-%d"))
+        times.append(local.strftime("%H:%M:%S"))
+    inv = inverse.reshape(-1).tolist()
+    return [dates[i] for i in inv], [times[i] for i in inv]
+
+
 def format_local_texts(ctx: BatchContext, tz_offset_hours) -> Optional[tuple[list, list]]:
-    """``(date_texts, time_texts)`` of ``dt + timedelta(hours=tz)`` per frame.
+    """``(date_texts, time_texts)`` of the local time of each frame (see local_time).
 
     ``strftime("%Y-%m-%d")`` / ``("%H:%M:%S")`` depend only on the local whole
     second, so each unique local second is formatted once (by the original
@@ -575,7 +588,19 @@ def format_local_texts(ctx: BatchContext, tz_offset_hours) -> Optional[tuple[lis
     try:
         if not ctx.naive:
             return None
-        offset = timedelta(hours=tz_offset_hours)
+        from src.local_time import to_local, utc_offset
+        if isinstance(tz_offset_hours, (int, float)) and not isinstance(tz_offset_hours, bool):
+            offset = timedelta(hours=tz_offset_hours)
+        else:
+            # Zone rules: a single offset is valid for the batch only when the
+            # zone does not change it between the first and the last instant
+            # (clips span hours; zones never change twice within a week).
+            lo, hi = int(np.argmin(ctx.us)), int(np.argmax(ctx.us))
+            span_us = int(ctx.us[hi]) - int(ctx.us[lo])
+            off_lo = utc_offset(ctx.dts[lo], tz_offset_hours)
+            if span_us > 7 * 86400 * 1_000_000 or utc_offset(ctx.dts[hi], tz_offset_hours) != off_lo:
+                return _format_local_texts_per_second(ctx, tz_offset_hours, to_local)
+            offset = off_lo
         off_us = offset // timedelta(microseconds=1)
         seconds = np.floor_divide(ctx.us + off_us, 1_000_000)
         uniq, first, inverse = np.unique(seconds, return_index=True, return_inverse=True)

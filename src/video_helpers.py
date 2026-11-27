@@ -309,28 +309,41 @@ def resolve_local_datetime(
     """Convert a UTC (or naive-UTC) datetime to local recording datetime.
 
     Resolution order:
-    1. FIT / GPMF / project timezone information if available and reliable.
-    2. Existing project / application timezone offset (tz_offset_hours).
-    3. System local timezone as DST-aware fallback (via datetime.astimezone()).
+    1. Display time zone *tz_offset_hours* (IANA key / "system" from
+       ``src.local_time.resolve_display_timezone``; DST applied per instant).
+       A number is a legacy fixed offset in hours.
+    2. FIT activity offset (``local_timestamp - timestamp``, fixed).
+    3. Explicit *tzinfo*.
+    4. System local timezone as DST-aware fallback (via datetime.astimezone()).
 
     Returns:
         (local_dt, resolution_reason)
     """
     from datetime import timezone as _dt_tz
+    from src.local_time import describe, to_local, utc_offset
 
-    # 1. FIT timezone information (e.g. Garmin Edge activity local_timestamp offset)
+    fit_offset = None
     if fit_data is not None:
-        offset = getattr(fit_data, "timezone_offset_hours", None)
-        if offset is None and hasattr(fit_data, "records"):
-            offset = getattr(fit_data.records, "timezone_offset_hours", None)
-        if offset is not None:
-            base = dt.replace(tzinfo=None) if dt.tzinfo else dt
-            return base + timedelta(hours=offset), f"FIT activity offset ({offset:+.1f}h)"
+        fit_offset = getattr(fit_data, "timezone_offset_hours", None)
+        if fit_offset is None and hasattr(fit_data, "records"):
+            fit_offset = getattr(fit_data.records, "timezone_offset_hours", None)
 
-    # 2. Explicit project / application timezone offset
+    # 1. Display / project time zone
     if tz_offset_hours is not None:
+        local = to_local(dt, tz_offset_hours)
+        if isinstance(tz_offset_hours, (int, float)):
+            return local, f"Project/App timezone offset ({float(tz_offset_hours):+.1f}h)"
+        zone_h = utc_offset(dt, tz_offset_hours).total_seconds() / 3600.0
+        if fit_offset is not None and abs(float(fit_offset) - zone_h) > 0.01:
+            print(f"[TIMEZONE] FIT local_timestamp offset {float(fit_offset):+.2f}h differs from "
+                  f"display zone {describe(tz_offset_hours)} ({zone_h:+.2f}h); recording made in "
+                  f"another zone? Set SPORTCAMHUD_TIMEZONE / layout display_timezone.", flush=True)
+        return local, f"Display timezone {describe(tz_offset_hours)} ({zone_h:+.1f}h)"
+
+    # 2. FIT timezone information (e.g. Garmin Edge activity local_timestamp offset)
+    if fit_offset is not None:
         base = dt.replace(tzinfo=None) if dt.tzinfo else dt
-        return base + timedelta(hours=tz_offset_hours), f"Project/App timezone offset ({tz_offset_hours:+.1f}h)"
+        return base + timedelta(hours=fit_offset), f"FIT activity offset ({fit_offset:+.1f}h)"
 
     # Explicit tzinfo object if provided
     if tzinfo is not None:

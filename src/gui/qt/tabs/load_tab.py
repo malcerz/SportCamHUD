@@ -1064,7 +1064,8 @@ class LoadTab(QWidget):
         from PySide6.QtWidgets import QInputDialog
         items = []
         for cand, score in candidates:
-            start_local = cand.start_dt.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+            from src.local_time import resolve_display_timezone, to_local
+            start_local = to_local(cand.start_dt, resolve_display_timezone(getattr(self, "layout", None))).strftime("%Y-%m-%d %H:%M:%S")
             items.append(f"{start_local} | {cand.sport_type} | {cand.duration_s//60} min | ID: {cand.activity_id}")
             
         item, ok = QInputDialog.getItem(

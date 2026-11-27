@@ -371,7 +371,8 @@ def format_activity_filename(candidate: Any, ext: str) -> str:
             pass
     start_dt = getattr(candidate, "start_dt", None)
     if start_dt is not None:
-        return start_dt.strftime("%Y-%m-%d_%H-%M-%S") + ext
+        from src.local_time import resolve_display_timezone, to_local
+        return to_local(start_dt, resolve_display_timezone()).strftime("%Y-%m-%d_%H-%M-%S") + ext
     return datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ext
 
 

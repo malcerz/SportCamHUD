@@ -296,7 +296,9 @@ class RenderTelemetryCache:
         self.frames = int(frames)
         self.fps = float(fps)
         self.base_dt = base_dt
-        self.tz_offset_hours = float(tz_offset_hours)
+        # Timezone spec (IANA key / "system"; a float is a legacy fixed offset).
+        from src.local_time import normalize_spec
+        self.tz_offset_hours = normalize_spec(tz_offset_hours)
         self.columns = columns
         self.string_tables = string_tables
         self.static = static
@@ -548,6 +550,7 @@ class RenderTelemetryCache:
 
     def save(self, cache_dir: Path | str) -> Path:
         """Persist cache to disk (manifest.json + individual .npy channel files for mmap)."""
+        from src.local_time import spec_to_json
         cdir = Path(cache_dir)
         cdir.mkdir(parents=True, exist_ok=True)
         ch_dir = cdir / "channels"
@@ -584,7 +587,7 @@ class RenderTelemetryCache:
             "frames": self.frames,
             "fps": self.fps,
             "base_dt": self.base_dt.isoformat(),
-            "tz_offset_hours": self.tz_offset_hours,
+            "tz_offset_hours": spec_to_json(self.tz_offset_hours),
             "build_ms": self.build_ms,
             "memory_bytes": self.memory_bytes,
             "resolver_calls": self.resolver_calls,
@@ -618,7 +621,7 @@ class RenderTelemetryCache:
         frames = int(manifest["frames"])
         fps = float(manifest["fps"])
         base_dt = datetime.fromisoformat(manifest["base_dt"])
-        tz_offset = float(manifest.get("tz_offset_hours", 2.0))
+        tz_offset = manifest.get("tz_offset_hours", "system")
         string_tables = manifest.get("string_tables", {})
         static = RenderTelemetryStatic.from_dict(manifest.get("static", {}))
         channel_files = manifest.get("channel_files", {})

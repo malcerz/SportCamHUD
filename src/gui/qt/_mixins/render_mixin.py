@@ -40,6 +40,7 @@ from src.render_progress import (
 from src.ffmpeg.hybrid_render import GpuTopology, RenderMode, choose_hybrid_mode, normalize_render_mode
 from src.export_paths import legacy_default_export_dir, load_default_export_dir, resolve_export_path
 from src.telemetry_compass_hybrid import hybrid_enabled, is_compass_active
+from src.local_time import resolve_display_timezone
 
 
 
@@ -1669,7 +1670,7 @@ class RenderMixin:
             start_dt_utc=self.telemetry.start_dt_utc,
             video_timeline=getattr(self, "video_timeline", None),
             inline_gpmf_plan=inline_gpmf_plan,
-            tz_offset_hours=2,
+            tz_offset_hours=resolve_display_timezone(layout),
             speed_samples=speed,
             speed_3d_samples=getattr(self.telemetry, "speed_3d_samples", None),
             track_samples=track,

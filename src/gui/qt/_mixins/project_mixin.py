@@ -97,6 +97,7 @@ from src.video_helpers import (
 )
 
 from src.telemetry_compass_hybrid import hybrid_enabled, is_compass_active
+from src.local_time import resolve_display_timezone
 
 
 
@@ -1912,7 +1913,7 @@ class ProjectMixin:
 
             font_path=self.font_path, field_samples=self._export_field_samples(layout, speed, track, alt),
 
-            max_distance_m=track[-1][1] if track else 0, tz_offset_hours=2, target_fps=fps,
+            max_distance_m=track[-1][1] if track else 0, tz_offset_hours=resolve_display_timezone(layout), target_fps=fps,
 
             total_frames=total_frames, effective_rotation=effective_rotation,
 
@@ -3733,7 +3734,7 @@ class ProjectMixin:
 
                             fit_data=fit_data,
 
-                            tz_offset_hours=getattr(self, "tz_offset_hours", None),
+                            tz_offset_hours=resolve_display_timezone(getattr(self, "layout", None)),
 
                         )
 

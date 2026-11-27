@@ -22,6 +22,7 @@ import numpy as np
 from src.indicators.registry import HARDCODED_KEYS
 from src.indicators.frame_data import _STANDARD_RESOLVE_CONSUMERS
 from src.render_telemetry_cache import RenderTelemetryCache, RenderTelemetryStatic
+from src.local_time import cache_token as _tz_cache_token, resolve_display_timezone
 from src.telemetry_heading import normalize_heading
 from src.telemetry_resolver import (
     canonical_telemetry_field,
@@ -369,6 +370,7 @@ class RenderPreparationService:
         sync_offset_s: float = 0.0,
         layout: Optional[dict[str, Any]] = None,
         video_timeline: Optional[Any] = None,
+        tz_spec: Any = None,
     ) -> str:
         """Compute deterministic SHA256 cache key."""
         v_fps = [_file_fingerprint(p) for p in video_paths]
@@ -407,6 +409,10 @@ class RenderPreparationService:
         # Scalar presentation contract of the vectorized builder; bumping it
         # invalidates disk caches built with the former STEP temperature.
         key_dict["presentation_contract"] = "quantized_reconstruct_preview_timeline_v2"
+        # HUD date/time strings are cached: the display zone is part of the key
+        # (caches built with the former fixed UTC+2 clock are invalidated).
+        key_dict["display_tz"] = _tz_cache_token(
+            tz_spec if tz_spec is not None else resolve_display_timezone(layout))
         # Map geometry/headings come from ONE selected source (FIT > GPX > GPMF);
         # caches built before that contract carried the camera route.
         key_dict["map_gps_contract"] = "fit_gpx_gpmf_validated_v1:" + str(
@@ -457,7 +463,7 @@ class RenderPreparationService:
         *,
         layout: dict[str, Any],
         base_dt: datetime,
-        tz_offset_hours: float = 2.0,
+        tz_offset_hours: Any = None,
         start_dt_utc: Optional[datetime] = None,
         speed_samples: Optional[list] = None,
         track_samples: Optional[list] = None,
@@ -529,8 +535,11 @@ class RenderPreparationService:
 
         date_cache = []
         time_cache = []
+        from src.local_time import to_local
         for s in range(min_sec, max_sec + 1):
-            cur_local = (base_dt + timedelta(seconds=s)) + timedelta(hours=tz_offset_hours)
+            # Per-instant zone rules: a DST change inside the clip moves the
+            # wall clock, never the telemetry/frame timeline.
+            cur_local = to_local(base_dt + timedelta(seconds=s), tz_offset_hours)
             date_cache.append(cur_local.strftime("%Y-%m-%d"))
             time_cache.append(cur_local.strftime("%H:%M:%S"))
 
@@ -1243,7 +1252,7 @@ class RenderPreparationService:
         *,
         layout: dict[str, Any],
         base_dt: datetime,
-        tz_offset_hours: float = 2.0,
+        tz_offset_hours: Any = None,
         start_dt_utc: Optional[datetime] = None,
         speed_samples: Optional[list] = None,
         track_samples: Optional[list] = None,
@@ -1269,6 +1278,8 @@ class RenderPreparationService:
             alt_samples = []
         if start_dt_utc is None:
             start_dt_utc = base_dt
+        if tz_offset_hours is None:
+            tz_offset_hours = resolve_display_timezone(layout)
         v_paths = list(video_paths or [])
         
         computed_key = cls.compute_cache_key(
@@ -1281,6 +1292,7 @@ class RenderPreparationService:
             sync_offset_s=sync_offset_s,
             layout=layout,
             video_timeline=video_timeline,
+            tz_spec=tz_offset_hours,
         )
         if cache_key and cache_key != computed_key:
             print(f"[RENDER PREP] WARNING: Provided cache_key {cache_key[:12]} does not match computed signature {computed_key[:12]}! Using computed.", flush=True)
@@ -1603,7 +1615,7 @@ class RenderPreparationService:
             telemetry=telemetry,
             layout=layout,
             base_dt=base_dt,
-            tz_offset_hours=2.0,
+            tz_offset_hours=resolve_display_timezone(layout),
             start_dt_utc=base_dt,
             speed_samples=speed_s,
             track_samples=track_s,

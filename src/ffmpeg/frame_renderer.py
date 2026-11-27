@@ -352,7 +352,8 @@ def render_overlay_job(job: tuple) -> int:
     sample_t = (index * update_rate_step) / target_fps
     t0 = start_dt_utc if start_dt_utc is not None else speed_samples[0][0]
     current_dt_utc = t0 + timedelta(seconds=sample_t)
-    current_dt_local = current_dt_utc + timedelta(hours=tz_offset_hours)
+    from src.local_time import to_local
+    current_dt_local = to_local(current_dt_utc, tz_offset_hours)
 
     indicator_values: dict[str, float] = {}
     for ind_key in ("speed_visual", "speed_text", "dist_visual", "dist_text", "alt_visual", "alt_text"):

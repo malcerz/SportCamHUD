@@ -113,12 +113,14 @@ def inspect_mp4(video_path: str | Path, ffprobe_exe: str | None = None) -> dict[
                 tz_str = ""
                 date_source = "GPMF (GPS)"
                 if utc_ts:
-                    from datetime import datetime
-                    local_dt = datetime.fromtimestamp(utc_ts)
-                    date_str = local_dt.strftime("%Y-%m-%d %H:%M:%S")
-                    tz_sec = local_dt.astimezone().utcoffset().total_seconds() if local_dt.astimezone().utcoffset() else 0
-                    tz_hours = int(tz_sec // 3600)
-                    tz_str = f"UTC{tz_hours:+d}" if tz_hours != 0 else "UTC"
+                    from datetime import datetime, timezone as _utc_tz
+                    from src.local_time import offset_label, resolve_display_timezone, to_local, utc_offset
+                    # GPSU/GPS9 is UTC: local time and offset of THAT instant
+                    # in the display zone (DST of the recording date).
+                    utc_dt = datetime.fromtimestamp(float(utc_ts), tz=_utc_tz.utc)
+                    _zone = resolve_display_timezone()
+                    date_str = to_local(utc_dt, _zone).strftime("%Y-%m-%d %H:%M:%S")
+                    tz_str = offset_label(utc_offset(utc_dt, _zone))
 
                 camera_model = light_meta.get("camera_model") or "GoPro"
                 camera_source = "GPMF"

@@ -25,7 +25,9 @@ class ActivityCandidate:
     raw_data: dict = field(default_factory=dict)
 
     def display_str(self, score: float = 0.0) -> str:
-        time_str = self.start_dt.strftime("%H:%M")
+        # start_dt is the UTC start instant; show the wall clock of that date.
+        from src.local_time import resolve_display_timezone, to_local
+        time_str = to_local(self.start_dt, resolve_display_timezone()).strftime("%H:%M")
         mins = int(self.duration_s // 60)
         secs = int(self.duration_s % 60)
         dur_str = f"{mins:02d}:{secs:02d}"

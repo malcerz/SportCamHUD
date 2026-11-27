@@ -18,6 +18,7 @@ dependencies = [
     "pyopencl>=2024.1",
     "requests>=2.31",
     "psutil>=5.9",
+    "tzdata>=2024.1",
 ]
 
 [project.optional-dependencies]

@@ -2080,7 +2080,7 @@ def build_intel_hud_data(ctx: dict, *, complete: bool = False, progress_cb=None)
 
         base_dt=start_dt_utc,
 
-        tz_offset_hours=tz_offset_hours or 0.0,
+        tz_offset_hours=tz_offset_hours,
 
         start_dt_utc=start_dt_utc,
 

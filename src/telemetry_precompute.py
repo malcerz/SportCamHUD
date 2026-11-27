@@ -25,6 +25,7 @@ from datetime import datetime, timedelta
 from typing import Any, Callable, Optional
 
 from src.indicators.registry import HARDCODED_KEYS
+from src.local_time import to_local
 from src.indicators.chart_builder import clip_chart_data_for_target
 from src.telemetry_heading import normalize_heading
 from src.telemetry_resolver import resolve_distance_samples, resolve_current_presentation
@@ -695,7 +696,7 @@ def build_telemetry_cache(
         date_texts = []
         time_texts = []
         for dt in target_dts:
-            local_dt = dt + timedelta(hours=tz_offset_hours)
+            local_dt = to_local(dt, tz_offset_hours)
             date_texts.append(local_dt.strftime("%Y-%m-%d"))
             time_texts.append(local_dt.strftime("%H:%M:%S"))
             _timeline_tick()

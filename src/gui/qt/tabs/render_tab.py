@@ -123,6 +123,7 @@ from src.render_progress import (
 )
 
 from src.gui.export_queue import ExportJob, ExportQueue, ENABLE_YOUTUBE_UPLOAD_UI
+from src.local_time import resolve_display_timezone
 
 
 
@@ -9124,7 +9125,7 @@ class RenderTab(QWidget):
 
                 target_dt=target_dt,
 
-                tz_offset_hours=2,
+                tz_offset_hours=resolve_display_timezone(layout),
 
                 start_dt_utc=telemetry.start_dt_utc,
 

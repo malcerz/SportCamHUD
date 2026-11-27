@@ -427,7 +427,8 @@ def prepare_overlay_frame_data(
     # ── Time strings ──────────────────────────────────────────────────
     section_started = time.perf_counter()
     if target_dt is not None:
-        local_dt = target_dt + timedelta(hours=tz_offset_hours)
+        from src.local_time import to_local
+        local_dt = to_local(target_dt, tz_offset_hours)
         date_text = local_dt.strftime("%Y-%m-%d")
         time_text = local_dt.strftime("%H:%M:%S")
     else:
