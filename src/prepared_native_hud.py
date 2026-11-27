@@ -147,7 +147,7 @@ def prepare_native_states(provider):
         heading = raw_value("heading_compass" if compass_only else "map_heading")
         st.has_map_heading = int(heading is not None)
         st.map_heading_deg = float(heading or 0)
-        val_lean = raw_value("lean_roll", "lean_indicator", "lean_roll_y", "lean_roll_x")
+        val_lean = raw_value("lean_roll", "lean_indicator", "lean_roll_y", "lean_roll_x", "lean_roll_z")
         st.lean_roll_deg = val_lean if val_lean is not None else 0.0
         st.lean_str = f"{st.lean_roll_deg:+.0f}°".encode("utf-8")[:31]
         val_fit_temp = raw_value("fit_temperature", _FIT_TEMPERATURE_KEY)
@@ -288,3 +288,61 @@ def native_states(provider, start, count):
             f"(odczytano {len(data)} B < wymagane {count * size} B dla {count} klatek, path={path})"
         )
     return (TelemFrameState * count).from_buffer_copy(data)
+
+
+def apply_time_display_override_to_native_states(
+    states,
+    layout: dict | None,
+    provider=None,
+) -> None:
+    """Apply Time Display manual offset/date override in-place on TelemFrameState records.
+
+    Operates strictly in the presentation layer on the already DST-converted
+    ``time_display_date`` and ``time_display_time`` strings, matching Pillow /
+    Generic / AMD / Intel byte-for-byte without rebuilding telemetry caches.
+    """
+    if not isinstance(layout, dict):
+        return
+    td_cfg = (layout.get("indicators") or {}).get("time_display")
+    from src.indicators.time_display import (
+        apply_time_display_override,
+        has_time_display_override,
+    )
+    if not has_time_display_override(td_cfg):
+        return
+
+    start_date_text = ""
+    start_time_text = ""
+    if provider is not None:
+        try:
+            cache = getattr(provider, "cache", None)
+            if cache is not None and int(getattr(cache, "frames", 0) or 0) > 0:
+                f0 = cache.lookup(0)
+                start_date_text = str(f0.get("date_text", "") or "")
+                start_time_text = str(f0.get("time_text", "") or "")
+        except Exception:
+            start_date_text = ""
+            start_time_text = ""
+    if (not start_date_text or not start_time_text) and len(states) > 0:
+        first = states[0]
+        start_date_text = first.time_display_date.decode("utf-8", errors="ignore").strip("\x00")
+        start_time_text = first.time_display_time.decode("utf-8", errors="ignore").strip("\x00")
+
+    memo: dict[tuple[str, str], tuple[bytes, bytes]] = {}
+    for st in states:
+        raw_d = st.time_display_date.decode("utf-8", errors="ignore").strip("\x00")
+        raw_t = st.time_display_time.decode("utf-8", errors="ignore").strip("\x00")
+        key = (raw_d, raw_t)
+        cached = memo.get(key)
+        if cached is None:
+            eff_d, eff_t = apply_time_display_override(
+                raw_d,
+                raw_t,
+                td_cfg,
+                start_date_text=start_date_text,
+                start_time_text=start_time_text,
+            )
+            cached = (eff_d.encode("utf-8")[:31], eff_t.encode("utf-8")[:31])
+            memo[key] = cached
+        st.time_display_date = cached[0]
+        st.time_display_time = cached[1]

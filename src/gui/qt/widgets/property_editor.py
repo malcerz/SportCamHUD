@@ -611,7 +611,7 @@ class PropertyEditor(QWidget):
 
         # ── Zakładki ──────────────────────────────────────────────────
 
-        tab_order = ["Text", "Ikona", "Data", "Czas", "Od początku", "Śr. prędkość",
+        tab_order = ["Text", "Ikona", "Data", "Czas", "Korekta", "Od początku", "Śr. prędkość",
 
                      "Labels", "Ticks", "Gauge", "Compass", "Chart", "Segments",
 
@@ -714,6 +714,15 @@ class PropertyEditor(QWidget):
                             if getattr(field, "tooltip", None) and hasattr(w, "setToolTip"):
 
                                 w.setToolTip(field.tooltip)
+
+                    if tab_name == "Korekta" and self._current_key == "time_display":
+                        btn_reset_td = QPushButton("Przywróć czas i datę nagrania")
+                        btn_reset_td.setToolTip(
+                            "Zeruje korektę czasu i wyłącza ręczną datę (powrót do czasu i daty z nagrania)."
+                        )
+                        btn_reset_td.clicked.connect(self._reset_time_display_override)
+                        self._field_widgets["_btn_reset_time_display"] = btn_reset_td
+                        flayout.addRow(btn_reset_td)
 
                     flayout.addItem(QSpacerItem(
 
@@ -1183,6 +1192,24 @@ class PropertyEditor(QWidget):
 
             )
 
+            if name == "axis" and self._current_key == "lean_indicator":
+                row = QWidget()
+                vbox_ax = QVBoxLayout(row)
+                vbox_ax.setContentsMargins(0, 0, 0, 0)
+                vbox_ax.setSpacing(3)
+                vbox_ax.addWidget(cmb)
+                lean_status = QLabel("")
+                lean_status.setWordWrap(True)
+                lean_status.setStyleSheet("color: #ff6b6b; font-size: 11px;")
+                msg = str(self._current_values.get("_lean_status_msg") or "").strip()
+                lean_status.setText(msg)
+                lean_status.setVisible(bool(msg))
+                vbox_ax.addWidget(lean_status)
+                self._field_widgets[name] = cmb
+                self._field_rows[name] = row
+                self._field_widgets["_lean_status_label"] = lean_status
+                return row
+
             res_widget = cmb
 
 
@@ -1298,6 +1325,34 @@ class PropertyEditor(QWidget):
 
 
         elif field.field_type == "text":
+
+            if name == "manual_date":
+                row = QWidget()
+                vbox_d = QVBoxLayout(row)
+                vbox_d.setContentsMargins(0, 0, 0, 0)
+                vbox_d.setSpacing(2)
+
+                edit = QLineEdit(str(value) if value is not None else "")
+                edit.setPlaceholderText(field.placeholder or "RRRR/MM/DD")
+                edit.setMaxLength(10)
+
+                status_lbl = QLabel("")
+                status_lbl.setWordWrap(True)
+                status_lbl.setStyleSheet("color: #ff6b6b; font-size: 11px;")
+                status_lbl.setVisible(False)
+
+                vbox_d.addWidget(edit)
+                vbox_d.addWidget(status_lbl)
+
+                self._manual_date_status_label = status_lbl
+                edit.textChanged.connect(
+                    lambda txt_v, e=edit, lbl=status_lbl: self._on_manual_date_text_changed(txt_v, e, lbl)
+                )
+                self._validate_manual_date_ui(edit.text(), edit, status_lbl)
+
+                self._field_widgets[name] = edit
+                self._field_rows[name] = row
+                return row
 
             edit = QLineEdit(str(value) if value is not None else "")
 
@@ -1797,6 +1852,99 @@ class PropertyEditor(QWidget):
             if sf in self._field_widgets:
 
                 self._set_field_enabled(sf, shadow_enabled)
+
+        # 8. Time Display — ręczna zmiana daty
+        if "manual_date_enabled" in self._field_widgets and "manual_date" in self._field_widgets:
+            manual_on = self._get_field_bool("manual_date_enabled", default=False)
+            self._set_field_enabled("manual_date", manual_on)
+            lbl = getattr(self, "_manual_date_status_label", None)
+            edit = self._field_widgets.get("manual_date")
+            if lbl is not None and isinstance(edit, QLineEdit):
+                self._validate_manual_date_ui(edit.text(), edit, lbl)
+
+    def _validate_manual_date_ui(self, text: str, edit: QLineEdit, status_lbl: QLabel) -> bool:
+        from src.indicators.time_display import is_valid_manual_date_input
+        raw_v = str(text or "").strip()
+        manual_on = self._get_field_bool("manual_date_enabled", default=False)
+        if not raw_v:
+            edit.setStyleSheet("")
+            if manual_on:
+                status_lbl.setText("Wpisz datę w formacie RRRR/MM/DD (puste pole = data automatyczna)")
+                status_lbl.setStyleSheet("color: #e6a700; font-size: 11px;")
+                status_lbl.setVisible(True)
+            else:
+                status_lbl.setVisible(False)
+            return True
+        if is_valid_manual_date_input(raw_v):
+            edit.setStyleSheet("")
+            if manual_on:
+                status_lbl.setText("Poprawna data")
+                status_lbl.setStyleSheet("color: #51cf66; font-size: 11px;")
+                status_lbl.setVisible(True)
+            else:
+                status_lbl.setVisible(False)
+            return True
+        edit.setStyleSheet("border: 1px solid #c33;")
+        status_lbl.setText("Nieprawidłowa data — wymagany format RRRR/MM/DD (np. 2026/08/05)")
+        status_lbl.setStyleSheet("color: #ff6b6b; font-size: 11px;")
+        status_lbl.setVisible(True)
+        return False
+
+    def _on_manual_date_text_changed(self, text: str, edit: QLineEdit, status_lbl: QLabel) -> None:
+        if self._suppress_emit:
+            self._validate_manual_date_ui(text, edit, status_lbl)
+            return
+        if self._validate_manual_date_ui(text, edit, status_lbl):
+            self._emit_change("manual_date", str(text or "").strip())
+
+    def _reset_time_display_override(self) -> None:
+        """Przywróć domyślny czas i datę nagrania (korekta = 0, ręczna data wyłączona)."""
+        if self._current_key != "time_display":
+            return
+        prev = self._suppress_emit
+        self._suppress_emit = True
+        try:
+            w_sign = self._field_widgets.get("time_offset_sign")
+            if isinstance(w_sign, QComboBox):
+                idx = w_sign.findData("+")
+                if idx >= 0:
+                    w_sign.setCurrentIndex(idx)
+            for spin_name in ("time_offset_hours", "time_offset_minutes", "time_offset_seconds"):
+                w_spin = self._field_widgets.get(spin_name)
+                if isinstance(w_spin, QSpinBox):
+                    w_spin.setValue(0)
+            w_en = self._field_widgets.get("manual_date_enabled")
+            if isinstance(w_en, QCheckBox):
+                w_en.setChecked(False)
+            w_date = self._field_widgets.get("manual_date")
+            if isinstance(w_date, QLineEdit):
+                w_date.setText("")
+                w_date.setStyleSheet("")
+            lbl = getattr(self, "_manual_date_status_label", None)
+            if lbl is not None:
+                lbl.setVisible(False)
+        finally:
+            self._suppress_emit = prev
+        for field_name, val in (
+            ("time_offset_sign", "+"),
+            ("time_offset_hours", 0),
+            ("time_offset_minutes", 0),
+            ("time_offset_seconds", 0),
+            ("manual_date_enabled", False),
+            ("manual_date", ""),
+        ):
+            if isinstance(self._current_values, dict):
+                self._current_values[field_name] = val
+            self._emit_change(field_name, val)
+        self._update_dynamic_visibility()
+
+    def update_lean_status(self, message: str) -> None:
+        """Update inline Lean axis/source unavailability notice in PropertyEditor."""
+        lbl = self._field_widgets.get("_lean_status_label")
+        if isinstance(lbl, QLabel):
+            msg = str(message or "").strip()
+            lbl.setText(msg)
+            lbl.setVisible(bool(msg))
 
 
 

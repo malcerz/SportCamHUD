@@ -2305,7 +2305,11 @@ _VISUAL_ONLY_KEYS = {
 
     "title_text", "label", "unit", "decimals", "decimal_places", "text",
 
-    "format", "time_format", "date_format", "heading_format", "compass_heading_format",
+    "format", "time_format", "date_format", "heading_format", "compass_heading_format",
+
+    # Time Display manual presentation-only overrides (applied after TZ/DST without telemetry rebuild)
+    "time_offset_sign", "time_offset_hours", "time_offset_minutes", "time_offset_seconds",
+    "manual_date_enabled", "manual_date",
 
     # Effects & background/borders
 

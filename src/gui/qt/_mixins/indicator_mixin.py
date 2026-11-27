@@ -142,7 +142,12 @@ class IndicatorMixin:
 
 
 
-        self.signals.sig_properties_ready.emit(stream_key, schema, dict(cfg))
+        props_payload = dict(cfg)
+        if (stream_key == "lean_indicator" or cfg.get("form") == "lean") and getattr(self, "telemetry", None) is not None and hasattr(self.telemetry, "lean_axis_status"):
+            _lean_ok, _lean_msg = self.telemetry.lean_axis_status(cfg)
+            if not _lean_ok and _lean_msg:
+                props_payload["_lean_status_msg"] = _lean_msg
+        self.signals.sig_properties_ready.emit(stream_key, schema, props_payload)
 
 
 

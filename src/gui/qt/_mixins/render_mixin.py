@@ -137,20 +137,34 @@ class RenderMixin:
             "gyro_magnitude_samples": getattr(self.telemetry, "gyro_magnitude_samples", None),
             "accelerometer_array": getattr(self.telemetry, "accelerometer_array", None),
             "gyroscope_array": getattr(self.telemetry, "gyroscope_array", None),
+            "quaternion_array": getattr(self.telemetry, "quaternion_array", None),
+            "quaternion_frame": getattr(self.telemetry, "quaternion_frame", None),
         }
         lean_timelines = {}
         if hasattr(self.telemetry, "_get_lean_roll_samples"):
             for k, cfg in (layout or {}).get("indicators", {}).items():
                 if isinstance(cfg, dict) and (cfg.get("form") == "lean" or k == "lean_indicator"):
-                    axis = str(cfg.get("axis", "x")).strip().lower()
+                    lsrc = str(cfg.get("source", "gyro")).strip().lower()
+                    if lsrc == "grade":
+                        continue
+                    axis = str(cfg.get("axis", "y")).strip().lower()
                     if axis not in ("x", "y", "z"):
-                        axis = "x"
+                        axis = "y"
                     smooth_s = float(cfg.get("lean_smoothing_s", 0.0) or 0.0)
                     try:
-                        tl = self.telemetry._get_lean_roll_samples(axis, smooth_s)
-                        if tl:
-                            lean_timelines[f"{axis}_{smooth_s:.2f}"] = tl
-                            lean_timelines[k] = tl
+                        if lsrc.startswith("raw_gyro") and hasattr(self.telemetry, "_get_raw_gyro_samples"):
+                            raw_axis = lsrc.split("_")[-1]
+                            if raw_axis not in ("x", "y", "z"):
+                                raw_axis = "z"
+                            tl = self.telemetry._get_raw_gyro_samples(raw_axis, smooth_s)
+                            if tl:
+                                lean_timelines[f"raw_gyro_{raw_axis}_{smooth_s:.2f}"] = tl
+                                lean_timelines[k] = tl
+                        else:
+                            tl = self.telemetry._get_lean_roll_samples(axis, smooth_s)
+                            if tl:
+                                lean_timelines[f"{axis}_{smooth_s:.2f}"] = tl
+                                lean_timelines[k] = tl
                     except Exception:
                         pass
         field_samples["lean_timelines"] = lean_timelines

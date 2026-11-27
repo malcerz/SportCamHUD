@@ -302,11 +302,17 @@ def _worker_lean_roll(axis: str, smoothing_s: float = 0.0) -> list:
     # Fast-path 1: Reuse precomputed lean_timelines passed in field_samples
     lean_timelines = fs.get("lean_timelines")
     if isinstance(lean_timelines, dict):
-        if cache_key in lean_timelines:
+        if cache_key in lean_timelines and lean_timelines[cache_key]:
             cache[cache_key] = lean_timelines[cache_key]
             return cache[cache_key]
+        # Only fall back to non-axis-keyed "lean_indicator" if no other axis key
+        # is present (prevents returning axis Y's timeline when axis X/Z is asked).
+        has_axis_keys = any(
+            isinstance(k, str) and len(k) >= 3 and k[0] in ("x", "y", "z") and k[1] == "_"
+            for k in lean_timelines
+        )
         for k, tl in lean_timelines.items():
-            if tl and (k == cache_key or k.startswith(f"lean_roll_{axis}") or k == "lean_indicator"):
+            if tl and (k == cache_key or k.startswith(f"lean_roll_{axis}") or (k == "lean_indicator" and not has_axis_keys)):
                 cache[cache_key] = tl
                 return tl
 
@@ -321,9 +327,27 @@ def _worker_lean_roll(axis: str, smoothing_s: float = 0.0) -> list:
         except Exception:
             pass
 
-    # Fast-path 3: Vectorized NumPy computation from raw arrays if available
+    # Fast-path 3: Vectorized NumPy computation from quaternion / raw IMU arrays
+    quat_arr = fs.get("quaternion_array")
+    quat_frame = fs.get("quaternion_frame")
     accel_arr = fs.get("accelerometer_array")
     gyro_arr = fs.get("gyroscope_array")
+    has_gyro_arr = gyro_arr is not None and len(gyro_arr) > 0
+    if quat_arr is not None and len(quat_arr) > 0 and (
+        not has_gyro_arr or quat_frame == "dji_ac20x_body_to_world_z_down"
+    ):
+        try:
+            from src.telemetry_imu import compute_roll_timeline_from_quaternions, smooth_roll_samples
+            timeline = compute_roll_timeline_from_quaternions(
+                quat_arr, accel=accel_arr, roll_axis=axis, quaternion_frame=quat_frame,
+            )
+            if smoothing_s > 0.0 and timeline:
+                timeline = smooth_roll_samples(timeline, smoothing_s)
+            if timeline:
+                cache[cache_key] = timeline
+                return timeline
+        except Exception:
+            pass
     if accel_arr is not None or gyro_arr is not None:
         try:
             from src.telemetry_imu import compute_roll_timeline_from_arrays, smooth_roll_samples

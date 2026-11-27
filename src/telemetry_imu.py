@@ -43,34 +43,65 @@ def gyro_rate_deg_s(gyro_xyz, roll_axis: str) -> float:
 _AXIS_INDEX = {"x": 0, "y": 1, "z": 2}
 
 
+def _wrap180(angle_deg: float) -> float:
+    """Wrap an angle difference in degrees into (-180, +180]."""
+    return ((float(angle_deg) + 180.0) % 360.0) - 180.0
+
+
+def _detect_up_axis_and_sign(accel) -> tuple[str, float]:
+    """Empirical 'up' reference and gravity sign from accelerometer samples.
+
+    Returns ``(axis, sign)`` where ``sign`` is ``+1.0`` when gravity on that
+    axis is positive (e.g. DJI Osmo Action 4/5/6 ``+9.8 m/s^2`` on ``+Z``) and
+    ``-1.0`` when gravity on that axis is negative (e.g. GoPro GPMF ``-8.9 m/s^2``
+    on ``Z``).  Passing ``up_sign`` into :func:`accel_roll_deg` keeps the
+    denominator ``up_sign * comp[up_idx] > 0`` at level attitude so ``atan2``
+    never sits on the ``±180°`` branch cut.
+    """
+    abs_sums = [0.0, 0.0, 0.0]
+    signed_sums = [0.0, 0.0, 0.0]
+    count = 0
+    for _dt, vec in accel:
+        try:
+            vals = (float(vec[0]), float(vec[1]), float(vec[2]))
+        except (TypeError, ValueError, IndexError):
+            continue
+        if not (math.isfinite(vals[0]) and math.isfinite(vals[1]) and math.isfinite(vals[2])):
+            continue
+        for i in range(3):
+            abs_sums[i] += abs(vals[i])
+            signed_sums[i] += vals[i]
+        count += 1
+    if count <= 0:
+        return "z", -1.0
+    up = max(range(3), key=lambda i: abs_sums[i])
+    sign = 1.0 if signed_sums[up] > 0.0 else -1.0
+    return "xyz"[up], sign
+
+
 def _detect_up_axis(accel) -> str:
     """Empirical 'up' reference: the axis carrying the largest mean |gravity|.
 
     For the test material the parser reorders GPMF ZXY -> canonical XYZ and the
     gravity lands on canonical Z (~-8.9 m/s^2), so ``up_axis == "z"`` here.
     """
-    sums = [0.0, 0.0, 0.0]
-    count = 0
-    for _dt, vec in accel:
-        for i in range(3):
-            try:
-                sums[i] += abs(float(vec[i]))
-            except (TypeError, ValueError, IndexError):
-                pass
-        count += 1
-    if count <= 0:
-        return "z"
-    up = max(range(3), key=lambda i: sums[i])
-    return "xyz"[up]
+    axis, _sign = _detect_up_axis_and_sign(accel)
+    return axis
 
 
-def accel_roll_deg(accel_xyz, roll_axis: str, up_axis: Optional[str] = None) -> float:
+def accel_roll_deg(
+    accel_xyz,
+    roll_axis: str,
+    up_axis: Optional[str] = None,
+    up_sign: float = -1.0,
+) -> float:
     """Instantaneous roll [deg] from the accelerometer gravity vector.
 
     For each roll axis the two perpendicular axes are used with the convention
-    ``atan2(lateral, -up)``, where ``up`` is the axis carrying gravity when
-    level (auto-detected from the data by :func:`_detect_up_axis`; the GUI's
-    ``zero_offset`` / ``invert`` / axis selection handle mount differences).
+    ``atan2(lateral, up_sign * up)``, where ``up`` is the axis carrying gravity
+    when level and ``up_sign`` (``-1.0`` for GoPro negative-Z, ``+1.0`` for DJI
+    positive-Z) makes the denominator positive at level so ``atan2`` returns
+    ``~0°`` instead of jumping across ``±180°``.
 
     When the roll axis equals the up axis (rotation around the gravity axis),
     the accelerometer cannot measure roll — a documented convention
@@ -79,10 +110,11 @@ def accel_roll_deg(accel_xyz, roll_axis: str, up_axis: Optional[str] = None) -> 
     comp = [float(v) for v in accel_xyz]
     roll_idx = _AXIS_INDEX.get(str(roll_axis).strip().lower(), 2)
     up_idx = _AXIS_INDEX.get(str(up_axis).strip().lower() if up_axis else "z", 2)
+    sign = 1.0 if float(up_sign) >= 0.0 else -1.0
     perps = [i for i in range(3) if i != roll_idx]
     if up_idx in perps:
         lateral = [i for i in perps if i != up_idx][0]
-        return math.degrees(math.atan2(comp[lateral], -comp[up_idx]))
+        return math.degrees(math.atan2(comp[lateral], sign * comp[up_idx]))
     # degenerate (roll == up axis): use perps[0] as the up reference
     return math.degrees(math.atan2(comp[perps[1]], -comp[perps[0]]))
 
@@ -131,15 +163,37 @@ def compute_roll_timeline(
     roll_axis = str(roll_axis).strip().lower()
     if roll_axis not in ("x", "y", "z"):
         roll_axis = "z"
-    # empirical "up" reference (the axis carrying gravity when level)
-    up_axis = _detect_up_axis(accel)
+    # Filter non-finite samples so NaN/Inf never poison the timeline.
+    clean_accel = []
+    for dt, vec in (accel or []):
+        if dt is None or vec is None:
+            continue
+        try:
+            v = (float(vec[0]), float(vec[1]), float(vec[2]))
+        except (TypeError, ValueError, IndexError):
+            continue
+        if math.isfinite(v[0]) and math.isfinite(v[1]) and math.isfinite(v[2]):
+            clean_accel.append((dt, v))
+    clean_gyro = []
+    for dt, vec in (gyro or []):
+        if dt is None or vec is None:
+            continue
+        try:
+            v = (float(vec[0]), float(vec[1]), float(vec[2]))
+        except (TypeError, ValueError, IndexError):
+            continue
+        if math.isfinite(v[0]) and math.isfinite(v[1]) and math.isfinite(v[2]):
+            clean_gyro.append((dt, v))
 
-    if not gyro:
+    # empirical "up" reference (the axis carrying gravity when level) and its sign
+    up_axis, up_sign = _detect_up_axis_and_sign(clean_accel)
+
+    if not clean_gyro:
         # accel-only absolute roll
-        return [(dt, accel_roll_deg(vec, roll_axis, up_axis)) for dt, vec in accel]
+        return [(dt, accel_roll_deg(vec, roll_axis, up_axis, up_sign=up_sign)) for dt, vec in clean_accel]
 
-    gyro_sorted = sorted(gyro, key=lambda s: s[0])
-    if not accel:
+    gyro_sorted = sorted(clean_gyro, key=lambda s: s[0])
+    if not clean_accel:
         # gyro-only integration (drift possible) — start at 0
         out: list[tuple[datetime, float]] = []
         roll = 0.0
@@ -154,10 +208,10 @@ def compute_roll_timeline(
             prev_dt = dt
         return out
 
-    accel_sorted = sorted(accel, key=lambda s: s[0])
+    accel_sorted = sorted(clean_accel, key=lambda s: s[0])
     accel_times = [s[0] for s in accel_sorted]
     # initial condition from the first accel roll (no assumption about mount)
-    roll = accel_roll_deg(accel_sorted[0][1], roll_axis, up_axis)
+    roll = accel_roll_deg(accel_sorted[0][1], roll_axis, up_axis, up_sign=up_sign)
     out = []
     prev_dt = None
     for dt, g in gyro_sorted:
@@ -167,8 +221,9 @@ def compute_roll_timeline(
             if 0 < dts <= max_gap_s:
                 roll += rate * dts
                 a_vec = _nearest_accel(accel_sorted, accel_times, dt)
-                a_roll = accel_roll_deg(a_vec, roll_axis, up_axis)
-                roll = alpha * roll + (1.0 - alpha) * a_roll
+                a_roll = accel_roll_deg(a_vec, roll_axis, up_axis, up_sign=up_sign)
+                # Shortest angular delta avoids +/-180 deg wrap discontinuities.
+                roll = roll + (1.0 - alpha) * _wrap180(a_roll - roll)
         out.append((dt, roll))
         prev_dt = dt
     try:
@@ -200,8 +255,12 @@ def compute_roll_timeline_from_arrays(
         return []
     if accel.ndim != 2 or accel.shape[1] < 4:
         accel = np.empty((0, 4), dtype=np.float64)
+    else:
+        accel = accel[np.all(np.isfinite(accel[:, :4]), axis=1)]
     if gyro.ndim != 2 or gyro.shape[1] < 4:
         gyro = np.empty((0, 4), dtype=np.float64)
+    else:
+        gyro = gyro[np.all(np.isfinite(gyro[:, :4]), axis=1)]
     if not len(accel) and not len(gyro):
         return []
 
@@ -210,9 +269,12 @@ def compute_roll_timeline_from_arrays(
         roll_axis = "z"
     if len(accel):
         accel = accel[np.argsort(accel[:, 0], kind="stable")]
-        up_axis = "xyz"[int(np.argmax(np.sum(np.abs(accel[:, 1:4]), axis=0)))]
+        up_idx = int(np.argmax(np.sum(np.abs(accel[:, 1:4]), axis=0)))
+        up_axis = "xyz"[up_idx]
+        up_sign = 1.0 if float(np.sum(accel[:, up_idx + 1])) > 0.0 else -1.0
     else:
         up_axis = "z"
+        up_sign = -1.0
     if len(gyro):
         gyro = gyro[np.argsort(gyro[:, 0], kind="stable")]
 
@@ -221,7 +283,7 @@ def compute_roll_timeline_from_arrays(
         return dt if tz_aware else dt.replace(tzinfo=None)
 
     def roll_from_row(row: Any) -> float:
-        return accel_roll_deg((row[1], row[2], row[3]), roll_axis, up_axis)
+        return accel_roll_deg((row[1], row[2], row[3]), roll_axis, up_axis, up_sign=up_sign)
 
     if not len(gyro):
         return [(as_dt(row[0]), roll_from_row(row)) for row in accel]
@@ -258,9 +320,243 @@ def compute_roll_timeline_from_arrays(
                     nearest = accel[index]
                     if index > 0 and abs(float(accel[index - 1, 0]) - timestamp) < abs(float(nearest[0]) - timestamp):
                         nearest = accel[index - 1]
-                roll = alpha * roll + (1.0 - alpha) * roll_from_row(nearest)
+                a_roll = roll_from_row(nearest)
+                roll = roll + (1.0 - alpha) * _wrap180(a_roll - roll)
         out.append((as_dt(timestamp), roll))
         previous_ts = timestamp
+    return out
+
+
+def _quat_rotate(q: Any, v: Any) -> Any:
+    """Rotate 3-vectors ``v`` by unit quaternions ``q`` = (w, x, y, z)."""
+    import numpy as np
+    q = np.asarray(q, dtype=np.float64)
+    v = np.asarray(v, dtype=np.float64)
+    u = q[..., 1:4]
+    w = q[..., :1]
+    return v + 2.0 * (w * np.cross(u, v) + np.cross(u, np.cross(u, v)))
+
+
+def _coerce_quaternion_array(quaternions: Any) -> Any:
+    """Return finite (N, 5) float64 array ``[epoch_s, w, x, y, z]`` or empty."""
+    import numpy as np
+    if quaternions is None:
+        return np.empty((0, 5), dtype=np.float64)
+    if isinstance(quaternions, np.ndarray):
+        arr = np.asarray(quaternions, dtype=np.float64)
+        if arr.ndim != 2 or arr.shape[1] < 5:
+            return np.empty((0, 5), dtype=np.float64)
+        arr = arr[:, :5]
+    else:
+        rows = []
+        for item in quaternions:
+            try:
+                dt, qv = item[0], item[1]
+                if dt is None or qv is None or len(qv) < 4:
+                    continue
+                if isinstance(dt, datetime):
+                    ts = (dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)).timestamp()
+                else:
+                    ts = float(dt)
+                rows.append((ts, float(qv[0]), float(qv[1]), float(qv[2]), float(qv[3])))
+            except (TypeError, ValueError, IndexError):
+                continue
+        arr = np.asarray(rows, dtype=np.float64).reshape(-1, 5) if rows else np.empty((0, 5), dtype=np.float64)
+    if not len(arr):
+        return arr
+    finite = np.all(np.isfinite(arr), axis=1)
+    arr = arr[finite]
+    if not len(arr):
+        return arr
+    norms = np.linalg.norm(arr[:, 1:5], axis=1)
+    valid_norm = (norms >= 0.5) & (norms <= 1.5)
+    arr = arr[valid_norm]
+    if not len(arr):
+        return arr
+    arr = arr[np.argsort(arr[:, 0], kind="stable")]
+    # Drop duplicate timestamps keeping the latest finite sample.
+    if len(arr) > 1:
+        keep = np.r_[np.diff(arr[:, 0]) > 0.0, True]
+        arr = arr[keep]
+    return arr
+
+
+def _coerce_accel_array(accel: Any) -> Any:
+    """Return finite (N, 4) float64 array ``[epoch_s, ax, ay, az]`` or empty."""
+    import numpy as np
+    if accel is None:
+        return np.empty((0, 4), dtype=np.float64)
+    if isinstance(accel, np.ndarray):
+        arr = np.asarray(accel, dtype=np.float64)
+        if arr.ndim != 2 or arr.shape[1] < 4:
+            return np.empty((0, 4), dtype=np.float64)
+        arr = arr[:, :4]
+    else:
+        backing = getattr(accel, "_arr", None)
+        if backing is not None:
+            arr = np.asarray(backing, dtype=np.float64)
+            if arr.ndim != 2 or arr.shape[1] < 4:
+                return np.empty((0, 4), dtype=np.float64)
+            arr = arr[:, :4]
+        else:
+            rows = []
+            for item in accel:
+                try:
+                    dt, av = item[0], item[1]
+                    if dt is None or av is None or len(av) < 3:
+                        continue
+                    if isinstance(dt, datetime):
+                        ts = (dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)).timestamp()
+                    else:
+                        ts = float(dt)
+                    rows.append((ts, float(av[0]), float(av[1]), float(av[2])))
+                except (TypeError, ValueError, IndexError):
+                    continue
+            arr = np.asarray(rows, dtype=np.float64).reshape(-1, 4) if rows else np.empty((0, 4), dtype=np.float64)
+    if not len(arr):
+        return arr
+    arr = arr[np.all(np.isfinite(arr), axis=1)]
+    if len(arr) > 1:
+        arr = arr[np.argsort(arr[:, 0], kind="stable")]
+    return arr
+
+
+def compute_roll_timeline_from_quaternions(
+    quaternions: Any,
+    accel: Any = None,
+    roll_axis: str = "y",
+    quaternion_frame: Optional[str] = None,
+    tz_aware: bool = True,
+) -> list[tuple[datetime, float]]:
+    """Derive physical tilt/orientation angle [deg] from body->world attitude quaternions.
+
+    Designed primarily for DJI Osmo Action 4/5/6 (``dvtm_ac203/204/206``), which
+    records camera-fused body->world quaternions (w, x, y, z; world Z down, body
+    +X right, +Y lens/forward, +Z up) and an accelerometer, with no gyroscope.
+
+    - ``roll_axis == "y"`` (Roll around lens axis): physical bank/lean angle in
+      degrees computed from the gravity vector projected into camera body frame
+      (``g_body = R(q^-1) * world_up``), positive when leaning right.
+    - ``roll_axis == "x"`` (Pitch around lateral axis): physical pitch angle in
+      degrees from ``g_body``, positive when nose tilts up.
+    - ``roll_axis == "z"`` (Yaw around vertical axis): continuous unwrapped
+      relative yaw change in degrees around ``world_up`` (zeroed at clip start),
+      with no ``±180°`` wrap discontinuities.
+
+    For non-upright mounts (where gravity does not lie on body Z), the dominant
+    body up-axis and its sign are detected automatically from ``g_body``.
+    """
+    import numpy as np
+
+    q_arr = _coerce_quaternion_array(quaternions)
+    if not len(q_arr):
+        return []
+
+    roll_axis = str(roll_axis).strip().lower()
+    if roll_axis not in ("x", "y", "z"):
+        roll_axis = "y"
+
+    ts = q_arr[:, 0]
+    q = q_arr[:, 1:5]
+    q = q / np.linalg.norm(q, axis=1, keepdims=True)
+    # Enforce hemisphere continuity (q and -q represent the same rotation).
+    if len(q) > 1:
+        dots = np.sum(q[1:] * q[:-1], axis=1)
+        flips = np.cumsum(dots < 0.0) % 2
+        q[1:][flips == 1] *= -1.0
+
+    # Determine world-up (direction of specific force at rest in world frame).
+    world_up: Optional[np.ndarray] = None
+    if quaternion_frame == "dji_ac20x_body_to_world_z_down":
+        # DJI Osmo Action 4/5/6 (dvtm_ac203/204/206) defines world Z down
+        # canonically; using exact [0, 0, -1] avoids handlebar vibration bias
+        # from raw accelerometer medians.
+        world_up = np.array([0.0, 0.0, -1.0], dtype=np.float64)
+    else:
+        a_arr = _coerce_accel_array(accel)
+        if len(a_arr) >= 3:
+            a_interp = np.column_stack([
+                np.interp(ts, a_arr[:, 0], a_arr[:, i]) for i in (1, 2, 3)
+            ])
+            world_a = _quat_rotate(q, a_interp)
+            med = np.median(world_a, axis=0)
+            med_norm = float(np.linalg.norm(med))
+            if math.isfinite(med_norm) and med_norm > 1.0:
+                candidate_up = med / med_norm
+                # Gravity-frame consistency check for unknown/non-ac20x frames.
+                wa_norms = np.linalg.norm(world_a, axis=1)
+                usable = wa_norms > 1.0
+                if np.count_nonzero(usable) >= 3:
+                    dirs = world_a[usable] / wa_norms[usable, None]
+                    errs = np.rad2deg(np.arccos(np.clip(dirs @ candidate_up, -1.0, 1.0)))
+                    if float(np.percentile(errs, 50)) > 25.0:
+                        return []
+                world_up = candidate_up
+
+    if world_up is None:
+        world_up = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+
+    # Rotate world_up into body frame via q_conj = (w, -x, -y, -z).
+    q_conj = q * np.array([1.0, -1.0, -1.0, -1.0], dtype=np.float64)
+    g_body = _quat_rotate(q_conj, np.broadcast_to(world_up, (len(q), 3)))
+
+    med_g = np.median(g_body, axis=0)
+    up_idx = int(np.argmax(np.abs(med_g)))
+    up_sign = 1.0 if float(med_g[up_idx]) >= 0.0 else -1.0
+    roll_idx = _AXIS_INDEX[roll_axis]
+
+    if roll_idx == up_idx:
+        # Yaw / rotation around the vertical (gravity) axis: project a horizontal
+        # body reference axis (prefer body +Y lens) onto the horizontal plane.
+        fwd_idx = 1 if up_idx != 1 else 0
+        fwd_vec = np.zeros(3, dtype=np.float64)
+        fwd_vec[fwd_idx] = 1.0
+        f_world = _quat_rotate(q, np.broadcast_to(fwd_vec, (len(q), 3)))
+        projected = f_world - (f_world @ world_up)[:, None] * world_up
+        horiz_norm = np.linalg.norm(projected, axis=1)
+        valid = np.flatnonzero(horiz_norm >= 0.15)
+        if not len(valid):
+            return []
+        ref_dir = projected[valid[0]] / horiz_norm[valid[0]]
+        # Clockwise azimuth when viewed from above (opposite world_up if world_up is -Z).
+        east_dir = np.cross(ref_dir, world_up)
+        raw_rad = np.arctan2(f_world @ east_dir, f_world @ ref_dir)
+        # Hold previous valid value if lens temporarily points straight up/down.
+        if np.any(horiz_norm < 0.15):
+            raw_rad = np.interp(
+                np.arange(len(raw_rad)),
+                valid,
+                raw_rad[valid],
+            )
+        angles_deg = np.rad2deg(np.unwrap(raw_rad))
+        angles_deg = angles_deg - float(angles_deg[0])
+    else:
+        # Tilt around a horizontal body axis (Roll Y or Pitch X).
+        # Right-handed rotation around roll_idx:
+        #   roll_idx=1 (Y, lens) & up_idx=2 (Z): leaning right tilts g_body toward -X -> atan2(-gx, up_sign * gz)
+        #   roll_idx=0 (X, right) & up_idx=2 (Z): nose up tilts g_body toward +Y -> atan2(+gy, up_sign * gz)
+        perps = [i for i in range(3) if i != roll_idx]
+        lat_idx = [i for i in perps if i != up_idx][0]
+        # Determine right-handed sign via Levi-Civita parity of (roll_idx, lat_idx, up_idx).
+        # For (Y=1, X=0, Z=2): cyclic? (1,0,2) is odd -> -1, so -g_body[0] -> +angle for right lean.
+        # For (X=0, Y=1, Z=2): (0,1,2) is even -> +1, so +g_body[1] -> +angle for nose up.
+        cyc = ((roll_idx, lat_idx, up_idx) in ((0, 1, 2), (1, 2, 0), (2, 0, 1)))
+        lat_sign = 1.0 if cyc else -1.0
+        raw_rad = np.arctan2(lat_sign * g_body[:, lat_idx], up_sign * g_body[:, up_idx])
+        angles_deg = np.rad2deg(np.unwrap(raw_rad))
+        # Keep initial angle within (-180, 180].
+        shift = round(float(angles_deg[0]) / 360.0) * 360.0
+        if shift:
+            angles_deg = angles_deg - shift
+
+    out: list[tuple[datetime, float]] = []
+    for t_val, ang in zip(ts.tolist(), angles_deg.tolist()):
+        if not math.isfinite(ang):
+            continue
+        dt = datetime.fromtimestamp(float(t_val), tz=timezone.utc)
+        if not tz_aware:
+            dt = dt.replace(tzinfo=None)
+        out.append((dt, float(ang)))
     return out
 
 
@@ -304,17 +600,24 @@ def interpolate_roll(
     if target_dt <= times[0]:
         if target_dt < times[0]:
             return None
-        return float(roll_samples[0][1])
+        v = float(roll_samples[0][1])
+        return v if math.isfinite(v) else None
     if target_dt >= times[-1]:
-        return float(roll_samples[-1][1])
+        v = float(roll_samples[-1][1])
+        return v if math.isfinite(v) else None
     i = bisect.bisect_left(times, target_dt)
     t0, v0 = times[i - 1], roll_samples[i - 1][1]
     t1, v1 = times[i], roll_samples[i][1]
+    if v0 is None or v1 is None:
+        return None
+    f0, f1 = float(v0), float(v1)
+    if not (math.isfinite(f0) and math.isfinite(f1)):
+        return None
     span = (t1 - t0).total_seconds()
     if span <= 0:
-        return float(v0)
+        return f0
     frac = (target_dt - t0).total_seconds() / span
-    return float(v0 + (v1 - v0) * frac)
+    return float(f0 + (f1 - f0) * frac)
 
 
 def smooth_roll_samples(

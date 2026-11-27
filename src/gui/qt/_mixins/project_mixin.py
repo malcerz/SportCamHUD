@@ -2667,6 +2667,8 @@ class ProjectMixin:
 
             "paths": [str(p) for p in getattr(self, "video_paths", [])],
 
+            "auto_switch_tab": bool(getattr(self, "_load_auto_switch_tab", True)),
+
         })
 
 
@@ -2759,6 +2761,10 @@ class ProjectMixin:
 
         fit_path: str,
 
+        *,
+
+        auto_switch_tab: bool = True,
+
     ) -> None:
 
         """Użytkownik wybrał pliki w zakładce Wczytywanie."""
@@ -2766,6 +2772,8 @@ class ProjectMixin:
         if not video_paths:
 
             return
+
+        self._load_auto_switch_tab = bool(auto_switch_tab)
 
         previous_paths = list(getattr(self, "video_paths", []))
 
@@ -3117,66 +3125,70 @@ class ProjectMixin:
 
 
                 # Layout — priorytet:
+                if getattr(self, "_explicit_layout_override", False) and isinstance(self.layout, dict):
+                    normalize_indicator_decimal_defaults(self.layout)
+                    migrate_layout_compass_geometry(self.layout)
+                    print("[ProjectLayout] Zachowano jawny layout testowy/override (bez nadpisania z projektu ani def_layout.json)", flush=True)
+                else:
+                    proj_layout = Path(self.video_paths[0]).with_suffix(".layout.json")
 
-                proj_layout = Path(self.video_paths[0]).with_suffix(".layout.json")
+                    if proj_layout.exists():
 
-                if proj_layout.exists():
+                        try:
 
-                    try:
+                            self.layout = json.loads(proj_layout.read_text(encoding="utf-8"))
 
-                        self.layout = json.loads(proj_layout.read_text(encoding="utf-8"))
+                            normalize_indicator_decimal_defaults(self.layout)
 
-                        normalize_indicator_decimal_defaults(self.layout)
+                            migrate_layout_compass_geometry(self.layout)
 
-                        migrate_layout_compass_geometry(self.layout)
+                            print(f"[ProjectLayout] Wczytano istniejący layout filmu z {proj_layout}", flush=True)
 
-                        print(f"[ProjectLayout] Wczytano istniejący layout filmu z {proj_layout}", flush=True)
+                        except Exception as e:
 
-                    except Exception as e:
+                            print(f"[ProjectLayout] Błąd odczytu {proj_layout}: {e}", flush=True)
 
-                        print(f"[ProjectLayout] Błąd odczytu {proj_layout}: {e}", flush=True)
+                            proj_layout = None
 
-                        proj_layout = None
+                    if not proj_layout or not proj_layout.exists():
 
-                if not proj_layout or not proj_layout.exists():
+                        preset_path = self._startup_preset_path or (self.layout.get("_startup_preset", "") if isinstance(self.layout, dict) else "")
 
-                    preset_path = self._startup_preset_path or (self.layout.get("_startup_preset", "") if isinstance(self.layout, dict) else "")
+                        working = _working_layout_copy(self.layout) if getattr(self, "_working_layout_active", False) else None
 
-                    working = _working_layout_copy(self.layout) if getattr(self, "_working_layout_active", False) else None
+                        if working is not None:
 
-                    if working is not None:
+                            # The layout edited in this app session (properties,
 
-                        # The layout edited in this app session (properties,
+                            # loaded preset, reset) is the user's current HUD.
 
-                        # loaded preset, reset) is the user's current HUD.
+                            # Re-reading def_layout.json here silently discarded
 
-                        # Re-reading def_layout.json here silently discarded
+                            # every edit that was not explicitly saved yet.
 
-                        # every edit that was not explicitly saved yet.
+                            self.layout = working
 
-                        self.layout = working
+                            print("[ProjectLayout] Zachowano roboczy layout sesji (bez ponownego odczytu z dysku)", flush=True)
 
-                        print("[ProjectLayout] Zachowano roboczy layout sesji (bez ponownego odczytu z dysku)", flush=True)
+                        elif preset_path and Path(preset_path).exists():
 
-                    elif preset_path and Path(preset_path).exists():
+                            print(f"[ProjectLayout] Wczytano układ ze Startowego presetu: {preset_path}", flush=True)
 
-                        print(f"[ProjectLayout] Wczytano układ ze Startowego presetu: {preset_path}", flush=True)
+                            self.layout = json.loads(
 
-                        self.layout = json.loads(
+                                Path(preset_path).read_text(encoding="utf-8")
 
-                            Path(preset_path).read_text(encoding="utf-8")
+                            )
 
-                        )
+                            normalize_indicator_decimal_defaults(self.layout)
 
-                        normalize_indicator_decimal_defaults(self.layout)
+                            migrate_layout_compass_geometry(self.layout)
 
-                        migrate_layout_compass_geometry(self.layout)
+                        else:
 
-                    else:
+                            def_layout = default_layout_path(self.base_dir)
 
-                        def_layout = default_layout_path(self.base_dir)
-
-                        self.layout = normalize_layout(def_layout, w, h)
+                            self.layout = normalize_layout(def_layout, w, h)
 
                 self._working_layout_active = True
 
@@ -3756,9 +3768,12 @@ class ProjectMixin:
 
                 hud_profile.mark("load.bg_load_done")
 
-                # No preview widget (headless controller) = nothing to compose
-                # a first frame on; readiness is then immediate, as before.
-                self._hud_load_pending = getattr(self, "video_preview_widget", None) is not None
+                # No preview widget (headless controller) or queue background load:
+                # do not block readiness on the Project tab's off-screen HUD frame.
+                self._hud_load_pending = (
+                    getattr(self, "video_preview_widget", None) is not None
+                    and bool(getattr(self, "_load_auto_switch_tab", True))
+                )
                 self.project_ready = True
                 self._loaded_source_key = self._current_source_key()
                 self._project_loading = False
@@ -3768,6 +3783,9 @@ class ProjectMixin:
                     self._publish_project_load_state("hud_preparing", generation)
                     self.signals.sig_progress.emit(95, "Przygotowywanie HUD...")
                 else:
+                    prep.finish("hud_frame")
+                    if getattr(self, "_hud_prep", None) is prep:
+                        self._hud_prep = None
                     self._publish_project_load_state("ready", generation)
                     self.signals.sig_progress.emit(100, "Przygotowywanie HUD...")
 

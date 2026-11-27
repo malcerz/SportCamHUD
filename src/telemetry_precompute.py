@@ -1326,10 +1326,28 @@ def build_telemetry_cache(
                 )
             else:
                 lean_field_arrs.append([None] * n_frames)
+        elif lsrc.startswith("raw_gyro"):
+            raw_axis = lsrc.split("_")[-1]
+            if raw_axis not in ("x", "y", "z"):
+                raw_axis = "z"
+            smooth_s = float(lcfg.get("lean_smoothing_s", 0.0) or 0.0)
+            from src.ffmpeg.worker_cache import WORKER_CACHE
+            fs = WORKER_CACHE.get("field_samples", {}) or {}
+            lt = fs.get("lean_timelines") or {}
+            timeline = lt.get(f"raw_gyro_{raw_axis}_{smooth_s:.2f}") or lt.get(key) or []
+            if timeline:
+                lean_field_arrs.append(_vectorize_linear_roll(timeline, lean_dts, lean_ts, ref_dt))
+            elif resolve_cache_value is not None:
+                lean_field_arrs.append([
+                    resolve_cache_value(f"raw_gyro_{raw_axis}", "gpmf", dt, key)
+                    for dt in lean_dts
+                ])
+            else:
+                lean_field_arrs.append([None] * n_frames)
         else:
-            axis = str(lcfg.get("axis", "x")).strip().lower()
+            axis = str(lcfg.get("axis", "y")).strip().lower()
             if axis not in ("x", "y", "z"):
-                axis = "x"
+                axis = "y"
             smooth_s = float(lcfg.get("lean_smoothing_s", 0.0) or 0.0)
             timeline: list = []
             try:

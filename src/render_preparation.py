@@ -342,9 +342,10 @@ class RenderPreparationService:
             field_name = str(cfg.get("field", "")).strip().lower()
             orientation = str(cfg.get("map_orientation", "")).strip().lower()
             smoothing = float(cfg.get("map_rotation_smoothing_s", 0.0) or 0.0)
+            lean_axis = str(cfg.get("axis", "")).strip().lower()
             lean_smooth = float(cfg.get("lean_smoothing_s", 0.0) or 0.0)
             lean_sync = float(cfg.get("lean_sync_ms", 0.0) or 0.0)
-            items.append((key, enabled, source, field_name, orientation, smoothing, lean_smooth, lean_sync))
+            items.append((key, enabled, source, field_name, orientation, smoothing, lean_axis, lean_smooth, lean_sync))
 
         skip_pauses = bool(
             layout.get("charts_skip_pauses", layout.get("global", {}).get("charts_skip_pauses", False))
@@ -995,12 +996,27 @@ class RenderPreparationService:
             if lsrc == "grade":
                 s_samples = fit.get("slope") or []
                 columns[f"lean_{key}"] = _vectorize_step(s_samples, target_ts_arr - sync_s, ref_dt)
-            else:
-                axis = str(lcfg.get("axis", "x")).strip().lower()
-                if axis not in ("x", "y", "z"):
-                    axis = "x"
+            elif lsrc.startswith("raw_gyro"):
+                raw_axis = lsrc.split("_")[-1]
+                if raw_axis not in ("x", "y", "z"):
+                    raw_axis = "z"
                 smooth_s = float(lcfg.get("lean_smoothing_s", 0.0) or 0.0)
-                timeline = lean_timelines_in.get(key)
+                timeline = lean_timelines_in.get(f"raw_gyro_{raw_axis}_{smooth_s:.2f}") or lean_timelines_in.get(key)
+                if not timeline:
+                    telem_obj = kwargs.get("telemetry")
+                    if telem_obj and hasattr(telem_obj, "_get_raw_gyro_samples"):
+                        try:
+                            timeline = telem_obj._get_raw_gyro_samples(raw_axis, smooth_s)
+                        except Exception:
+                            timeline = []
+                columns[f"lean_{key}"] = _vectorize_lean_roll(timeline or [], target_ts_arr, ref_dt, sync_s=sync_s)
+            else:
+                axis = str(lcfg.get("axis", "y")).strip().lower()
+                if axis not in ("x", "y", "z"):
+                    axis = "y"
+                smooth_s = float(lcfg.get("lean_smoothing_s", 0.0) or 0.0)
+                cache_key = f"{axis}_{smooth_s:.2f}"
+                timeline = lean_timelines_in.get(cache_key) or lean_timelines_in.get(key)
                 if not timeline:
                     try:
                         from src.ffmpeg.worker_cache import _worker_lean_roll
@@ -1017,7 +1033,23 @@ class RenderPreparationService:
                 if not timeline:
                     from src.ffmpeg.worker_cache import WORKER_CACHE
                     fs_cur = fs_in or WORKER_CACHE.get("field_samples", {}) or {}
-                    if fs_cur.get("accel_x_samples") and fs_cur.get("gyro_x_samples"):
+                    q_arr = fs_cur.get("quaternion_array")
+                    a_arr = fs_cur.get("accelerometer_array")
+                    g_arr = fs_cur.get("gyroscope_array")
+                    q_frame = fs_cur.get("quaternion_frame")
+                    if q_arr is not None and len(q_arr) > 0 and (
+                        g_arr is None or len(g_arr) == 0 or q_frame == "dji_ac20x_body_to_world_z_down"
+                    ):
+                        try:
+                            from src.telemetry_imu import compute_roll_timeline_from_quaternions, smooth_roll_samples
+                            timeline = compute_roll_timeline_from_quaternions(
+                                q_arr, accel=a_arr, roll_axis=axis, quaternion_frame=q_frame,
+                            )
+                            if smooth_s > 0.0 and timeline:
+                                timeline = smooth_roll_samples(timeline, smooth_s)
+                        except Exception:
+                            timeline = []
+                    if not timeline and fs_cur.get("accel_x_samples") and fs_cur.get("gyro_x_samples"):
                         try:
                             from src.telemetry_imu import compute_roll_timeline, merge_axis_samples, smooth_roll_samples
                             accel = merge_axis_samples(
@@ -1576,20 +1608,37 @@ class RenderPreparationService:
                 "gyro_y_samples": getattr(telemetry, "gyro_y_samples", None),
                 "gyro_z_samples": getattr(telemetry, "gyro_z_samples", None),
                 "gyro_magnitude_samples": getattr(telemetry, "gyro_magnitude_samples", None),
+                "accelerometer_array": getattr(telemetry, "accelerometer_array", None),
+                "gyroscope_array": getattr(telemetry, "gyroscope_array", None),
+                "quaternion_array": getattr(telemetry, "quaternion_array", None),
+                "quaternion_frame": getattr(telemetry, "quaternion_frame", None),
             }
 
         lean_timelines = {}
         if telemetry is not None and hasattr(telemetry, "_get_lean_roll_samples"):
             for k, cfg in (layout or {}).get("indicators", {}).items():
                 if isinstance(cfg, dict) and (cfg.get("form") == "lean" or k == "lean_indicator"):
-                    axis = str(cfg.get("axis", "x")).strip().lower()
+                    lsrc = str(cfg.get("source", "gyro")).strip().lower()
+                    if lsrc == "grade":
+                        continue
+                    axis = str(cfg.get("axis", "y")).strip().lower()
                     if axis not in ("x", "y", "z"):
-                        axis = "x"
+                        axis = "y"
                     smooth_s = float(cfg.get("lean_smoothing_s", 0.0) or 0.0)
                     try:
-                        tl = telemetry._get_lean_roll_samples(axis, smooth_s)
-                        if tl:
-                            lean_timelines[k] = tl
+                        if lsrc.startswith("raw_gyro") and hasattr(telemetry, "_get_raw_gyro_samples"):
+                            raw_axis = lsrc.split("_")[-1]
+                            if raw_axis not in ("x", "y", "z"):
+                                raw_axis = "z"
+                            tl = telemetry._get_raw_gyro_samples(raw_axis, smooth_s)
+                            if tl:
+                                lean_timelines[f"raw_gyro_{raw_axis}_{smooth_s:.2f}"] = tl
+                                lean_timelines[k] = tl
+                        else:
+                            tl = telemetry._get_lean_roll_samples(axis, smooth_s)
+                            if tl:
+                                lean_timelines[f"{axis}_{smooth_s:.2f}"] = tl
+                                lean_timelines[k] = tl
                     except Exception:
                         pass
 

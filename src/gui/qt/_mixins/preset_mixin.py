@@ -148,6 +148,26 @@ class PresetMixin:
         old_form = cfg.get("form", "text")
         cfg[field_name] = value
 
+        # Keep Lean indicator semantic field aligned with axis/source selection,
+        # and update any unavailability status notice in PropertyEditor.
+        if stream_key == "lean_indicator" or cfg.get("form") == "lean":
+            if field_name in ("axis", "source"):
+                lsrc = str(cfg.get("source", "gyro")).strip().lower()
+                if lsrc == "gyro":
+                    ax = str(cfg.get("axis", "y")).strip().lower()
+                    cfg["field"] = f"lean_roll_{ax if ax in ('x', 'y', 'z') else 'y'}"
+                elif lsrc.startswith("raw_gyro"):
+                    cfg["field"] = lsrc
+                elif lsrc == "grade":
+                    cfg["field"] = "slope"
+                if getattr(self, "telemetry", None) is not None and hasattr(self.telemetry, "lean_axis_status"):
+                    _ok, _msg = self.telemetry.lean_axis_status(cfg)
+                    ui = getattr(self, "ui", None)
+                    ptab = getattr(ui, "_project_tab", None) if ui is not None else None
+                    pedit = getattr(ptab, "property_editor", None) if ptab is not None else None
+                    if pedit is not None and hasattr(pedit, "update_lean_status"):
+                        pedit.update_lean_status("" if _ok else _msg)
+
         # "Rozmiar" (size) i "Size" (font_size) są zsynchronizowane tylko dla
         # forma "text". Dla gauge/chart/bar itd. size = wymiary, font_size =
         # czcionka — muszą być niezależne (patrz _sync_size_font_fields).

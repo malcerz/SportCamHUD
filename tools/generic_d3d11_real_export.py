@@ -229,6 +229,8 @@ def main() -> int:
         if args.layout:
             from src.gui.layout_manager import normalize_layout
             ctrl.layout = normalize_layout(Path(args.layout).resolve(), 1280, 720)
+            ctrl._working_layout_active = True
+            ctrl._explicit_layout_override = True
         ctrl._on_files_selected([args.video], "", args.fit)
         t0 = time.time()
         while time.time() - t0 < 600:

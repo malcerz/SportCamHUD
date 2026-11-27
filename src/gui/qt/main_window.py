@@ -162,6 +162,22 @@ class MainWindow(QMainWindow):
         if not ready and self.tabs.currentWidget() is self._project_tab:
             self.tabs.setCurrentWidget(self._load_tab)
 
+    def switch_to_render_tab(self) -> None:
+        """Switch active tab to Rendering if not already active (user Start Queue)."""
+        if self.tabs.currentWidget() is not self._render_tab:
+            self.tabs.setCurrentWidget(self._render_tab)
+
+    def _is_queue_load_active(self) -> bool:
+        controller = getattr(self, "_controller", None)
+        if controller is not None and not getattr(controller, "_load_auto_switch_tab", True):
+            return True
+        render_tab = getattr(self, "_render_tab", None)
+        if render_tab is not None:
+            wait = getattr(render_tab, "_queue_wait", None)
+            if isinstance(wait, dict) and wait.get("load"):
+                return True
+        return False
+
     def _on_project_load_state(self, payload: object) -> None:
         if not isinstance(payload, dict):
             return
@@ -172,20 +188,22 @@ class MainWindow(QMainWindow):
             return
         self._project_load_generation = generation
         self._project_ready = bool(payload.get("ready", False))
+        auto_switch = bool(payload.get("auto_switch_tab", True)) and not self._is_queue_load_active()
         self._update_main_tabs_state()
         if payload.get("state") in ("cleared", "failed"):
             self.preview._prep_offscreen = False
         if payload.get("state") == "cleared":
             self._on_project_cleared()
-        if payload.get("state") == "video_ready":
+        if payload.get("state") == "video_ready" and auto_switch:
             # Video size is known: the preview takes its final geometry while
             # telemetry is still loading (map tiles / HUD frame use that size).
             self._realize_preview_offscreen(request_frame=False)
-        if payload.get("state") == "hud_preparing":
+        if payload.get("state") == "hud_preparing" and auto_switch:
             self._realize_preview_offscreen()
         if self._project_ready and payload.get("state") == "ready":
             self.preview._prep_offscreen = False
-            self.tabs.setCurrentWidget(self._project_tab)
+            if auto_switch:
+                self.tabs.setCurrentWidget(self._project_tab)
 
     def _on_project_cleared(self) -> None:
         self._project_ready = False
@@ -204,6 +222,16 @@ class MainWindow(QMainWindow):
     def _on_data_streams_ready(self, _streams) -> None:
         self._update_main_tabs_state()
         if not self.tabs.isTabEnabled(self.tabs.indexOf(self._project_tab)):
+            return
+        # Never yank the user away from Rendering (or another tab) when a queue
+        # job loads its project sources or while a render/queue is active.
+        if self._is_queue_load_active() or self._render_state_active:
+            return
+        render_tab = getattr(self, "_render_tab", None)
+        if render_tab is not None and (
+            getattr(render_tab, "_rendering", False)
+            or getattr(render_tab, "_active_queue_job_id", None) is not None
+        ):
             return
         self.tabs.setCurrentWidget(self._project_tab)
         self.preview._notify_controller_preview_size()

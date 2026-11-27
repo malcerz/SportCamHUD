@@ -11,7 +11,9 @@ Each line can be toggled on/off and styled independently via the layout config.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+import re
+from datetime import date, datetime, timedelta
+from typing import Any, Mapping, Optional
 
 try:
     from PIL import Image, ImageDraw
@@ -26,6 +28,152 @@ from src.indicators.icons import render_icon
 _LINE_TILE_CACHE = _BoundedStaticCache(max_entries=64)
 _ICON_CACHE = _BoundedStaticCache(max_entries=16)
 _TEXT_METRIC_CACHE: dict[tuple, tuple[int, int]] = {}
+
+TIME_DISPLAY_OVERRIDE_KEYS: tuple[str, ...] = (
+    "time_offset_sign",
+    "time_offset_hours",
+    "time_offset_minutes",
+    "time_offset_seconds",
+    "manual_date_enabled",
+    "manual_date",
+)
+
+_MANUAL_DATE_STRICT_RE = re.compile(r"^(\d{4})/(\d{2})/(\d{2})$")
+_MANUAL_DATE_FLEX_RE = re.compile(r"^(\d{4})[/-](\d{2})[/-](\d{2})$")
+
+
+def is_valid_manual_date_input(text: Any) -> bool:
+    """Validate strict GUI manual date format ``RRRR/MM/DD`` and real calendar date."""
+    if not isinstance(text, str):
+        return False
+    m = _MANUAL_DATE_STRICT_RE.match(text.strip())
+    if not m:
+        return False
+    try:
+        date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        return True
+    except ValueError:
+        return False
+
+
+def parse_manual_date(text: Any) -> Optional[date]:
+    """Parse manual date from ``YYYY/MM/DD`` (or ``YYYY-MM-DD``) into ``datetime.date``."""
+    if isinstance(text, datetime):
+        return text.date()
+    if isinstance(text, date):
+        return text
+    if not isinstance(text, str):
+        return None
+    raw = text.strip()
+    if not raw:
+        return None
+    m = _MANUAL_DATE_FLEX_RE.match(raw)
+    if not m:
+        return None
+    try:
+        return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    except ValueError:
+        return None
+
+
+def _safe_nonneg_int(value: Any, max_val: int) -> int:
+    try:
+        v = int(float(value))
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(max_val, v))
+
+
+def time_offset_seconds(cfg: Optional[Mapping[str, Any]]) -> int:
+    """Signed manual Time Display offset in seconds (presentation-only)."""
+    if not isinstance(cfg, Mapping):
+        return 0
+    sign_raw = str(cfg.get("time_offset_sign", "+") or "+").strip().lower()
+    sign = -1 if sign_raw in ("-", "minus", "sub", "subtract", "odejmij") else 1
+    hours = _safe_nonneg_int(cfg.get("time_offset_hours", 0), 999)
+    minutes = _safe_nonneg_int(cfg.get("time_offset_minutes", 0), 59)
+    seconds = _safe_nonneg_int(cfg.get("time_offset_seconds", 0), 59)
+    total = hours * 3600 + minutes * 60 + seconds
+    return sign * total if total else 0
+
+
+def time_display_override_signature(cfg: Optional[Mapping[str, Any]]) -> tuple[Any, ...]:
+    """Stable, hashable cache signature of Time Display manual override settings."""
+    if not isinstance(cfg, Mapping):
+        return (0, False, "")
+    offset_s = time_offset_seconds(cfg)
+    manual_enabled = bool(cfg.get("manual_date_enabled", False))
+    parsed_date = parse_manual_date(cfg.get("manual_date", "")) if manual_enabled else None
+    date_iso = parsed_date.isoformat() if parsed_date is not None else ""
+    return (offset_s, bool(manual_enabled and parsed_date is not None), date_iso)
+
+
+def has_time_display_override(cfg: Optional[Mapping[str, Any]]) -> bool:
+    """Return True when either a non-zero time offset or a valid manual date is active."""
+    offset_s, manual_active, _ = time_display_override_signature(cfg)
+    return offset_s != 0 or manual_active
+
+
+def _parse_local_date_time(date_text: str, time_text: str) -> Optional[datetime]:
+    d = parse_manual_date(date_text)
+    if d is None:
+        return None
+    t_str = str(time_text or "").strip()
+    parts = t_str.split(":")
+    if len(parts) != 3:
+        return None
+    try:
+        hh, mm, ss = int(parts[0]), int(parts[1]), int(parts[2])
+        return datetime(d.year, d.month, d.day, hh, mm, ss)
+    except ValueError:
+        return None
+
+
+def apply_time_display_override(
+    date_text: str,
+    time_text: str,
+    cfg: Optional[Mapping[str, Any]],
+    *,
+    start_date_text: str = "",
+    start_time_text: str = "",
+) -> tuple[str, str]:
+    """Apply Time Display manual offset and optional manual start date.
+
+    Operates strictly in the presentation layer AFTER timezone and DST
+    conversion. Never mutates UTC timestamps, telemetry sync, or filenames.
+
+    - ``time_offset_*`` shifts wall-clock date+time by signed hours/minutes/seconds,
+      correctly rolling across midnight, month, year and leap-day boundaries.
+    - ``manual_date`` (when ``manual_date_enabled`` is True and valid) sets the
+      calendar date of the start of the project; subsequent frames keep their
+      elapsed day delta (``adjusted_current.date() - adjusted_start.date()``)
+      so midnight crossings advance the manual date accurately.
+    """
+    offset_s, manual_active, manual_iso = time_display_override_signature(cfg)
+    if offset_s == 0 and not manual_active:
+        return date_text, time_text
+
+    cur_dt = _parse_local_date_time(date_text, time_text)
+    if cur_dt is None:
+        return date_text, time_text
+
+    delta = timedelta(seconds=offset_s)
+    adj_cur = cur_dt + delta
+
+    if manual_active and manual_iso:
+        manual_d = date.fromisoformat(manual_iso)
+        start_dt = _parse_local_date_time(
+            start_date_text or date_text,
+            start_time_text or time_text,
+        )
+        if start_dt is None:
+            start_dt = cur_dt
+        adj_start = start_dt + delta
+        day_delta = (adj_cur.date() - adj_start.date()).days
+        final_date = manual_d + timedelta(days=day_delta)
+        return final_date.strftime("%Y-%m-%d"), adj_cur.strftime("%H:%M:%S")
+
+    return adj_cur.strftime("%Y-%m-%d"), adj_cur.strftime("%H:%M:%S")
 
 
 def _get_text_metrics(font, font_path: str, fs: int, text: str, outline: int) -> tuple[int, int]:
@@ -115,6 +263,9 @@ def render_time_display(
     time_text: str,
     elapsed_seconds: float,
     avg_speed_kmh: float,
+    *,
+    start_date_text: str = "",
+    start_time_text: str = "",
 ) -> tuple[Optional[Image.Image], int, int]:
     """Render the multi-line time display indicator.
 
@@ -152,6 +303,17 @@ def render_time_display(
     if not any([show_date, show_time, show_elapsed, show_avg_speed]):
         return None, 0, 0
 
+    # Apply Time Display manual offset / manual date strictly in the
+    # presentation layer (after timezone + DST conversion).
+    override_sig = time_display_override_signature(cfg)
+    date_text, time_text = apply_time_display_override(
+        date_text,
+        time_text,
+        cfg,
+        start_date_text=start_date_text,
+        start_time_text=start_time_text,
+    )
+
     # ── Build formatted strings for computed fields ──────────────────
     elapsed_str = ""
     if show_elapsed:
@@ -188,6 +350,7 @@ def render_time_display(
         master,
         cfg.get("font_size", 0.025),
         cfg.get("icon", "none"),
+        override_sig,
         *_style_parts,
     )
     px_x = s(cfg["x"], canvas_w)

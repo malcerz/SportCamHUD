@@ -478,12 +478,25 @@ class AppController(
         s.sig_map_ready.connect(self._hud_prep_request_frame, Qt.QueuedConnection)
         s.sig_map_credentials_changed.connect(self._on_map_credentials_changed)
         s.sig_compass_prepared.connect(self._on_compass_prepared)
-        s.sig_hud_model_ready.connect(self._hud_prep_request_frame, Qt.QueuedConnection)
+        s.sig_hud_model_ready.connect(self._on_hud_model_ready, Qt.QueuedConnection)
         s.sig_hud_data_prepared.connect(self._on_hud_data_prepared, Qt.QueuedConnection)
         s.sig_export_readiness_changed.connect(self._advance_project_preparation, Qt.QueuedConnection)
         s.sig_map_progress.connect(self._hud_prep_on_map_progress)
         s.sig_map_status.connect(self._hud_prep_on_map_status)
         s.sig_schedule_mpv_hwdec_check.connect(self._schedule_mpv_hwdec_check)
+
+    def _on_hud_model_ready(self) -> None:
+        """Refresh preview whenever a rebuilt HUD model becomes ready (e.g. Lean axis change)."""
+        self._hud_prep_request_frame()
+        # After initial project load finishes, _hud_prep is None so
+        # _hud_prep_request_frame() is a no-op; explicitly re-render preview so
+        # indicators hidden during rebuild (like Lean after switching axis) return immediately.
+        if (
+            getattr(self, "project_ready", False)
+            and not getattr(self, "_project_loading", False)
+            and getattr(self, "_hud_prep", None) is None
+        ):
+            self._render_preview()
 
     def _load_startup_preset(self) -> None:
         """Wczytuje def_layout.json oraz _startup_preset jeśli istnieje."""

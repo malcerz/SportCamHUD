@@ -890,9 +890,13 @@ class PreviewMixin:
                                     )
                                     self._nv_native_preview_layout_signature = native_signature
 
-                                from src.prepared_native_hud import native_states
+                                from src.prepared_native_hud import (
+                                    apply_time_display_override_to_native_states,
+                                    native_states,
+                                )
                                 with provider.lease("preview_native"):
                                     st = native_states(provider, provider.frame_index(global_time), 1)[0]
+                                    apply_time_display_override_to_native_states([st], native_layout, provider)
                                 renderer = self._nv_native_preview_renderer
                                 native_qimg = renderer.render_state_qimage(st, target_w, target_h) if renderer else None
                                 if native_qimg is not None and not native_qimg.isNull():

@@ -2651,7 +2651,12 @@ def export_nvidia_native_d3d11(
         indicators_list.append(map_desc)
     prep_tracker.complete_phase("indicators")
 
-    from src.prepared_native_hud import native_states, prepare_native_states, native_states_ready
+    from src.prepared_native_hud import (
+        apply_time_display_override_to_native_states,
+        native_states,
+        native_states_ready,
+        prepare_native_states,
+    )
     required_records = export_plan.out_start + export_frames  # provider records the export reads
     is_ready_ns, ns_reason = native_states_ready(provider, required_frames=required_records)
     if not is_ready_ns and required_records <= int(getattr(provider, "frames", 0) or 0):
@@ -2665,9 +2670,11 @@ def export_nvidia_native_d3d11(
         # ``states``: the exported OUTPUT records in output order; ``dll_states``: the same records
         # placed at the SOURCE frame the DLL decodes them with (table[map[o]] = states[o]).
         states = native_states(provider, export_plan.out_start, export_frames)
+        apply_time_display_override_to_native_states(states, layout, provider)
         dll_states = build_state_table(export_plan, states, TelemFrameState)
     else:
         states = native_states(provider, 0, required_records)
+        apply_time_display_override_to_native_states(states, layout, provider)
         dll_states = states
     hud_ready_msg = (
         f"[NVIDIA HUD READY] provider_frames={provider.frames} start_frame={start_frame} "

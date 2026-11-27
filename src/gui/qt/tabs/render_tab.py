@@ -2307,7 +2307,11 @@ class RenderTab(QWidget):
 
             print(f"[QUEUE PROJECT LOAD] job={job.job_id} videos={job.video_paths} fit={job.fit_path}", flush=True)
 
-            ctrl._on_files_selected(list(job.video_paths), job.gpx_path or "", job.fit_path or "")
+            try:
+                ctrl._on_files_selected(list(job.video_paths), job.gpx_path or "", job.fit_path or "", auto_switch_tab=False)
+            except TypeError:
+                ctrl._load_auto_switch_tab = False
+                ctrl._on_files_selected(list(job.video_paths), job.gpx_path or "", job.fit_path or "")
 
             return True
 
@@ -4606,7 +4610,15 @@ class RenderTab(QWidget):
 
     def _on_queue_start(self) -> None:
 
-        """Uruchom/wznów kolejkę."""
+        """Uruchom/wznów kolejkę (pozostaw lub przełącz na zakładkę Rendering)."""
+
+        ctrl = getattr(self, "_controller", None)
+        win = getattr(ctrl, "ui", None) if ctrl is not None else None
+        if win is not None and hasattr(win, "switch_to_render_tab"):
+            win.switch_to_render_tab()
+        elif win is not None and hasattr(win, "tabs"):
+            if win.tabs.currentWidget() is not self:
+                win.tabs.setCurrentWidget(self)
 
         self._init_export_queue()
 

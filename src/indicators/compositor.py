@@ -414,9 +414,21 @@ def compose_overlay(
             t_td0 = time.perf_counter_ns() if breakdown is not None else 0
             with profiler.measure("indicator.time_display.render"):
                 _hp_td = time.perf_counter_ns() if hud_profile.ENABLED else 0
+                td_start_date = ""
+                td_start_time = ""
+                td_cfg = layout.get("indicators", {}).get("time_display")
+                if start_dt_utc is not None:
+                    from src.indicators.time_display import has_time_display_override
+                    if has_time_display_override(td_cfg):
+                        from src.local_time import local_texts, resolve_display_timezone
+                        td_start_date, td_start_time = local_texts(
+                            start_dt_utc, resolve_display_timezone(layout)
+                        )
                 td, tdx, tdy = render_time_display(
                     canvas_w, canvas_h, layout, _font_for("time_display"),
                     date_text, time_text, elapsed_seconds, avg_speed_kmh,
+                    start_date_text=td_start_date,
+                    start_time_text=td_start_time,
                 )
                 if hud_profile.ENABLED:
                     hud_profile.draw("time_display", time.perf_counter_ns() - _hp_td, "time_display")

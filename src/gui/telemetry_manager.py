@@ -474,6 +474,7 @@ class TelemetryDataManager:
         # Fast array-backed representations (NumPy float64)
         self.accelerometer_array: Optional[Any] = None
         self.gyroscope_array: Optional[Any] = None
+        self.quaternion_array: Optional[Any] = None
         self.accel_x_array: Optional[Any] = None
         self.accel_y_array: Optional[Any] = None
         self.accel_z_array: Optional[Any] = None
@@ -719,6 +720,17 @@ class TelemetryDataManager:
         self.accelerometer_samples = camera_data.get("accelerometer_samples") or []
         self.quaternion_samples = camera_data.get("quaternion_samples") or []
         self.quaternion_frame = camera_data.get("quaternion_frame")
+        self.quaternion_array = None
+        if self.quaternion_samples:
+            try:
+                import numpy as np
+                self.quaternion_array = np.asarray(
+                    [(_epoch_utc(dt), float(q[0]), float(q[1]), float(q[2]), float(q[3]))
+                     for dt, q in self.quaternion_samples],
+                    dtype=np.float64,
+                ).reshape(-1, 5)
+            except Exception:
+                self.quaternion_array = None
         self.iso_samples = camera_data.get("iso_samples") or []
         self.exposure_samples = camera_data.get("exposure_samples") or []
         self.color_temperature_samples = camera_data.get("color_temperature_samples") or []
@@ -727,6 +739,8 @@ class TelemetryDataManager:
         self.camera_metadata = camera_data.get("camera_metadata") or {}
         self._set_vector_series(self.gyroscope_samples, "gyro")
         self._set_vector_series(self.accelerometer_samples, "accel")
+        self._lean_roll_cache.clear()
+        self._raw_gyro_cache.clear()
 
     def load_gpmf_records(self, records: list[dict], profile_cb=None, progress_cb=None) -> None:
         """Extract track, iso, exposure, temp from records (speed/alt come from exiftool flat dict)."""
@@ -1532,6 +1546,7 @@ class TelemetryDataManager:
         self.gyroscope_samples.clear()
         self.quaternion_samples.clear()
         self.quaternion_frame = None
+        self.quaternion_array = None
         self.color_temperature_samples = []
         self.camera_gps_samples = []
         self.camera_channel_counts = {}
@@ -1680,10 +1695,43 @@ class TelemetryDataManager:
             return timeline
 
     def has_imu_arrays(self) -> bool:
-        """Accelerometer or gyroscope samples exist for this material."""
+        """Accelerometer, gyroscope, or attitude quaternion samples exist for this material."""
         return any(value is not None and len(value) > 0 for value in (
             getattr(self, "accelerometer_array", None), getattr(self, "gyroscope_array", None),
-            getattr(self, "accelerometer_samples", None), getattr(self, "gyroscope_samples", None)))
+            getattr(self, "quaternion_array", None),
+            getattr(self, "accelerometer_samples", None), getattr(self, "gyroscope_samples", None),
+            getattr(self, "quaternion_samples", None)))
+
+    def lean_axis_status(self, cfg: Optional[dict] = None) -> tuple[bool, str]:
+        """Return (available, message) for the current Lean indicator configuration."""
+        cfg = cfg or {}
+        src = str(cfg.get("source", "gyro")).strip().lower()
+        axis = str(cfg.get("axis", "y")).strip().lower()
+        if src == "grade":
+            has_slope = bool(
+                getattr(self, "slope_samples", None)
+                or getattr(self, "gpx_slope_samples", None)
+                or (isinstance(getattr(self, "fit_data", None), dict) and self.fit_data.get("slope"))
+            )
+            return (True, "") if has_slope else (False, "Brak danych nachylenia (FIT/GPX/GPMF)")
+        if src.startswith("raw_gyro"):
+            has_gyro = any(
+                v is not None and len(v) > 0
+                for v in (getattr(self, "gyroscope_array", None), getattr(self, "gyroscope_samples", None))
+            )
+            if not has_gyro:
+                return False, "Brak strumienia żyroskopu w tym materiale (np. DJI Action) — użyj trybu IMU (estymator kąta)"
+            return True, ""
+        if not self.has_imu_arrays():
+            return False, "Brak danych IMU / kwaternionów w tym materiale"
+        if axis not in ("x", "y", "z"):
+            return False, f"Nieobsługiwana oś: {axis}"
+        state = self.lean_preparation_state(axis, float(cfg.get("lean_smoothing_s", 0.0) or 0.0))
+        if state["state"] == "unavailable":
+            return False, f"Oś {axis.upper()} jest niedostępna w tym materiale"
+        if state["state"] == "failed":
+            return False, f"Błąd przygotowania osi {axis.upper()}: {state.get('error', '')}"
+        return True, ""
 
     def request_lean_preparation(self, axis: str = "y", smoothing_s: float = 0.0, on_done=None) -> None:
         """Compute a roll timeline in the background once the project is ready.
@@ -1788,26 +1836,47 @@ class TelemetryDataManager:
         from src.telemetry_imu import (
             compute_roll_timeline,
             compute_roll_timeline_from_arrays,
+            compute_roll_timeline_from_quaternions,
             smooth_roll_samples,
         )
         accel_array = getattr(self, "accelerometer_array", None)
         gyro_array = getattr(self, "gyroscope_array", None)
+        quat_array = getattr(self, "quaternion_array", None)
         accel_lazy = getattr(self, "accelerometer_samples", None)
         gyro_lazy = getattr(self, "gyroscope_samples", None)
+        quat_samples = getattr(self, "quaternion_samples", None)
+        quat_frame = getattr(self, "quaternion_frame", None)
+        has_gyro = (gyro_array is not None and len(gyro_array) > 0) or bool(gyro_lazy)
+        has_quat = (quat_array is not None and len(quat_array) > 0) or bool(quat_samples)
+        tz_aware = bool(getattr(accel_lazy or gyro_lazy, "_tz_aware", True))
+
         _hp = hud_profile.start("lean.roll_timeline")
-        if accel_array is not None or gyro_array is not None:
-            timeline = compute_roll_timeline_from_arrays(
-                accel_array,
-                gyro_array,
+        timeline: list = []
+        # DJI Osmo Action 4/5/6 (and similar cameras without gyroscope) provide
+        # camera-fused body->world attitude quaternions. Prefer them over raw
+        # accelerometer-only atan2 (which suffers from severe vibration and sign flips).
+        if has_quat and (not has_gyro or quat_frame == "dji_ac20x_body_to_world_z_down"):
+            timeline = compute_roll_timeline_from_quaternions(
+                quat_array if (quat_array is not None and len(quat_array) > 0) else quat_samples,
+                accel=accel_array if (accel_array is not None and len(accel_array) > 0) else accel_lazy,
                 roll_axis=axis,
-                tz_aware=bool(getattr(accel_lazy or gyro_lazy, "_tz_aware", True)),
+                quaternion_frame=quat_frame,
+                tz_aware=tz_aware,
             )
-        else:
-            timeline = compute_roll_timeline(
-                accel=accel_lazy or [],
-                gyro=gyro_lazy or [],
-                roll_axis=axis,
-            )
+        if not timeline:
+            if accel_array is not None or gyro_array is not None:
+                timeline = compute_roll_timeline_from_arrays(
+                    accel_array,
+                    gyro_array,
+                    roll_axis=axis,
+                    tz_aware=tz_aware,
+                )
+            else:
+                timeline = compute_roll_timeline(
+                    accel=accel_lazy or [],
+                    gyro=gyro_lazy or [],
+                    roll_axis=axis,
+                )
         hud_profile.stop(_hp, samples=len(timeline))
         _hp = hud_profile.start("lean.smoothing")
         if smoothing_s > 0.0:

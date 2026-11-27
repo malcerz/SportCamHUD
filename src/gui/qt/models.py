@@ -1486,9 +1486,9 @@ def lean_indicator_fields() -> list[FieldSchema]:
 
             FieldSchema("source", "choice", "Źródło danych", tab="Data",
 
-                        choices=[("gyro", "IMU GoPro (estymator kąta przechyłu [°])"),
+                        choices=[("gyro", "IMU kamery (estymator kąta przechyłu [°])"),
 
-                                 ("raw_gyro_z", "GoPro Gyroscope Z (prędkość kątowa [deg/s])"),
+                                 ("raw_gyro_z", "Żyroskop Z (prędkość kątowa [deg/s])"),
 
                                  ("grade", "FIT Grade / nachylenie terenu [%]")],
 
@@ -1846,7 +1846,43 @@ def time_display_indicator_fields() -> list[FieldSchema]:
 
     ]
 
-    return header + date_tab + time_tab + elapsed_tab + avg_speed_tab + _effects_fields()
+    override_tab = [
+
+        FieldSchema("time_offset_sign", "choice", "Kierunek", tab="Korekta",
+
+                    choices=[("+", "Dodaj (+)"), ("-", "Odejmij (-)")],
+
+                    default="+", section="Korekta czasu",
+
+                    tooltip="Korekta dotyczy wyłącznie wyświetlanego czasu w Time Display."),
+
+        FieldSchema("time_offset_hours", "int", "Godziny", tab="Korekta",
+
+                    min_val=0, max_val=99, step=1, default=0),
+
+        FieldSchema("time_offset_minutes", "int", "Minuty", tab="Korekta",
+
+                    min_val=0, max_val=59, step=1, default=0),
+
+        FieldSchema("time_offset_seconds", "int", "Sekundy", tab="Korekta",
+
+                    min_val=0, max_val=59, step=1, default=0),
+
+        FieldSchema("manual_date_enabled", "bool", "Włącz ręczną datę", tab="Korekta",
+
+                    default=False, section="Ręczna zmiana daty",
+
+                    tooltip="Ustawia ręczną datę początku projektu (wyłączenie przywraca datę automatyczną)."),
+
+        FieldSchema("manual_date", "text", "Data (RRRR/MM/DD)", tab="Korekta",
+
+                    default="", placeholder="RRRR/MM/DD",
+
+                    tooltip="Data początku projektu w formacie RRRR/MM/DD. Dalsze klatki zachowują upływ czasu i przejście przez północ."),
+
+    ]
+
+    return header + date_tab + time_tab + override_tab + elapsed_tab + avg_speed_tab + _effects_fields()
 
 
 
