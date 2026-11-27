@@ -46,7 +46,9 @@ GENERIC_NATIVE_SHA256 = {
 EXPECTED_SHA256 = {
     # AMD Native D3D11/AMF, ABI 9: Native GPU Track-Up + Pitch (commit fafc798), with real AMF QP feedback (17.10.2026),
     # map style, HLG preserve (HEVC Main10) and HLG->SDR, tone-mapped HLG export-preview tap.
-    "runtime/amd/bin/telem_amd_native.dll": "bbca75fbd0dfc5d7cbb61922e92f8d5f049b4305dd18335315667e6e5e54ca5f",
+    # P10.52B rebuild from native/d3d11_amf_pipeline (src 1cfa47f0e26f): HLG_PRESERVE HUD = HLG code values
+    # (BT.2020 matrix), same as CPU/Generic/NVIDIA; previous pin bbca75fb in release runtime-p10-48.
+    "runtime/amd/bin/telem_amd_native.dll": "87ecec8505a11acc02c4a4b680919c1bdf5fcb337a109b4c37b1262669625ebd",
     # Intel Native D3D11/oneVPL with runtime output size (1080p/720p via GPU VP scaling), 2026-11-09.
     "runtime/intel/bin/telem_intel_native.dll": "fcf2e4450b7c8db60ea72d9e5911449f4fbc95fc2efe058b4904880dc8417106",
 }

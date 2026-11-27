@@ -46,13 +46,14 @@
   "amd": [
     {
       "path": "amd/bin/telem_amd_native.dll",
-      "sha256": "bbca75fbd0dfc5d7cbb61922e92f8d5f049b4305dd18335315667e6e5e54ca5f",
-      "size": 297984,
-      "purpose": "AMD Native D3D11 VideoProcessor + AMF HEVC/AV1 encoding pipeline",
+      "sha256": "87ecec8505a11acc02c4a4b680919c1bdf5fcb337a109b4c37b1262669625ebd",
+      "size": 299008,
+      "purpose": "AMD Native D3D11 VideoProcessor + AMF HEVC/AV1 encoding pipeline; P10.52B build (MSVC 2022 BuildTools, CMake Release, ABI 9 unchanged, build id telem-amd-native/1.0.0+6bf9decabdc7.src1cfa47f0e26f): in HLG_PRESERVE the HUD is written as HLG code values with the BT.2020 matrix like the CPU/Generic/NVIDIA paths (AMD_HLG_HUD_MODE=bt2408 restores the previous BT.2408 203 cd/m2 model). The previous build bbca75fb stays in release runtime-p10-48",
       "required": true,
-      "origin": "Z:\\BikeRideHUD-main\\native\\d3d11_amf_pipeline\\bin\\telem_amd_native.dll",
+      "origin": "native/d3d11_amf_pipeline (this repository)",
       "vendor": "amd",
-      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/runtime-p10-48/sportcamhud-runtime-amd-native-win-x64.zip"
+      "source_commit": "5d0ea4c6045e4a9c97a16bfa10ea26c47aa5779d",
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/amd-native-1cfa47f0e26f/telem-amd-native-win-x64.zip"
     },
     {
       "path": "amd/bin/libwinpthread-1.dll",
