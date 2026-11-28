@@ -171,12 +171,14 @@
   "generic": [
     {
       "path": "generic/bin/telem_d3d11_generic.dll",
-      "sha256": "12bfc1be5adf322a95d3fab70dc419d2a15224b0623e4c0f482c563d9bfb3eca",
-      "size": 104960,
-      "purpose": "Generic D3D11 pipeline (D3D11 VideoProcessor + D2D HUD composite + libav NVENC/AMF/QSV encode); hardware-verified P10.42-P10.47; imports avcodec-63/avformat-63/avutil-61 of runtime/generic/bin or bin_pascal. Not the experimental Generic GPU HUD RC1/RC2.",
+      "sha256": "12b048fe5673b68e8b320b31c058f713368717641fd491bd5f66cd335d463495",
+      "size": 110592,
+      "purpose": "Generic D3D11 pipeline (D3D11 VideoProcessor + D2D HUD composite + libav NVENC/AMF/QSV encode); hardware-verified P10.42-P10.47; imports avcodec-63/avformat-63/avutil-61 of runtime/generic/bin or bin_pascal. Not the experimental Generic GPU HUD RC1/RC2. P10.53E build (MSVC 2022 BuildTools, ABI 2, struct sizes unchanged): 8-bit SDR, 10-bit SDR BT.709 and 10-bit HLG; TgPipelineConfig.color_signal (former reserved[0]) and tg_get_color_caps(). The previous build 12bfc1be stays in release runtime-p10-48",
       "required": true,
       "vendor": "generic",
-      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/runtime-p10-48/sportcamhud-runtime-generic-native-win-x64.zip"
+      "origin": "src/native/generic/d3d11_generic (this repository, tools/build_generic_d3d11.py)",
+      "source_commit": "22ee22121a3c828e0c8669f6431dd18d1cb4730e",
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/generic-d3d11-22ee221/telem-d3d11-generic-win-x64.zip"
     },
     {
       "path": "generic/bin/telem_trackup_rotate.dll",

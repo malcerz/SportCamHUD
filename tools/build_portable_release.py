@@ -38,7 +38,7 @@ from provision_runtime import NVIDIA_DLL, matches, provision_nvidia
 REPO = Path(__file__).resolve().parents[1]
 
 GENERIC_NATIVE_SHA256 = {
-    "runtime/generic/bin/telem_d3d11_generic.dll": "12bfc1be5adf322a95d3fab70dc419d2a15224b0623e4c0f482c563d9bfb3eca",
+    "runtime/generic/bin/telem_d3d11_generic.dll": "12b048fe5673b68e8b320b31c058f713368717641fd491bd5f66cd335d463495",  # P10.53E (10-bit SDR); previous 12bfc1be in runtime-p10-48
     "runtime/generic/bin/telem_trackup_rotate.dll": "8b2e9790c798ad7320c083be426e0e8b2cdbb4cec8de4831ef9718c4403e8a7e",
 }
 
