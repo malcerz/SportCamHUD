@@ -1896,6 +1896,59 @@ def build_map_indicator_desc(layout: dict, canvas_w: int = 3840, canvas_h: int =
 
 _REF_CHART_KEYS = ("fit_cadence_text", "fit_heart_rate_text")
 
+# Reference-chart geometry capture.  The chart history background is observed by wrapping
+# ``chart.get_history_chart_background`` (a module global).  The GUI preview renders the same
+# chart keys concurrently on worker threads at its own canvas size (e.g. 279x98 instead of
+# 960x366 for 4K); a process-wide capture recorded those calls and the native value text,
+# cursor and clip rectangle were then placed from the preview geometry (P10.53D).  The wrapper
+# is therefore installed once (reference counted) and records only for the thread that opened
+# the capture; every other caller passes straight through.
+_REF_CHART_CAPTURE_LOCK = threading.Lock()
+_REF_CHART_CAPTURE_TLS = threading.local()
+_REF_CHART_CAPTURE_STATE: Dict[str, Any] = {"depth": 0, "orig": None}
+
+
+def _ref_chart_capture_bg(chart_vals, chart_w, chart_h, **kw):
+    res = _REF_CHART_CAPTURE_STATE["orig"](chart_vals, chart_w, chart_h, **kw)
+    sink = getattr(_REF_CHART_CAPTURE_TLS, "sink", None)
+    if sink is not None:
+        import inspect
+        caller = inspect.currentframe().f_back
+        key = caller.f_locals.get("key") if caller is not None else None
+        if key:
+            sink[key] = dict(points=list(res[1]), plot_y1=res[2], plot_y2=res[3],
+                             calc_thickness=res[4], chart_w=chart_w, chart_h=chart_h,
+                             line_clr=caller.f_locals.get("line_clr"))
+    return res
+
+
+class _RefChartCapture:
+    """Context manager: collect history-chart geometry rendered by the current thread only."""
+
+    def __init__(self, sink: dict):
+        self.sink = sink
+
+    def __enter__(self):
+        import src.indicators.chart as chart_mod
+        with _REF_CHART_CAPTURE_LOCK:
+            if _REF_CHART_CAPTURE_STATE["depth"] == 0:
+                _REF_CHART_CAPTURE_STATE["orig"] = chart_mod.get_history_chart_background
+                chart_mod.get_history_chart_background = _ref_chart_capture_bg
+            _REF_CHART_CAPTURE_STATE["depth"] += 1
+        self._prev = getattr(_REF_CHART_CAPTURE_TLS, "sink", None)
+        _REF_CHART_CAPTURE_TLS.sink = self.sink
+        return self.sink
+
+    def __exit__(self, *exc):
+        import src.indicators.chart as chart_mod
+        _REF_CHART_CAPTURE_TLS.sink = self._prev
+        with _REF_CHART_CAPTURE_LOCK:
+            _REF_CHART_CAPTURE_STATE["depth"] -= 1
+            if _REF_CHART_CAPTURE_STATE["depth"] == 0:
+                chart_mod.get_history_chart_background = _REF_CHART_CAPTURE_STATE["orig"]
+                _REF_CHART_CAPTURE_STATE["orig"] = None
+        return False
+
 
 def apply_ref_charts_to_native(dll: ctypes.CDLL, handle: Any, layout: dict, provider: Any,
                                indicators: List[TelemIndicatorDesc],
@@ -1913,7 +1966,6 @@ def apply_ref_charts_to_native(dll: ctypes.CDLL, handle: Any, layout: dict, prov
     descs = {d.key.decode(): d for d in indicators if d.type == 6 and d.key.decode() in _REF_CHART_KEYS}
     if not descs:
         return 0
-    import inspect
     from datetime import timedelta, timezone
     from bisect import bisect_right
     import src.indicators.chart as chart_mod
@@ -1924,31 +1976,17 @@ def apply_ref_charts_to_native(dll: ctypes.CDLL, handle: Any, layout: dict, prov
     f0 = provider.frame(0)
     chart_data = f0.get("chart_data") or {}
     captured: dict = {}
-    orig_bg = chart_mod.get_history_chart_background
-
-    def capture_bg(chart_vals, chart_w, chart_h, **kw):
-        res = orig_bg(chart_vals, chart_w, chart_h, **kw)
-        caller = inspect.currentframe().f_back
-        key = caller.f_locals.get("key") if caller is not None else None
-        if key:
-            captured[key] = dict(points=list(res[1]), plot_y1=res[2], plot_y2=res[3],
-                                 calc_thickness=res[4], chart_w=chart_w, chart_h=chart_h,
-                                 line_clr=caller.f_locals.get("line_clr"))
-        return res
 
     font_path = resolve_indicator_font_path(layout.get("global", {}).get("font", "Arial"), "C:/Windows/Fonts/arial.ttf")
     cap: dict = {}
     keys = set(descs)
-    chart_mod.get_history_chart_background = capture_bg
     # Capture-only split is never composited into a shared HUD replacement rectangle.
     capture_layout = dict(layout)
     capture_layout["indicators"] = {k: dict(v, _chart_capture_split=True) if k in keys else v
                                      for k, v in layout.get("indicators", {}).items()}
-    try:
+    with _RefChartCapture(captured):
         compose_overlay(canvas_w, canvas_h, capture_layout, font_path, gpu_capture_keys=keys, gpu_capture=cap,
                         split_chart_keys=keys, reuse_canvas=False, fast_preview=False, **f0)
-    finally:
-        chart_mod.get_history_chart_background = orig_bg
 
     # Provider frame -> target datetime (linear unless the provider maps frames).
     n = int(provider.frames)
@@ -1979,6 +2017,13 @@ def apply_ref_charts_to_native(dll: ctypes.CDLL, handle: Any, layout: dict, prov
         _pl, _pt, _pr, _pb = c.get("pad", (0, 0, 0, 0))
         px, py0 = px + _pl, py0 + _pt
         chart_w, chart_h = int(g["chart_w"]), int(g["chart_h"])
+        if static.width - _pl - _pr != chart_w + 8:
+            # The static layer is chart_w + 8 wide (chart.py); any other size means the geometry
+            # was not captured from this render.  Keep the legacy native chart instead of
+            # placing the value/cursor from foreign geometry.
+            print(f"[NVIDIA REF CHARTS] {key}: geometry mismatch (static {static.width}x{static.height} "
+                  f"pad={_pl, _pt, _pr, _pb} vs chart {chart_w}x{chart_h}) - legacy native chart kept", flush=True)
+            continue
         margin_top = static.height - _pt - _pb - 4 - chart_h
         points = g["points"]
         ts = list(getattr(hist, "timestamps", None) or [])
