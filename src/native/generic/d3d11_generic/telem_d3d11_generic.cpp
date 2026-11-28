@@ -513,6 +513,13 @@ TG_EXPORT int tg_verify_libav_abi(char* report, int size) {
 
 TG_EXPORT int tg_get_abi_version(void) { return TG_ABI_VERSION; }
 
+// P10.53E: which output colour signals this build honours (TG_COLOR_CAP_*).
+// Absent in older DLLs, which only know the legacy main10 => HLG coupling.
+TG_EXPORT int tg_get_color_caps(void) {
+    return (int)(TG_COLOR_CAP_SDR8_BT709 | TG_COLOR_CAP_HLG10_BT2020 | TG_COLOR_CAP_SDR10_BT709 |
+                 TG_COLOR_CAP_SIGNAL_FIELD);
+}
+
 TG_EXPORT const char* tg_get_last_error(void) { return g_last_error; }
 
 TG_EXPORT const char* tg_get_libav_version(void) { return av_version_info(); }
@@ -983,6 +990,20 @@ struct Pipeline {
     int pv_srv_count;
 };
 
+// P10.53E: bit depth (cfg.main10) and colour signalling are independent.  The
+// effective signal of a pipeline; TG_COLOR_SIGNAL_LEGACY keeps the historical
+// coupling (main10 => HLG BT.2020) for callers that predate the field.
+static int effective_color_signal(const TgPipelineConfig* c) {
+    if (c->color_signal == TG_COLOR_SIGNAL_LEGACY)
+        return c->main10 ? TG_COLOR_SIGNAL_HLG_BT2020 : TG_COLOR_SIGNAL_SDR_BT709;
+    return c->color_signal;
+}
+// BT.2020 primaries/matrix + ARIB STD-B67 (HLG) vs BT.709 primaries/matrix/transfer.
+static bool out_is_hlg(const Pipeline* p) { return effective_color_signal(&p->cfg) == TG_COLOR_SIGNAL_HLG_BT2020; }
+static const char* color_signal_name(int s) {
+    return s == TG_COLOR_SIGNAL_HLG_BT2020 ? "HLG/BT.2020" : (s == TG_COLOR_SIGNAL_SDR_BT709 ? "SDR/BT.709" : "?");
+}
+
 static void amf_close(struct Pipeline* p);
 static int amf_open(struct Pipeline* p, int w, int h, int main10, int full_range, int target_kbps, int max_kbps,
                     int buffer_kbits, int gop, int fps_num, int fps_den, const char* quality);
@@ -1420,7 +1441,8 @@ static int open_encoder(Pipeline* p, const char* name, int w, int h, int main10,
     c->rc_buffer_size = buffer_kbits * 1000;
     c->profile = main10 ? AV_PROFILE_HEVC_MAIN_10 : AV_PROFILE_HEVC_MAIN;
     c->color_range = full_range ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
-    if (main10) {
+    const bool hlg = out_is_hlg(p);  // P10.53E: signalling follows the colour signal, not the bit depth
+    if (hlg) {
         c->color_primaries = AVCOL_PRI_BT2020;
         c->color_trc = AVCOL_TRC_ARIB_STD_B67;
         c->colorspace = AVCOL_SPC_BT2020_NCL;
@@ -1484,9 +1506,9 @@ static int open_encoder(Pipeline* p, const char* name, int w, int h, int main10,
         c->rc_buffer_size = buffer_kbits * 1000;
         c->profile = main10 ? AV_PROFILE_HEVC_MAIN_10 : AV_PROFILE_HEVC_MAIN;
         c->color_range = full_range ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
-        c->color_primaries = main10 ? AVCOL_PRI_BT2020 : AVCOL_PRI_BT709;
-        c->color_trc = main10 ? AVCOL_TRC_ARIB_STD_B67 : AVCOL_TRC_BT709;
-        c->colorspace = main10 ? AVCOL_SPC_BT2020_NCL : AVCOL_SPC_BT709;
+        c->color_primaries = hlg ? AVCOL_PRI_BT2020 : AVCOL_PRI_BT709;
+        c->color_trc = hlg ? AVCOL_TRC_ARIB_STD_B67 : AVCOL_TRC_BT709;
+        c->colorspace = hlg ? AVCOL_SPC_BT2020_NCL : AVCOL_SPC_BT709;
         set_opt(c, "hw_encoding", "1");
         set_opt(c, "rate_control", "pc_vbr");
         c->pix_fmt = sw_fmt;
@@ -1506,8 +1528,9 @@ static int open_encoder(Pipeline* p, const char* name, int w, int h, int main10,
     p->st.zero_copy_encode = p->enc_hw_input ? 1 : 0;
     snprintf(p->st.encoder_name, sizeof(p->st.encoder_name), "%s", name);
     p->st.t_encoder_open_ms = qpc_ms() - t0;
-    tg_log("encoder %s opened: %s %dx%d %s bitrate=%lld max=%lld buffer=%d gop=%d input=%s (%.1f ms)", name,
-           main10 ? "Main10" : "Main", w, h, av_get_pix_fmt_name(sw_fmt), (long long)c->bit_rate,
+    tg_log("encoder %s opened: %s %s %dx%d %s bitrate=%lld max=%lld buffer=%d gop=%d input=%s (%.1f ms)", name,
+           main10 ? "Main10" : "Main", color_signal_name(effective_color_signal(&p->cfg)), w, h,
+           av_get_pix_fmt_name(sw_fmt), (long long)c->bit_rate,
            (long long)c->rc_max_rate, c->rc_buffer_size, c->gop_size, p->enc_hw_input ? "D3D11" : "SYSTEM",
            p->st.t_encoder_open_ms);
     return TG_OK;
@@ -1643,7 +1666,10 @@ static int create_compositor(Pipeline* p, int main10) {
     p->dev->CreateSamplerState(&sd, &p->sampler);
 
     ShaderParams sp = {};
-    float kr = main10 ? 0.2627f : 0.2126f, kb = main10 ? 0.0593f : 0.0722f;
+    // HUD RGB->YUV matrix follows the output colour signal (BT.2020 NCL for HLG,
+    // BT.709 for SDR at any bit depth); code range/precision follows main10.
+    const bool hlg = out_is_hlg(p);
+    float kr = hlg ? 0.2627f : 0.2126f, kb = hlg ? 0.0593f : 0.0722f;
     float maxv = main10 ? 1023.f : 255.f;
     sp.k[0] = kr; sp.k[1] = 1.f - kr - kb; sp.k[2] = kb; sp.k[3] = maxv;
     if (p->cfg.full_range) {
@@ -1652,7 +1678,9 @@ static int create_compositor(Pipeline* p, int main10) {
         sp.rng[2] = main10 ? 511.5f : 127.5f; sp.rng[3] = main10 ? 1023.04f : 255.0f;  // 8-bit: not fitted
     } else {
         sp.rng[0] = main10 ? 64.f : 16.f; sp.rng[1] = main10 ? 876.f : 219.f;
-        sp.rng[2] = main10 ? 512.f : 128.f; sp.rng[3] = main10 ? 898.f : 224.f;
+        // 10-bit SDR (P10.53E) uses the nominal BT.709 limited chroma scale 896 (64..960); the historical
+        // 898 of the HLG path is kept unchanged so HLG output stays bit-identical.
+        sp.rng[2] = main10 ? 512.f : 128.f; sp.rng[3] = main10 ? (hlg ? 898.f : 896.f) : 224.f;
     }
     sp.store[0] = main10 ? 65535.f : 255.f; sp.store[1] = main10 ? 64.f : 1.f;
     sp.store[2] = (p->cfg.hud_width != p->cfg.out_width || p->cfg.hud_height != p->cfg.out_height) ? 1.f : 0.f;
@@ -1872,7 +1900,8 @@ static int pv_open(Pipeline* p, const TgPreviewConfig* c) {
     if (SUCCEEDED(hr)) {
         ShaderParams sp = {};
         const bool m10 = p->cfg.main10 != 0;
-        float kr = m10 ? 0.2627f : 0.2126f, kb = m10 ? 0.0593f : 0.0722f;
+        const bool hlg = out_is_hlg(p);
+        float kr = hlg ? 0.2627f : 0.2126f, kb = hlg ? 0.0593f : 0.0722f;
         float maxv = m10 ? 1023.f : 255.f;
         sp.k[0] = kr; sp.k[1] = 1.f - kr - kb; sp.k[2] = kb; sp.k[3] = maxv;
         if (p->cfg.full_range) {
@@ -2442,15 +2471,17 @@ static int amf_open(Pipeline* p, int w, int h, int main10, int full_range, int t
     if (rc != TG_OK) return rc;
     p->amf_enc->SetProperty(AMF_VIDEO_ENCODER_HEVC_FRAMESIZE, AMFConstructSize(w, h));
     p->amf_enc->SetProperty(AMF_VIDEO_ENCODER_HEVC_FRAMERATE, AMFConstructRate(fps_num, fps_den));
-    // Colour signalling (VUI) - same values the libavcodec path writes.
-    p->amf_enc->SetProperty(AMF_VIDEO_ENCODER_HEVC_INPUT_COLOR_PROFILE, main10 ? profile2020 : profile709);
-    p->amf_enc->SetProperty(AMF_VIDEO_ENCODER_HEVC_OUTPUT_COLOR_PROFILE, main10 ? profile2020 : profile709);
+    // Colour signalling (VUI) - same values the libavcodec path writes; it
+    // follows the colour signal (P10.53E), the bit depth is set above.
+    const bool hlg = out_is_hlg(p);
+    p->amf_enc->SetProperty(AMF_VIDEO_ENCODER_HEVC_INPUT_COLOR_PROFILE, hlg ? profile2020 : profile709);
+    p->amf_enc->SetProperty(AMF_VIDEO_ENCODER_HEVC_OUTPUT_COLOR_PROFILE, hlg ? profile2020 : profile709);
     p->amf_enc->SetProperty(AMF_VIDEO_ENCODER_HEVC_INPUT_TRANSFER_CHARACTERISTIC,
-                            main10 ? AMF_COLOR_TRANSFER_CHARACTERISTIC_ARIB_STD_B67 : AMF_COLOR_TRANSFER_CHARACTERISTIC_BT709);
+                            hlg ? AMF_COLOR_TRANSFER_CHARACTERISTIC_ARIB_STD_B67 : AMF_COLOR_TRANSFER_CHARACTERISTIC_BT709);
     p->amf_enc->SetProperty(AMF_VIDEO_ENCODER_HEVC_OUTPUT_TRANSFER_CHARACTERISTIC,
-                            main10 ? AMF_COLOR_TRANSFER_CHARACTERISTIC_ARIB_STD_B67 : AMF_COLOR_TRANSFER_CHARACTERISTIC_BT709);
-    p->amf_enc->SetProperty(AMF_VIDEO_ENCODER_HEVC_INPUT_COLOR_PRIMARIES, main10 ? AMF_COLOR_PRIMARIES_BT2020 : AMF_COLOR_PRIMARIES_BT709);
-    p->amf_enc->SetProperty(AMF_VIDEO_ENCODER_HEVC_OUTPUT_COLOR_PRIMARIES, main10 ? AMF_COLOR_PRIMARIES_BT2020 : AMF_COLOR_PRIMARIES_BT709);
+                            hlg ? AMF_COLOR_TRANSFER_CHARACTERISTIC_ARIB_STD_B67 : AMF_COLOR_TRANSFER_CHARACTERISTIC_BT709);
+    p->amf_enc->SetProperty(AMF_VIDEO_ENCODER_HEVC_INPUT_COLOR_PRIMARIES, hlg ? AMF_COLOR_PRIMARIES_BT2020 : AMF_COLOR_PRIMARIES_BT709);
+    p->amf_enc->SetProperty(AMF_VIDEO_ENCODER_HEVC_OUTPUT_COLOR_PRIMARIES, hlg ? AMF_COLOR_PRIMARIES_BT2020 : AMF_COLOR_PRIMARIES_BT709);
     p->amf_enc->SetProperty(AMF_VIDEO_ENCODER_HEVC_NOMINAL_RANGE,
                             (amf_int64)(full_range ? AMF_VIDEO_ENCODER_HEVC_NOMINAL_RANGE_FULL : AMF_VIDEO_ENCODER_HEVC_NOMINAL_RANGE_STUDIO));
     p->amf_query_timeout = p->amf_enc->SetProperty(AMF_VIDEO_ENCODER_HEVC_QUERY_TIMEOUT, (amf_int64)50) == AMF_OK;
@@ -2487,11 +2518,12 @@ static int amf_open(Pipeline* p, int w, int h, int main10, int full_range, int t
     p->st.accepted_buffer_kbits = buffer_kbits;
     snprintf(p->st.encoder_name, sizeof(p->st.encoder_name), "amf_native");
     p->st.t_encoder_open_ms = qpc_ms() - t0;
-    tg_log("encoder amf_native opened: AMF runtime %d.%d.%d (SDK headers %d.%d.%d) HEVC %s %dx%d %s preset=%s "
+    tg_log("encoder amf_native opened: AMF runtime %d.%d.%d (SDK headers %d.%d.%d) HEVC %s %s %dx%d %s preset=%s "
            "rc=PEAK_CONSTRAINED_VBR target=%d max=%d vbv=%d kbit gop=%d surfaces=%d query_timeout=%s profile=%lld depth=%lld "
            "input=D3D11 same device (%.1f ms)",
            (int)AMF_GET_MAJOR_VERSION(ver), (int)AMF_GET_MINOR_VERSION(ver), (int)AMF_GET_SUBMINOR_VERSION(ver),
-           AMF_VERSION_MAJOR, AMF_VERSION_MINOR, AMF_VERSION_RELEASE, main10 ? "Main10" : "Main", w, h,
+           AMF_VERSION_MAJOR, AMF_VERSION_MINOR, AMF_VERSION_RELEASE, main10 ? "Main10" : "Main",
+           color_signal_name(effective_color_signal(&p->cfg)), w, h,
            main10 ? "P010" : "NV12", speed ? "SPEED" : (best ? "QUALITY" : "BALANCED"), target_kbps, max_kbps,
            buffer_kbits, gop, AMF_RING, p->amf_query_timeout ? "driver" : "poll", (long long)prof, (long long)depth,
            p->st.t_encoder_open_ms);
@@ -2775,9 +2807,15 @@ TG_EXPORT int tg_pipeline_open(const TgPipelineConfig* cfg) {
         (cfg->out_width & 1) || (cfg->out_height & 1) || cfg->hud_width <= 0 || cfg->hud_height <= 0 ||
         cfg->fps_num <= 0 || cfg->fps_den <= 0 || cfg->target_kbps <= 0)
         return tg_fail(TG_ERR_ARGS, "invalid pipeline configuration");
+    if (cfg->color_signal != TG_COLOR_SIGNAL_LEGACY && cfg->color_signal != TG_COLOR_SIGNAL_SDR_BT709 &&
+        cfg->color_signal != TG_COLOR_SIGNAL_HLG_BT2020)
+        return tg_fail(TG_ERR_ARGS, "unknown color_signal %d", cfg->color_signal);
+    if (cfg->color_signal == TG_COLOR_SIGNAL_HLG_BT2020 && !cfg->main10)
+        return tg_fail(TG_ERR_ARGS, "HLG/BT.2020 requires main10 (no 8-bit HLG)");
     Pipeline* p = &g_pipe;
     memset(p, 0, sizeof(*p));
     p->cfg = *cfg;
+    p->cfg.color_signal = effective_color_signal(cfg);
     if (cfg->segment_count < 0 || (cfg->segment_count && !cfg->segments))
         return tg_fail(TG_ERR_ARGS, "invalid segment list");
     if (cfg->segment_count) {
@@ -2799,6 +2837,9 @@ TG_EXPORT int tg_pipeline_open(const TgPipelineConfig* cfg) {
     p->cfg.input_path = nullptr;  // borrowed strings are used only inside open
     p->st.struct_size = sizeof(TgPipelineStats);
     p->st.main10 = cfg->main10;
+    p->st.color_signal = p->cfg.color_signal;
+    tg_log("output colour: %s %s-bit (color_signal=%d requested=%d) range=%s", color_signal_name(p->cfg.color_signal),
+           cfg->main10 ? "10" : "8", p->cfg.color_signal, cfg->color_signal, cfg->full_range ? "full" : "limited");
     p->t_open0 = qpc_ms();
 
     if (cfg->output_handle) {

@@ -114,7 +114,7 @@ typedef struct TgPipelineConfig {
     const char* output_path;        /* used when output_handle is NULL */
     int32_t out_width, out_height;
     int32_t hud_width, hud_height;
-    int32_t main10;                 /* 1: HEVC Main10 P010 BT.2020 HLG, 0: Main NV12 */
+    int32_t main10;                 /* bit depth only: 1 = HEVC Main10 / P010, 0 = Main / NV12 (see color_signal) */
     int32_t full_range;
     int32_t target_kbps, max_kbps, buffer_kbits;
     int32_t gop;
@@ -122,7 +122,8 @@ typedef struct TgPipelineConfig {
     int32_t allow_hw_decode;
     int32_t max_frames;             /* 0 = whole source */
     const char* quality;            /* encoder speed preset hint: speed/balanced/quality */
-    int32_t reserved[16];
+    int32_t color_signal;           /* P10.53E, formerly reserved[0]: TG_COLOR_SIGNAL_*; 0 = legacy (main10 => HLG) */
+    int32_t reserved[15];
     int32_t segment_count;          /* ABI 2: retained source-local CFR ranges */
     const TgSourceSegment* segments;
 } TgPipelineConfig;
@@ -167,8 +168,24 @@ typedef struct TgPipelineStats {
     double sum_amf_wait_ms;              /* time blocked waiting for a free surface / output */
     double qp_sum;
     uint64_t amf_runtime_version;        /* AMFQueryVersion */
-    int32_t reserved[2];
+    int32_t color_signal;                /* P10.53E, formerly reserved[0]: applied TG_COLOR_SIGNAL_* (0 = older DLL) */
+    int32_t reserved[1];
 } TgPipelineStats;
+
+/* ---- output colour signal (P10.53E; additive, TG_ABI_VERSION unchanged) ----
+ * Bit depth (main10) and colour signalling are independent.  The HUD RGB->YUV
+ * matrix and the encoder VUI (primaries / transfer / matrix) follow the signal;
+ * the video codes themselves are composited unchanged.  A DLL that exports
+ * tg_get_color_caps() reads TgPipelineConfig.color_signal; an older DLL ignores
+ * the field (it was reserved), so callers must check the capability first. */
+#define TG_COLOR_SIGNAL_LEGACY      0  /* main10 ? HLG BT.2020 : SDR BT.709 (pre-P10.53E behaviour) */
+#define TG_COLOR_SIGNAL_SDR_BT709   1  /* SDR: BT.709 primaries, BT.709 transfer, BT.709 matrix; 8- or 10-bit */
+#define TG_COLOR_SIGNAL_HLG_BT2020  2  /* HLG: BT.2020 primaries, ARIB STD-B67, BT.2020 NCL matrix; 10-bit only */
+
+#define TG_COLOR_CAP_SDR8_BT709     (1u << 0)
+#define TG_COLOR_CAP_HLG10_BT2020   (1u << 1)
+#define TG_COLOR_CAP_SDR10_BT709    (1u << 2)
+#define TG_COLOR_CAP_SIGNAL_FIELD   (1u << 3)  /* TgPipelineConfig/TgPipelineStats.color_signal honoured */
 
 
 /* ---- display-only preview tap (additive; TG_ABI_VERSION unchanged) --------

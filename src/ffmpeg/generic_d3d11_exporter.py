@@ -54,10 +54,110 @@ class GenericPlan:
     diagnostic_only: bool = False
     encoder_profile: str = "balanced"
     segments: list = field(default_factory=list)
+    # P10.53E: output colour signal, independent of the bit depth (main10).  "" = legacy coupling
+    # (main10 => HLG BT.2020, else SDR BT.709), kept for plans built before the field existed.
+    color_signal: str = ""
+
+    @property
+    def signal(self) -> str:
+        if self.color_signal:
+            return self.color_signal
+        return COLOR_HLG_BT2020 if self.main10 else COLOR_SDR_BT709
+
+    @property
+    def hlg(self) -> bool:
+        return self.signal == COLOR_HLG_BT2020
+
+    @property
+    def format_label(self) -> str:
+        """Main10/HLG, Main10/SDR BT.709 or Main/SDR BT.709 (logs and GUI)."""
+        return f"{'Main10' if self.main10 else 'Main'}/{'HLG' if self.hlg else 'SDR BT.709'}"
+
+
+COLOR_SDR_BT709 = "sdr_bt709"
+COLOR_HLG_BT2020 = "hlg_bt2020"
+# Encoder VUI / MP4 colour tags per signal (ffmpeg names).
+COLOR_TAGS = {
+    COLOR_SDR_BT709: ("bt709", "bt709", "bt709"),           # primaries, transfer, matrix
+    COLOR_HLG_BT2020: ("bt2020", "arib-std-b67", "bt2020nc"),
+}
 
 
 class GenericFallback(Exception):
     """The Generic D3D11 path cannot honour this export; use the CPU path."""
+
+
+def resolve_generic_color(color: Any, color_caps: Any = None) -> tuple[bool, str]:
+    """(main10, colour signal) for one source clip, or GenericFallback with the reason.
+
+    Bit depth and transfer are decided separately (P10.53E): 8-bit SDR -> Main/BT.709 (unchanged), 10-bit SDR
+    with complete BT.709 signalling -> Main10/BT.709, 10-bit HLG BT.2020 -> Main10/HLG.  A 10-bit file is never
+    assumed to be HLG; PQ/HDR10, wide-gamut SDR, incomplete tags or an unknown range are refused, never guessed.
+    The video codes are composited unchanged, so the output keeps the source's signalling.  ``color_caps``
+    (int or zero-argument callable) is the loaded DLL's TG_COLOR_CAP_* mask; it is only consulted for 10-bit SDR.
+    """
+    from src.ffmpeg.hdr_color import KIND_PQ, KIND_SDR10
+    summary = color.summary() if callable(getattr(color, "summary", None)) else str(color)
+    reason = str(getattr(color, "reason", "") or "")
+    if reason.startswith("ffprobe"):
+        raise GenericFallback(f"source colour unknown: {reason}")
+    depth = int(getattr(color, "bit_depth", 0) or 0)
+    kind = getattr(color, "kind", None)
+    if getattr(color, "is_hlg", False):
+        if depth < 10 or color.color_primaries != "bt2020" or color.color_space != "bt2020nc":
+            raise GenericFallback(f"unsupported HLG signalling: {summary}")
+        return True, COLOR_HLG_BT2020
+    if kind == KIND_PQ:
+        raise GenericFallback(f"PQ/HDR10 source not supported by Generic D3D11 (no PQ pipeline): {summary}")
+    if depth <= 8:
+        return False, COLOR_SDR_BT709
+    if kind != KIND_SDR10:
+        raise GenericFallback(f"{depth}-bit source not recognised as SDR or HLG ({kind or 'unknown'}: {reason}): {summary}")
+    if depth != 10:
+        raise GenericFallback(f"{depth}-bit SDR source not supported (10-bit only): {summary}")
+    tags = (getattr(color, "color_primaries", ""), getattr(color, "color_transfer", ""),
+            getattr(color, "color_space", ""))
+    if tags != COLOR_TAGS[COLOR_SDR_BT709]:
+        raise GenericFallback("10-bit SDR requires complete BT.709 signalling (primaries/transfer/matrix = "
+                              f"bt709/bt709/bt709), source has {'/'.join(t or 'brak' for t in tags)}: {summary}")
+    if getattr(color, "full_range", None) is None and getattr(color, "color_range", "") not in ("tv", "pc"):
+        raise GenericFallback(f"10-bit SDR with unknown range (full/limited): {summary}")
+    caps = color_caps() if callable(color_caps) else color_caps
+    if caps is None or not int(caps) & tg.COLOR_CAP_SDR10_BT709:
+        raise GenericFallback(
+            "załadowana biblioteka telem_d3d11_generic.dll nie obsługuje 10-bit SDR (brak tg_get_color_caps / "
+            "TG_COLOR_CAP_SDR10_BT709; wymagana wersja P10.53E) — eksport nie zmieni HLG ani nie obniży do 8-bit")
+    return True, COLOR_SDR_BT709
+
+
+def generic_source_color(clips: list[str], ffmpeg_exe: str) -> tuple[bool, str, bool, Any]:
+    """Probe every clip; all must share bit depth, signal, tags and range.  (main10, signal, full_range, first)."""
+    from src.ffmpeg.hdr_color import probe_video_color
+    caps_cache: list[int] = []
+
+    def caps() -> int:
+        if not caps_cache:
+            try:
+                caps_cache.append(tg.loaded_color_caps())
+            except Exception as exc:
+                raise GenericFallback(f"Generic D3D11 DLL niedostępny: {exc}")
+        return caps_cache[0]
+
+    first = None
+    decision = None
+    key0 = None
+    for clip in clips:
+        color = probe_video_color(clip, ffmpeg_exe)
+        main10, signal = resolve_generic_color(color, caps)
+        key = (main10, signal, getattr(color, "color_primaries", None), getattr(color, "color_transfer", None),
+               getattr(color, "color_space", None), getattr(color, "color_range", None))
+        if first is None:
+            first, decision, key0 = color, (main10, signal), key
+        elif key != key0:
+            other = color.summary() if callable(getattr(color, "summary", None)) else str(clip)
+            raise GenericFallback(f"segments differ in bit depth / colour signalling: {other} vs "
+                                  f"{first.summary() if callable(getattr(first, 'summary', None)) else clips[0]}")
+    return decision[0], decision[1], getattr(first, "color_range", "") == "pc", first
 
 
 def generic_vbr(video_bitrate: Any) -> tuple[int, int, int]:
@@ -115,26 +215,18 @@ def plan_generic_export(
     if rotation not in (0, 180) or int(rotation_degrees or 0) % 360 not in (0, rotation):
         raise GenericFallback(f"rotation container={container_rotation} user={rotation_degrees} not supported in P0")
 
-    from src.ffmpeg.hdr_color import probe_video_color
-    color = probe_video_color(clips[0], ffmpeg_exe)
-    if color.reason.startswith("ffprobe"):
-        raise GenericFallback(f"source colour unknown: {color.reason}")
-    if color.is_hlg:
-        if color.bit_depth < 10 or color.color_primaries != "bt2020" or color.color_space != "bt2020nc":
-            raise GenericFallback(f"unsupported HLG signalling: {color.summary()}")
-        main10 = True
-    elif color.bit_depth > 8:
-        raise GenericFallback(f"10-bit non-HLG source not supported in P0: {color.summary()}")
-    else:
-        main10 = False
-    full_range = color.color_range == "pc"
+    main10, color_signal, full_range, _color = generic_source_color(clips, ffmpeg_exe)
+    print(f"[GENERIC D3D11 COLOR] source={getattr(_color, 'kind', '?')} main10={int(main10)} "
+          f"signal={color_signal} tags={'/'.join(COLOR_TAGS[color_signal])} range={'pc' if full_range else 'tv'}",
+          flush=True)
 
     target, peak, vbv = generic_vbr(video_bitrate)
     sel = tg.resolve_generic_selection(render_w, render_h, main10, target)
     summary = sel.summary()
     print(f"[GENERIC D3D11 SELECTION] {json.dumps(summary, default=str)}", flush=True)
     if sel.fallback_cpu or not sel.encoder:
-        need = "HEVC Main10 (HLG preserve)" if main10 else "HEVC Main"
+        need = ("HEVC Main10 (HLG preserve)" if color_signal == COLOR_HLG_BT2020 else "HEVC Main10 (10-bit SDR BT.709)") \
+            if main10 else "HEVC Main"
         raise GenericFallback(f"{sel.reason}; required {need}")
     from src.ffmpeg.generic_gpu_hud import generic_gpu_hud_enabled, verify_gpu_hud_readiness
     if generic_gpu_hud_enabled():
@@ -149,7 +241,7 @@ def plan_generic_export(
         encoder=sel.encoder, main10=main10, full_range=full_range, out_w=render_w, out_h=render_h,
         fps_num=fps.numerator, fps_den=fps.denominator, target_kbps=target, max_kbps=peak, buffer_kbits=vbv,
         rotation=rotation, selection=summary, diagnostic_only=diagnostic_only,
-        encoder_profile=encoder_profile, segments=segments)
+        encoder_profile=encoder_profile, segments=segments, color_signal=color_signal)
 
 
 def _audio_duration_s(ffprobe: str, path: str) -> Optional[float]:
@@ -220,11 +312,9 @@ def build_mux_cmd(ffmpeg_exe: str, plan: GenericPlan, output_file: str, duration
             ts_args = _last_frame_ts_args(ts_args, plan, total_frames, seg_audio_dur)
         else:
             ts_args = _last_frame_ts_args(ts_args, plan, total_frames, _audio_duration_s(ffprobe, plan.input_path))
-    if plan.main10:
-        color = ["-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc"]
-    else:
-        color = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]
-    color += ["-color_range", "pc" if plan.full_range else "tv"]
+    primaries, transfer, matrix = COLOR_TAGS[plan.signal]  # P10.53E: follows the signal, not the bit depth
+    color = ["-color_primaries", primaries, "-color_trc", transfer, "-colorspace", matrix,
+             "-color_range", "pc" if plan.full_range else "tv"]
     cmd = [
         ffmpeg_exe, "-y", "-nostats", "-v", "warning", "-progress", "pipe:1",
         *(["-display_rotation:v:0", str(plan.rotation)] if plan.rotation else []),
@@ -1455,6 +1545,19 @@ class GenericD3D11Process:
         cfg.hud_width, cfg.hud_height = hud_w, hud_h
         cfg.main10 = int(plan.main10)
         cfg.full_range = int(plan.full_range)
+        # P10.53E: explicit colour signal for a DLL that reports TG_COLOR_CAP_SIGNAL_FIELD; an older DLL keeps
+        # the legacy field value 0 (main10 => HLG), which plan_generic_export only allows for 8-bit SDR / HLG.
+        color_caps = tg.color_caps_of(self._lib)
+        self._color_signal_requested = 0
+        if color_caps & tg.COLOR_CAP_SIGNAL_FIELD:
+            self._color_signal_requested = (tg.COLOR_SIGNAL_HLG_BT2020 if plan.hlg else tg.COLOR_SIGNAL_SDR_BT709)
+        elif plan.main10 and not plan.hlg:
+            self._kill_mux()
+            raise RuntimeError("Generic D3D11 DLL without colour-signal support cannot encode 10-bit SDR "
+                               "(it would signal HLG); requires the P10.53E DLL")
+        cfg.color_signal = self._color_signal_requested
+        print(f"[GENERIC D3D11 COLOR] dll_color_caps=0x{color_caps:x} color_signal={cfg.color_signal} "
+              f"format={plan.format_label} range={'full' if plan.full_range else 'limited'}", flush=True)
         cfg.target_kbps, cfg.max_kbps, cfg.buffer_kbits = plan.target_kbps, plan.max_kbps, plan.buffer_kbits
         cfg.gop = int(round(2 * plan.fps_num / plan.fps_den))
         cfg.fps_num, cfg.fps_den = plan.fps_num, plan.fps_den
@@ -1484,6 +1587,12 @@ class GenericD3D11Process:
         self._lib.tg_pipeline_get_stats(ctypes.byref(st))
         info = tg.struct_to_dict(st)
         self.pipeline_info = info
+        if self._color_signal_requested and int(info.get("color_signal", 0)) != self._color_signal_requested:
+            self._lib.tg_pipeline_cancel()
+            self._lib.tg_pipeline_finish(None)
+            self._kill_mux()
+            raise RuntimeError(f"Generic D3D11 applied color_signal={info.get('color_signal')} instead of "
+                               f"{self._color_signal_requested} ({plan.format_label})")
         if self._preview_tap is not None:
             try:
                 self._preview_tap.attach(self._lib, plan.fps_num, plan.fps_den, plan.rotation == 180)
@@ -1493,7 +1602,7 @@ class GenericD3D11Process:
         print(f"[GENERIC D3D11] renderer=GENERIC_D3D11_SHADER hud={_hud_lbl} adapter='{info['adapter_name']}' "
               f"vendor=0x{info['vendor_id']:04x} luid={info['luid_high'] & 0xffffffff:08x}:{info['luid_low']:08x} "
               f"fl=0x{info['feature_level']:x} decoder={info['decoder_mode']} encoder={info['encoder_name']} "
-              f"profile={'Main10/HLG' if plan.main10 else 'Main'} zero_copy_decode={info['zero_copy_decode']} "
+              f"profile={plan.format_label} zero_copy_decode={info['zero_copy_decode']} "
               f"zero_copy_encode={info['zero_copy_encode']} amf_gate_override={info['amf_main10_gate_overridden']} "
               f"open_ms={self.open_ms:.1f} vbr={plan.target_kbps}/{plan.max_kbps}kbps vbv={plan.buffer_kbits}kbit",
               flush=True)

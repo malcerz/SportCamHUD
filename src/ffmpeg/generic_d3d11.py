@@ -124,9 +124,21 @@ class TgPipelineConfig(ctypes.Structure):
         ("target_kbps", ctypes.c_int32), ("max_kbps", ctypes.c_int32), ("buffer_kbits", ctypes.c_int32),
         ("gop", ctypes.c_int32), ("fps_num", ctypes.c_int32), ("fps_den", ctypes.c_int32),
         ("allow_hw_decode", ctypes.c_int32), ("max_frames", ctypes.c_int32),
-        ("quality", ctypes.c_char_p), ("reserved", ctypes.c_int32 * 16),
+        # P10.53E: color_signal occupies the former reserved[0]; struct size and offsets are unchanged.
+        ("quality", ctypes.c_char_p), ("color_signal", ctypes.c_int32), ("reserved", ctypes.c_int32 * 15),
         ("segment_count", ctypes.c_int32), ("segments", ctypes.POINTER(TgSourceSegment)),
     ]
+
+
+# Output colour signal (telem_d3d11_generic.h TG_COLOR_SIGNAL_* / TG_COLOR_CAP_*, P10.53E).
+COLOR_SIGNAL_LEGACY = 0       # main10 => HLG BT.2020, else SDR BT.709 (older DLLs only know this)
+COLOR_SIGNAL_SDR_BT709 = 1
+COLOR_SIGNAL_HLG_BT2020 = 2
+COLOR_CAP_SDR8_BT709 = 1 << 0
+COLOR_CAP_HLG10_BT2020 = 1 << 1
+COLOR_CAP_SDR10_BT709 = 1 << 2
+COLOR_CAP_SIGNAL_FIELD = 1 << 3
+LEGACY_COLOR_CAPS = COLOR_CAP_SDR8_BT709 | COLOR_CAP_HLG10_BT2020
 
 
 class TgRect(ctypes.Structure):
@@ -162,7 +174,8 @@ class TgPipelineStats(ctypes.Structure):
         ("qp_samples", ctypes.c_int32), ("qp_min", ctypes.c_int32), ("qp_max", ctypes.c_int32),
         ("sum_amf_wait_ms", ctypes.c_double), ("qp_sum", ctypes.c_double),
         ("amf_runtime_version", ctypes.c_uint64),
-        ("reserved", ctypes.c_int32 * 2),
+        ("color_signal", ctypes.c_int32),  # P10.53E: former reserved[0]; 0 from an older DLL
+        ("reserved", ctypes.c_int32 * 1),
     ]
 
 
@@ -500,6 +513,21 @@ def loaded_generic_abi() -> int:
     if _lib is None:
         load_generic_dll()
     return _loaded_abi
+
+
+def color_caps_of(lib) -> int:
+    """TG_COLOR_CAP_* of a loaded DLL.  A DLL without ``tg_get_color_caps`` (before P10.53E) ignores
+    TgPipelineConfig.color_signal and couples Main10 to HLG: it supports 8-bit SDR and 10-bit HLG only."""
+    fn = getattr(lib, "tg_get_color_caps", None)
+    if fn is None:
+        return LEGACY_COLOR_CAPS
+    fn.restype = ctypes.c_int
+    fn.argtypes = []
+    return int(fn())
+
+
+def loaded_color_caps() -> int:
+    return color_caps_of(load_generic_dll())
 
 
 def loaded_ffmpeg_runtime_info() -> dict[str, str]:

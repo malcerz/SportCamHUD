@@ -1244,7 +1244,8 @@ def stream_overlay_to_ffmpeg(
             _gen_msg = (
                 f"[GENERIC] requested_backend=generic selected_adapter={generic_plan.adapter_name!r} "
                 f"encoder_actual={generic_plan.encoder} gpu_or_cpu=GPU fallback_reason=none "
-                f"format=HEVC bit_depth={10 if generic_plan.main10 else 8}"
+                f"format=HEVC bit_depth={10 if generic_plan.main10 else 8} "
+                f"color={generic_plan.signal} profile={generic_plan.format_label}"
             )
             print(_gen_msg, flush=True)
             if export_log_path:
