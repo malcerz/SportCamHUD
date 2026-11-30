@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QMainWindow, QTabWidget, QStatusBar, QProgressBar, QLabel, QMessageBox,
-    QWidget,
+    QMainWindow, QTabWidget, QStatusBar, QLabel, QMessageBox,
+    QSizePolicy, QWidget,
 )
 
 from src.gui.qt.signals import get_signals
@@ -24,6 +25,9 @@ from src.version import APP_VERSION, APP_BUILD_COMMIT
 import os
 
 APP_TITLE = "SportCamHUD"
+BUY_COFFEE_URL = "https://buycoffee.to/malcerz"
+BUY_COFFEE_TEXT = "Postaw mi kawę"
+_BUY_COFFEE_VARIANTS = (BUY_COFFEE_TEXT, "Postaw kawę", "Kawa")
 
 def get_window_title() -> str:
     title = f"SportCamHUD v{APP_VERSION}"
@@ -109,11 +113,20 @@ class MainWindow(QMainWindow):
         self._esri_status_timer.timeout.connect(self._refresh_esri_status)
         self._esri_status_timer.start(1000)
 
-        self.progress_bar = QProgressBar()
-        self.progress_bar.setMaximumWidth(300)
-        self.progress_bar.setVisible(False)
-        self.progress_bar.setRange(0, 100)
-        self.status_bar.addPermanentWidget(self.progress_bar)
+        self.buy_coffee_label = QLabel()
+        self.buy_coffee_label.setTextFormat(Qt.RichText)
+        self.buy_coffee_label.setTextInteractionFlags(
+            Qt.LinksAccessibleByMouse | Qt.LinksAccessibleByKeyboard
+        )
+        self.buy_coffee_label.setCursor(Qt.PointingHandCursor)
+        self.buy_coffee_label.setToolTip(BUY_COFFEE_URL)
+        self.buy_coffee_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.buy_coffee_label.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+        self.buy_coffee_label.setContentsMargins(8, 0, 4, 0)
+        self.buy_coffee_label.linkActivated.connect(lambda _: self._open_buy_coffee())
+        self._buy_coffee_current_text = ""
+        self.status_bar.addPermanentWidget(self.buy_coffee_label)
+        self._refresh_buy_coffee_label()
 
         # ── Podłącz sygnały kontrolera do UI ────────────────────────────
         self._connect_controller_signals()
@@ -133,6 +146,44 @@ class MainWindow(QMainWindow):
         self.tabs.setCurrentWidget(self._settings_tab)
         self._settings_tab.focus_esri()
 
+    def _open_buy_coffee(self) -> None:
+        """Otwórz stronę wsparcia projektu w domyślnej przeglądarce systemowej."""
+        QDesktopServices.openUrl(QUrl(BUY_COFFEE_URL))
+
+    def _set_status_text(self, text: str) -> None:
+        self.status_label.setText(text)
+        self._refresh_buy_coffee_label()
+
+    def _refresh_buy_coffee_label(self) -> None:
+        """Dobierz etykietę linku kawy tak, by w wąskim oknie zachować priorytet statusu i Esri."""
+        from html import escape
+        bar_width = self.status_bar.width()
+        chosen = _BUY_COFFEE_VARIANTS[0]
+        if bar_width > 0:
+            fm = self.buy_coffee_label.fontMetrics()
+            margins = self.buy_coffee_label.contentsMargins()
+            extra_w = margins.left() + margins.right() + 48
+            status_w = min(self.status_label.sizeHint().width(), 220)
+            map_w = (
+                self.map_status_label.sizeHint().width()
+                if self.map_status_label.isVisibleTo(self.status_bar) and self.map_status_label.text()
+                else 0
+            )
+            esri_w = (
+                self.esri_status_label.sizeHint().width()
+                if self.esri_status_label.isVisibleTo(self.status_bar) and self.esri_status_label.text()
+                else 0
+            )
+            available = bar_width - (status_w + map_w + esri_w + extra_w)
+            chosen = _BUY_COFFEE_VARIANTS[-1]
+            for candidate in _BUY_COFFEE_VARIANTS:
+                if fm.horizontalAdvance(candidate) <= available:
+                    chosen = candidate
+                    break
+        if chosen != self._buy_coffee_current_text:
+            self._buy_coffee_current_text = chosen
+            self.buy_coffee_label.setText(f'<a href="{BUY_COFFEE_URL}">{escape(chosen)}</a>')
+
     def _refresh_esri_status(self):
         from src.integrations.esri import esri_client
         from src.map_providers import MapProviderRegistry
@@ -145,6 +196,7 @@ class MainWindow(QMainWindow):
         self.esri_status_label.setVisible(active)
         if active:
             self.esri_status_label.setText(f'Esri: {escape(esri_client.status)} · <a href="settings">Ustawienia → Integracje</a>')
+        self._refresh_buy_coffee_label()
 
     def _update_main_tabs_state(self) -> None:
         controller = getattr(self, "_controller", None)
@@ -362,16 +414,17 @@ class MainWindow(QMainWindow):
             return
         errors = [e for e in (state.get("errors") or []) if e.get("error")]
         if errors:
-            self.status_label.setText("Błąd przygotowania HUD: " + "; ".join(
+            self._set_status_text("Błąd przygotowania HUD: " + "; ".join(
                 f"{e.get('indicator')} ({e.get('error')})" for e in errors))
         else:
-            self.status_label.setText("HUD gotowy")
+            self._set_status_text("HUD gotowy")
 
     def _on_map_status(self, text: str) -> None:
         t0 = time.perf_counter()
         self.map_status_label.setText(text)
         block_ms = (time.perf_counter() - t0) * 1000.0
         self._last_map_status_block_ms = block_ms
+        self._refresh_buy_coffee_label()
 
     def _on_progress(self, percent: int, text: str) -> None:
         # During export the generation-tagged render state is canonical.
@@ -379,16 +432,13 @@ class MainWindow(QMainWindow):
         if self._render_state_active:
             return
         # After reaching 100%, don't let stale lower-percent updates
-        # (e.g. from the background map preload thread) re-show the bar.
+        # (e.g. from the background map preload thread) overwrite completion state.
         if percent <= 0:
             self._progress_completed = False  # New operation starting
         if getattr(self, "_progress_completed", False) and percent < 100:
             return
-        self.progress_bar.setVisible(True)
-        self.progress_bar.setValue(percent)
-        self.status_label.setText(text)
+        self._set_status_text(text)
         if percent >= 100:
-            self.progress_bar.setVisible(False)
             self._progress_completed = True
 
     def _on_render_state(self, snapshot: RenderProgressState) -> None:
@@ -403,22 +453,20 @@ class MainWindow(QMainWindow):
         )
         # ONE_RENDER_PROGRESS_BAR and ONE_RENDER_PROGRESS_TEXT:
         # The canonical render progress bar and text live exclusively in RenderTab.
-        # Bottom status bar keeps progress_bar hidden and avoids duplicate render status text.
-        self.progress_bar.setVisible(False)
+        # Bottom status bar avoids duplicate render progress bar and status text.
         if snapshot.completed:
-            self.status_label.setText("Gotowy")
+            self._set_status_text("Gotowy")
         elif snapshot.cancelled:
-            self.status_label.setText("Anulowano")
+            self._set_status_text("Anulowano")
         elif snapshot.failed:
-            self.status_label.setText("Błąd")
+            self._set_status_text("Błąd")
         else:
-            self.status_label.setText("")
+            self._set_status_text("")
 
     def _on_error(self, msg: str) -> None:
         if self._render_state_active:
             return
-        self.status_label.setText(f"Błąd: {msg}")
-        self.progress_bar.setVisible(False)
+        self._set_status_text(f"Błąd: {msg}")
         QMessageBox.critical(self, "Błąd", msg)
 
     def _on_telemetry_validation_request(self, request: object) -> None:
@@ -486,7 +534,7 @@ class MainWindow(QMainWindow):
             request.completed.set()
 
     def _on_video_info(self, info: str) -> None:
-        self.status_label.setText(f"Wideo: {info}")
+        self._set_status_text(f"Wideo: {info}")
 
     @property
     def _is_fullscreen_preview(self) -> bool:
@@ -689,8 +737,13 @@ class MainWindow(QMainWindow):
         if hasattr(self, "preview") and self.preview and hasattr(self.preview, "_hud_alive") and self.preview._hud_alive():
             self.preview.hud_overlay.hide()
 
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._refresh_buy_coffee_label()
+
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        self._refresh_buy_coffee_label()
         try:
             from src.moving_map import set_map_network_allowed
             set_map_network_allowed(True)

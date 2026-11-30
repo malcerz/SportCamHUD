@@ -7,7 +7,7 @@ import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QProgressBar
 
 from src.gui.qt.tabs.render_tab import RenderTab
 from src.gui.qt.main_window import MainWindow
@@ -111,7 +111,8 @@ def test_main_window_consumes_the_same_canonical_snapshot():
     window._on_render_state(snapshot)
     # ONE_RENDER_PROGRESS_BAR and ONE_RENDER_PROGRESS_TEXT:
     # MainWindow status bar avoids duplicating the RenderTab progress bar and text.
-    assert window.progress_bar.isVisible() is False
+    assert not hasattr(window, "progress_bar")
+    assert window.status_bar.findChildren(QProgressBar) == []
     assert "10330 / 55649" not in window.status_label.text()
     assert window._render_state_active is True
 
