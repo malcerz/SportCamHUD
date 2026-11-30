@@ -824,20 +824,108 @@ def candidate_encoders(adapter: AdapterCaps) -> list[str]:
     return VENDOR_ENCODERS.get(adapter.vendor_id, []) + optional_encoders()
 
 
+def format_adapter_display_name(name: str) -> str:
+    """Clean DXGI adapter name for GUI/logs (e.g. 'Intel(R) UHD Graphics 730' -> 'Intel UHD Graphics 730')."""
+    import re
+    cleaned = re.sub(r"\((?:R|TM|C)\)", "", str(name or ""), flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def encode_adapter_selector(adapter: AdapterCaps) -> str:
+    """Stable adapter identifier including hardware PCI IDs, session LUID, and name (never index-only)."""
+    return f"v1|{adapter.vendor_id:04x}|{adapter.device_id:04x}|{adapter.luid.lower()}|{adapter.name}"
+
+
+def parse_adapter_selector(requested: Any) -> Optional[dict]:
+    """Parse structured adapter selector ('v1|vid|did|luid|name' or dict)."""
+    if isinstance(requested, dict):
+        return {
+            "vendor_id": int(requested["vendor_id"]) if requested.get("vendor_id") is not None else None,
+            "device_id": int(requested["device_id"]) if requested.get("device_id") is not None else None,
+            "luid": str(requested.get("luid") or "").strip().lower(),
+            "name": str(requested.get("name") or "").strip(),
+        }
+    req = str(requested or "").strip()
+    if not req.startswith("v1|"):
+        return None
+    parts = req.split("|", 4)
+    if len(parts) < 5:
+        return None
+    try:
+        vid = int(parts[1], 16)
+        did = int(parts[2], 16)
+    except ValueError:
+        return None
+    return {
+        "vendor_id": vid,
+        "device_id": did,
+        "luid": parts[3].strip().lower(),
+        "name": parts[4].strip(),
+    }
+
+
+def list_hardware_adapters(adapters: Optional[list[AdapterCaps]] = None) -> list[AdapterCaps]:
+    """Return non-software D3D11 adapters in DXGI enumeration order."""
+    src_adapters = enumerate_adapters() if adapters is None else adapters
+    return [a for a in src_adapters if not (a.info or {}).get("is_software")]
+
+
+def is_auto_adapter_request(requested: Optional[str] = None) -> bool:
+    """Return True when Generic GPU selection is in Auto mode."""
+    req = (requested if requested is not None else os.environ.get("TELEM_GENERIC_ADAPTER", "")).strip()
+    return req == "" or req.lower() == "auto"
+
+
 def select_adapter(adapters: list[AdapterCaps], requested: Optional[str] = None) -> Optional[AdapterCaps]:
-    """``requested``: adapter index, LUID 'hhhhhhhh:llllllll', vendor name or name substring."""
+    """``requested``: 'auto'/empty, stable 'v1|vid|did|luid|name', LUID, index, vendor, or name substring."""
     req = (requested if requested is not None else os.environ.get("TELEM_GENERIC_ADAPTER", "")).strip()
     hardware = [a for a in adapters if not a.info["is_software"]]
-    if not req:
+    if not req or req.lower() == "auto":
         return hardware[0] if hardware else None
     if req.lower() == "warp":
         return next((a for a in adapters if a.info["is_software"]), None)
+
+    parsed = parse_adapter_selector(req)
+    if parsed is not None:
+        vid, did, luid, name = parsed["vendor_id"], parsed["device_id"], parsed["luid"], parsed["name"]
+        # 1. Exact hardware + LUID match (distinguishes identical GPUs within the same boot session)
+        if luid:
+            hit = next((a for a in hardware if a.luid.lower() == luid and a.vendor_id == vid and a.device_id == did), None)
+            if hit is not None:
+                return hit
+        # 2. Hardware vendor_id + device_id + name (survives reboots when LUID/index change)
+        clean_req = format_adapter_display_name(name).lower()
+        hit = next((
+            a for a in hardware
+            if a.vendor_id == vid and a.device_id == did
+            and (a.name.strip().lower() == name.lower() or format_adapter_display_name(a.name).lower() == clean_req)
+        ), None)
+        if hit is not None:
+            return hit
+        # 3. Hardware vendor_id + device_id
+        hit = next((a for a in hardware if a.vendor_id == vid and a.device_id == did), None)
+        if hit is not None:
+            return hit
+        # 4. Exact/normalized name fallback (only if same vendor_id or vendor_id unknown)
+        if clean_req:
+            return next((
+                a for a in hardware
+                if (vid is None or a.vendor_id == vid) and format_adapter_display_name(a.name).lower() == clean_req
+            ), None)
+        return None
+
     if req.isdigit():
         return next((a for a in adapters if a.index == int(req)), None)
     if ":" in req:
-        return next((a for a in adapters if a.luid == req.lower()), None)
+        return next((a for a in adapters if a.luid.lower() == req.lower()), None)
     low = req.lower()
-    return next((a for a in hardware if a.vendor.lower() == low or low in a.name.lower()), None)
+    low_clean = format_adapter_display_name(req).lower()
+    return next((
+        a for a in hardware
+        if a.vendor.lower() == low
+        or low in a.name.lower()
+        or (low_clean and low_clean in format_adapter_display_name(a.name).lower())
+    ), None)
 
 
 @dataclass
@@ -858,21 +946,15 @@ class GenericSelection:
         }
 
 
-def resolve_generic_selection(width: int, height: int, main10: bool, target_kbps: int,
-                              requested_adapter: Optional[str] = None) -> GenericSelection:
-    """Pick adapter + encoder before the export starts; CPU fallback when nothing passes."""
-    try:
-        adapters = enumerate_adapters()
-    except PascalRuntimeMissingError:
-        raise
-    except Exception as exc:
-        return GenericSelection(None, None, [], f"DLL/DXGI unavailable: {exc}", True)
-    adapter = select_adapter(adapters, requested_adapter)
-    if adapter is None:
-        return GenericSelection(None, None, [], "no matching D3D11 adapter", True)
-    if not adapter.compositor_ok:
-        return GenericSelection(adapter, None, [], "adapter lacks D3D11 FL10+ with P010/NV12 planar views", True)
-    probes = []
+def _probe_adapter_encoders(
+    adapter: AdapterCaps,
+    width: int,
+    height: int,
+    main10: bool,
+    target_kbps: int,
+    probes: list,
+) -> Optional[tuple[str, str]]:
+    """Run candidate encoder probes for a single adapter; return (encoder, reason_suffix) on first pass."""
     for enc in candidate_encoders(adapter):
         res = probe_encoder_isolated(adapter, enc, width, height, main10, target_kbps)
         probes.append(res)
@@ -882,8 +964,59 @@ def resolve_generic_selection(width: int, height: int, main10: bool, target_kbps
               f"hw_input={res['hw_frames_input']} isolated={res.get('isolated')} "
               f"wall_ms={res.get('probe_wall_ms', 0):.0f} msg={res.get('message', '')}{diag}", flush=True)
         if res["ok"]:
+            return enc, diag
+    return None
+
+
+def resolve_generic_selection(width: int, height: int, main10: bool, target_kbps: int,
+                              requested_adapter: Optional[str] = None) -> GenericSelection:
+    """Pick adapter + encoder before the export starts; CPU fallback when nothing passes.
+
+    In Auto mode, keeps DXGI hardware order and checks the next hardware adapter if an earlier
+    adapter fails compositor/encoder probes. In explicit/manual mode, never silently switches
+    to a different adapter.
+    """
+    try:
+        adapters = enumerate_adapters()
+    except PascalRuntimeMissingError:
+        raise
+    except Exception as exc:
+        return GenericSelection(None, None, [], f"DLL/DXGI unavailable: {exc}", True)
+
+    if not is_auto_adapter_request(requested_adapter):
+        adapter = select_adapter(adapters, requested_adapter)
+        if adapter is None:
+            return GenericSelection(None, None, [], f"requested D3D11 adapter unavailable: {requested_adapter}", True)
+        if not adapter.compositor_ok:
+            return GenericSelection(adapter, None, [], "adapter lacks D3D11 FL10+ with P010/NV12 planar views", True)
+        probes: list = []
+        hit = _probe_adapter_encoders(adapter, width, height, main10, target_kbps, probes)
+        if hit is not None:
+            enc, diag = hit
             return GenericSelection(adapter, enc, probes, "probe passed" + diag, False)
-    return GenericSelection(adapter, None, probes, "no hardware encoder passed the probe", True)
+        return GenericSelection(adapter, None, probes, f"requested adapter '{adapter.name}' failed encoder probe", True)
+
+    hardware = [a for a in adapters if not a.info["is_software"]]
+    if not hardware:
+        return GenericSelection(None, None, [], "no matching D3D11 adapter", True)
+
+    probes = []
+    any_compositor_ok = False
+    for adapter in hardware:
+        if not adapter.compositor_ok:
+            print(f"[GENERIC D3D11 PROBE] skipping adapter={adapter.index} '{adapter.name}' "
+                  f"luid={adapter.luid}: lacks D3D11 FL10+ with P010/NV12 planar views", flush=True)
+            continue
+        any_compositor_ok = True
+        hit = _probe_adapter_encoders(adapter, width, height, main10, target_kbps, probes)
+        if hit is not None:
+            enc, diag = hit
+            return GenericSelection(adapter, enc, probes, "probe passed" + diag, False)
+
+    if not any_compositor_ok:
+        return GenericSelection(hardware[0], None, probes, "adapter lacks D3D11 FL10+ with P010/NV12 planar views", True)
+    last_adapter = hardware[0] if len(hardware) == 1 else None
+    return GenericSelection(last_adapter, None, probes, "no hardware encoder passed the probe", True)
 
 
 def capability_matrix(width: int = 3840, height: int = 2160, target_kbps: int = 40000) -> dict:

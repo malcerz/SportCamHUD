@@ -187,6 +187,7 @@ def plan_generic_export(
     container_rotation: int,
     rotation_degrees: int,
     encoder_profile: str = "balanced",
+    requested_adapter: Optional[str] = None,
 ) -> GenericPlan:
     """Raises GenericFallback with the reason when the CPU path must be used."""
     if os.environ.get("TELEM_GENERIC_FORCE_CPU", "").strip() == "1":
@@ -221,7 +222,10 @@ def plan_generic_export(
           flush=True)
 
     target, peak, vbv = generic_vbr(video_bitrate)
-    sel = tg.resolve_generic_selection(render_w, render_h, main10, target)
+    if requested_adapter is not None and str(requested_adapter).strip() != "":
+        sel = tg.resolve_generic_selection(render_w, render_h, main10, target, str(requested_adapter).strip())
+    else:
+        sel = tg.resolve_generic_selection(render_w, render_h, main10, target)
     summary = sel.summary()
     print(f"[GENERIC D3D11 SELECTION] {json.dumps(summary, default=str)}", flush=True)
     if sel.fallback_cpu or not sel.encoder:
@@ -1524,6 +1528,10 @@ class GenericD3D11Process:
             cfg.struct_size = ctypes.sizeof(tg.TgPipelineConfig)
             cfg.abi_version = 2
         cfg.adapter_index = plan.adapter_index
+        _ad_info = ((plan.selection or {}).get("adapter") or {}).get("info") or {}
+        if _ad_info:
+            cfg.luid_low = int(_ad_info.get("luid_low", 0) or 0)
+            cfg.luid_high = int(_ad_info.get("luid_high", 0) or 0)
         self._input_b = plan.input_path.encode("utf-8")
         self._encoder_b = plan.encoder.encode()
         from src.ffmpeg.encoder_profile import resolve_encoder_profile

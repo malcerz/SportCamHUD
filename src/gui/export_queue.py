@@ -222,6 +222,8 @@ class ExportJob:
     # Legacy queue-file compatibility only; production no longer populates QP.
     average_qp: Optional[float] = None
     codec: str = ""
+    actual_adapter: str = ""
+    actual_encoder: str = ""
     quant_metric: str = ""
     quant_avg: Optional[float] = None
     quant_min: Optional[int] = None
@@ -587,6 +589,8 @@ class ExportQueue:
         job.average_fps = 0.0
         job.average_qp = None
         job.codec = ""
+        job.actual_adapter = ""
+        job.actual_encoder = ""
         job.quant_metric = ""
         job.quant_avg = None
         job.quant_min = None
@@ -688,6 +692,8 @@ class ExportQueue:
         average_fps: float = 0.0,
         average_qp: float | None = None,
         codec: str = "",
+        actual_adapter: str = "",
+        actual_encoder: str = "",
         quant_metric: str = "",
         quant_avg: float | None = None,
         quant_min: int | None = None,
@@ -720,6 +726,10 @@ class ExportQueue:
             job.average_fps = average_fps
         if codec:
             job.codec = codec
+        if actual_adapter:
+            job.actual_adapter = actual_adapter
+        if actual_encoder:
+            job.actual_encoder = actual_encoder
         if average_qp is not None:
             job.average_qp = average_qp
         if frame_render_elapsed_s > 0:

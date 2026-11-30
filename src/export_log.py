@@ -288,6 +288,7 @@ def begin_export_log_session(
     hdr_mode: str = "preserve_hlg",
     duration_s: float = 0.0,
     vbr_settings: Optional[dict] = None,
+    gpu_adapter: str = "",
     layout: Optional[dict] = None,
     telemetry: Any = None,
     video_timeline: Optional[Any] = None,
@@ -339,6 +340,8 @@ def begin_export_log_session(
     lines.append("\n[EXPORT CONFIGURATION]")
     lines.append(f"  Target Backend:   {backend.upper()}")
     lines.append(f"  Encoder:          {encoder}")
+    if gpu_adapter:
+        lines.append(f"  GPU Adapter:      {gpu_adapter}")
     lines.append(f"  Codec:            {codec.upper()}")
     lines.append(f"  Resolution:       {resolution}")
     lines.append(f"  Target FPS:       {target_fps:.2f}")
@@ -469,11 +472,18 @@ def end_export_log_session(
             if getattr(cpu_snap, "reason", ""):
                 lines.append(f"  CPU Power Diag:     {cpu_snap.reason}")
 
+        if stats.get("actual_adapter") or stats.get("actual_encoder"):
+            if stats.get("actual_adapter"):
+                lines.append(f"  Selected GPU:       {stats['actual_adapter']}")
+            if stats.get("actual_encoder"):
+                lines.append(f"  Selected Encoder:   {stats['actual_encoder']}")
+
         if stats.get("requested_encoder") or stats.get("actual_encoder") or stats.get("fallback_reason"):
             lines.append(
                 f"  Encoder Routing:    requested={stats.get('requested_encoder', '?')} "
                 f"render_mode={stats.get('requested_render_mode', '?')} "
                 f"actual_backend={stats.get('actual_backend', '?')} "
+                f"actual_adapter={stats.get('actual_adapter', '-')} "
                 f"actual_encoder={stats.get('actual_encoder', '?')} "
                 f"fallback_reason={stats.get('fallback_reason', 'none')}"
             )

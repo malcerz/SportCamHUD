@@ -282,6 +282,8 @@ class PresetMixin:
                     exp["codec"] = render_tab.cmb_nvidia_codec.currentText()
                 if hasattr(render_tab, "cmb_intel_codec"):
                     exp["intel_codec"] = render_tab.cmb_intel_codec.currentData()
+                if hasattr(render_tab, "cmb_generic_adapter"):
+                    exp["generic_adapter"] = render_tab.cmb_generic_adapter.currentData() or "auto"
                 if hasattr(render_tab, "get_encoder_profile"):
                     exp["encoder_profile"] = render_tab.get_encoder_profile().value
                 elif hasattr(render_tab, "cmb_encoder_profile"):

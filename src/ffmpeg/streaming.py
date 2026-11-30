@@ -1231,11 +1231,18 @@ def stream_overlay_to_ffmpeg(
     requested_generic = encoder == "generic"
     if requested_generic:
         from src.ffmpeg.generic_d3d11_exporter import GenericFallback, plan_generic_export
+        _req_generic_adapter = kwargs.get("generic_adapter")
         try:
-            generic_plan = plan_generic_export(
-                ffmpeg_exe, input_files, video_timeline, layout, render_w, render_h,
-                target_fps, video_bitrate, container_rotation, rotation_degrees,
-                encoder_profile=encoder_profile)
+            if _req_generic_adapter is not None and str(_req_generic_adapter).strip() != "":
+                generic_plan = plan_generic_export(
+                    ffmpeg_exe, input_files, video_timeline, layout, render_w, render_h,
+                    target_fps, video_bitrate, container_rotation, rotation_degrees,
+                    encoder_profile=encoder_profile, requested_adapter=str(_req_generic_adapter).strip())
+            else:
+                generic_plan = plan_generic_export(
+                    ffmpeg_exe, input_files, video_timeline, layout, render_w, render_h,
+                    target_fps, video_bitrate, container_rotation, rotation_degrees,
+                    encoder_profile=encoder_profile)
             from src.ffmpeg.encoder_profile import resolve_encoder_profile
             from src.ffmpeg.generic_d3d11 import resolve_generic_encoder_preset
             _req_prof = resolve_encoder_profile(encoder_profile)

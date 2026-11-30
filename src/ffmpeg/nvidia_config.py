@@ -532,6 +532,242 @@ def is_nvidia_native_available() -> Tuple[bool, str]:
         return False, f"Błąd ładowania DLL: {ex}"
 
 
+_NV_ENC_CODEC_GUID_BYTES: dict[str, bytes] = {
+    # NV_ENC_CODEC_H264_GUID {6BC82762-4E63-4ca4-AA85-1E50F321F6BF}
+    "h264": b"\x62\x27\xc8\x6b\x63\x4e\xa4\x4c\xaa\x85\x1e\x50\xf3\x21\xf6\xbf",
+    # NV_ENC_CODEC_HEVC_GUID {790CDC88-4522-4d7b-9425-BDA9975F7603}
+    "hevc": b"\x88\xdc\x0c\x79\x22\x45\x7b\x4d\x94\x25\xbd\xa9\x97\x5f\x76\x03",
+    # NV_ENC_CODEC_AV1_GUID {0A352289-0AA7-4759-862D-5D15CD16D254}
+    "av1": b"\x89\x22\x35\x0a\xa7\x0a\x59\x47\x86\x2d\x5d\x15\xcd\x16\xd2\x54",
+}
+
+
+def _probe_native_dll_codecs(dll_path: Optional[Path]) -> dict[str, bool]:
+    """Determine which codecs are actually compiled into the selected Native DLL."""
+    if dll_path is None or not dll_path.is_file():
+        # Mocked availability without an on-disk DLL: HEVC/AV1 come from d3d11_nvenc_pipeline; H.264 is absent.
+        return {"h264": False, "hevc": True, "av1": True}
+    try:
+        raw = dll_path.read_bytes()
+    except OSError:
+        return {"h264": False, "hevc": True, "av1": True}
+    return {codec: (guid_bytes in raw) for codec, guid_bytes in _NV_ENC_CODEC_GUID_BYTES.items()}
+
+
+def _probe_gpu_nvenc_codec_guids() -> Optional[dict[str, bool]]:
+    """Query hardware NVENC codec GUIDs directly via nvEncodeAPI64.dll + DXGI/D3D11 on NVIDIA GPU."""
+    if sys.platform != "win32":
+        return None
+    import struct
+
+    class _GUID(ctypes.Structure):
+        _fields_ = [
+            ("Data1", ctypes.c_uint32),
+            ("Data2", ctypes.c_uint16),
+            ("Data3", ctypes.c_uint16),
+            ("Data4", ctypes.c_ubyte * 8),
+        ]
+
+        def to_bytes(self) -> bytes:
+            return struct.pack("<IHH8B", self.Data1, self.Data2, self.Data3, *self.Data4)
+
+    class _LUID(ctypes.Structure):
+        _fields_ = [("LowPart", wintypes.DWORD), ("HighPart", wintypes.LONG)]
+
+    class _DXGI_ADAPTER_DESC1(ctypes.Structure):
+        _fields_ = [
+            ("Description", wintypes.WCHAR * 128),
+            ("VendorId", wintypes.UINT),
+            ("DeviceId", wintypes.UINT),
+            ("SubSysId", wintypes.UINT),
+            ("Revision", wintypes.UINT),
+            ("DedicatedVideoMemory", ctypes.c_size_t),
+            ("DedicatedSystemMemory", ctypes.c_size_t),
+            ("SharedSystemMemory", ctypes.c_size_t),
+            ("AdapterLuid", _LUID),
+            ("Flags", wintypes.UINT),
+        ]
+
+    class _OPEN_PARAMS(ctypes.Structure):
+        _fields_ = [
+            ("version", ctypes.c_uint32),
+            ("deviceType", ctypes.c_uint32),
+            ("device", ctypes.c_void_p),
+            ("reserved", ctypes.c_void_p),
+            ("apiVersion", ctypes.c_uint32),
+            ("reserved1", ctypes.c_uint32 * 253),
+            ("reserved2", ctypes.c_void_p * 64),
+        ]
+
+    def _vtbl(obj: ctypes.c_void_p):
+        return ctypes.cast(
+            ctypes.cast(obj, ctypes.POINTER(ctypes.c_void_p)).contents,
+            ctypes.POINTER(ctypes.c_void_p),
+        )
+
+    def _release(obj: Optional[ctypes.c_void_p]) -> None:
+        if obj and obj.value:
+            try:
+                ctypes.WINFUNCTYPE(wintypes.ULONG, ctypes.c_void_p)(_vtbl(obj)[2])(obj)
+            except Exception:
+                pass
+
+    factory = ctypes.c_void_p()
+    nv_adapter = ctypes.c_void_p()
+    dev = ctypes.c_void_p()
+    ctx = ctypes.c_void_p()
+    enc = ctypes.c_void_p()
+    destroy_enc = None
+    try:
+        dxgi = ctypes.WinDLL("dxgi.dll")
+        d3d11 = ctypes.WinDLL("d3d11.dll")
+        nvenc = ctypes.WinDLL("nvEncodeAPI64.dll")
+
+        iid_factory1 = _GUID(0x770AAE78, 0xF26F, 0x4DBA, (ctypes.c_ubyte * 8)(0xA8, 0x29, 0x25, 0x3C, 0x83, 0xD1, 0xB3, 0x87))
+        if dxgi.CreateDXGIFactory1(ctypes.byref(iid_factory1), ctypes.byref(factory)) != 0:
+            return None
+
+        enum_adapters1 = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, wintypes.UINT, ctypes.POINTER(ctypes.c_void_p))(_vtbl(factory)[12])
+        idx = 0
+        while True:
+            ad = ctypes.c_void_p()
+            if enum_adapters1(factory, idx, ctypes.byref(ad)) != 0:
+                break
+            desc = _DXGI_ADAPTER_DESC1()
+            get_desc1 = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, ctypes.POINTER(_DXGI_ADAPTER_DESC1))(_vtbl(ad)[10])
+            if get_desc1(ad, ctypes.byref(desc)) == 0 and desc.VendorId == 0x10DE:
+                nv_adapter = ad
+                break
+            _release(ad)
+            idx += 1
+
+        if not nv_adapter.value:
+            return None
+
+        fl = ctypes.c_uint32(0)
+        if d3d11.D3D11CreateDevice(nv_adapter, 0, None, 0, None, 0, 7, ctypes.byref(dev), ctypes.byref(fl), ctypes.byref(ctx)) != 0:
+            return None
+
+        max_ver = ctypes.c_uint32(0)
+        if nvenc.NvEncodeAPIGetMaxSupportedVersion(ctypes.byref(max_ver)) != 0:
+            return None
+        api_ver = (max_ver.value >> 4) | ((max_ver.value & 0xF) << 24)
+        struct_ver = lambda v: (api_ver | (v << 16) | (0x7 << 28)) & 0xFFFFFFFF
+
+        fn_list = (ctypes.c_void_p * 320)()
+        ctypes.cast(fn_list, ctypes.POINTER(ctypes.c_uint32))[0] = struct_ver(2)
+        if nvenc.NvEncodeAPICreateInstance(fn_list) != 0:
+            return None
+
+        op = _OPEN_PARAMS()
+        op.version = struct_ver(1)
+        op.deviceType = 0  # NV_ENC_DEVICE_TYPE_DIRECTX
+        op.device = dev
+        op.apiVersion = api_ver
+
+        open_ex = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.POINTER(_OPEN_PARAMS), ctypes.POINTER(ctypes.c_void_p))(fn_list[30])
+        if open_ex(ctypes.byref(op), ctypes.byref(enc)) != 0 or not enc.value:
+            return None
+
+        destroy_enc = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p)(fn_list[28])
+        get_cnt = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32))(fn_list[2])
+        get_guids = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(_GUID), ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32))(fn_list[5])
+
+        cnt = ctypes.c_uint32(0)
+        if get_cnt(enc, ctypes.byref(cnt)) != 0 or cnt.value == 0:
+            return None
+        guids = (_GUID * cnt.value)()
+        got = ctypes.c_uint32(0)
+        if get_guids(enc, guids, cnt.value, ctypes.byref(got)) != 0:
+            return None
+
+        raw_guids = {g.to_bytes() for g in guids[:got.value]}
+        return {codec: (guid_bytes in raw_guids) for codec, guid_bytes in _NV_ENC_CODEC_GUID_BYTES.items()}
+    except Exception:
+        return None
+    finally:
+        if enc.value and destroy_enc is not None:
+            try:
+                destroy_enc(enc)
+            except Exception:
+                pass
+        _release(ctx)
+        _release(dev)
+        _release(nv_adapter)
+        _release(factory)
+
+
+def _fallback_gpu_nvenc_codecs() -> dict[str, bool]:
+    """Conservative GPU NVENC codec support derived from NVIDIA compute capability / model."""
+    try:
+        from src.runtime_paths import detect_nvidia_gpus, is_nvidia_p400_detected
+        gpus = detect_nvidia_gpus()
+        if not gpus:
+            p400 = is_nvidia_p400_detected()
+            return {"h264": True, "hevc": True, "av1": False if p400 else False}
+        has_av1 = any(
+            (g.compute_cap is not None and g.compute_cap >= (8, 9))
+            or ("rtx 40" in g.name.lower() or "rtx 50" in g.name.lower() or "ada" in g.name.lower() or "blackwell" in g.name.lower())
+            for g in gpus
+        )
+        return {"h264": True, "hevc": True, "av1": has_av1}
+    except Exception:
+        return {"h264": True, "hevc": True, "av1": False}
+
+
+def probe_nvidia_native_capabilities(dll_path: Optional[Path] = None) -> dict[str, Any]:
+    """Probe actual codec capabilities of the selected NVIDIA Native DLL and GPU.
+
+    Separated from external FFmpeg/CUDA probing so Pascal / driver < 610 hosts
+    report accurate Native D3D11 codec availability without requiring NVENC 13.1.
+    """
+    avail, msg = is_nvidia_native_available()
+    if not avail:
+        return {
+            "available": False,
+            "reason": msg,
+            "dll_path": None,
+            "h264": False,
+            "hevc": False,
+            "av1": False,
+            "codecs": [],
+        }
+
+    resolved_dll: Optional[Path] = dll_path
+    if resolved_dll is None:
+        try:
+            resolved_dll = get_native_dll_path()
+        except Exception:
+            resolved_dll = None
+
+    dll_caps = _probe_native_dll_codecs(resolved_dll)
+    gpu_caps = _probe_gpu_nvenc_codec_guids()
+    if gpu_caps is None:
+        gpu_caps = _fallback_gpu_nvenc_codecs()
+
+    h264_ok = bool(dll_caps.get("h264") and gpu_caps.get("h264"))
+    hevc_ok = bool(dll_caps.get("hevc") and gpu_caps.get("hevc"))
+    av1_ok = bool(dll_caps.get("av1") and gpu_caps.get("av1"))
+
+    codecs: list[str] = []
+    if h264_ok:
+        codecs.append("H.264")
+    if hevc_ok:
+        codecs.append("H.265")
+    if av1_ok:
+        codecs.append("AV1")
+
+    return {
+        "available": bool(codecs),
+        "reason": msg if codecs else "Natywna biblioteka NVIDIA DLL nie obsługuje żadnego kodeka na tym GPU",
+        "dll_path": str(resolved_dll) if resolved_dll else None,
+        "h264": h264_ok,
+        "hevc": hevc_ok,
+        "av1": av1_ok,
+        "codecs": codecs,
+    }
+
+
 # ==============================================================================
 # CTYPES STRUCTURES & BINDINGS
 # ==============================================================================

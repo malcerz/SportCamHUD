@@ -47,6 +47,10 @@ class BackendCapabilities:
     nvidia_av1_nvenc: bool = False
     nvidia_legacy_cuda: bool = False
     nvidia_native_d3d11: bool = False
+    nvidia_native_h264: bool = False
+    nvidia_native_hevc: bool = False
+    nvidia_native_av1: bool = False
+    nvidia_native_codecs: list[str] = field(default_factory=list)
     nvidia_codecs: list[str] = field(default_factory=list)
     nvidia_max_encode_width: int = 8192
     nvidia_max_encode_height: int = 8192
@@ -252,10 +256,45 @@ def query_backend_capabilities(force_refresh: bool = False) -> BackendCapabiliti
         nv_av1,
         nv_legacy_cuda,
         nv_native_d3d11,
-        nv_codecs,
+        nv_cuda_codecs,
         nv_reason,
     ) = _probe_nvidia_environment(nv_ffmpeg_exe)
+
+    # Probe NVIDIA Native D3D11 DLL + GPU codec capabilities independently of FFmpeg/CUDA
+    nv_native_h264 = False
+    nv_native_hevc = False
+    nv_native_av1 = False
+    nv_native_codecs: list[str] = []
+    if nv_native_d3d11:
+        try:
+            from src.ffmpeg.nvidia_config import probe_nvidia_native_capabilities
+            native_caps = probe_nvidia_native_capabilities()
+            nv_native_h264 = bool(native_caps.get("h264", False))
+            nv_native_hevc = bool(native_caps.get("hevc", False))
+            nv_native_av1 = bool(native_caps.get("av1", False))
+            nv_native_codecs = list(native_caps.get("codecs") or [])
+            if not (nv_native_h264 or nv_native_hevc or nv_native_av1):
+                nv_native_d3d11 = False
+        except Exception:
+            nv_native_h264 = False
+            nv_native_hevc = False
+            nv_native_av1 = False
+            nv_native_codecs = []
+            nv_native_d3d11 = False
+
+    nv_codecs: list[str] = []
+    for label in ("H.264", "H.265", "AV1"):
+        if label in nv_cuda_codecs or label in nv_native_codecs:
+            nv_codecs.append(label)
+
     nv_ok = nv_legacy_cuda or nv_native_d3d11
+    if nv_ok:
+        if nv_legacy_cuda and nv_native_d3d11:
+            nv_reason = f"Dostępny (NVENC: {' / '.join(nv_codecs)})"
+        elif nv_legacy_cuda:
+            nv_reason = f"Dostępny (NVENC CUDA: {' / '.join(nv_cuda_codecs)})"
+        else:
+            nv_reason = f"Dostępny (NVENC Native: {' / '.join(nv_native_codecs)})"
     try:
         from src.runtime_paths import detect_nvidia_gpu_model, is_nvidia_p400_detected
         nv_model = detect_nvidia_gpu_model()
@@ -314,6 +353,10 @@ def query_backend_capabilities(force_refresh: bool = False) -> BackendCapabiliti
         nvidia_av1_nvenc=nv_av1,
         nvidia_legacy_cuda=nv_legacy_cuda,
         nvidia_native_d3d11=nv_native_d3d11,
+        nvidia_native_h264=nv_native_h264,
+        nvidia_native_hevc=nv_native_hevc,
+        nvidia_native_av1=nv_native_av1,
+        nvidia_native_codecs=nv_native_codecs,
         nvidia_codecs=nv_codecs,
         nvidia_max_encode_width=nv_max_w,
         nvidia_max_encode_height=nv_max_h,

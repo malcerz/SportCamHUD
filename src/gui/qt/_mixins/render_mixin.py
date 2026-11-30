@@ -758,7 +758,15 @@ class RenderMixin:
                         elapsed_s=elapsed,
                         average_fps=fps,
                         average_qp=float(stats.get("avg_qp")) if stats and stats.get("avg_qp") is not None else None,
-                        codec=str(options.get("nvidia_codec") or options.get("amd_codec") or options.get("intel_codec") or ""),
+                        codec=str(
+                            (stats.get("actual_encoder") if stats else "")
+                            or options.get("nvidia_codec")
+                            or options.get("amd_codec")
+                            or options.get("intel_codec")
+                            or ""
+                        ),
+                        actual_adapter=str(stats.get("actual_adapter") or "") if stats else "",
+                        actual_encoder=str(stats.get("actual_encoder") or "") if stats else "",
                         frame_render_elapsed_s=frame_render_s,
                         finalization_elapsed_s=fin_s,
                         effective_fps=eff_fps,
@@ -1323,6 +1331,11 @@ class RenderMixin:
                 hdr_mode=str(options.get("amd_hdr_mode", "preserve_hlg")),
                 duration_s=float(getattr(self, "video_duration_s", 0.0) or options.get("duration", 0.0) or 0.0),
                 vbr_settings=options.get("vbr_settings"),
+                gpu_adapter=(
+                    str(options.get("generic_adapter_label") or options.get("generic_adapter") or "")
+                    if encoder == "generic"
+                    else ""
+                ),
                 layout=getattr(self, "layout", None),
                 telemetry=getattr(self, "telemetry", None),
                 video_timeline=getattr(self, "video_timeline", None),
@@ -1795,6 +1808,7 @@ active_process_holder=getattr(self, "render_process_holder", {}),
             codec=options.get("intel_codec") or "hevc",
             encoder_profile=(options.get("cpu_profile", "quality") if encoder == "cpu"
                              else options.get("encoder_profile", "balanced")),
+            generic_adapter=options.get("generic_adapter", "auto"),
             cpu_rate_mode=options.get("cpu_rate_mode", "crf"),
             max_frames=options.get("max_frames"),
             start_frame=int(options.get("start_frame", 0) or 0) if encoder == "cpu" else 0,

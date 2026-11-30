@@ -164,6 +164,8 @@ def main() -> int:
                     help="GUI Intel codec value, e.g. hevc, hevc_sdr, h264")
     ap.add_argument("--amd-hdr-mode", default="", choices=("", "preserve_hlg", "tonemap_sdr"),
                     help="GUI 'Tryb HDR' value for HLG sources on AMD Native (default: layout/GUI setting)")
+    ap.add_argument("--generic-adapter", default="",
+                    help="GUI Generic GPU adapter selector ('auto', 'NVIDIA Quadro P400', 'Intel UHD Graphics 730', LUID, etc.)")
     ap.add_argument("--timeout", type=float, default=3600)
     ap.add_argument("--cancel-at-frame", type=int, default=0,
                     help="send the GUI cancel request (as the Cancel button) once this frame is reported")
@@ -394,6 +396,9 @@ def main() -> int:
             options["intel_codec"] = args.intel_codec
         elif str(args.encoder).strip().lower() == "intel":
             options["intel_codec"] = "hevc"
+        if args.generic_adapter:
+            options["generic_adapter"] = args.generic_adapter
+            options["generic_adapter_label"] = args.generic_adapter
         t_start = time.time()
         result["render_start_epoch"] = t_start
         if hasattr(win, "_render_tab"):

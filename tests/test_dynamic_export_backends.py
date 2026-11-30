@@ -408,12 +408,14 @@ def test_real_host_probe_truth() -> None:
     assert "AMD" in caps.amd_reason or "Radeon" in caps.amd_reason
 
     # 2. NVIDIA truth: Quadro P400 is physically present with driver 582.78,
-    # and working via vendor-isolated FFmpeg 8.1 with NVENC SDK 13.0
+    # Native D3D11 (Pascal DLL) supports HEVC; external FFmpeg CUDA requiring NVENC 13.1 is unavailable.
     assert caps.nvidia_gpu_present is True
     assert caps.nvidia_driver_present is True
     assert caps.nvidia_available is True
+    assert caps.nvidia_native_d3d11 is True
+    assert caps.nvidia_native_hevc is True
+    assert caps.nvidia_native_av1 is False
     assert "H.265" in caps.nvidia_codecs
-    assert "H.264" in caps.nvidia_codecs
     assert "AV1" not in caps.nvidia_codecs
 
     # 3. Intel truth: UHD 730 is available with QSV
@@ -425,10 +427,10 @@ def test_real_host_probe_truth() -> None:
     # 4. CPU truth: Software encoders available
     assert caps.cpu_available is True
 
-    # 5. GUI Dropdown truth on this host: auto, nv, intel, cpu (AMD absent)
+    # 5. GUI Dropdown truth on this host: auto, nv, intel, cpu, generic (AMD absent)
     tab = RenderTab()
     visible_codecs = [tab.cmb_encoder.itemText(i) for i in range(tab.cmb_encoder.count())]
-    assert visible_codecs == ["auto", "nv", "intel", "cpu"]
+    assert visible_codecs == ["auto", "nv", "intel", "cpu", "generic"]
     assert tab.cmb_encoder.currentText() == "auto"
 
 
@@ -662,6 +664,9 @@ def test_real_host_nvenc_caps_probing_p400() -> None:
     from src.gui.qt.hardware_info import _get_gpus
     if not any("Quadro P400" in gpu for gpu in _get_gpus()):
         pytest.skip("NOT TESTED: requires NVIDIA Quadro P400")
+    caps = query_backend_capabilities(force_refresh=True)
+    if not caps.nvidia_legacy_cuda:
+        pytest.skip("CUDA FFmpeg requires NVENC 13.1 (driver >= 610) on this host")
     """Real host verification of capability probing on current Quadro P400 hardware."""
     from src.ffmpeg.nvidia_config import query_nvenc_encoder_capabilities
 

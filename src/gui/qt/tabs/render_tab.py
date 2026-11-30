@@ -567,6 +567,30 @@ class RenderTab(QWidget):
 
         form.addRow("Encoder:", self.cmb_encoder)
 
+        self.lbl_generic_adapter = QLabel("Karta graficzna:")
+
+        self.cmb_generic_adapter = QComboBox()
+
+        self.cmb_generic_adapter.setToolTip(
+
+            "Wybór sprzętowego adaptera GPU dla backendu Generic (D3D11).\n"
+
+            "Auto: zachowuje domyślną kolejność i przechodzi do kolejnego obsługiwanego GPU, jeśli pierwszy nie przejdzie sondy.\n"
+
+            "Ręczny wybór: dekodowanie, kompozycja HUD i kodowanie działają wyłącznie na wskazanej karcie (bez cichego przełączania)."
+
+        )
+
+        self._generic_hw_adapter_count = 0
+
+        self._populate_generic_adapters(preserve_selection=False)
+
+        form.addRow(self.lbl_generic_adapter, self.cmb_generic_adapter)
+
+        self.lbl_generic_adapter.setVisible(False)
+
+        self.cmb_generic_adapter.setVisible(False)
+
         self.lbl_cpu_mode_warning = QLabel("")
 
         self.lbl_cpu_mode_warning.setWordWrap(True)
@@ -1089,6 +1113,18 @@ class RenderTab(QWidget):
 
                 self.widget_generic_options.setVisible(is_generic)
 
+            if hasattr(self, "cmb_generic_adapter") and hasattr(self, "lbl_generic_adapter"):
+
+                if is_generic and getattr(self, "_generic_hw_adapter_count", 0) == 0:
+
+                    self._populate_generic_adapters(preserve_selection=True)
+
+                show_generic_gpu = bool(is_generic and getattr(self, "_generic_hw_adapter_count", 0) >= 2)
+
+                self.lbl_generic_adapter.setVisible(show_generic_gpu)
+
+                self.cmb_generic_adapter.setVisible(show_generic_gpu)
+
             if is_intel:
 
                 self._populate_intel_codecs(preserve_selection=True)
@@ -1318,6 +1354,8 @@ class RenderTab(QWidget):
         # to prepare; a change re-prepares only what is missing.
 
         self.cmb_encoder.currentIndexChanged.connect(lambda _: self._on_export_target_changed())
+
+        self.cmb_nvidia_backend.currentIndexChanged.connect(lambda _: self._populate_nvidia_codecs(preserve_selection=True))
 
         self.cmb_nvidia_backend.currentIndexChanged.connect(lambda _: _update_backend_visibility())
 
@@ -2343,6 +2381,8 @@ class RenderTab(QWidget):
 
         ("cmb_generic_profile", "encoder_profile"),
 
+        ("cmb_generic_adapter", "generic_adapter"),
+
     )
 
 
@@ -2380,6 +2420,10 @@ class RenderTab(QWidget):
             if idx < 0:
 
                 idx = w.findText(str(val))
+
+            if idx < 0 and attr == "cmb_generic_adapter":
+
+                idx = self._find_generic_adapter_combo_index(str(val))
 
             if idx >= 0 and idx != w.currentIndex():
 
@@ -3016,6 +3060,8 @@ class RenderTab(QWidget):
 
         self._render_start = time.monotonic()
 
+        self._active_export_hw_label = ""
+
         self._render_total = 0
 
         self._hud_ts = None
@@ -3455,7 +3501,7 @@ class RenderTab(QWidget):
 
                     from src.ffmpeg.generic_d3d11 import enumerate_adapters, select_adapter
 
-                    adapter = select_adapter(enumerate_adapters())
+                    adapter = select_adapter(enumerate_adapters(), options.get("generic_adapter"))
 
                     if adapter:
 
@@ -4300,9 +4346,27 @@ class RenderTab(QWidget):
 
 
 
+                hw_extra = ""
+                act_adapter = str(getattr(job, "actual_adapter", "") or "").strip()
+                act_encoder = str(getattr(job, "actual_encoder", "") or "").strip()
+                if act_adapter or act_encoder:
+                    try:
+                        from src.ffmpeg.generic_d3d11 import format_adapter_display_name
+                        gpu_disp = format_adapter_display_name(act_adapter) if act_adapter else ""
+                    except Exception:
+                        gpu_disp = act_adapter
+                    if gpu_disp and act_encoder:
+                        hw_extra = f"\n   |_ GPU / Enkoder: {gpu_disp} ({act_encoder})"
+                    elif gpu_disp:
+                        hw_extra = f"\n   |_ GPU: {gpu_disp}"
+                    else:
+                        hw_extra = f"\n   |_ Enkoder: {act_encoder}"
+
                 details = (
 
                     f"\n   |_ Lokalizacja: {job.output_path}"
+
+                    f"{hw_extra}"
 
                     f"\n   |_ Czas: {time_str}"
 
@@ -4322,11 +4386,40 @@ class RenderTab(QWidget):
 
                 details = ""
 
-            return f"{prefix}{r_label}{yt_label}  {name}{details}"
+            hw_tag = ""
+            act_adapter = str(getattr(job, "actual_adapter", "") or "").strip()
+            act_encoder = str(getattr(job, "actual_encoder", "") or "").strip()
+            if act_adapter or act_encoder:
+                try:
+                    from src.ffmpeg.generic_d3d11 import format_adapter_display_name
+                    gpu_disp = format_adapter_display_name(act_adapter) if act_adapter else ""
+                except Exception:
+                    gpu_disp = act_adapter
+                hw_parts = " / ".join(p for p in (gpu_disp, act_encoder) if p)
+                hw_tag = f"  [{hw_parts}]" if hw_parts else ""
+
+            return f"{prefix}{r_label}{yt_label}  {name}{hw_tag}{details}"
 
 
 
-        return f"{r_label}{yt_label}  {name}"
+        req_hw_tag = ""
+        if str(job.options.get("encoder", "")).strip().lower() == "generic":
+            req_lbl = str(job.options.get("generic_adapter_label") or "").strip()
+            if not req_lbl:
+                req_raw = str(job.options.get("generic_adapter") or "").strip()
+                if req_raw and req_raw.lower() != "auto":
+                    try:
+                        from src.ffmpeg.generic_d3d11 import format_adapter_display_name, parse_adapter_selector
+                        parsed = parse_adapter_selector(req_raw)
+                        req_lbl = format_adapter_display_name(parsed["name"] if parsed else req_raw)
+                    except Exception:
+                        req_lbl = req_raw
+                elif req_raw.lower() == "auto":
+                    req_lbl = "Auto"
+            if req_lbl:
+                req_hw_tag = f"  [Generic: {req_lbl}]"
+
+        return f"{r_label}{yt_label}  {name}{req_hw_tag}"
 
 
 
@@ -5843,6 +5936,18 @@ class RenderTab(QWidget):
 
             "intel_codec": self.cmb_intel_codec.currentData() or "",
 
+            "generic_adapter": (
+                (self.cmb_generic_adapter.currentData() or "auto")
+                if hasattr(self, "cmb_generic_adapter") and self.cmb_generic_adapter.count() > 0
+                else "auto"
+            ),
+
+            "generic_adapter_label": (
+                (self.cmb_generic_adapter.currentText() or "Auto")
+                if hasattr(self, "cmb_generic_adapter") and self.cmb_generic_adapter.count() > 0
+                else "Auto"
+            ),
+
             "encoder_profile": (
 
                 (self.cmb_cpu_profile.currentData() if ((self.cmb_encoder.currentText() or "").strip().lower() == "cpu" and hasattr(self, "cmb_cpu_profile")) else
@@ -7094,13 +7199,16 @@ class RenderTab(QWidget):
 
         power_part = f"   |   {p_txt}" if p_txt else ""
 
+        hw_lbl = self._current_export_hw_label()
+        hw_part = f"   |   {hw_lbl}" if hw_lbl else ""
+
 
 
         self.lbl_stats.setText(
 
             f"{item_label}: {frame_txt}   |   {pct_txt}   |   FPS: {fps_txt}"
 
-            f"{qp_part}{power_part}   |   Czas: {elapsed_txt}   |   ETA: {eta_txt}"
+            f"{qp_part}{hw_part}{power_part}   |   Czas: {elapsed_txt}   |   ETA: {eta_txt}"
 
             f"   |   {status}"
 
@@ -7220,7 +7328,14 @@ class RenderTab(QWidget):
 
                     average_qp=float(qp_val) if qp_val is not None else None,
 
-                    codec=_stats.get("codec", "") if _stats else "",
+                    codec=(
+                        _stats.get("actual_encoder")
+                        or _stats.get("codec", "")
+                    ) if _stats else "",
+
+                    actual_adapter=str(_stats.get("actual_adapter") or "") if _stats else "",
+
+                    actual_encoder=str(_stats.get("actual_encoder") or "") if _stats else "",
 
                     frame_render_elapsed_s=frame_render_s,
 
@@ -7290,6 +7405,13 @@ class RenderTab(QWidget):
 
         qp_fin = _stats.get("avg_qp") if _stats else None
 
+        hw_lbl = self._format_hw_summary_label(
+            _stats.get("actual_adapter") if _stats else "",
+            _stats.get("actual_encoder") if _stats else "",
+        )
+        if hw_lbl:
+            self._active_export_hw_label = hw_lbl
+
         self._set_stats(self._render_total, self._render_total, elapsed, avg_fps,
 
                         "Zakończono", final_eta="00:00", qp=float(qp_fin) if qp_fin is not None else None)
@@ -7346,6 +7468,22 @@ class RenderTab(QWidget):
 
         power_line = f"\n{power_text}" if power_text else ""
 
+        hw_adapter = str((stats or {}).get("actual_adapter") or "").strip()
+        hw_encoder = str((stats or {}).get("actual_encoder") or "").strip()
+        hw_line = ""
+        if hw_adapter or hw_encoder:
+            try:
+                from src.ffmpeg.generic_d3d11 import format_adapter_display_name
+                hw_adapter_disp = format_adapter_display_name(hw_adapter) if hw_adapter else ""
+            except Exception:
+                hw_adapter_disp = hw_adapter
+            if hw_adapter_disp and hw_encoder:
+                hw_line = f"\nGPU / Enkoder: {hw_adapter_disp} ({hw_encoder})"
+            elif hw_adapter_disp:
+                hw_line = f"\nGPU: {hw_adapter_disp}"
+            else:
+                hw_line = f"\nEnkoder: {hw_encoder}"
+
         msg = (
 
             f"Plik zapisany:\n{output}\n\n"
@@ -7355,6 +7493,8 @@ class RenderTab(QWidget):
             f"{fps_label}: {fps_str}"
 
             f"{extra_fps_lines}"
+
+            f"{hw_line}"
 
             f"{quality_line}\n"
 
@@ -7482,6 +7622,11 @@ class RenderTab(QWidget):
 
             fps = getattr(self._render_state, "fps", 0.0) if self._render_state else 0.0
 
+            ctrl = getattr(self, "_controller", None)
+            holder = getattr(ctrl, "render_process_holder", None) if ctrl is not None else None
+            act_adapter = str((holder or {}).get("actual_adapter") or "")
+            act_encoder = str((holder or {}).get("actual_encoder") or "")
+
             self._export_queue.notify_render_done(
 
                 active_q_job,
@@ -7495,6 +7640,12 @@ class RenderTab(QWidget):
                 elapsed_s=elapsed,
 
                 average_fps=fps,
+
+                codec=act_encoder,
+
+                actual_adapter=act_adapter,
+
+                actual_encoder=act_encoder,
 
                 power=self._last_power_snapshot,
 
@@ -9755,6 +9906,26 @@ class RenderTab(QWidget):
 
 
 
+        if "nvidia_backend" in settings and hasattr(self, "cmb_nvidia_backend"):
+
+            self._populate_nvidia_backends()
+
+            req_nv_backend = settings.get("nvidia_backend")
+
+            if req_nv_backend:
+
+                idx_nb = self.cmb_nvidia_backend.findData(req_nv_backend)
+
+                if idx_nb < 0:
+
+                    idx_nb = self.cmb_nvidia_backend.findText(str(req_nv_backend))
+
+                if idx_nb >= 0:
+
+                    self.cmb_nvidia_backend.setCurrentIndex(idx_nb)
+
+
+
         if "nvidia_codec" in settings and hasattr(self, "cmb_nvidia_codec"):
 
             self._populate_nvidia_codecs(preserve_selection=False, requested_codec=settings.get("nvidia_codec"))
@@ -9776,6 +9947,10 @@ class RenderTab(QWidget):
         if "intel_codec" in settings and hasattr(self, "cmb_intel_codec"):
 
             self._populate_intel_codecs(preserve_selection=False, requested_codec=settings.get("intel_codec"))
+
+        if "generic_adapter" in settings and hasattr(self, "cmb_generic_adapter"):
+
+            self._populate_generic_adapters(preserve_selection=False, requested_adapter=settings.get("generic_adapter"))
 
 
 
@@ -9995,6 +10170,37 @@ class RenderTab(QWidget):
 
 
 
+        selected_backend = (
+            (self.cmb_nvidia_backend.currentData() or "")
+            if hasattr(self, "cmb_nvidia_backend") and self.cmb_nvidia_backend.count() > 0
+            else ""
+        )
+        if selected_backend == "native_d3d11":
+            has_explicit_native_caps = bool(
+                getattr(caps, "nvidia_native_hevc", False)
+                or getattr(caps, "nvidia_native_h264", False)
+                or getattr(caps, "nvidia_native_av1", False)
+                or getattr(caps, "nvidia_native_codecs", None)
+            )
+            if has_explicit_native_caps:
+                av1_ok = bool(caps.nvidia_native_av1)
+                hevc_ok = bool(caps.nvidia_native_hevc)
+                h264_ok = bool(caps.nvidia_native_h264)
+            elif getattr(caps, "nvidia_legacy_cuda", False) and (
+                caps.nvidia_av1_nvenc or caps.nvidia_hevc_nvenc or caps.nvidia_h264_nvenc
+            ):
+                av1_ok = bool(caps.nvidia_av1_nvenc)
+                hevc_ok = bool(caps.nvidia_hevc_nvenc)
+                h264_ok = bool(caps.nvidia_h264_nvenc)
+            else:
+                av1_ok = False
+                hevc_ok = False
+                h264_ok = False
+        else:
+            av1_ok = bool(caps.nvidia_av1_nvenc)
+            hevc_ok = bool(caps.nvidia_hevc_nvenc)
+            h264_ok = bool(caps.nvidia_h264_nvenc)
+
         items: list[tuple[str, str]] = []
 
         # Target items:
@@ -10007,19 +10213,19 @@ class RenderTab(QWidget):
 
         # - H.265 — 8-bit SDR
 
-        if caps.nvidia_av1_nvenc:
+        if av1_ok:
 
             items.append(("AV1 — 10-bit HDR", "av1"))
 
-        if caps.nvidia_hevc_nvenc:
+        if hevc_ok:
 
             items.append(("H.265 — Main10 / HDR (Zalecany)", "hevc_main10"))
 
-        if caps.nvidia_h264_nvenc:
+        if h264_ok:
 
             items.append(("H.264 — 8-bit SDR", "h264"))
 
-        if caps.nvidia_hevc_nvenc:
+        if hevc_ok:
 
             items.append(("H.265 — 8-bit SDR", "hevc_sdr"))
 
@@ -10124,4 +10330,123 @@ class RenderTab(QWidget):
         self.cmb_nvidia_backend.setCurrentIndex(0)
 
         self.cmb_nvidia_backend.blockSignals(False)
+
+    def _populate_generic_adapters(
+        self,
+        preserve_selection: bool = True,
+        requested_adapter: Optional[str] = None,
+    ) -> int:
+        """Populate cmb_generic_adapter with Auto and available hardware D3D11 adapters."""
+        if not hasattr(self, "cmb_generic_adapter"):
+            return 0
+
+        current_val = requested_adapter if requested_adapter is not None else (
+            (self.cmb_generic_adapter.currentData() or "auto")
+            if preserve_selection and self.cmb_generic_adapter.count() > 0
+            else "auto"
+        )
+
+        hw_adapters: list = []
+        try:
+            from src.ffmpeg.generic_d3d11 import (
+                encode_adapter_selector,
+                enumerate_adapters,
+                format_adapter_display_name,
+            )
+            adapters = enumerate_adapters()
+            hw_adapters = [a for a in adapters if not (a.info or {}).get("is_software")]
+        except Exception:
+            hw_adapters = []
+
+        self._generic_hw_adapters = hw_adapters
+        self._generic_hw_adapter_count = len(hw_adapters)
+
+        items: list[tuple[str, str]] = [("Auto", "auto")]
+        seen_labels: dict[str, int] = {}
+        for ad in hw_adapters:
+            disp = format_adapter_display_name(ad.name)
+            seen_labels[disp] = seen_labels.get(disp, 0) + 1
+        emitted_labels: dict[str, int] = {}
+        for ad in hw_adapters:
+            disp = format_adapter_display_name(ad.name)
+            if seen_labels.get(disp, 0) > 1:
+                emitted_labels[disp] = emitted_labels.get(disp, 0) + 1
+                disp = f"{disp} ({ad.luid})"
+            items.append((disp, encode_adapter_selector(ad)))
+
+        self.cmb_generic_adapter.blockSignals(True)
+        self.cmb_generic_adapter.clear()
+        for label, data in items:
+            self.cmb_generic_adapter.addItem(label, data)
+
+        target_idx = 0
+        if current_val and str(current_val).strip().lower() != "auto":
+            found = self._find_generic_adapter_combo_index(str(current_val))
+            if found >= 0:
+                target_idx = found
+        self.cmb_generic_adapter.setCurrentIndex(target_idx)
+        self.cmb_generic_adapter.blockSignals(False)
+
+        if hasattr(self, "lbl_generic_adapter") and hasattr(self, "cmb_encoder"):
+            enc = (self.cmb_encoder.currentText() or "").strip().lower()
+            show_row = (enc == "generic") and (len(hw_adapters) >= 2)
+            self.lbl_generic_adapter.setVisible(show_row)
+            self.cmb_generic_adapter.setVisible(show_row)
+        return len(hw_adapters)
+
+    def _find_generic_adapter_combo_index(self, requested: str) -> int:
+        """Resolve a saved/queued generic_adapter value to an item index (resilient across reboots)."""
+        if not hasattr(self, "cmb_generic_adapter"):
+            return -1
+        req = str(requested or "").strip()
+        if not req or req.lower() == "auto":
+            return self.cmb_generic_adapter.findData("auto")
+        idx = self.cmb_generic_adapter.findData(req)
+        if idx >= 0:
+            return idx
+        idx_txt = self.cmb_generic_adapter.findText(req)
+        if idx_txt >= 0:
+            return idx_txt
+        hw_adapters = getattr(self, "_generic_hw_adapters", None) or []
+        if hw_adapters:
+            try:
+                from src.ffmpeg.generic_d3d11 import encode_adapter_selector, select_adapter
+                matched = select_adapter(hw_adapters, req)
+                if matched is not None:
+                    return self.cmb_generic_adapter.findData(encode_adapter_selector(matched))
+            except Exception:
+                pass
+        return -1
+
+    @staticmethod
+    def _format_hw_summary_label(adapter_name: Any, encoder_name: Any) -> str:
+        """Format concise GPU + encoder label for export status display."""
+        ad = str(adapter_name or "").strip()
+        enc = str(encoder_name or "").strip()
+        if not ad and not enc:
+            return ""
+        if ad:
+            try:
+                from src.ffmpeg.generic_d3d11 import format_adapter_display_name
+                ad = format_adapter_display_name(ad)
+            except Exception:
+                pass
+        if ad and enc:
+            return f"GPU: {ad} ({enc})"
+        if ad:
+            return f"GPU: {ad}"
+        return f"Enkoder: {enc}"
+
+    def _current_export_hw_label(self) -> str:
+        """Return active/finished GPU+encoder label when Generic/native routing provides one."""
+        saved = str(getattr(self, "_active_export_hw_label", "") or "").strip()
+        if saved:
+            return saved
+        if not getattr(self, "_rendering", False):
+            return ""
+        ctrl = getattr(self, "_controller", None)
+        holder = getattr(ctrl, "render_process_holder", None) if ctrl is not None else None
+        if isinstance(holder, dict) and holder.get("actual_backend") == "generic_d3d11":
+            return self._format_hw_summary_label(holder.get("actual_adapter"), holder.get("actual_encoder"))
+        return ""
 
