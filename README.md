@@ -14,6 +14,16 @@ Pobranie z prywatnego repozytorium korzysta z Git Credential Manager lub tokenu
 `GH_TOKEN` z odczytem zawartości repozytorium. Pozostałe pliki runtime nadal dostarcza
 dotychczasowa procedura składania pakietu.
 
+## Budowanie wydania Portable ZIP i samodzielnego EXE
+
+Pełna procedura oraz przełączniki diagnostyczne opisane są w [docs/PORTABLE_ZIP_AND_EXE_RELEASE.md](docs/PORTABLE_ZIP_AND_EXE_RELEASE.md). Szybkie budowanie z bieżącego commita:
+
+```powershell
+python tools/build_portable_release.py --commit HEAD --target dist\portable\SportCamHUD
+# Spakuj dist\portable\SportCamHUD (korzeń SportCamHUD/) do <nazwa>.zip i wygeneruj <nazwa>.zip.sha256, następnie:
+python tools/build_sfx_exe.py --zip <nazwa>.zip --sha256-file <nazwa>.zip.sha256 --out-dir dist\portable\exe --name SportCamHUD-1.15-win64.exe
+```
+
 ## Struktura ogólna
 
 Repozytorium dzieli się na katalogi: `src/gui` (interfejs PySide6), `src/indicators` (renderowanie wskaźników overlayu), pliki telemetryczne na poziomie głównym repo, oraz `tests/` i `archive/`.
