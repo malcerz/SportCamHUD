@@ -224,13 +224,99 @@ def test_old_dll_without_caps_export_is_legacy():
     assert not tg.color_caps_of(SimpleNamespace()) & tg.COLOR_CAP_SDR10_BT709
 
 
-def test_previous_production_dll_has_no_color_caps():
-    """The pre-P10.53E DLL (kept as a local backup) has no tg_get_color_caps: the binding treats it as legacy."""
-    old = ROOT / "runtime/generic/bin/telem_d3d11_generic.dll.bak_12bfc1be_before_p10_53e"
-    if not old.exists():
-        pytest.skip("previous DLL backup not present in this working tree")
-    data = old.read_bytes()  # not loaded: a second copy in this process would bind FFmpeg twice
+PREV_GENERIC_DLL_SHA = "12bfc1be5adf322a95d3fab70dc419d2a15224b0623e4c0f482c563d9bfb3eca"
+PREV_GENERIC_DLL_SIZE = 104960
+
+
+def _locate_or_fetch_prev_generic_dll(request, tmp_path: Path) -> tuple[bytes, Path]:
+    """Locate the pre-P10.53E production DLL (12bfc1be, 104960 B) by SHA-256 rather than backup filename."""
+    import hashlib
+    import io
+    import os
+    import sys
+
+    def _matches(path: Path) -> bytes | None:
+        if not path.is_file() or path.stat().st_size != PREV_GENERIC_DLL_SIZE:
+            return None
+        raw = path.read_bytes()
+        return raw if hashlib.sha256(raw).hexdigest() == PREV_GENERIC_DLL_SHA else None
+
+    cache_dir = Path(request.config.cache.makedir("p10_53e_prev_generic_dll"))
+    cached_dll = cache_dir / f"telem_d3d11_generic_{PREV_GENERIC_DLL_SHA[:12]}.dll"
+
+    candidates: list[Path] = []
+    env_override = os.environ.get("TELEM_GENERIC_PREV_DLL", "").strip()
+    if env_override:
+        candidates.append(Path(env_override))
+    candidates.append(cached_dll)
+    gen_bin = ROOT / "runtime" / "generic" / "bin"
+    if gen_bin.is_dir():
+        for p in sorted(gen_bin.glob("telem_d3d11_generic.dll*")):
+            if p.name.lower() != "telem_d3d11_generic.dll":
+                candidates.append(p)
+
+    for cand in candidates:
+        raw = _matches(cand)
+        if raw is not None:
+            if cand != cached_dll:
+                cached_dll.write_bytes(raw)
+            return raw, cached_dll
+
+    # Fallback: fetch the pinned pre-P10.53E artifact from durable release runtime-p10-48.
+    tools_dir = str(ROOT / "tools")
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import provision_runtime as pr
+
+    entry = {
+        "path": "runtime/generic/bin/telem_d3d11_generic.dll",
+        "size": PREV_GENERIC_DLL_SIZE,
+        "sha256": PREV_GENERIC_DLL_SHA,
+        "download_url": f"{pr.RELEASE_PREFIX}runtime-p10-48/sportcamhud-runtime-generic-native-win-x64.zip",
+    }
+    dl_tmp = tmp_path / "gcm_tmp"
+    dl_tmp.mkdir(parents=True, exist_ok=True)
+    old_temp, old_tmp = os.environ.get("TEMP"), os.environ.get("TMP")
+    try:
+        os.environ["TEMP"] = os.environ["TMP"] = str(dl_tmp)
+        pkg = pr.download_release_asset(entry["download_url"], PREV_GENERIC_DLL_SIZE + 262144)
+        raw = pr.extract_from_package(io.BytesIO(pkg), entry)
+    except Exception as exc:
+        pytest.skip(f"pre-P10.53E Generic DLL ({PREV_GENERIC_DLL_SHA[:8]}) unavailable locally or via release: {exc}")
+    finally:
+        if old_temp is not None:
+            os.environ["TEMP"] = old_temp
+        if old_tmp is not None:
+            os.environ["TMP"] = old_tmp
+    cached_dll.write_bytes(raw)
+    return raw, cached_dll
+
+
+def test_previous_production_dll_has_no_color_caps(request, tmp_path):
+    """The pre-P10.53E DLL (12bfc1be, verified by SHA-256) has no tg_get_color_caps: binding treats it as legacy."""
+    import subprocess
+    import sys
+
+    data, dll_path = _locate_or_fetch_prev_generic_dll(request, tmp_path)
+    assert len(data) == PREV_GENERIC_DLL_SIZE
     assert b"tg_get_color_caps" not in data and b"tg_pipeline_open" in data
+
+    # Verify in an isolated subprocess (avoids binding FFmpeg twice in the current test process)
+    # that loading 12bfc1be via TELEM_GENERIC_DLL_OVERRIDE reports ABI 2 and LEGACY_COLOR_CAPS.
+    probe_code = (
+        "import json, os, sys; "
+        f"sys.path.insert(0, {str(ROOT)!r}); "
+        f"os.environ['TELEM_GENERIC_DLL_OVERRIDE'] = {str(dll_path)!r}; "
+        "from src.ffmpeg import generic_d3d11 as tg; "
+        "lib = tg.load_generic_dll(); "
+        "print(json.dumps({'abi': tg.loaded_generic_abi(), 'caps': tg.color_caps_of(lib), "
+        "'has_export': hasattr(lib, 'tg_get_color_caps')}))"
+    )
+    proc = subprocess.run([sys.executable, "-c", probe_code], capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, f"Isolated legacy DLL probe failed: {proc.stderr}"
+    import json
+    info = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert info == {"abi": 2, "caps": tg.LEGACY_COLOR_CAPS, "has_export": False}
 
 
 def test_loaded_dll_reports_sdr10_capability_and_validates_color_signal():

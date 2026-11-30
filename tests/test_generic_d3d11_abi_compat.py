@@ -47,13 +47,38 @@ def test_current_dll_is_abi_v2():
 
 
 def test_backup_dll_is_abi_v1_and_detected():
-    """Verify that the pre-v2 backup DLL reports ABI 1 and is recognized safely."""
-    backup_path = Path("runtime/generic/bin/telem_d3d11_generic.dll.before_segments_20261112")
-    if not backup_path.exists():
-        pytest.skip("Backup DLL not present in working tree")
-    old_lib = ctypes.CDLL(str(backup_path.resolve()))
-    old_lib.tg_get_abi_version.restype = ctypes.c_int
-    assert old_lib.tg_get_abi_version() == 1
+    """Verify that any pre-v2 Generic DLL backup present locally reports ABI 1 and is recognized safely."""
+    import json
+    import subprocess
+    import sys
+
+    root = Path(__file__).resolve().parents[1]
+    gen_bin = root / "runtime" / "generic" / "bin"
+    candidates = [
+        p for p in sorted(gen_bin.glob("telem_d3d11_generic.dll*"))
+        if p.is_file() and p.name.lower() != "telem_d3d11_generic.dll"
+    ] if gen_bin.is_dir() else []
+
+    abi_v1_found = None
+    for cand in candidates:
+        probe = (
+            "import ctypes, json, os, sys; "
+            f"sys.path.insert(0, {str(root)!r}); "
+            f"os.environ['TELEM_GENERIC_DLL_OVERRIDE'] = {str(cand.resolve())!r}; "
+            "from src.ffmpeg.generic_d3d11 import load_generic_dll, loaded_generic_abi; "
+            "lib = load_generic_dll(); "
+            "print(json.dumps({'abi': int(lib.tg_get_abi_version()), 'loaded_abi': int(loaded_generic_abi())}))"
+        )
+        res = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=30)
+        if res.returncode == 0 and res.stdout.strip():
+            info = json.loads(res.stdout.strip().splitlines()[-1])
+            if info.get("abi") == 1:
+                abi_v1_found = info
+                break
+
+    if abi_v1_found is None:
+        pytest.skip("No ABI v1 Generic DLL backup binary present in local runtime/generic/bin")
+    assert abi_v1_found == {"abi": 1, "loaded_abi": 1}
 
 
 def test_abi_v1_falls_back_cleanly_on_cuts(monkeypatch):

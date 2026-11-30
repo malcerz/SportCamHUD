@@ -8,9 +8,12 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import build_portable_release as bpr  # noqa: E402
 import provision_runtime as pr  # noqa: E402
 
-GENERIC_DLL_SHA = "12bfc1be5adf322a95d3fab70dc419d2a15224b0623e4c0f482c563d9bfb3eca"
+GENERIC_DLL_REL = "runtime/generic/bin/telem_d3d11_generic.dll"
+GENERIC_DLL_SHA = "12b048fe5673b68e8b320b31c058f713368717641fd491bd5f66cd335d463495"
+GENERIC_DLL_SIZE = 110592
 
 
 def _entry(path, data, url):
@@ -46,8 +49,27 @@ def test_every_shipped_component_has_a_release_source():
 
 
 def test_generic_dll_pin_is_the_verified_build():
-    e = next(e for e in pr.entries() if e["path"] == "runtime/generic/bin/telem_d3d11_generic.dll")
-    assert (e["sha256"], e["size"]) == (GENERIC_DLL_SHA, 104960)
+    # 1. Provisioning manifest entries() check
+    e = next(e for e in pr.entries() if e["path"] == GENERIC_DLL_REL)
+    assert (e["sha256"], e["size"]) == (GENERIC_DLL_SHA, GENERIC_DLL_SIZE)
+    assert e.get("download_url", "").startswith(pr.RELEASE_PREFIX)
+
+    # 2. Independent raw runtime/runtime_manifest.json check
+    raw_manifest = json.loads((pr.ROOT / "runtime" / "runtime_manifest.json").read_text(encoding="utf-8"))
+    raw_entry = next(
+        item for item in raw_manifest["generic"] if item["path"] == "generic/bin/telem_d3d11_generic.dll"
+    )
+    assert (raw_entry["sha256"], raw_entry["size"]) == (GENERIC_DLL_SHA, GENERIC_DLL_SIZE)
+
+    # 3. Independent portable release builder configuration check
+    assert bpr.GENERIC_NATIVE_SHA256[GENERIC_DLL_REL] == GENERIC_DLL_SHA
+    assert bpr.RUNTIME_MANIFEST_SHA256[GENERIC_DLL_REL] == GENERIC_DLL_SHA
+
+    # 4. Independent local runtime artifact check
+    artifact = pr.ROOT / GENERIC_DLL_REL
+    assert artifact.is_file(), f"Missing verified Generic D3D11 artifact: {artifact}"
+    assert artifact.stat().st_size == GENERIC_DLL_SIZE
+    assert hashlib.sha256(artifact.read_bytes()).hexdigest() == GENERIC_DLL_SHA
 
 
 def test_extract_verifies_members_and_pins(tmp_path):
