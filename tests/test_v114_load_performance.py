@@ -7,7 +7,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from src.gui.qt.mp4_inspector import GOPRO_FIRMWARE_MODELS, inspect_mp4, format_file_info_text
+from src.camera_identity import resolve_camera_model
+from src.gui.qt.mp4_inspector import inspect_mp4, format_file_info_text
 from src.gui.qt.tabs.load_tab import LoadTab, VideoFileCardWidget
 from src.integrations.auto_telemetry_preflight import run_auto_telemetry_preflight
 from src.multifile import resolve_clip_timestamp
@@ -28,12 +29,13 @@ def qapp():
 
 
 def test_firmware_mapping_accuracy():
-    """Verify firmware prefix mapping to camera models."""
-    assert GOPRO_FIRMWARE_MODELS["H26"] == "GoPro HERO13 Black"
-    assert GOPRO_FIRMWARE_MODELS["H23"] == "GoPro HERO12 Black"
-    assert GOPRO_FIRMWARE_MODELS["H22"] == "GoPro HERO11 Black"
-    assert GOPRO_FIRMWARE_MODELS["H21"] == "GoPro HERO10 Black"
-    assert GOPRO_FIRMWARE_MODELS["H19"] == "GoPro HERO9 Black"
+    """Firmware names a model only for an unambiguous family.variant (P10.53H: H26 is MISSION 1 / 1 PRO)."""
+    assert resolve_camera_model(firmware="H26.02.02.02.00")["model"] == "GoPro"
+    assert resolve_camera_model(firmware="H24.01.02.02.00")["model"] == "GoPro HERO13 Black"
+    assert resolve_camera_model(firmware="H23.01.02.32.00")["model"] == "GoPro HERO12 Black"
+    assert resolve_camera_model(firmware="H22.01.02.32.00")["model"] == "GoPro HERO11 Black"
+    assert resolve_camera_model(firmware="H21.01.01.62.00")["model"] == "GoPro HERO10 Black"
+    assert resolve_camera_model(firmware="HD9.01.01.60.00")["model"] == "GoPro HERO9 Black"
 
 
 def test_gpmf_light_metadata_flow(tmp_path, monkeypatch):
@@ -144,13 +146,14 @@ def test_inspect_mp4_date_local_and_firmware_resolution(tmp_path, monkeypatch):
         assert meta["timezone"] == "UTC+2"
         assert meta["date_source"] == "GPMF (GPS)"
 
-        # Camera model from firmware
-        assert meta["camera"] == "GoPro HERO13 Black"
-        assert meta["camera_source"] == "firmware H26.02.02.02.00"
+        # No MINF/DVNM in this dummy file: the H26 firmware family alone names no model (P10.53H)
+        assert meta["camera"] == "GoPro"
+        assert meta["camera_source"] == "model nierozpoznany, firmware H26.02.02.02.00"
+        assert meta["firmware"] == "H26.02.02.02.00"
 
         # Formatted info text
         formatted = format_file_info_text(info)
-        assert "GoPro HERO13 Black (firmware H26.02.02.02.00)" in formatted
+        assert "GoPro (model nierozpoznany, firmware H26.02.02.02.00)" in formatted
         assert "2026-10-09 06:27:55 (GPMF (GPS), UTC+2)" in formatted
 
 
@@ -160,8 +163,8 @@ def test_card_widget_ui_labels(qapp, tmp_path):
     info = {
         "gpmf": True,
         "gpmf_meta": {
-            "camera": "GoPro HERO13 Black",
-            "camera_source": "firmware H26.02.02.02.00",
+            "camera": "GoPro MISSION 1",
+            "camera_source": "GPMF MINF, firmware H26.02.02.02.00",
             "date": "2026-10-09 06:27:55",
             "date_source": "GPMF (GPS)",
             "timezone": "UTC+2",
@@ -173,7 +176,7 @@ def test_card_widget_ui_labels(qapp, tmp_path):
     card.update_info(info, "ride.fit")
     assert "2026-10-09 06:27:55" in card.lbl_record_date.text()
     assert "GPMF (GPS), UTC+2" in card.lbl_record_date.text()
-    assert "GoPro HERO13 Black" in card.lbl_camera.text()
+    assert "GoPro MISSION 1" in card.lbl_camera.text()
     assert "firmware H26.02.02.02.00" in card.lbl_camera.text()
 
 
@@ -364,14 +367,16 @@ def test_gx010361_real_file_metadata_and_card_display(qapp):
     assert meta["date"] == "2026-10-09 06:27:55"
     assert meta["date_source"] == "GPMF (GPS)"
     assert meta["timezone"] == "UTC+2"
-    assert meta["camera"] == "GoPro HERO13 Black"
+    # P10.53H: the model comes from the camera identifier (MINF/DVNM), not the H26 firmware family
+    assert meta["camera_model_source"] in ("GPMF MINF", "GPMF DVNM")
+    assert "HERO13" not in meta["camera"]
     assert "H26" in meta["camera_source"]
 
     card = VideoFileCardWidget(0, str(ref_file))
     card.update_info(info, "")
     assert "2026-10-09 06:27:55" in card.lbl_record_date.text()
     assert "GPMF (GPS), UTC+2" in card.lbl_record_date.text()
-    assert "GoPro HERO13 Black" in card.lbl_camera.text()
+    assert meta["camera"] in card.lbl_camera.text()
     assert "firmware H26" in card.lbl_camera.text()
     card.close()
 

@@ -17,6 +17,7 @@ from typing import Any
 
 from src.video_helpers import find_executable, find_local_tool, parse_fps
 from src.telemetry_gpmf_new import find_gpmf_stream_index
+from src.camera_identity import identify_camera
 
 
 # ── Ścieżka ffprobe (ta sama logika co kontroler) ─────────────────────────
@@ -34,20 +35,14 @@ def resolve_ffprobe() -> str:
 
 # ── Główna inspekcja ──────────────────────────────────────────────────────
 
-GOPRO_FIRMWARE_MODELS: dict[str, str] = {
-    "HD3": "GoPro HERO3",
-    "HD3.11": "GoPro HERO3+ Black",
-    "HD4": "GoPro HERO4",
-    "HD5": "GoPro HERO5 Black",
-    "HD6": "GoPro HERO6 Black",
-    "H17": "GoPro HERO7 Black",
-    "H18": "GoPro HERO8 Black",
-    "H19": "GoPro HERO9 Black",
-    "H21": "GoPro HERO10 Black",
-    "H22": "GoPro HERO11 Black",
-    "H23": "GoPro HERO12 Black",
-    "H24": "GoPro HERO11 Black Mini",
-    "H26": "GoPro HERO13 Black",
+# Camera model: src.camera_identity (GPMF MINF → DVNM → unambiguous firmware variant).
+# The former firmware-family table (H26 → "HERO13 Black", H24 → "HERO11 Black Mini", ...)
+# named a model from the firmware family alone and mislabelled GoPro MISSION 1 files.
+_CAMERA_SOURCE_LABELS: dict[str, str] = {
+    "GPMF MINF": "GPMF MINF",
+    "GPMF DVNM": "GPMF DVNM",
+    "firmware": "wg wariantu firmware",
+    "unrecognized": "model nierozpoznany",
 }
 
 
@@ -122,25 +117,23 @@ def inspect_mp4(video_path: str | Path, ffprobe_exe: str | None = None) -> dict[
                     date_str = to_local(utc_dt, _zone).strftime("%Y-%m-%d %H:%M:%S")
                     tz_str = offset_label(utc_offset(utc_dt, _zone))
 
-                camera_model = light_meta.get("camera_model") or "GoPro"
-                camera_source = "GPMF"
-                if camera_model == "GoPro":
-                    # Sprawdź wiarygodne metadane kontenera (ffprobe format tags)
-                    fmt_tags = fmt.get("tags", {})
-                    fw = fmt_tags.get("firmware", "")
-                    if fw:
-                        for prefix, model_name in GOPRO_FIRMWARE_MODELS.items():
-                            if fw.startswith(prefix):
-                                camera_model = model_name
-                                camera_source = f"firmware {fw}"
-                                break
-                        else:
-                            camera_model = f"GoPro ({fw})"
-                            camera_source = f"firmware {fw}"
+                # P10.53H: model only from the camera's own identifiers (GPMF MINF/DVNM);
+                # a firmware family alone (e.g. H26) never names a model.
+                ident = identify_camera(
+                    path,
+                    native_device_name=str(light_meta.get("camera_model") or ""),
+                    container_firmware=str((fmt.get("tags") or {}).get("firmware") or ""),
+                )
+                camera_model = ident["model"]
+                fw = ident["firmware"]
+                src_label = _CAMERA_SOURCE_LABELS.get(ident["model_source"], ident["model_source"])
+                camera_source = f"{src_label}, firmware {fw}" if fw else src_label
 
                 gpmf_meta = {
                     "camera": camera_model,
                     "camera_source": camera_source,
+                    "camera_model_source": ident["model_source"],
+                    "firmware": fw,
                     "date": date_str,
                     "date_source": date_source,
                     "timezone": tz_str,
