@@ -75,6 +75,111 @@ class IntelNativeFinalizationError(RuntimeError):
     """Raised when native video finalization/muxing fails."""
 
     pass
+
+class IntelNativeStepError(RuntimeError):
+    """Raised when the native Intel pipeline fails during frame decode/composite/encode."""
+    pass
+
+
+# telem_intel_native.dll (pinned release build) allocates a 16 MiB (16,777,216 B)
+# mfxBitstream buffer per encode slot. oneVPL EncodeFrameAsync requires
+# bs.MaxLength >= BufferSizeInKB * BRCParamMultiplier * 1000 bytes; above ~67.1 Mb/s
+# a 2-second VBV (>16,777 KB) exceeds 16 MiB and triggers MFX_ERR_NOT_ENOUGH_BUFFER (-5)
+# on frame 0. Clamping VBV to 16,000 KB (128 Mbits) keeps >=777 KB headroom even after
+# BRCParamMultiplier rounding while preserving requested VBR target_kbps and max_kbps.
+INTEL_NATIVE_BITSTREAM_MAX_BYTES: int = 16 * 1024 * 1024
+INTEL_NATIVE_MAX_VBV_BUFFER_KB: int = 16000
+
+_INTEL_STEP_ERROR_DESCRIPTIONS: dict[int, str] = {
+    -1: "pipeline zamkniety lub anulowany",
+    -3: "brak dostepnej powierzchni enkodera oneVPL (GetSurfaceForEncode)",
+    -6: "enkoder oneVPL odrzucil klatke (EncodeFrameAsync - sprawdz wpis [INTEL ENCODE] i parametry VBR/VBV)",
+}
+
+
+def clamp_intel_native_vbr(
+    vbr: Any,
+    max_buffer_kb: int = INTEL_NATIVE_MAX_VBV_BUFFER_KB,
+) -> tuple[Any, bool]:
+    """Clamp VBV BufferSizeInKB/InitialDelayInKB to fit the native 16 MiB bitstream slot.
+
+    Preserves target_kbps and max_kbps (true VBR) and keeps initial_delay_kb <= ceil(buffer_kb / 2).
+    """
+    if vbr.buffer_kb <= max_buffer_kb:
+        return vbr, False
+    capped_buffer = max(1, int(max_buffer_kb))
+    capped_initial = max(1, min(int(vbr.initial_delay_kb), math.ceil(capped_buffer / 2)))
+    new_mult = max(1, math.ceil(max(vbr.target_kbps, vbr.max_kbps, capped_buffer, capped_initial) / 65535))
+    return vbr._replace(
+        buffer_kb=capped_buffer,
+        initial_delay_kb=capped_initial,
+        multiplier=new_mult,
+    ), True
+
+
+def describe_intel_step_error(code: int) -> str:
+    return _INTEL_STEP_ERROR_DESCRIPTIONS.get(int(code), f"nieznany kod bledu kroku ({code})")
+
+
+def format_intel_step_error(
+    step_code: int,
+    frame_idx: int,
+    decoded_frames: int,
+    encoded_frames: int,
+    finish_rc: int = 0,
+    vbr: Any = None,
+) -> str:
+    desc = describe_intel_step_error(step_code)
+    parts = [
+        f"Intel: blad przetwarzania klatki {frame_idx} (kod kroku {step_code}: {desc}; "
+        f"zdekodowano {decoded_frames}, zakodowano {encoded_frames} klatek)"
+    ]
+    if vbr is not None:
+        parts.append(
+            f"[VBR target={vbr.target_kbps}k max={vbr.max_kbps}k "
+            f"buffer_kb={vbr.buffer_kb} initial_kb={vbr.initial_delay_kb}]"
+        )
+    if finish_rc != 0:
+        parts.append(f"[finalizacja wtorna: kod {finish_rc}]")
+    return " ".join(parts)
+
+
+def remove_empty_attempt_part(
+    part_path: Optional[str],
+    final_path: str,
+    encoded_frames: int,
+    attempts: int = 10,
+    delay_s: float = 0.05,
+) -> bool:
+    """Remove a 0-byte per-attempt .part.mp4 when 0 frames were encoded.
+
+    Never touches non-empty partials, prior attempts, or the final .mp4 path.
+    """
+    if not part_path or encoded_frames > 0:
+        return False
+    part = Path(part_path)
+    final = Path(final_path)
+    if (
+        part == final
+        or part.parent != final.parent
+        or not part.name.startswith(final.stem + ".")
+        or not part.name.endswith(".part.mp4")
+    ):
+        return False
+    for idx in range(max(1, attempts)):
+        try:
+            if not part.is_file() or part.stat().st_size != 0:
+                return False
+            part.unlink()
+            return True
+        except FileNotFoundError:
+            return False
+        except PermissionError:
+            if idx + 1 < attempts:
+                time.sleep(delay_s)
+        except OSError:
+            return False
+    return False
 
 
 
@@ -3547,6 +3652,19 @@ def export_intel_native_d3d11(
         vbr = vbr._replace(buffer_kb=buffer_kb, initial_delay_kb=max(1, buffer_kb // 2))
 
         render_print(f"[INTEL BENCH VBV] requested_bits={diagnostic_vbv} buffer_kb={buffer_kb}", flush=True)
+    else:
+        orig_buffer_kb = vbr.buffer_kb
+        vbr, vbv_clamped = clamp_intel_native_vbr(vbr)
+        if vbv_clamped:
+            clamp_msg = (
+                f"[INTEL VBR] VBV buffer clamped {orig_buffer_kb} KB -> {vbr.buffer_kb} KB "
+                f"(initial_delay={vbr.initial_delay_kb} KB) to fit 16 MiB native bitstream buffer; "
+                f"target={vbr.target_kbps} kbps max={vbr.max_kbps} kbps preserved"
+            )
+            render_print(clamp_msg, flush=True)
+            if export_log_path:
+                from src.export_log import append_export_log
+                append_export_log(export_log_path, clamp_msg)
 
     target_kbps, max_kbps = vbr.target_kbps, vbr.max_kbps
 
@@ -5103,8 +5221,11 @@ def export_intel_native_d3d11(
 
     eof_reached = False
 
+    eof_at_zero = False
     error_occurred = False
 
+    step_error_code: Optional[int] = None
+    step_error_frame: int = 0
     finish_rc = 0
 
     try:
@@ -5143,21 +5264,30 @@ def export_intel_native_d3d11(
 
 
 
-                if sts == 1:
-
-                    eof_reached = True
-
-                    render_print(f"[STREAM INTEL] Video Demux/Decode EOF reached at frame {frames_rendered}.", flush=True)
-
-                    break
-
-                elif sts != 0:
-
-                    error_occurred = True
-
-                    render_print(f"[STREAM INTEL] Native pipeline step failed with code {sts}.", flush=True)
-
-                    break
+                if sts == 1:
+                    eof_reached = True
+                    if frames_rendered == 0:
+                        eof_at_zero = True
+                    eof_msg = f"[STREAM INTEL] Video Demux/Decode EOF reached at frame {frames_rendered}."
+                    render_print(eof_msg, flush=True)
+                    if eof_at_zero and export_log_path:
+                        from src.export_log import append_export_log
+                        append_export_log(export_log_path, eof_msg)
+                    break
+                elif sts != 0:
+                    error_occurred = True
+                    step_error_code = int(sts)
+                    step_error_frame = int(frames_rendered)
+                    step_msg = (
+                        f"[STREAM INTEL] ERROR in intel_native_pipeline_step: {sts} at frame {frames_rendered} "
+                        f"({describe_intel_step_error(sts)}; VBR target={vbr.target_kbps}k max={vbr.max_kbps}k "
+                        f"buffer_kb={vbr.buffer_kb} initial_kb={vbr.initial_delay_kb})"
+                    )
+                    render_print(step_msg, flush=True)
+                    if export_log_path:
+                        from src.export_log import append_export_log
+                        append_export_log(export_log_path, step_msg)
+                    break
 
 
 
@@ -5687,21 +5817,30 @@ def export_intel_native_d3d11(
 
 
 
-                    if sts == 1:
-
-                        eof_reached = True
-
-                        render_print(f"[STREAM INTEL] Video Demux/Decode EOF reached at frame {frames_rendered}.", flush=True)
-
-                        break
-
-                    elif sts < 0:
-
-                        error_occurred = True
-
-                        render_print(f"[STREAM INTEL] ERROR in intel_native_pipeline_step: {sts} at frame {frames_rendered}", flush=True)
-
-                        break
+                    if sts == 1:
+                        eof_reached = True
+                        if frames_rendered == 0:
+                            eof_at_zero = True
+                        eof_msg = f"[STREAM INTEL] Video Demux/Decode EOF reached at frame {frames_rendered}."
+                        render_print(eof_msg, flush=True)
+                        if eof_at_zero and export_log_path:
+                            from src.export_log import append_export_log
+                            append_export_log(export_log_path, eof_msg)
+                        break
+                    elif sts < 0:
+                        error_occurred = True
+                        step_error_code = int(sts)
+                        step_error_frame = int(frames_rendered)
+                        step_msg = (
+                            f"[STREAM INTEL] ERROR in intel_native_pipeline_step: {sts} at frame {frames_rendered} "
+                            f"({describe_intel_step_error(sts)}; VBR target={vbr.target_kbps}k max={vbr.max_kbps}k "
+                            f"buffer_kb={vbr.buffer_kb} initial_kb={vbr.initial_delay_kb})"
+                        )
+                        render_print(step_msg, flush=True)
+                        if export_log_path:
+                            from src.export_log import append_export_log
+                            append_export_log(export_log_path, step_msg)
+                        break
 
 
 
@@ -5931,7 +6070,7 @@ def export_intel_native_d3d11(
 
             render_print(f"[INTEL PREVIEW PROFILE] {json.dumps(profile_out)}", flush=True)
 
-        render_failed = sys.exc_info()[0] is not None
+        render_failed = (sys.exc_info()[0] is not None) or error_occurred or eof_at_zero
 
         if render_failed and p_mux is not None and p_mux.poll() is None:
 
@@ -5972,10 +6111,11 @@ def export_intel_native_d3d11(
                 None, on_render_progress, target_fps,
                 profile_name="INTEL_NATIVE_7E_ASYNC"
             )
-        if progress_tracker:
-            progress_tracker.finalize(drain_label, 0.0, global_pct=97.5)
-        if progress_cb:
-            progress_cb(frames_rendered, "Finalizacja: domykanie strumienia i kontenera...")
+        if not render_failed and not (cancel_event is not None and cancel_event.is_set()):
+            if progress_tracker:
+                progress_tracker.finalize(drain_label, 0.0, global_pct=97.5)
+            if progress_cb:
+                progress_cb(frames_rendered, "Finalizacja: domykanie strumienia i kontenera...")
 
         shm_pool.close()
 
@@ -6053,17 +6193,42 @@ def export_intel_native_d3d11(
 
         return not export_cancelled and finish_rc == 0 and frames_rendered == total_frames and stats.encoded_frames == total_frames
 
-    if finish_rc != 0 and not export_cancelled:
-
-        render_print(f"[STREAM INTEL] ERROR: native encoder finalization failed (rc={finish_rc}, "
-
-                     f"decoded={stats.decoded_frames}, encoded={stats.encoded_frames}); see [INTEL FLUSH]", flush=True)
-
-        raise IntelNativeFinalizationError(
-
-            f"Intel: finalizacja enkodera nie powiodła się (kod {finish_rc}, "
-
-            f"zakodowano {stats.encoded_frames} z {stats.decoded_frames} klatek)")
+    if step_error_code is not None and not export_cancelled:
+        if remove_empty_attempt_part(output_part_str, output_file_str, stats.encoded_frames):
+            render_print(f"[STREAM INTEL] Removed empty 0-byte attempt file: {output_part_str}", flush=True)
+        err_msg = format_intel_step_error(
+            step_error_code,
+            step_error_frame,
+            stats.decoded_frames,
+            stats.encoded_frames,
+            finish_rc=finish_rc,
+            vbr=vbr,
+        )
+        render_print(f"[STREAM INTEL] ERROR (primary step failure): {err_msg}", flush=True)
+        if export_log_path:
+            from src.export_log import append_export_log
+            append_export_log(export_log_path, f"[INTEL NATIVE] {err_msg}")
+        raise IntelNativeStepError(err_msg)
+    if eof_at_zero and not export_cancelled:
+        if remove_empty_attempt_part(output_part_str, output_file_str, stats.encoded_frames):
+            render_print(f"[STREAM INTEL] Removed empty 0-byte attempt file: {output_part_str}", flush=True)
+        eof_err = (
+            f"Intel: dekoder zakonczyl strumien na klatce 0 bez zdekodowanych klatek "
+            f"(zdekodowano {stats.decoded_frames}, zakodowano {stats.encoded_frames}; finalizacja={finish_rc})"
+        )
+        render_print(f"[STREAM INTEL] ERROR (frame-0 EOF): {eof_err}", flush=True)
+        if export_log_path:
+            from src.export_log import append_export_log
+            append_export_log(export_log_path, f"[INTEL NATIVE] {eof_err}")
+        raise IntelNativeStepError(eof_err)
+    if finish_rc != 0 and not export_cancelled:
+        if remove_empty_attempt_part(output_part_str, output_file_str, stats.encoded_frames):
+            render_print(f"[STREAM INTEL] Removed empty 0-byte attempt file: {output_part_str}", flush=True)
+        render_print(f"[STREAM INTEL] ERROR: native encoder finalization failed (rc={finish_rc}, "
+                     f"decoded={stats.decoded_frames}, encoded={stats.encoded_frames}); see [INTEL FLUSH]", flush=True)
+        raise IntelNativeFinalizationError(
+            f"Intel: finalizacja enkodera nie powiodła się (kod {finish_rc}, "
+            f"zakodowano {stats.encoded_frames} z {stats.decoded_frames} klatek)")
 
 
 
