@@ -887,9 +887,21 @@ class RenderTab(QWidget):
 
         self.cmb_nvidia_codec.setToolTip("Wybór sprzętowego kodeka wideo NVIDIA NVENC.")
 
+        self.lbl_nvidia_cuda_10bit_info = QLabel(
+            "Kompozycja CUDA wykorzystuje 8-bitową precyzję. "
+            "Aby zachować pełną głębię 10-bit, wybierz Native D3D11 lub Generic (HEVC)."
+        )
+        self.lbl_nvidia_cuda_10bit_info.setWordWrap(True)
+        self.lbl_nvidia_cuda_10bit_info.setStyleSheet("color: #d08000; font-size: 11px; font-weight: normal;")
+        self.lbl_nvidia_cuda_10bit_info.setVisible(False)
+
         self._populate_nvidia_codecs(preserve_selection=False)
 
-        layout_nvidia.addRow("Koder wideo:", self.cmb_nvidia_codec)
+        row_nvidia_codec = QVBoxLayout()
+        row_nvidia_codec.setSpacing(2)
+        row_nvidia_codec.addWidget(self.cmb_nvidia_codec)
+        row_nvidia_codec.addWidget(self.lbl_nvidia_cuda_10bit_info)
+        layout_nvidia.addRow("Koder wideo:", row_nvidia_codec)
 
 
 
@@ -1136,6 +1148,12 @@ class RenderTab(QWidget):
                 self.cmb_nvidia_codec.setEnabled(True)
 
                 self.cmb_nvidia_quality.setEnabled(True)
+
+                self._update_nvidia_cuda_precision_notice()
+
+            elif hasattr(self, "lbl_nvidia_cuda_10bit_info"):
+
+                self.lbl_nvidia_cuda_10bit_info.setVisible(False)
 
             if hasattr(self, "widget_cpu_options"):
 
@@ -7835,6 +7853,10 @@ class RenderTab(QWidget):
             w = getattr(self, name, None)
             if w is not None:
                 w.setStyleSheet(f"QLabel {{ color: {semantic(hex_color, pal).name()}; {extra} }}")
+        if hasattr(self, "lbl_nvidia_cuda_10bit_info"):
+            self.lbl_nvidia_cuda_10bit_info.setStyleSheet(
+                f"QLabel {{ color: {semantic('#d08000', pal).name()}; font-size: 11px; font-weight: normal; }}"
+            )
         if hasattr(self, "progress"):
             bg = theme.panel2 if dark else "#eee"
             chunk = theme.success_chunk if dark else "#2e8b57"   # text stays >= 4.5:1 over the chunk in the dark theme
@@ -10303,7 +10325,27 @@ class RenderTab(QWidget):
 
         self.cmb_nvidia_codec.blockSignals(False)
 
+        self._update_nvidia_cuda_precision_notice()
 
+
+
+    def _update_nvidia_cuda_precision_notice(self) -> None:
+        """Show 8-bit composition warning when NVIDIA CUDA is paired with a 10-bit codec."""
+        if not hasattr(self, "lbl_nvidia_cuda_10bit_info"):
+            return
+        backend = (
+            (self.cmb_nvidia_backend.currentData() or "")
+            if hasattr(self, "cmb_nvidia_backend") and self.cmb_nvidia_backend.count() > 0
+            else ""
+        )
+        codec = (
+            str(self.cmb_nvidia_codec.currentData() or "").strip().lower()
+            if hasattr(self, "cmb_nvidia_codec") and self.cmb_nvidia_codec.count() > 0
+            else ""
+        )
+        self.lbl_nvidia_cuda_10bit_info.setVisible(
+            backend == "legacy_cuda" and codec in ("hevc_main10", "av1")
+        )
 
     def _populate_nvidia_backends(self) -> None:
 
@@ -10350,6 +10392,8 @@ class RenderTab(QWidget):
         self.cmb_nvidia_backend.setCurrentIndex(0)
 
         self.cmb_nvidia_backend.blockSignals(False)
+
+        self._update_nvidia_cuda_precision_notice()
 
     def _populate_generic_adapters(
         self,
