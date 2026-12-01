@@ -309,21 +309,21 @@ def test_logging_flag_resolution_prefers_job_snapshot():
     assert resolve_amd_export_logging({}, False) is False
     assert resolve_amd_export_logging({"amd_export_logging_enabled": False}, True) is False
     assert resolve_amd_export_logging({"amd_export_logging_enabled": True}, False) is True
-    assert resolve_amd_export_logging(None, None) is True
+    assert resolve_amd_export_logging(None, None) is False
 
 
-def test_logging_default_on_and_toggle_reaches_controller(qapp, tmp_path):
+def test_logging_default_off_and_toggle_reaches_controller(qapp, tmp_path):
     from src.export_paths import load_amd_export_logging_enabled
 
-    assert load_amd_export_logging_enabled() is True
+    assert load_amd_export_logging_enabled() is False
     ctrl = _controller(tmp_path)
     tab = _settings_tab(ctrl.base_dir)
-    assert tab.chk_amd_export_logging.isChecked() is True
-    assert ctrl.amd_export_logging_enabled is True
-    tab.chk_amd_export_logging.setChecked(False)
+    assert tab.chk_amd_export_logging.isChecked() is False
     assert ctrl.amd_export_logging_enabled is False
+    tab.chk_amd_export_logging.setChecked(True)
+    assert ctrl.amd_export_logging_enabled is True
     assert "amd_export_logging_enabled" not in _prefs(), "only the green button persists"
-    assert _settings_tab(ctrl.base_dir).chk_amd_export_logging.isChecked() is True
+    assert _settings_tab(ctrl.base_dir).chk_amd_export_logging.isChecked() is False
 
 
 from src.gui.qt._mixins.render_mixin import RenderMixin as _RenderMixin

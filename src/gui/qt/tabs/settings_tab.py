@@ -198,21 +198,21 @@ class SettingsTab(QWidget):
         row_ffmpeg.addWidget(btn_ffmpeg)
         perf_form.addRow("Ścieżka ffmpeg:", row_ffmpeg)
 
-        self.chk_export_logging = QCheckBox("Zapisuj log eksportu")
-        self.chk_export_logging.setChecked(True)
+        vbox.addWidget(perf_group)
+
+        diagnostics_group = QGroupBox("Diagnostyka")
+        diagnostics_group.setStyleSheet("QGroupBox { font-size: 13px; font-weight: bold; }")
+        diagnostics_form = QFormLayout(diagnostics_group)
+        self.chk_export_logging = QCheckBox("Zapisuj logi eksportu")
         self.chk_export_logging.setToolTip(
             "Log eksportu zapisywany w tym samym miejscu co film, pod tą samą nazwą (.log)."
         )
         self.chk_amd_export_logging = self.chk_export_logging  # Compatibility alias
         self.chk_export_logging.toggled.connect(
-            lambda v: (
-                self.signals.sig_settings_changed.emit("export_logging_enabled", v),
-                self.signals.sig_settings_changed.emit("amd_export_logging_enabled", v),
-            )
+            lambda v: self.signals.sig_settings_changed.emit("export_logging_enabled", v)
         )
-        perf_form.addRow(self.chk_export_logging)
-
-        vbox.addWidget(perf_group)
+        diagnostics_form.addRow(self.chk_export_logging)
+        vbox.addWidget(diagnostics_group)
 
         # ── Wykresy ───────────────────────────────────────────────────
         charts_group = QGroupBox("Wykresy")

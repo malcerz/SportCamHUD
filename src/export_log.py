@@ -5,7 +5,7 @@ or falls back to the user's local application data directory (%LOCALAPPDATA%/Spo
 if the destination directory is read-only, MSIX-sandboxed, or on a restricted network share.
 
 Guarantees:
-- Opt-out via 'export_logging_enabled' (defaults to True; backward-compatible with legacy 'amd_export_logging_enabled').
+- Opt-in via 'export_logging_enabled' (backward-compatible with legacy 'amd_export_logging_enabled').
 - Standardized, vendor-neutral structure for AMD, Intel, NVIDIA, and CPU.
 - Preserves previous session diagnostics (append mode with clear session headers).
 - Redacts credentials (Esri, CARTO, Strava, Garmin, auth tokens, passwords).
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+import itertools
 import json
 import os
 import platform
@@ -78,11 +79,30 @@ def export_log_path(output_file: str | Path, backend: str = "COMMON") -> Path:
     """Return canonical log path for an export: ``film.mp4`` -> ``film.log``."""
     path = Path(str(output_file))
     name = path.name
-    for suffix in (".part.mp4", ".part", ".mp4", ".mkv", ".mov", ".avi"):
+    for suffix in (".mp4.part.mp4", ".mp4.part", ".part.mp4", ".part", ".mp4", ".mkv", ".mov", ".avi"):
         if name.lower().endswith(suffix):
             path = path.with_name(name[:-len(suffix)])
             break
-    return path.with_suffix(".log")
+    return path.with_name(path.name + ".log")
+
+
+def reserve_export_log_path(output_file: str | Path) -> Optional[Path]:
+    """Reserve a distinct sidecar, including when a previous attempt left a log."""
+    base = export_log_path(output_file)
+    for directory in (base.parent, None):
+        target = (directory if directory is not None else get_user_logs_dir()) / base.name
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            for attempt in itertools.count(1):
+                path = target if attempt == 1 else target.with_name(f"{target.stem}.{attempt}.log")
+                try:
+                    path.touch(exist_ok=False)
+                    return path
+                except FileExistsError:
+                    continue
+        except OSError:
+            continue
+    return None
 
 
 def resolve_export_logging(options: Optional[dict] = None, fallback: Any = None) -> bool:
@@ -92,6 +112,8 @@ def resolve_export_logging(options: Optional[dict] = None, fallback: Any = None)
     2. Explicit fallback argument if provided (bool).
     3. Global preference from load_export_logging_enabled().
     """
+    if os.environ.get("SPORTCAMHUD_FORCE_EXPORT_LOGS") == "1":
+        return True
     if options:
         if "export_logging_enabled" in options:
             val = options["export_logging_enabled"]
@@ -107,7 +129,7 @@ def resolve_export_logging(options: Optional[dict] = None, fallback: Any = None)
         from src.export_paths import load_export_logging_enabled
         return load_export_logging_enabled()
     except Exception:
-        return True
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -368,8 +390,10 @@ def begin_export_log_session(
         elif telemetry is not None:
             dur_s = float(getattr(telemetry, "video_duration", 0.0) or getattr(telemetry, "duration_s", 0.0) or 0.0)
 
-    compass_diag = sample_compass_checkpoints(telemetry, layout=layout, target_fps=target_fps, duration_s=dur_s)
-    lines.extend(compass_diag)
+    try:
+        lines.extend(sample_compass_checkpoints(telemetry, layout=layout, target_fps=target_fps, duration_s=dur_s))
+    except Exception as exc:
+        lines.append(f"  Compass diagnostics: {exc}")
 
     if previous:
         lines.append("\n[AMD EXPORT LOG] previous sessions kept above (append mode)")
@@ -452,6 +476,11 @@ def end_export_log_session(
         if enc_stats and isinstance(enc_stats, dict):
             lines.append(f"  Encoder Parameters: {json.dumps(enc_stats, sort_keys=True)}")
 
+        for key in ("avg_qp", "qp_min", "qp_max", "quant_avg", "quant_min", "quant_max",
+                    "quant_kind", "quant_source", "quant_status"):
+            if stats.get(key) is not None:
+                lines.append(f"  {key}: {stats[key]}")
+
         power = stats.get("power_monitoring")
         if isinstance(power, dict):
             from src.monitoring.power_stats import PowerSnapshot, format_power
@@ -490,3 +519,10 @@ def end_export_log_session(
 
     lines.append(SESSION_SEPARATOR)
     append_export_log(path, "\n".join(lines))
+
+
+def log_post_export_qp(path: Optional[str | Path], summary: dict) -> None:
+    if path:
+        fields = ("status", "avg", "min", "max", "frames", "elapsed_s", "error")
+        values = {key: summary[key] for key in fields if summary.get(key) is not None}
+        append_export_log(path, "[QP POST] " + json.dumps(values, ensure_ascii=False, default=str))

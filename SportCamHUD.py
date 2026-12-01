@@ -8,6 +8,12 @@ from __future__ import annotations
 # ---------------------------------------------------------
 import os
 from pathlib import Path
+
+if os.name == "nt" and os.environ.get("SPORTCAMHUD_SFX_SILENT") == "1":
+    from src.windows_process import configure_silent_children
+
+    configure_silent_children()
+
 _local = os.environ.get("LOCALAPPDATA")
 if _local:
     _old_dir = Path(_local) / "BikeRideHUD"

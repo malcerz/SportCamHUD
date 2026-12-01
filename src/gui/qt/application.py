@@ -613,6 +613,7 @@ def main() -> None:
         ))
     elif "--test-amd-export" in sys.argv:
         import argparse
+        from dataclasses import asdict
         import json
         import time
 
@@ -755,13 +756,8 @@ def main() -> None:
             bench_result["job_results"] = completed_jobs
             if isinstance(stats, dict):
                 bench_result["stats"] = {k: v for k, v in stats.items() if not str(k).startswith("_")}
-            if generic_harness:
-                bench_result["requested_backend"] = "generic"
-                gen_stats = getattr(_controller, "render_process_holder", {}).get("generic_stats") or {}
-                bench_result["actual_encoder"] = stats.get("encoder_name") or stats.get("encoder") or gen_stats.get("encoder_name") or "hevc_qsv"
-                bench_result["generic_stats"] = gen_stats
             if hasattr(window._render_tab, "_last_power_snapshot") and window._render_tab._last_power_snapshot:
-                bench_result["power"] = window._render_tab._last_power_snapshot.to_dict()
+                bench_result["power"] = asdict(window._render_tab._last_power_snapshot)
             if hasattr(window._render_tab, "_export_preview_gpu_tap") and window._render_tab._export_preview_gpu_tap:
                 bench_result["preview_stats"] = window._render_tab._export_preview_gpu_tap.stats()
             elif hasattr(window._render_tab, "_generic_preview_session") and window._render_tab._generic_preview_session:

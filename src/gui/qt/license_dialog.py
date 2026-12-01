@@ -4,11 +4,12 @@ No licence is inferred from a package or binary name. Missing documents remain
 missing; the bundled notices are displayed verbatim, not certified by this UI.
 """
 from pathlib import Path
+import subprocess
 import sys
 import sysconfig
 import threading
 
-from PySide6.QtCore import Signal, QProcess
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QWidget, QDialog, QVBoxLayout, QLabel, QComboBox, QPlainTextEdit, QDialogButtonBox
 
 
@@ -53,6 +54,7 @@ def license_documents(app_root: Path) -> list[tuple[str, Path]]:
 
 class LicensePanel(QWidget):
     documents_ready = Signal(object)
+    probe_ready = Signal(object, str)
 
     def __init__(self, app_root: Path, parent=None):
         super().__init__(parent)
@@ -82,6 +84,7 @@ class LicensePanel(QWidget):
         self.text.setPlainText("Wczytywanie dokumentów...")
         layout.addWidget(self.text)
         self.documents_ready.connect(self._populate)
+        self.probe_ready.connect(self._show_probe_result)
 
         def collect():
             try:
@@ -127,20 +130,34 @@ class LicensePanel(QWidget):
 
     def _show_document(self, _index):
         path = self.documents.currentData()
-        if self._probe is not None:
-            self._probe.kill()
-            self._probe = None
+        self.stop_probe()
         if isinstance(path, dict):
             self.text.setPlainText("Odczytywanie informacji z dołączonego programu...")
-            probe = self._probe = QProcess(self)
-            probe.setProcessChannelMode(QProcess.MergedChannels)
-            def finished(code, _status):
-                if self._probe is probe:
-                    output = bytes(probe.readAllStandardOutput()).decode("utf-8", "replace")
-                    self.text.setPlainText(output if code == 0 else "Odczyt licencji nie powiódł się.\n" + output)
-            probe.finished.connect(finished)
-            probe.errorOccurred.connect(lambda _error: self.text.setPlainText("Nie udało się uruchomić odczytu licencji.") if self._probe is probe else None)
-            probe.start(path["executable"], ["-L"])
+            try:
+                probe = self._probe = subprocess.Popen(
+                    [path["executable"], "-L"], stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            except OSError as exc:
+                self.text.setPlainText("Nie udało się uruchomić odczytu licencji.\n" + str(exc))
+                return
+
+            def read_probe():
+                try:
+                    output, _ = probe.communicate(timeout=15)
+                except subprocess.TimeoutExpired:
+                    probe.kill()
+                    output, _ = probe.communicate()
+                message = output.decode("utf-8", "replace")
+                if probe.returncode:
+                    message = "Odczyt licencji nie powiódł się.\n" + message
+                try:
+                    self.probe_ready.emit(probe, message)
+                except RuntimeError:
+                    pass  # The panel may have closed while the pipe was drained.
+
+            threading.Thread(target=read_probe, daemon=True, name="LicenseProbe").start()
             return
         if path:
             try:
@@ -152,6 +169,11 @@ class LicensePanel(QWidget):
         if self._probe is not None:
             self._probe.kill()
             self._probe = None
+
+    def _show_probe_result(self, probe, message):
+        if self._probe is probe:
+            self._probe = None
+            self.text.setPlainText(message)
 
     def closeEvent(self, event):
         self.stop_probe()

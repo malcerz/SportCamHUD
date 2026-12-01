@@ -77,7 +77,8 @@ python tools/build_sfx_exe.py `
 Opcjonalnie można przekazać `--file-version 1.15.54.0` (domyślnie `1.15.54.0`).
 
 ### Zachowanie launchera EXE
-- **Bez uprawnień administratora (`asInvoker`) i bez okna konsoli (`CREATE_NO_WINDOW`)**: uruchamia `python\python.exe -s -E SportCamHUD.py` z katalogu aplikacji, kierując stdout/stderr do `%LOCALAPPDATA%\SportCamHUD\logs\sportcamhud_console.log`.
+- **Bez uprawnień administratora (`asInvoker`) i bez konsoli**. SFX uruchamia `python\python.exe -s -E SportCamHUD.py` z flagą `CREATE_NO_WINDOW` i kieruje standardowe strumienie do `NUL`. Procesy potomne zachowują własne potoki komunikacji. Krytyczne błędy uruchomienia są sygnalizowane w GUI.
+- Szczegółowe logi są domyślnie wyłączone. Aby zapisywać je obok MP4, zaznacz **Zapisuj logi eksportu** w **Ustawienia → Diagnostyka** i zapisz ustawienia. Harness może wymusić zapis przez `SPORTCAMHUD_FORCE_EXPORT_LOGS=1`. Starsze narzędzia pomiarowe AMD mogą przywrócić plik profilowania przez `TELEM_AMD_PROFILE_SIDECAR=1`.
 - **Jednorazowe rozpakowanie**: rozpakowuje ładunek do `%LOCALAPPDATA%\Programs\SportCamHUD` (lub ścieżki z `SPORTCAMHUD_INSTALL_DIR`) po uprzedniej weryfikacji SHA-256 całego ładunku. Kolejne uruchomienia sprawdzają `.sfx_install.json` i startują bezpośrednio bez ponownego rozpakowywania.
 - **Bezpieczeństwo i równoczesność**:
   - Mutex `Local\SportCamHUD.SFX.Install` serializuje proces instalacji/aktualizacji — równoczesne uruchomienie dwóch instancji powoduje, że druga instancja czeka na zakończenie rozpakowania pierwszej i pomija ekstrakcję.

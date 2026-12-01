@@ -2218,6 +2218,7 @@ def export_amd_native_d3d11(
     sync_offset_s: float = 0.0,
     amd_hdr_mode: Optional[str] = None,
     prepared_hud_provider=None,
+    write_profile_sidecar: bool = True,
 ) -> bool:
     """Execute production native AMD D3D11 + AMF video export pipeline via telem_amd_native.dll."""
     from src.prepared_hud_frames import HUDNotReady
@@ -8778,13 +8779,15 @@ def export_amd_native_d3d11(
             ),
         },
     }
-    profile_path = output_file_str + ".amd_profile.json"
-    try:
-        with open(profile_path, "w", encoding="utf-8") as profile_file:
-            json.dump(profile, profile_file, indent=2, ensure_ascii=False)
-        print(f"[AMD NATIVE] Profiling JSON: {profile_path}", flush=True)
-    except Exception as exc:
-        print(f"[AMD NATIVE] WARNING: failed to write profiling JSON: {exc}", flush=True)
+    active_process_holder["amd_profile"] = profile
+    if write_profile_sidecar:
+        profile_path = output_file_str + ".amd_profile.json"
+        try:
+            with open(profile_path, "w", encoding="utf-8") as profile_file:
+                json.dump(profile, profile_file, indent=2, ensure_ascii=False)
+            print(f"[AMD NATIVE] Profiling JSON: {profile_path}", flush=True)
+        except Exception as exc:
+            print(f"[AMD NATIVE] WARNING: failed to write profiling JSON: {exc}", flush=True)
 
     # ETAP 2B DIAGNOSTIC (temporary): persist gauge variability measurement.
     if _gauge_var_probe:

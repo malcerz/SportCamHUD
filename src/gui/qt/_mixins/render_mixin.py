@@ -381,13 +381,12 @@ class RenderMixin:
                     try:
                         info = inspect_mp4(self.video_path)
                         color = info.get("color", {})
-                        vid = info.get("video", {})
-                        if color.get("is_hdr") or "10le" in vid.get("pix_fmt", "") or "hlg" in str(color).lower() or "bt2020" in str(color).lower():
+                        if color.get("is_hdr"):
                             if "-test" not in sys.argv:
                                 QMessageBox.information(
                                     self,
                                     "Eksport SDR H.264",
-                                    "H.264 zostanie wyeksportowany jako SDR 8-bit.\nHEVC lub AV1 zachowują 10-bit HDR/HLG."
+                                    "H.264 zostanie wyeksportowany jako SDR 8-bit.\nAby zachować HLG, wybierz obsługiwany tryb H.265 Main10 lub AV1."
                                 )
                     except Exception:
                         pass
@@ -767,6 +766,7 @@ class RenderMixin:
                         ),
                         actual_adapter=str(stats.get("actual_adapter") or "") if stats else "",
                         actual_encoder=str(stats.get("actual_encoder") or "") if stats else "",
+                        export_log_path=options.get("_export_log_path") or "",
                         frame_render_elapsed_s=frame_render_s,
                         finalization_elapsed_s=fin_s,
                         effective_fps=eff_fps,
@@ -910,6 +910,7 @@ class RenderMixin:
                         stats["render_fps"] = float(final_loop_fps)
                     self._finish_export_log(options, "completed", f"output={output}", stats=stats)
                     emit_terminal_state("completed", final_fps=float(final_loop_fps) if final_loop_fps else None)
+                    stats["_export_log_path"] = options.get("_export_log_path") or ""
                     self.signals.sig_render_finished.emit(stats, output)
                     _notify_queue(success=True, stats=stats)
                 else:
@@ -1072,7 +1073,7 @@ class RenderMixin:
         log_path = options.get("_export_log_path") or options.get("_amd_export_log_path") or ""
         if not log_path:
             return
-        from src.export_log import end_export_log_session
+        from src.export_log import append_export_log, end_export_log_session
         from src.monitoring.power_stats import PowerSnapshot, mark_partial
         from dataclasses import asdict
         summary = dict(stats or {})
@@ -1085,7 +1086,28 @@ class RenderMixin:
         for _rk in ("requested_encoder", "requested_render_mode", "actual_backend", "actual_encoder", "actual_adapter", "fallback_reason"):
             if _rk in _routing and _rk not in summary:
                 summary[_rk] = _routing[_rk]
-        end_export_log_session(log_path, status, detail=detail, stats=summary)
+        if not summary.get("actual_adapter"):
+            vendor = {"amd": 0x1002, "amd_native": 0x1002, "intel": 0x8086,
+                      "intel_native": 0x8086, "nv": 0x10DE, "nvidia": 0x10DE}.get(summary.get("actual_backend"))
+            if vendor:
+                try:
+                    from src.ffmpeg.generic_d3d11 import list_hardware_adapters
+                    adapters = [a for a in list_hardware_adapters() if a.vendor_id == vendor]
+                    if len(adapters) == 1:
+                        summary["actual_adapter"] = adapters[0].name
+                except Exception:
+                    pass
+        if status == "completed" and options.get("output"):
+            try:
+                from src.ffmpeg.hdr_color import probe_video_color
+                color = probe_video_color(options["output"], timeout=5.0, attempts=1)
+                append_export_log(log_path, f"[OUTPUT COLOR] {color.summary()} {color.reason}")
+            except Exception as exc:
+                append_export_log(log_path, f"[OUTPUT COLOR] {exc}")
+        try:
+            end_export_log_session(log_path, status, detail=detail, stats=summary)
+        except Exception as exc:
+            append_export_log(log_path, f"[EXPORT LOG] status={status} {detail}\nSummary error: {exc}")
 
     @staticmethod
     def _finish_amd_export_log(options: dict, status: str, detail: str = "") -> None:
@@ -1279,23 +1301,21 @@ class RenderMixin:
         if not hasattr(self, "render_process_holder") or self.render_process_holder is None:
             self.render_process_holder = {}
 
-        # Universal export log beside the final MP4 (film.mp4 -> film.log). The queue
-        # job snapshot wins; a direct export uses the current global setting.
-        # Works uniformly across all backends: AMD, Intel, NVIDIA, and CPU.
+        # Reserve a distinct sidecar for this attempt beside the final MP4.
         options["_export_log_path"] = ""
         options["_amd_export_log_path"] = ""
         from src.export_log import (
-            export_log_path,
+            reserve_export_log_path,
             begin_export_log_session,
             resolve_export_logging,
         )
         logging_enabled = resolve_export_logging(
-            options, getattr(self, "export_logging_enabled", getattr(self, "amd_export_logging_enabled", True))
+            options, getattr(self, "export_logging_enabled", getattr(self, "amd_export_logging_enabled", False))
         )
         options["export_logging_enabled"] = logging_enabled
         options["amd_export_logging_enabled"] = logging_enabled
-        if logging_enabled:
-            log_path = export_log_path(output_path, backend=str(encoder))
+        log_path = reserve_export_log_path(output_path) if logging_enabled else None
+        if log_path is not None:
             options["_export_log_path"] = str(log_path)
             options["_amd_export_log_path"] = str(log_path)
             begin_export_log_session(
@@ -1825,6 +1845,7 @@ active_process_holder=getattr(self, "render_process_holder", {}),
             amd_codec=options.get("amd_codec", getattr(self, "amd_codec", "hevc")),
             amd_encoder_quality=options.get("amd_encoder_quality", getattr(self, "amd_encoder_quality", "FAST")),
             amd_hdr_mode=options.get("amd_hdr_mode", getattr(self, "amd_hdr_mode", "preserve_hlg")),
+            amd_write_profile_sidecar=os.environ.get("TELEM_AMD_PROFILE_SIDECAR") == "1",
             preview_session=options.get("_amd_export_preview_session"),
             preview_state_provider=getattr(self, "preview_diagnostics_provider", None),
             generation_id=int(options.get("_render_generation_id", 0) or 0),
@@ -2362,19 +2383,15 @@ active_process_holder=getattr(self, "render_process_holder", {}),
             )
             out_file = options.get("output", "output.mp4")
             prof_data = child_res.get("profile") if isinstance(child_res, dict) else None
-            if prof_data is None:
-                try:
-                    prof_path = Path(str(out_file) + ".amd_profile.json")
-                    if prof_path.exists():
-                        with open(prof_path, "r", encoding="utf-8") as f_prof:
-                            prof_data = json.load(f_prof)
-                except Exception:
-                    pass
 
             stats = {}
             if isinstance(child_res, dict):
-                if isinstance(child_res.get("result"), dict):
-                    stats.update(child_res["result"])
+                stats.update(child_res.get("stats") or {})
+                child_result = child_res.get("result")
+                if isinstance(child_result, dict):
+                    stats.update(child_result)
+                elif type(child_result) is int:
+                    stats["frames_rendered"] = child_result
                 stats["child_pid"] = child_res.get("child_pid")
                 stats["child_exitcode"] = child_res.get("child_exitcode")
                 stats["output"] = child_res.get("output", str(out_file))

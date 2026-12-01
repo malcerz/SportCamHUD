@@ -32,6 +32,7 @@ from src.export_log import (
     export_log_path,
     get_user_logs_dir,
     log_export_progress,
+    reserve_export_log_path,
     resolve_export_logging,
     sample_compass_checkpoints,
     sanitize_log_text,
@@ -42,6 +43,7 @@ from src.export_paths import (
     load_export_logging_enabled,
     update_app_preferences,
 )
+from src.gui.qt._mixins.render_mixin import RenderMixin
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REPO_DEF_LAYOUT = REPO_ROOT / "def_layout.json"
@@ -101,9 +103,9 @@ def test_secret_redaction():
 # ---------------------------------------------------------------------------
 
 def test_export_logging_migration_and_persistence(qapp, tmp_path):
-    # Case 1: Fresh install -> defaults to True
-    assert load_export_logging_enabled() is True
-    assert load_amd_export_logging_enabled() is True
+    # Case 1: Fresh install -> defaults to False
+    assert load_export_logging_enabled() is False
+    assert load_amd_export_logging_enabled() is False
 
     # Case 2: Legacy preference present ('amd_export_logging_enabled': False)
     update_app_preferences({"amd_export_logging_enabled": False})
@@ -145,6 +147,19 @@ def test_export_logging_migration_and_persistence(qapp, tmp_path):
 # ---------------------------------------------------------------------------
 # 3. Path Resolution & MSIX / Protected Directory Fallback (Requirement 6)
 # ---------------------------------------------------------------------------
+
+def test_separate_sidecars_and_harness_override(tmp_path, monkeypatch):
+    output = tmp_path / "ride.01.mp4"
+    first = reserve_export_log_path(output)
+    second = reserve_export_log_path(output)
+    assert first == tmp_path / "ride.01.log"
+    assert second == tmp_path / "ride.01.2.log"
+    assert first.is_file() and second.is_file()
+    assert resolve_export_logging({"export_logging_enabled": False}) is False
+    monkeypatch.setenv("SPORTCAMHUD_FORCE_EXPORT_LOGS", "1")
+    assert resolve_export_logging({"export_logging_enabled": False}) is True
+    assert load_export_logging_enabled() is False
+
 
 def test_export_log_path_and_fallback(tmp_path):
     # Standard writable path
@@ -287,7 +302,7 @@ def test_export_log_cancellation_and_failure(tmp_path):
 # 6. Pipeline Integration & Queue Snapshot Verification
 # ---------------------------------------------------------------------------
 
-class _PipelineOwner:
+class _PipelineOwner(RenderMixin):
     def __init__(self, tmp_path, export_logging_enabled=True):
         self.video_path = None
         self.video_paths = []
@@ -314,8 +329,11 @@ class _PipelineOwner:
 
 def test_pipeline_creates_log_for_intel_and_cpu(monkeypatch, tmp_path):
     import src.gui.qt._mixins.render_mixin as render_module
+    from src.ffmpeg import backend_capabilities
     from src.ffmpeg.render_errors import RenderError
 
+    monkeypatch.setattr(backend_capabilities, "query_backend_capabilities", lambda: None)
+    monkeypatch.setattr(backend_capabilities, "validate_backend_available", lambda *_a: (True, ""))
     monkeypatch.setattr(render_module, "_test_encoder", lambda *_a: True)
 
     for backend in ("intel", "cpu"):

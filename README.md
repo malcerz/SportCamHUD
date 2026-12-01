@@ -21,7 +21,7 @@ Pełna procedura oraz przełączniki diagnostyczne opisane są w [docs/PORTABLE_
 ```powershell
 python tools/build_portable_release.py --commit HEAD --target dist\portable\SportCamHUD
 # Spakuj dist\portable\SportCamHUD (korzeń SportCamHUD/) do <nazwa>.zip i wygeneruj <nazwa>.zip.sha256, następnie:
-python tools/build_sfx_exe.py --zip <nazwa>.zip --sha256-file <nazwa>.zip.sha256 --out-dir dist\portable\exe --name SportCamHUD-1.16-win64.exe
+python tools/build_sfx_exe.py --zip <nazwa>.zip --sha256-file <nazwa>.zip.sha256 --out-dir dist\portable\exe --name SportCamHUD-1.16.1-win64.exe
 ```
 
 ## Struktura ogólna

@@ -814,6 +814,7 @@ def _child_entry(
                 "reason": cancel.reason_value(),
             }, critical=True)
         else:
+            from src.ffmpeg.amd_native_exporter import get_last_amd_export_stats
             print(
                 f"[AMD CHILD COMPLETE] status=complete child_pid={os.getpid()}",
                 flush=True,
@@ -821,6 +822,8 @@ def _child_entry(
             emitter.send({
                 "kind": "complete",
                 "result": result,
+                "stats": get_last_amd_export_stats(),
+                "profile": child_kwargs["active_process_holder"].get("amd_profile"),
                 "output": str(render_kwargs.get("output_file") or ""),
                 "diagnostics_path": str(log_path) if log_path is not None else "",
             }, critical=True)
@@ -1179,6 +1182,8 @@ def run_amd_render_child(
         return {
             "child_pid": process.pid,
             "result": terminal.get("result"),
+            "stats": terminal.get("stats"),
+            "profile": terminal.get("profile"),
             "output": str(output),
             "child_exitcode": process.exitcode,
             "child_startup_ms": child_startup_ms,

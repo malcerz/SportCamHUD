@@ -1017,11 +1017,12 @@ class RenderTab(QWidget):
 
             "Wybór sprzętowego enkodera Intel Quick Sync Video (oneVPL).\n"
 
-            "AV1: 10-bit HDR (HLG BT.2020, rekomendowany na obsługiwanych GPU).\n"
+            "AV1: 10-bit na obsługiwanych GPU.\n"
 
             "H.264: 8-bit SDR (BT.709 tone-mapped z zachowaniem świateł).\n"
 
-            "H.265: Main10 HDR lub jawnie wybrany 8-bit SDR."
+            "H.265: Main10 (10-bit) lub 8-bit SDR.\n"
+            "SDR lub HDR/HLG zależy od konfiguracji kolorów eksportu."
 
         )
 
@@ -2186,6 +2187,10 @@ class RenderTab(QWidget):
         import copy
 
         options = copy.deepcopy(job.options)
+
+        # Logging is a current app preference, including for previously queued jobs.
+        options.pop("export_logging_enabled", None)
+        options.pop("amd_export_logging_enabled", None)
 
         options["output"] = job.output_path
 
@@ -3896,9 +3901,10 @@ class RenderTab(QWidget):
         except Exception as exc:
             print(f"[QP POST] widget update error: {exc}", flush=True)
 
-    def _start_direct_qp_analysis(self, output: str) -> None:
+    def _start_direct_qp_analysis(self, output: str, export_log_path: str = "") -> None:
         """Direct (non-queue) export: run the QP stage after the MP4 is final."""
         import threading as _threading
+        from src.export_log import log_post_export_qp
         from src.qp_post_export import run_post_export_qp_analysis
         state = {"done": 0, "total": 0, "started": time.time(), "summary": None}
         cancel = _threading.Event()
@@ -3914,6 +3920,7 @@ class RenderTab(QWidget):
                 )
             except Exception as exc:
                 state["summary"] = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
+            log_post_export_qp(export_log_path, state["summary"])
 
         self.btn_render.setEnabled(False)  # bez nowego eksportu równolegle z analizą
         self.btn_cancel.setEnabled(True)
@@ -4553,7 +4560,7 @@ class RenderTab(QWidget):
 
         if ctrl is not None:
 
-            logging_val = getattr(ctrl, "export_logging_enabled", getattr(ctrl, "amd_export_logging_enabled", True))
+            logging_val = getattr(ctrl, "export_logging_enabled", getattr(ctrl, "amd_export_logging_enabled", False))
 
             options["export_logging_enabled"] = bool(logging_val)
 
@@ -7408,7 +7415,7 @@ class RenderTab(QWidget):
 
                     self._direct_qp_requested = False
 
-                    self._start_direct_qp_analysis(output)
+                    self._start_direct_qp_analysis(output, (_stats or {}).get("_export_log_path", ""))
 
                 self._show_export_finished_popup(_stats, output, elapsed)
 
@@ -7453,7 +7460,7 @@ class RenderTab(QWidget):
 
             self._direct_qp_requested = False
 
-            self._start_direct_qp_analysis(output)
+            self._start_direct_qp_analysis(output, (_stats or {}).get("_export_log_path", ""))
 
         self._show_export_finished_popup(_stats, output, elapsed)
 
@@ -10020,9 +10027,9 @@ class RenderTab(QWidget):
 
         for label, codec, key in (
 
-            ("AV1 — 10-bit HDR", "av1", "AV1_10BIT"),
+            ("AV1 — 10-bit", "av1", "AV1_10BIT"),
 
-            ("H.265 — Main10 / HDR", "hevc", "HEVC_10BIT"),
+            ("H.265 — Main10 (10-bit)", "hevc", "HEVC_10BIT"),
 
             ("H.264 — 8-bit SDR", "h264", "H264_8BIT"),
 
@@ -10237,9 +10244,9 @@ class RenderTab(QWidget):
 
         # Target items:
 
-        # - AV1 — 10-bit HDR (only if GPU and backend support it; disabled on Pascal P400)
+        # - AV1 — 10-bit (only if GPU and backend support it; disabled on Pascal P400)
 
-        # - H.265 — Main10 / HDR (Zalecany)
+        # - H.265 — Main10 (10-bit)
 
         # - H.264 — 8-bit SDR
 
@@ -10247,11 +10254,11 @@ class RenderTab(QWidget):
 
         if av1_ok:
 
-            items.append(("AV1 — 10-bit HDR", "av1"))
+            items.append(("AV1 — 10-bit", "av1"))
 
         if hevc_ok:
 
-            items.append(("H.265 — Main10 / HDR (Zalecany)", "hevc_main10"))
+            items.append(("H.265 — Main10 (10-bit)", "hevc_main10"))
 
         if h264_ok:
 

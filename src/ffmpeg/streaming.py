@@ -959,10 +959,6 @@ def run_ffmpeg_with_progress(
         pass
     if active_process_holder is not None:
         active_process_holder["process"] = process
-    if export_log_path:
-        from src.export_log import append_export_log
-        append_export_log(export_log_path, f"[STAGE] FFmpeg child spawned pid={process.pid} encoder={encoder}")
-
     frame, fps, out_time, speed = 0, "0", "00:00:00", "0x"
     start_time = time.time()
     other_output: list[str] = []
@@ -1780,6 +1776,7 @@ def stream_overlay_to_ffmpeg(
                     quality=kwargs.get("amd_encoder_quality", encoder_profile),
                     amd_hdr_mode=kwargs.get("amd_hdr_mode"),
                     prepared_hud_provider=kwargs.get("prepared_hud_provider"),
+                    write_profile_sidecar=kwargs.get("amd_write_profile_sidecar", True),
                 )
             except AMDNativeFinalizationError as exc:
                 # Storage/finalization failure is not a renderer capability
@@ -3147,6 +3144,9 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
 
     rc = process.returncode
     is_cancelled = cancel_event is not None and cancel_event.is_set()
+    if export_log_path:
+        from src.export_log import append_export_log
+        append_export_log(export_log_path, f"[LIVE MUX] exit={rc}\n" + "\n".join(stdout_lines[-80:]))
     if rc != 0 and not is_cancelled:
         extra = "\n".join(stdout_lines).strip()
         raise RuntimeError(f"FFmpeg failed with exit code {rc}\n{extra}")

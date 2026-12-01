@@ -704,6 +704,7 @@ class ExportQueue:
         effective_fps: float = 0.0,
         power: object | None = None,
         cpu_power: object | None = None,
+        export_log_path: str = "",
     ) -> None:
         """Wywołaj po zakończeniu renderu (z wątku renderu lub GUI)."""
         job = self._find_job(job_id)
@@ -804,7 +805,7 @@ class ExportQueue:
         self._persist()
         self._notify_updated(job)
         if start_qp:
-            self._start_qp_analysis(job)
+            self._start_qp_analysis(job, export_log_path)
             return
         if isinstance(render_error, RenderError) and render_error.pause_queue and not cancelled:
             self.pause()
@@ -813,7 +814,7 @@ class ExportQueue:
 
     # ── Analiza QP po eksporcie (końcowy etap zadania) ───────────────────
 
-    def _start_qp_analysis(self, job: ExportJob) -> None:
+    def _start_qp_analysis(self, job: ExportJob, export_log_path: str = "") -> None:
         """Start the post-export QP stage; the caller holds the render slot for ``job``."""
         self._qp_cancel_event.clear()
         job.render_status = "qp_analysis"
@@ -828,12 +829,13 @@ class ExportQueue:
         self._notify_updated(job)
         log_queue_trace("QP ANALYSIS START", job_id=job.job_id, output_path=job.output_path)
         self._qp_thread = threading.Thread(
-            target=self._qp_analysis_worker, args=(job,), daemon=True,
+            target=self._qp_analysis_worker, args=(job, export_log_path), daemon=True,
             name=f"TeleM-QPAnalysis-{job.job_id[:8]}",
         )
         self._qp_thread.start()
 
-    def _qp_analysis_worker(self, job: ExportJob) -> None:
+    def _qp_analysis_worker(self, job: ExportJob, export_log_path: str = "") -> None:
+        from src.export_log import log_post_export_qp
         from src.qp_post_export import run_post_export_qp_analysis
 
         def _progress(pct: int, frames: int) -> None:
@@ -851,6 +853,7 @@ class ExportQueue:
         except Exception as exc:  # an analysis failure never fails the export
             log.exception("[Queue] QP analysis error: %s", exc)
             summary = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
+        log_post_export_qp(export_log_path, summary)
         status = str(summary.get("status") or "error")
         job.qp_analysis_status = status
         job.qp_analysis_error = str(summary.get("error") or "")

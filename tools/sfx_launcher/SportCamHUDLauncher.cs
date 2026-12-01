@@ -115,11 +115,10 @@ namespace SportCamHUDLauncher
 
         public const int STARTF_USESTDHANDLES = 0x00000100;
         public const int CREATE_NO_WINDOW = 0x08000000;
-        public const int CREATE_UNICODE_ENVIRONMENT = 0x00000400;
         public const uint GENERIC_READ = 0x80000000;
         public const uint GENERIC_WRITE = 0x40000000;
         public const uint FILE_SHARE_READ = 1, FILE_SHARE_WRITE = 2, FILE_SHARE_DELETE = 4;
-        public const uint CREATE_ALWAYS = 2, OPEN_EXISTING = 3;
+        public const uint OPEN_EXISTING = 3;
         public const uint INFINITE = 0xFFFFFFFF;
 
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
@@ -207,7 +206,7 @@ namespace SportCamHUDLauncher
                     return vrc;
                 }
                 if (extractOnly) { Log("extract-only: done"); return 0; }
-                return LaunchApp(installDir, localAppData, forward);
+                return LaunchApp(installDir, forward);
             }
             catch (Exception ex)
             {
@@ -526,7 +525,7 @@ namespace SportCamHUDLauncher
 
         // ---------------------------------------------------------------- launch
 
-        static int LaunchApp(string installDir, string localAppData, List<string> forward)
+        static int LaunchApp(string installDir, List<string> forward)
         {
             string python = Path.Combine(installDir, "python", "python.exe");
             string script = Path.Combine(installDir, "SportCamHUD.py");
@@ -534,39 +533,26 @@ namespace SportCamHUDLauncher
             cmd.Append(Quote(python)).Append(" -s -E ").Append(Quote(script));
             foreach (string a in forward) cmd.Append(' ').Append(Quote(a));
 
-            // Console output goes to a log file; the console itself is hidden (CREATE_NO_WINDOW), so
-            // FFmpeg and HUD worker processes inherit the hidden console and never flash a window.
-            string consoleLog = Path.Combine(localAppData, "SportCamHUD", "logs", "sportcamhud_console.log");
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(consoleLog));
-                if (File.Exists(consoleLog)) { File.Copy(consoleLog, consoleLog + ".1", true); }
-            }
-            catch { }
-
+            // Give Python and native libraries valid streams without a console or a persistent log.
+            Environment.SetEnvironmentVariable("SPORTCAMHUD_SFX_SILENT", "1");
             var sa = new Native.SECURITY_ATTRIBUTES();
             sa.nLength = Marshal.SizeOf(typeof(Native.SECURITY_ATTRIBUTES));
             sa.bInheritHandle = 1;
-            IntPtr hOut = Native.CreateFileW(consoleLog, Native.GENERIC_WRITE, Native.FILE_SHARE_READ | Native.FILE_SHARE_WRITE | Native.FILE_SHARE_DELETE, ref sa, Native.CREATE_ALWAYS, 0, IntPtr.Zero);
-            IntPtr hIn = Native.CreateFileW("NUL", Native.GENERIC_READ, Native.FILE_SHARE_READ | Native.FILE_SHARE_WRITE, ref sa, Native.OPEN_EXISTING, 0, IntPtr.Zero);
-            bool haveOut = hOut != IntPtr.Zero && hOut != new IntPtr(-1);
-            bool haveIn = hIn != IntPtr.Zero && hIn != new IntPtr(-1);
+            IntPtr nul = Native.CreateFileW("NUL", Native.GENERIC_READ | Native.GENERIC_WRITE, Native.FILE_SHARE_READ | Native.FILE_SHARE_WRITE, ref sa, Native.OPEN_EXISTING, 0, IntPtr.Zero);
+            if (nul == new IntPtr(-1))
+                throw new InstallException("Nie można przygotować strumieni aplikacji (błąd Windows " + Marshal.GetLastWin32Error() + ").");
 
             var si = new Native.STARTUPINFO();
             si.cb = Marshal.SizeOf(typeof(Native.STARTUPINFO));
-            if (haveOut)
-            {
-                si.dwFlags = Native.STARTF_USESTDHANDLES;
-                si.hStdOutput = hOut;
-                si.hStdError = hOut;
-                si.hStdInput = haveIn ? hIn : IntPtr.Zero;
-            }
+            si.dwFlags = Native.STARTF_USESTDHANDLES;
+            si.hStdOutput = nul;
+            si.hStdError = nul;
+            si.hStdInput = nul;
             Native.PROCESS_INFORMATION pi;
             Log("launch: " + cmd);
-            bool ok = Native.CreateProcessW(python, cmd, IntPtr.Zero, IntPtr.Zero, haveOut, Native.CREATE_NO_WINDOW, IntPtr.Zero, installDir, ref si, out pi);
+            bool ok = Native.CreateProcessW(python, cmd, IntPtr.Zero, IntPtr.Zero, true, Native.CREATE_NO_WINDOW, IntPtr.Zero, installDir, ref si, out pi);
             int err = Marshal.GetLastWin32Error();
-            if (haveOut) Native.CloseHandle(hOut);
-            if (haveIn) Native.CloseHandle(hIn);
+            Native.CloseHandle(nul);
             if (!ok) throw new InstallException("Nie można uruchomić " + python + " (błąd Windows " + err + ").");
             Native.CloseHandle(pi.hThread);
             Log("app pid=" + pi.dwProcessId);
@@ -579,7 +565,7 @@ namespace SportCamHUDLauncher
             bool testRun = false;
             foreach (string a in forward) if (a.StartsWith("--test", StringComparison.Ordinal) || a == "-test") testRun = true;
             if (code != 0 && !testRun)
-                ShowError("SportCamHUD zakończył działanie z kodem " + code + " (0x" + code.ToString("X8") + ").\n\nSzczegóły: " + consoleLog);
+                ShowError("SportCamHUD zakończył działanie z kodem " + code + " (0x" + code.ToString("X8") + ").");
             return unchecked((int)code);
         }
 
