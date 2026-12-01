@@ -18,7 +18,9 @@ from src.ffmpeg.nvidia_color import (
 
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = ROOT / "src/native/nvidia/d3d11_nvenc_pipeline/include/telem_nvenc_api.h"
+PASCAL_HEADER = ROOT / "native/d3d11_nvenc_pipeline/include/telem_nvenc_api.h"
 ALL_CAPS = 0xFF
+PASCAL_CAPS = ALL_CAPS & ~nc.NV_COLOR_CAP_AV1_SIGNAL
 
 
 def clip(pix_fmt="yuv420p10le", prim="bt709", trc="bt709", space="bt709", rng="tv", name="a.mp4"):
@@ -39,27 +41,30 @@ def test_struct_sizes():
     assert ctypes.sizeof(nc.TelemNvencConfig) == 40 + ctypes.sizeof(nc.TelemEncoderConfig)
 
 
-def _header_struct_fields(name: str) -> list[str]:
-    text = HEADER.read_text(encoding="utf-8")
+def _header_struct_fields(header: Path, name: str) -> list[str]:
+    text = header.read_text(encoding="utf-8")
     body = re.search(r"typedef struct %s \{(.*?)\} %s;" % (name, name), text, re.S).group(1)
     return [m.group(1) for m in re.finditer(r"^\s*uint32_t\s+(\w+)(?:\[\d+\])?;", body, re.M)]
 
 
+@pytest.mark.parametrize("header", [HEADER, PASCAL_HEADER], ids=["modern", "pascal"])
 @pytest.mark.parametrize("name", ["TelemColorConfig", "TelemColorInfo"])
-def test_struct_fields_match_header(name):
-    assert _header_struct_fields(name) == [f for f, _ in getattr(nc, name)._fields_]
+def test_struct_fields_match_header(header, name):
+    assert _header_struct_fields(header, name) == [f for f, _ in getattr(nc, name)._fields_]
 
 
-def test_constants_match_header():
-    text = HEADER.read_text(encoding="utf-8")
+@pytest.mark.parametrize("header", [HEADER, PASCAL_HEADER], ids=["modern", "pascal"])
+def test_constants_match_header(header):
+    text = header.read_text(encoding="utf-8")
     defs = {m.group(1): int(m.group(2), 16) if m.group(2).startswith("0x") else int(m.group(2))
             for m in re.finditer(r"#define TELEM_(NV_COLOR_\w+)\s+(0x[0-9A-Fa-f]+|\d+)u", text)}
     py = {k: v for k, v in vars(nc).items() if k.startswith("NV_COLOR_")}
     assert defs == py
 
 
-def test_exports_declared_in_header():
-    text = HEADER.read_text(encoding="utf-8")
+@pytest.mark.parametrize("header", [HEADER, PASCAL_HEADER], ids=["modern", "pascal"])
+def test_exports_declared_in_header(header):
+    text = header.read_text(encoding="utf-8")
     for fn in ("telem_nvenc_get_color_caps", "telem_nvenc_set_color_config", "telem_nvenc_get_color_info",
                "telem_nvenc_debug_composite_frame"):
         assert re.search(rf"TELEM_NVENC_API\s+\w+\s+{fn}\(", text), fn
@@ -158,19 +163,17 @@ def test_verify_applied():
 
 # --- real DLLs ----------------------------------------------------------------------------------------------
 
-def _modern_dll():
-    path = ROOT / "runtime/nvidia/bin/telem_nvenc_native.dll"
+def _load_color_dll(filename: str, min_label: str):
+    path = ROOT / "runtime/nvidia/bin" / filename
     if not path.is_file():
-        pytest.skip("Modern NVIDIA DLL not provisioned")
+        pytest.skip(f"{filename} not provisioned")
     dll = ctypes.CDLL(str(path))
     if not hasattr(dll, "telem_nvenc_get_color_caps"):
-        pytest.skip("Modern DLL predates P10.54L2")
+        pytest.skip(f"{filename} predates {min_label}")
     return nc.load_native_pipeline(path)
 
 
-def test_modern_dll_caps_and_validation():
-    dll = _modern_dll()
-    assert nc.native_color_caps(dll) == ALL_CAPS
+def _assert_color_config_validation(dll) -> None:
     h = dll.telem_nvenc_create()
     try:
         def cfg(**kw):
@@ -191,10 +194,26 @@ def test_modern_dll_caps_and_validation():
         dll.telem_nvenc_destroy(h)
 
 
-def test_pascal_dll_has_no_colour_exports():
-    path = ROOT / "runtime/nvidia/bin/telem_nvenc_p400.dll"
-    if not path.is_file():
-        pytest.skip("Pascal DLL not provisioned")
-    raw = path.read_bytes()
-    assert b"telem_nvenc_get_color_caps" not in raw
-    assert b"telem_nvenc_set_color_config" not in raw
+def test_modern_dll_caps_and_validation():
+    dll = _load_color_dll("telem_nvenc_native.dll", "P10.54L2")
+    assert nc.native_color_caps(dll) == ALL_CAPS
+    _assert_color_config_validation(dll)
+
+
+def test_pascal_dll_caps_and_av1_rejected():
+    """P10.54M: Pascal DLL supports SDR8/SDR10/HLG10 HEVC and full/limited range, never AV1_SIGNAL."""
+    p = plan_nvidia_native_color("hevc_sdr", [clip("yuv420p", rng="tv")], PASCAL_CAPS, "telem_nvenc_p400.dll")
+    assert p.explicit and (p.signal, p.source_bits, p.output_bits) == (1, 8, 8)
+    assert plan_nvidia_native_color("hevc_sdr", [clip()], PASCAL_CAPS, "telem_nvenc_p400.dll").output_bits == 8
+    assert plan_nvidia_native_color("hevc_main10", [clip()], PASCAL_CAPS, "telem_nvenc_p400.dll").output_bits == 10
+    assert plan_nvidia_native_color("hevc_main10", [clip(**HLG)], PASCAL_CAPS, "telem_nvenc_p400.dll").hlg
+    with pytest.raises(NvidiaColorUnsupported, match="tone mapping"):
+        plan_nvidia_native_color("hevc_sdr", [clip(**HLG)], PASCAL_CAPS, "telem_nvenc_p400.dll")
+    with pytest.raises(NvidiaColorUnsupported, match="możliwości"):
+        plan_nvidia_native_color("av1", [clip(**HLG)], PASCAL_CAPS, "telem_nvenc_p400.dll")
+
+    dll = _load_color_dll("telem_nvenc_p400.dll", "P10.54M")
+    caps = nc.native_color_caps(dll)
+    assert caps == PASCAL_CAPS
+    assert not (caps & nc.NV_COLOR_CAP_AV1_SIGNAL)
+    _assert_color_config_validation(dll)

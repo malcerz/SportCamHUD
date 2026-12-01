@@ -7,7 +7,7 @@ import pytest
 
 from src import runtime_paths as rp
 
-PASCAL_P400_SHA256 = "ad9f178773364d60fb50c40bd2c3bd852aeed847d76dec194e8eee091ac92451"
+PASCAL_P400_SHA256 = "6adff5fede5d97edad954f2cc1dc0fb4fb2e2b9d74d768ad6592bba3c42febda"
 
 
 def gpu(name, cc):
