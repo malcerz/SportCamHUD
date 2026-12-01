@@ -192,6 +192,70 @@ def clip_chart_data_for_target(
     return window_data if changed else chart_data
 
 
+def compute_fit_activity_range(fit_data: Any) -> tuple[datetime, datetime] | None:
+    """Return ``(min_start_dt, max_end_dt)`` across time-series FIT channels."""
+    if not isinstance(fit_data, dict):
+        return None
+    pts = [
+        s for k, s in fit_data.items()
+        if k != "active_time_mapper"
+        and isinstance(s, (list, tuple))
+        and s
+        and isinstance(s[0], (list, tuple))
+        and len(s[0]) >= 2
+    ]
+    if not pts:
+        return None
+    return (min(s[0][0] for s in pts), max(s[-1][0] for s in pts))
+
+
+def _resolve_activity_bounds(
+    *,
+    sample_ts: list[datetime],
+    raw_start: datetime,
+    raw_end: datetime,
+    end_dt_utc: datetime | None,
+    align: Callable[[datetime | None], datetime | None],
+    skip_pauses: bool,
+    active_time_mapper: Any | None,
+    base_start_dt: datetime | None,
+) -> tuple[datetime, datetime]:
+    """Resolve independent ``(chart_start, chart_end)`` in ``activity`` scope.
+
+    Bounds ``chart_end`` so a trailing multi-hour tail lacking valid samples for
+    *this* field (while other FIT sensors keep recording) cannot crush the chart
+    into a narrow left strip, yet never truncates before ``end_dt_utc`` (video end)
+    or this field's own last sample.
+    """
+    if skip_pauses and active_time_mapper is not None and base_start_dt is not None:
+        from src.telemetry_resolver import _map_wall_to_seconds
+        chart_start = align(base_start_dt) or sample_ts[0]
+        _re = _map_wall_to_seconds(active_time_mapper, raw_end)
+        raw_end_mapped = align(
+            base_start_dt + timedelta(seconds=_re if _re is not None else 0.0)
+        )
+        end_candidates = [sample_ts[-1]]
+        if end_dt_utc is not None:
+            _ve = _map_wall_to_seconds(active_time_mapper, end_dt_utc)
+            if _ve is not None:
+                v_mapped = align(base_start_dt + timedelta(seconds=_ve))
+                if v_mapped is not None:
+                    end_candidates.append(v_mapped)
+        best_end = max(end_candidates)
+        effective_end = min(raw_end_mapped, best_end) if raw_end_mapped is not None else best_end
+        return chart_start, max(chart_start, effective_end)
+
+    chart_start = align(raw_start) or sample_ts[0]
+    end_candidates = [sample_ts[-1]]
+    aligned_v_end = align(end_dt_utc)
+    if aligned_v_end is not None:
+        end_candidates.append(aligned_v_end)
+    best_end = max(end_candidates)
+    aligned_raw_end = align(raw_end)
+    effective_end = min(aligned_raw_end, best_end) if aligned_raw_end is not None else best_end
+    return chart_start, max(chart_start, effective_end)
+
+
 def build_chart_data(
     layout: dict[str, Any],
     get_samples_fn: Callable[[str], tuple[list, list, list]],
@@ -331,16 +395,16 @@ def build_chart_data(
                 sliced_samples = samples
                 if source_activity_ranges and src in source_activity_ranges:
                     raw_start, raw_end = source_activity_ranges[src]
-                    if skip_pauses and active_time_mapper is not None and base_start_dt is not None:
-                        chart_start = align(base_start_dt)
-                        _re = _map_wall_to_seconds(active_time_mapper, raw_end)
-                        chart_end = align(
-                            base_start_dt
-                            + timedelta(seconds=_re if _re is not None else 0.0)
-                        )
-                    else:
-                        chart_start = align(raw_start) or sample_ts[0]
-                        chart_end = align(raw_end) or sample_ts[-1]
+                    chart_start, chart_end = _resolve_activity_bounds(
+                        sample_ts=sample_ts,
+                        raw_start=raw_start,
+                        raw_end=raw_end,
+                        end_dt_utc=end_dt_utc,
+                        align=align,
+                        skip_pauses=skip_pauses,
+                        active_time_mapper=active_time_mapper,
+                        base_start_dt=base_start_dt,
+                    )
                 else:
                     chart_start = sample_ts[0]
                     chart_end = sample_ts[-1]

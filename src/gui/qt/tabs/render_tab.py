@@ -9117,21 +9117,11 @@ class RenderTab(QWidget):
 
                 end_dt_tmp = (telemetry.start_dt_utc + timedelta(seconds=video_dur_tmp)) if (telemetry.start_dt_utc and video_dur_tmp > 0) else None
 
+                from src.indicators.chart_builder import compute_fit_activity_range
                 source_ranges_tmp = {}
-
-                if getattr(telemetry, "fit_data", None):
-
-                    all_fit_pts = [s for s in telemetry.fit_data.values() if s]
-
-                    if all_fit_pts:
-
-                        source_ranges_tmp["fit"] = (
-
-                            min(s[0][0] for s in all_fit_pts),
-
-                            max(s[-1][0] for s in all_fit_pts),
-
-                        )
+                fit_range_tmp = compute_fit_activity_range(getattr(telemetry, "fit_data", None))
+                if fit_range_tmp is not None:
+                    source_ranges_tmp["fit"] = fit_range_tmp
 
                 act_mapper_tmp = getattr(getattr(telemetry, "fit_data", None), "active_time_mapper", None)
 

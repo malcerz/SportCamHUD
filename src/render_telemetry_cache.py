@@ -62,6 +62,8 @@ class RenderTelemetryStatic:
                     "chart_end_dt": v.chart_end_dt.isoformat() if getattr(v, "chart_end_dt", None) else None,
                     "time_scope": getattr(v, "time_scope", "activity"),
                     "window_s": getattr(v, "window_s", None),
+                    "skip_pauses": bool(getattr(v, "skip_pauses", False)),
+                    "base_start_dt": v.base_start_dt.isoformat() if getattr(v, "base_start_dt", None) else None,
                 }
             elif isinstance(v, (list, tuple)):
                 serialized_chart_data[k] = [float(x) for x in v]
@@ -149,6 +151,7 @@ class RenderTelemetryStatic:
                 ts_list = [datetime.fromisoformat(t) for t in v.get("timestamps", [])]
                 s_dt = datetime.fromisoformat(v["chart_start_dt"]) if v.get("chart_start_dt") else None
                 e_dt = datetime.fromisoformat(v["chart_end_dt"]) if v.get("chart_end_dt") else None
+                base_dt = datetime.fromisoformat(v["base_start_dt"]) if v.get("base_start_dt") else None
                 reconstructed_cd[k] = ChartHistory(
                     values=v.get("values", []),
                     timestamps=ts_list,
@@ -156,6 +159,8 @@ class RenderTelemetryStatic:
                     chart_end_dt=e_dt,
                     time_scope=v.get("time_scope", "activity"),
                     window_s=v.get("window_s"),
+                    skip_pauses=bool(v.get("skip_pauses", False)),
+                    base_start_dt=base_dt,
                 )
             else:
                 reconstructed_cd[k] = v

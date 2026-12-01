@@ -294,6 +294,22 @@ def _vectorize_lean_roll(
     return interp_vals.astype(np.float32)
 
 
+def _reattach_chart_active_mapper(cache: Any, telemetry: Any) -> None:
+    """Restore ``active_time_mapper`` on disk-loaded ChartHistory entries when needed."""
+    if cache is None or telemetry is None:
+        return
+    fit_data = getattr(telemetry, "fit_data", None)
+    act_mapper = getattr(fit_data, "active_time_mapper", None) if fit_data is not None else None
+    if act_mapper is None:
+        return
+    chart_data = getattr(getattr(cache, "static", None), "chart_data", None)
+    if not isinstance(chart_data, dict):
+        return
+    for ch in chart_data.values():
+        if getattr(ch, "skip_pauses", False) and getattr(ch, "active_time_mapper", None) is None:
+            ch.active_time_mapper = act_mapper
+
+
 class RenderPreparationService:
     """Unified render preparation service managing precomputation, caching and prewarming."""
 
@@ -440,6 +456,7 @@ class RenderPreparationService:
         clip_sync = (layout or {}).get("telemetry_sync_clip_offsets_s") if isinstance(layout, dict) else None
         if clip_sync:
             key_dict["sync_clip_offsets_s"] = {str(k): round(float(v), 4) for k, v in sorted(clip_sync.items())}
+        key_dict["chart_range_contract"] = "per_field_trailing_bound_v1"
         raw = json.dumps(key_dict, sort_keys=True)
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
@@ -1135,7 +1152,7 @@ class RenderPreparationService:
 
         if chart_data is None:
             try:
-                from src.indicators.chart_builder import build_chart_data
+                from src.indicators.chart_builder import build_chart_data, compute_fit_activity_range
                 duration_s = (total_frames / target_fps) if (total_frames and target_fps) else 0.0
                 end_dt_utc = None
                 if video_timeline is not None and getattr(video_timeline, "clip_count", 0):
@@ -1148,16 +1165,9 @@ class RenderPreparationService:
                     end_dt_utc = start_dt_utc + timedelta(seconds=duration_s)
 
                 source_ranges = {}
-                if fit:
-                    all_fit_pts = [
-                        s for k, s in fit.items()
-                        if k != "active_time_mapper" and isinstance(s, (list, tuple)) and s and isinstance(s[0], (list, tuple)) and len(s[0]) >= 2
-                    ]
-                    if all_fit_pts:
-                        source_ranges["fit"] = (
-                            min(s[0][0] for s in all_fit_pts),
-                            max(s[-1][0] for s in all_fit_pts),
-                        )
+                fit_range = compute_fit_activity_range(fit)
+                if fit_range is not None:
+                    source_ranges["fit"] = fit_range
                 act_mapper = fit.get("active_time_mapper") if isinstance(fit, dict) else getattr(fit, "active_time_mapper", None)
 
                 def _get_src_s(src: str):
@@ -1356,6 +1366,7 @@ class RenderPreparationService:
                 if m_frames >= total_frames and (not has_layout_charts or m_chart_data):
                     t0_load = time.perf_counter()
                     cache = RenderTelemetryCache.load(m_path, mmap=True)
+                    _reattach_chart_active_mapper(cache, telemetry)
                     t_load_ms = (time.perf_counter() - t0_load) * 1000.0
                     print(
                         f"[RENDER PREP] HIT (disk memmap) key={cache_key[:12]} "
@@ -1488,6 +1499,7 @@ class RenderPreparationService:
                     for cfg in layout.get("indicators", {}).values()
                 )
                 if cache.frames >= total_frames and (not has_layout_charts or bool(cache.static.chart_data)):
+                    _reattach_chart_active_mapper(cache, telemetry)
                     t_load_ms = (time.perf_counter() - t0_load) * 1000.0
                     print(
                         f"[RENDER PREP] HIT (disk memmap) key={cache_key[:12]} "
@@ -1509,7 +1521,7 @@ class RenderPreparationService:
         chart_data = None
         t_chart_start = time.perf_counter()
         try:
-            from src.indicators.chart_builder import build_chart_data
+            from src.indicators.chart_builder import build_chart_data, compute_fit_activity_range
             duration_s_calc = (total_frames / fps) if (total_frames and fps) else 0.0
             end_dt_utc = None
             if video_timeline is not None and getattr(video_timeline, "clip_count", 0):
@@ -1522,17 +1534,9 @@ class RenderPreparationService:
                 end_dt_utc = base_dt + timedelta(seconds=duration_s_calc)
 
             source_ranges = {}
-            if fit_data:
-                all_fit_pts = [
-                    s for k, s in fit_data.items()
-                    if k != "active_time_mapper" and isinstance(s, (list, tuple)) and s
-                    and isinstance(s[0], (list, tuple)) and len(s[0]) >= 2
-                ]
-                if all_fit_pts:
-                    source_ranges["fit"] = (
-                        min(s[0][0] for s in all_fit_pts),
-                        max(s[-1][0] for s in all_fit_pts),
-                    )
+            fit_range = compute_fit_activity_range(fit_data)
+            if fit_range is not None:
+                source_ranges["fit"] = fit_range
             act_mapper = getattr(fit_data, "active_time_mapper", None) if fit_data else None
 
             def _get_src_s(src: str):

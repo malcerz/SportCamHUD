@@ -151,14 +151,11 @@ def init_worker(
             end_dt_utc = None
     if end_dt_utc is None and start_dt_utc and duration_s:
         end_dt_utc = start_dt_utc + timedelta(seconds=duration_s)
+    from src.indicators.chart_builder import compute_fit_activity_range
     source_ranges = {}
-    if fit_data:
-        all_fit_pts = [s for s in fit_data.values() if s]
-        if all_fit_pts:
-            source_ranges["fit"] = (
-                min(s[0][0] for s in all_fit_pts),
-                max(s[-1][0] for s in all_fit_pts),
-            )
+    fit_range = compute_fit_activity_range(fit_data)
+    if fit_range is not None:
+        source_ranges["fit"] = fit_range
     act_mapper = getattr(fit_data, "active_time_mapper", None) if fit_data else None
     if telemetry_cache is not None:
         WORKER_CACHE["_precomputed_chart_data"] = telemetry_cache.static.chart_data

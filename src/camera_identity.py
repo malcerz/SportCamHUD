@@ -92,8 +92,9 @@ def _gpmf_devices(data: bytes) -> list[dict[str, Any]]:
     return out
 
 
-def _first_gpmd_sample(f: BinaryIO, moov: tuple[int, int]) -> Optional[bytes]:
-    """Bytes of the first sample of the first ``gpmd`` track."""
+def _gpmd_samples(f: BinaryIO, moov: tuple[int, int], max_samples: int = 1) -> list[bytes]:
+    """Bytes of up to ``max_samples`` leading samples of the first ``gpmd`` track."""
+    limit = max(1, int(max_samples))
     for typ, body, end in _boxes(f, *moov):
         if typ != b"trak":
             continue
@@ -107,29 +108,68 @@ def _first_gpmd_sample(f: BinaryIO, moov: tuple[int, int]) -> Optional[bytes]:
         entry = f.read(8)
         if len(entry) < 8 or entry[4:8] != b"gpmd":
             continue
-        offset = None
         co, wide = _child(f, *stbl, [b"stco"]), False
         if co is None:
             co, wide = _child(f, *stbl, [b"co64"]), True
-        if co:
-            # _child() moves the file position: seek right before every read
-            f.seek(co[0])
-            hdr = f.read(8 + (8 if wide else 4))   # version/flags, entry count, first chunk offset
-            if len(hdr) == (16 if wide else 12) and struct.unpack(">I", hdr[4:8])[0] > 0:
-                offset = struct.unpack(">Q" if wide else ">I", hdr[8:])[0]
         stsz = _child(f, *stbl, [b"stsz"])
-        size = None
-        if stsz:
-            f.seek(stsz[0] + 4)
-            raw = f.read(12)
-            if len(raw) == 12:
-                fixed, count, first = struct.unpack(">III", raw)
-                size = fixed or (first if count else None)
-        if offset is None or not size or size > _MAX_TIMED_PAYLOAD:
-            return None
-        f.seek(offset)
-        return f.read(size)
-    return None
+        if not co or not stsz:
+            return []
+        f.seek(co[0])
+        co_hdr = f.read(8)
+        if len(co_hdr) < 8:
+            return []
+        chunk_count = struct.unpack(">I", co_hdr[4:8])[0]
+        if chunk_count <= 0:
+            return []
+        f.seek(stsz[0] + 4)
+        stsz_hdr = f.read(8)
+        if len(stsz_hdr) < 8:
+            return []
+        fixed, sample_count = struct.unpack(">II", stsz_hdr)
+        take = min(limit, sample_count, chunk_count)
+        if take <= 0:
+            return []
+        if fixed:
+            sizes = [fixed] * take
+        else:
+            raw_sizes = f.read(4 * take)
+            if len(raw_sizes) < 4 * take:
+                return []
+            sizes = list(struct.unpack(f">{take}I", raw_sizes))
+        elem_sz = 8 if wide else 4
+        fmt_ch = "Q" if wide else "I"
+        f.seek(co[0] + 8)
+        raw_offs = f.read(elem_sz * take)
+        if len(raw_offs) < elem_sz * take:
+            return []
+        offsets = list(struct.unpack(f">{take}{fmt_ch}", raw_offs))
+        out: list[bytes] = []
+        for off, sz in zip(offsets, sizes):
+            if not sz or sz > _MAX_TIMED_PAYLOAD:
+                break
+            f.seek(off)
+            chunk = f.read(sz)
+            if len(chunk) < sz:
+                break
+            out.append(chunk)
+        return out
+    return []
+
+
+def _first_gpmd_sample(f: BinaryIO, moov: tuple[int, int]) -> Optional[bytes]:
+    """Bytes of the first sample of the first ``gpmd`` track."""
+    samples = _gpmd_samples(f, moov, max_samples=1)
+    return samples[0] if samples else None
+
+
+def read_gpmd_first_samples(path: str | Path, max_samples: int = 2) -> list[bytes]:
+    """Read up to ``max_samples`` leading ``gpmd`` samples from an MP4 (no decode)."""
+    with open(path, "rb") as f:
+        file_end = f.seek(0, 2)
+        moov = _child(f, 0, file_end, [b"moov"])
+        if not moov:
+            return []
+        return _gpmd_samples(f, moov, max_samples=max_samples)
 
 
 def read_mp4_camera_identity(path: str | Path) -> dict[str, str]:

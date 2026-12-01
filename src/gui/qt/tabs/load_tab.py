@@ -282,27 +282,26 @@ class VideoFileCardWidget(QFrame):
 
         if info.get("gpmf"):
             self._html(self.lbl_gpmf, "<b>GPMF:</b> <span style='color:#137333; font-weight:bold;'>TAK</span>")
-            gpmf_meta = info.get("gpmf_meta", {})
-            date_str = gpmf_meta.get("date")
-            camera = gpmf_meta.get("camera")
-            tz_str = gpmf_meta.get("timezone", "")
-            date_src = gpmf_meta.get("date_source", "GPMF")
-            cam_src = gpmf_meta.get("camera_source", "")
-            
-            if date_str:
-                tz_label = f" <span style='color:#666; font-size:10px;'>({date_src}, {tz_str})</span>" if tz_str else ""
-                self._html(self.lbl_record_date, f"<b>Data nagrania:</b> {date_str}{tz_label}")
-            else:
-                self._html(self.lbl_record_date, "<b>Data nagrania:</b> Brak danych")
-                
-            if camera:
-                cam_label = f" <span style='color:#666; font-size:10px;'>({cam_src})</span>" if cam_src and cam_src != "GPMF" else ""
-                self._html(self.lbl_camera, f"<b>Kamera:</b> {camera}{cam_label}")
-            else:
-                self._html(self.lbl_camera, "<b>Kamera:</b> Brak danych")
         else:
             self._html(self.lbl_gpmf, "<b>GPMF:</b> <span style='color:#666;'>NIE</span>")
+
+        gpmf_meta = info.get("gpmf_meta") or {}
+        date_str = gpmf_meta.get("date")
+        camera = gpmf_meta.get("camera")
+        tz_str = gpmf_meta.get("timezone", "")
+        date_src = gpmf_meta.get("date_source", "GPMF")
+        cam_src = gpmf_meta.get("camera_source", "")
+
+        if date_str:
+            tz_label = f" <span style='color:#666; font-size:10px;'>({date_src}, {tz_str})</span>" if tz_str else ""
+            self._html(self.lbl_record_date, f"<b>Data nagrania:</b> {date_str}{tz_label}")
+        else:
             self._html(self.lbl_record_date, "<b>Data nagrania:</b> Brak danych")
+
+        if camera:
+            cam_label = f" <span style='color:#666; font-size:10px;'>({cam_src})</span>" if cam_src and cam_src != "GPMF" else ""
+            self._html(self.lbl_camera, f"<b>Kamera:</b> {camera}{cam_label}")
+        else:
             self._html(self.lbl_camera, "<b>Kamera:</b> Brak danych")
 
         self.update_telemetry(paired_telemetry)
