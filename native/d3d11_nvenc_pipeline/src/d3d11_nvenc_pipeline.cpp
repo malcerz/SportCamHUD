@@ -13,6 +13,9 @@ static const GUID GUID_MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS = { 0xA634A91C, 0
 static const GUID GUID_MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING = { 0x0F81DA2C, 0xB537, 0x4672, { 0xA8, 0xB2, 0xA6, 0x81, 0xB1, 0x73, 0x07, 0xA3 } };
 static const GUID GUID_MF_MT_VIDEO_ROTATION = { 0xC380465D, 0x2271, 0x428C, { 0x9B, 0x83, 0xEC, 0xEA, 0x3B, 0x4A, 0x85, 0xC1 } };
 static const GUID GUID_MFVideoFormat_P010    = { 0x30313050, 0x0000, 0x0010, { 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71 } };
+static const GUID GUID_MFVideoFormat_NV12_L2 = { 0x3231564E, 0x0000, 0x0010, { 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71 } };
+static_assert(sizeof(TelemColorConfig) == 32, "TelemColorConfig ABI is 32 bytes");
+static_assert(sizeof(TelemColorInfo) == 96, "TelemColorInfo ABI is 96 bytes");
 
 static bool IsStage8L4C2MfLogEnabled() {
     char value[8] = {};
@@ -154,6 +157,7 @@ bool D3D11NvencPipeline::Configure(const TelemNvencConfig& config) {
         m_config.bit_depth = m_config.encoder_config.bit_depth;
     }
     if (m_config.bit_depth == 0) m_config.bit_depth = 10;
+    if (!ValidateColorSetup()) return false;
 
     // Compression analysis setup (Stage 8K.5)
     {
@@ -361,6 +365,7 @@ bool D3D11NvencPipeline::CreateBrushes() {
 bool D3D11NvencPipeline::CreateVideoProcessor() {
     SafeRelease(m_pVP);
     SafeRelease(m_pVPEnum);
+    SafeRelease(m_pVideoContext1);
     SafeRelease(m_pVideoContext);
     SafeRelease(m_pVideoDevice);
 
@@ -369,6 +374,8 @@ bool D3D11NvencPipeline::CreateVideoProcessor() {
 
     hr = m_pContext->QueryInterface(__uuidof(ID3D11VideoContext), (void**)&m_pVideoContext);
     if (FAILED(hr)) return false;
+    // P10.54L2/M: DXGI colour spaces need ID3D11VideoContext1 (Windows 10+); only used on the preview tap.
+    if (FAILED(m_pContext->QueryInterface(__uuidof(ID3D11VideoContext1), (void**)&m_pVideoContext1))) m_pVideoContext1 = nullptr;
 
     D3D11_VIDEO_PROCESSOR_CONTENT_DESC vpDesc{};
     vpDesc.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
@@ -400,12 +407,25 @@ bool D3D11NvencPipeline::CreateVideoProcessor() {
                (formatFlags & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT) ? 1 : 0);
         fflush(stdout);
     }
+    if (m_color_explicit) {
+        UINT inFlags = 0, outFlags = 0;
+        const bool inOk = SUCCEEDED(m_pVPEnum->CheckVideoProcessorFormat(DecodeFormat(), &inFlags)) &&
+                          (inFlags & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_INPUT);
+        const bool outOk = SUCCEEDED(m_pVPEnum->CheckVideoProcessorFormat(OutputFormat(), &outFlags)) &&
+                           (outFlags & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT);
+        if (!inOk || !outOk) {
+            printf("[NV COLOR ERROR] VideoProcessor format support input=%d output=%d\n", inOk ? 1 : 0, outOk ? 1 : 0);
+            fflush(stdout);
+            return false;
+        }
+    }
 
     return true;
 }
 
 bool D3D11NvencPipeline::CreateRingResources() {
     ReleaseUnpremultiplyResources();   // RTVs/scratch belong to the previous ring textures
+    ReleaseColorCompositeResources();
     for (auto* pView : m_ring_vp_out_views) SafeRelease(pView);
     for (auto* pTex : m_ring_nv12_textures) SafeRelease(pTex);
     for (auto* pInView : m_ring_vp_in_view_huds) SafeRelease(pInView);
@@ -687,7 +707,9 @@ bool D3D11NvencPipeline::OpenClip(uint32_t clip_idx) {
     }
     pNativeMT->CopyAllItems(pDecMT);
     pDecMT->DeleteItem(GUID_MF_MT_VIDEO_ROTATION);
-    pDecMT->SetGUID(MF_MT_SUBTYPE, GUID_MFVideoFormat_P010);
+    // P10.54L2/M: explicit colour config decodes 8-bit sources to NV12 (legacy: always P010).
+    const bool decode_nv12 = (DecodeFormat() == DXGI_FORMAT_NV12);
+    pDecMT->SetGUID(MF_MT_SUBTYPE, decode_nv12 ? GUID_MFVideoFormat_NV12_L2 : GUID_MFVideoFormat_P010);
     if (m_config.width > 0 && m_config.height > 0) {
         MFSetAttributeSize(pDecMT, MF_MT_FRAME_SIZE, m_config.width, m_config.height);
     }
@@ -697,7 +719,7 @@ bool D3D11NvencPipeline::OpenClip(uint32_t clip_idx) {
     hr = m_pSourceReader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, NULL, pDecMT);
     pDecMT->Release();
     if (pMfLog) {
-        fprintf(pMfLog, "SetCurrentMediaType(P010)=0x%08X\n", (unsigned int)hr);
+        fprintf(pMfLog, "SetCurrentMediaType(%s)=0x%08X\n", decode_nv12 ? "NV12" : "P010", (unsigned int)hr);
         if (SUCCEEDED(hr)) {
             IMFMediaType* pCurrentMT = nullptr;
             HRESULT current_hr = m_pSourceReader->GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, &pCurrentMT);
@@ -709,7 +731,8 @@ bool D3D11NvencPipeline::OpenClip(uint32_t clip_idx) {
         pMfLog = nullptr;
     }
     if (FAILED(hr)) {
-        printf("[OPENCLIP ERROR] SetCurrentMediaType clip=%u subtype=P010 hr=0x%08X\n", clip_idx, (unsigned int)hr);
+        printf("[OPENCLIP ERROR] SetCurrentMediaType clip=%u subtype=%s hr=0x%08X\n", clip_idx,
+               decode_nv12 ? "NV12" : "P010", (unsigned int)hr);
         fflush(stdout);
         return false;
     }
@@ -1418,6 +1441,7 @@ void D3D11NvencPipeline::LogSlot0State(const char* event_name) {
 }
 
 bool D3D11NvencPipeline::Composite(ID3D11VideoProcessorInputView* pVideoInView, int ring_slot, bool include_hud) {
+    if (m_color_explicit) return CompositeExplicit(pVideoInView, ring_slot, include_hud);   // P10.54L2/M
     if (!m_pVideoContext || !m_pVP || !pVideoInView) return false;
     if (ring_slot < 0 || ring_slot >= (int)m_ring_vp_out_views.size()) return false;
     ID3D11VideoProcessorOutputView* pOutView = m_ring_vp_out_views[ring_slot];
@@ -1560,7 +1584,17 @@ bool D3D11NvencPipeline::ResolveEncoderProfile(GUID& outCodecGuid, GUID& outProf
         h.outputBitDepth = (bitDepth == 10) ? NV_ENC_BIT_DEPTH_10 : NV_ENC_BIT_DEPTH_8;
         h.repeatSPSPPS = 1;
 
-        if (bitDepth == 10) {
+        if (m_color_explicit) {
+            // P10.54L2/M: colour description for every depth (SDR BT.709 or BT.2020 HLG), range of the source.
+            NV_ENC_CONFIG_HEVC_VUI_PARAMETERS& vui = h.hevcVUIParameters;
+            vui.videoSignalTypePresentFlag = 1;
+            vui.videoFormat = NV_ENC_VUI_VIDEO_FORMAT_COMPONENT;
+            vui.videoFullRangeFlag = m_color_info.vui_full_range;
+            vui.colourDescriptionPresentFlag = 1;
+            vui.colourPrimaries = (NV_ENC_VUI_COLOR_PRIMARIES)m_color_info.vui_primaries;
+            vui.transferCharacteristics = (NV_ENC_VUI_TRANSFER_CHARACTERISTIC)m_color_info.vui_transfer;
+            vui.colourMatrix = (NV_ENC_VUI_MATRIX_COEFFS)m_color_info.vui_matrix;
+        } else if (bitDepth == 10) {
             NV_ENC_CONFIG_HEVC_VUI_PARAMETERS& vui = h.hevcVUIParameters;
             vui.videoSignalTypePresentFlag = 1;
             vui.videoFormat = NV_ENC_VUI_VIDEO_FORMAT_COMPONENT;
@@ -2265,7 +2299,8 @@ void D3D11NvencPipeline::FrameLoopThread(std::wstring output_path, uint32_t star
         uint32_t hud_nonzero_alpha = 0;
         if (include_hud) {
             hr_d2d = RenderHud(cur_state, slot);
-            if (SUCCEEDED(hr_d2d) && m_hud_unpremultiply) UnpremultiplyHud(slot);
+            // P10.54L2/M: the explicit-colour shader composite consumes the premultiplied HUD directly.
+            if (SUCCEEDED(hr_d2d) && m_hud_unpremultiply && !m_color_explicit) UnpremultiplyHud(slot);
         }
         double thud1 = GetQpcTimeSec();
         t_hud_total += (thud1 - thud0);
@@ -2651,11 +2686,13 @@ void D3D11NvencPipeline::Destroy() {
     SafeRelease(m_pStagingHudTex);
     SafeRelease(m_pHudSyncStagingTex);
     ReleaseUnpremultiplyResources();
+    ReleaseColorCompositeResources();
 
     ReleasePreviewTap();
 
     SafeRelease(m_pVP);
     SafeRelease(m_pVPEnum);
+    SafeRelease(m_pVideoContext1);
     SafeRelease(m_pVideoContext);
     SafeRelease(m_pVideoDevice);
 
@@ -2874,6 +2911,7 @@ bool D3D11NvencPipeline::ConfigurePreviewTap(uint32_t width, uint32_t height, do
     m_pVideoContext->VideoProcessorSetStreamSourceRect(m_pPreviewVP, 0, TRUE, &srcRect);
     m_pVideoContext->VideoProcessorSetStreamDestRect(m_pPreviewVP, 0, TRUE, &dstRect);
     m_pVideoContext->VideoProcessorSetOutputTargetRect(m_pPreviewVP, TRUE, &dstRect);
+    ApplyPreviewColorSpaces();
 
     // 2. Create double-buffered preview render targets & staging textures & queries
     D3D11_TEXTURE2D_DESC outDesc{};
@@ -3373,6 +3411,450 @@ bool D3D11NvencPipeline::DebugAlphaProbe(const float* alphas, uint32_t count, ui
         }
     }
     printf("[NV ALPHA PROBE] ok count=%u unpremultiply=%d output=%s\n", count, (int)unpremultiply, p010_out ? "P010" : "NV12");
+    fflush(stdout);
+    return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// P10.54L2/M: explicit colour signal. Depth (decode NV12/P010, output NV12/P010), matrix, transfer, primaries
+// and range are independent. The NVIDIA D3D11 VideoProcessor has no BT.2020 YCbCr output (only BT.601/709),
+// truncates 10 -> 8 bit and biases chroma by ~0.5 code, so the explicit path composites with a shader instead:
+// the decoder frame is copied (codes unchanged), luma and chroma passes blend the premultiplied D2D HUD converted
+// with the matrix of the signal (BT.709 or BT.2020 NCL) in the range of the signal, round to the output depth
+// (10 -> 8: code/4 limited, code*255/1023 full) and write the ring output planes. Transfer and primaries are only
+// signalled (VUI): no tone mapping is performed anywhere.
+// ---------------------------------------------------------------------------------------------
+namespace {
+// Preview-tap VideoProcessor decode of the composited output (BT.709 matrix: the VP has no BT.2020 full input).
+DXGI_COLOR_SPACE_TYPE PreviewYuvSpace(const TelemColorConfig& c) {
+    return c.full_range ? DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P709 : DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709;
+}
+const char* SignalName(uint32_t s) {
+    return s == TELEM_NV_COLOR_SIGNAL_SDR_BT709 ? "SDR/BT.709" : (s == TELEM_NV_COLOR_SIGNAL_HLG_BT2020 ? "HLG/BT.2020" : "none");
+}
+
+const char kColorCompositeHlsl[] =
+    "cbuffer P : register(b0) {\n"
+    "  float4 kY;   // Kr, Kg, Kb, hud_enabled\n"
+    "  float4 kCb;  // Cb' = dot(kCb.xyz, rgb)\n"
+    "  float4 kCr;  // Cr' = dot(kCr.xyz, rgb)\n"
+    "  float4 rng;  // y_off, y_span, c_mid, c_span (output code units)\n"
+    "  float4 io;   // in unorm->code, out code->unorm, out max code,\n"
+    "               // depth mode: 0 same, 1 limited 10->8, 2 full 10->8, 3 limited 8->10, 4 full 8->10\n"
+    "};\n"
+    "Texture2D<float>  VidY  : register(t0);\n"
+    "Texture2D<float2> VidUV : register(t1);\n"
+    "Texture2D<float4> Hud   : register(t2);\n"
+    "float4 VS(uint id : SV_VertexID) : SV_Position {\n"
+    "  float2 uv = float2((id << 1) & 2, id & 2);\n"
+    "  return float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);\n"
+    "}\n"
+    "float in_code(float v) { return round(v * io.x); }\n"
+    "float conv_y(float c) {\n"
+    "  if (io.w < 0.5) return c;\n"
+    "  if (io.w < 1.5) return c * 0.25;\n"
+    "  if (io.w < 2.5) return c * (255.0 / 1023.0);\n"
+    "  if (io.w < 3.5) return c * 4.0;\n"
+    "  return c * (1023.0 / 255.0);\n"
+    "}\n"
+    "float conv_c(float c) {\n"
+    "  if (io.w < 0.5) return c;\n"
+    "  if (io.w < 1.5) return c * 0.25;\n"
+    "  if (io.w < 2.5) return (c - 512.0) * (255.0 / 1023.0) + 128.0;\n"
+    "  if (io.w < 3.5) return c * 4.0;\n"
+    "  return (c - 128.0) * (1023.0 / 255.0) + 512.0;\n"
+    "}\n"
+    "// Round half up (10 -> 8 limited: (code + 2) >> 2), deterministic across GPUs.\n"
+    "float store(float code) { return clamp(floor(code + 0.5), 0.0, io.z) * io.y; }\n"
+    "float PSY(float4 pos : SV_Position) : SV_Target {\n"
+    "  int2 p = int2(pos.xy);\n"
+    "  float v = conv_y(in_code(VidY.Load(int3(p, 0))));\n"
+    "  if (kY.w > 0.5) {\n"
+    "    float4 h = Hud.Load(int3(p, 0));\n"
+    "    v = h.a * rng.x + rng.y * dot(kY.xyz, h.rgb) + (1.0 - h.a) * v;\n"
+    "  }\n"
+    "  return store(v);\n"
+    "}\n"
+    "float2 PSUV(float4 pos : SV_Position) : SV_Target {\n"
+    "  int2 c = int2(pos.xy);\n"
+    "  float2 s = VidUV.Load(int3(c, 0));\n"
+    "  float2 v = float2(conv_c(in_code(s.x)), conv_c(in_code(s.y)));\n"
+    "  if (kY.w > 0.5) {\n"
+    "    int2 p = c * 2;\n"
+    "    float4 h = 0.25 * (Hud.Load(int3(p, 0)) + Hud.Load(int3(p + int2(1, 0), 0)) +\n"
+    "                       Hud.Load(int3(p + int2(0, 1), 0)) + Hud.Load(int3(p + int2(1, 1), 0)));\n"
+    "    float2 hc = float2(h.a * rng.z + rng.w * dot(kCb.xyz, h.rgb), h.a * rng.z + rng.w * dot(kCr.xyz, h.rgb));\n"
+    "    v = hc + (1.0 - h.a) * v;\n"
+    "  }\n"
+    "  return float2(store(v.x), store(v.y));\n"
+    "}\n";
+
+struct ColorCompositeParams {
+    float kY[4], kCb[4], kCr[4], rng[4], io[4];
+};
+
+typedef HRESULT(WINAPI* PFN_D3DCOMPILE_P1054L2)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADER_MACRO*, ID3DInclude*,
+                                                LPCSTR, LPCSTR, UINT, UINT, ID3DBlob**, ID3DBlob**);
+}  // namespace
+
+DXGI_FORMAT D3D11NvencPipeline::DecodeFormat() const {
+    return (m_color_explicit && m_color.source_bit_depth == 8) ? DXGI_FORMAT_NV12 : DXGI_FORMAT_P010;
+}
+
+bool D3D11NvencPipeline::SetColorConfig(const TelemColorConfig& c) {
+    auto reject = [&](const char* why) {
+        printf("[NV COLOR ERROR] set_color_config rejected: %s\n", why);
+        fflush(stdout);
+        return false;
+    };
+    if (m_is_active) return reject("export running");
+    if (m_configured) return reject("call before telem_nvenc_configure");
+    if (c.struct_size < sizeof(TelemColorConfig)) return reject("struct_size");
+    if (c.signal != TELEM_NV_COLOR_SIGNAL_SDR_BT709 && c.signal != TELEM_NV_COLOR_SIGNAL_HLG_BT2020) return reject("signal");
+    if (c.full_range > 1) return reject("full_range");
+    if (c.source_bit_depth != 8 && c.source_bit_depth != 10) return reject("source_bit_depth");
+    if (c.signal == TELEM_NV_COLOR_SIGNAL_HLG_BT2020 && c.source_bit_depth != 10) return reject("HLG requires a 10-bit source");
+    for (uint32_t r : c.reserved) if (r != 0) return reject("reserved fields must be 0");
+    m_color = c;
+    m_color.struct_size = sizeof(TelemColorConfig);
+    m_color_explicit = true;
+    return true;
+}
+
+bool D3D11NvencPipeline::ValidateColorSetup() {
+    TelemColorInfo info{};
+    info.struct_size = sizeof(TelemColorInfo);
+    info.codec = m_config.encoder_config.codec;
+    info.output_bit_depth = m_config.bit_depth;
+    info.output_format = (uint32_t)OutputFormat();
+    const bool av1 = (m_config.encoder_config.codec == TELEM_CODEC_AV1);
+    if (!m_color_explicit) {
+        // Legacy (pre-P10.54L2/M callers): unchanged behaviour, reported as it is.
+        info.source_bit_depth = 10;
+        info.decode_format = (uint32_t)DXGI_FORMAT_P010;
+        info.vp_color_space_video = info.vp_color_space_hud = info.vp_color_space_output = 0xFFFFFFFFu;
+        if (m_config.bit_depth == 10) {
+            info.signal = TELEM_NV_COLOR_SIGNAL_HLG_BT2020;
+            info.full_range = info.vui_full_range = 1;
+            info.vui_primaries = NV_ENC_VUI_COLOR_PRIMARIES_BT2020;
+            info.vui_transfer = NV_ENC_VUI_TRANSFER_CHARACTERISTIC_ARIB_STD_B67;
+            info.vui_matrix = NV_ENC_VUI_MATRIX_COEFFS_BT2020_NCL;
+        }
+        m_color_info = info;
+        return true;
+    }
+    if (av1) {
+        printf("[NV COLOR ERROR] AV1 is not supported on Pascal\n");
+        fflush(stdout);
+        return false;
+    }
+    const bool hlg = (m_color.signal == TELEM_NV_COLOR_SIGNAL_HLG_BT2020);
+    if (m_config.bit_depth != 8 && m_config.bit_depth != 10) {
+        printf("[NV COLOR ERROR] unsupported output bit depth %u\n", m_config.bit_depth);
+        fflush(stdout);
+        return false;
+    }
+    if (hlg && m_config.bit_depth != 10) {
+        // No tone mapping exists in this pipeline: HLG -> 8-bit SDR would only relabel HDR codes.
+        printf("[NV COLOR ERROR] HLG source requires 10-bit output (HDR->SDR tone mapping is not implemented)\n");
+        fflush(stdout);
+        return false;
+    }
+    info.explicit_config = 1;
+    info.signal = m_color.signal;
+    info.full_range = m_color.full_range;
+    info.source_bit_depth = m_color.source_bit_depth;
+    info.decode_format = (uint32_t)DecodeFormat();
+    info.compositor = 1;   // shader composite (the VideoProcessor is used only for the preview tap)
+    info.vp_color_space_video = (uint32_t)PreviewYuvSpace(m_color);
+    info.vp_color_space_hud = 0xFFFFFFFFu;
+    info.vp_color_space_output = (uint32_t)DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+    info.vui_full_range = m_color.full_range;
+    info.vui_primaries = hlg ? NV_ENC_VUI_COLOR_PRIMARIES_BT2020 : NV_ENC_VUI_COLOR_PRIMARIES_BT709;
+    info.vui_transfer = hlg ? NV_ENC_VUI_TRANSFER_CHARACTERISTIC_ARIB_STD_B67 : NV_ENC_VUI_TRANSFER_CHARACTERISTIC_BT709;
+    info.vui_matrix = hlg ? NV_ENC_VUI_MATRIX_COEFFS_BT2020_NCL : NV_ENC_VUI_MATRIX_COEFFS_BT709;
+    m_color_info = info;
+    printf("[NV COLOR] explicit signal=%s range=%s source=%u-bit decode=%s output=%s (%u-bit) codec=HEVC vui=%u/%u/%u full=%u\n",
+           SignalName(info.signal), info.full_range ? "full" : "limited", info.source_bit_depth,
+           info.decode_format == (uint32_t)DXGI_FORMAT_NV12 ? "NV12" : "P010",
+           info.output_format == (uint32_t)DXGI_FORMAT_NV12 ? "NV12" : "P010", info.output_bit_depth,
+           info.vui_primaries, info.vui_transfer, info.vui_matrix, info.vui_full_range);
+    fflush(stdout);
+    return true;
+}
+
+void D3D11NvencPipeline::ApplyPreviewColorSpaces() {
+    if (!m_color_explicit || !m_pVideoContext1 || !m_pPreviewVP) return;
+    // Preview tap reads the composited output with the range of the signal (BT.709 matrix, no tone mapping).
+    m_pVideoContext1->VideoProcessorSetStreamColorSpace1(m_pPreviewVP, 0, PreviewYuvSpace(m_color));
+    m_pVideoContext1->VideoProcessorSetOutputColorSpace1(m_pPreviewVP, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+}
+
+void D3D11NvencPipeline::ReleaseColorCompositeResources() {
+    for (auto* v : m_cc_hud_srvs) SafeRelease(v);
+    for (auto* v : m_cc_out_rtv_y) SafeRelease(v);
+    for (auto* v : m_cc_out_rtv_uv) SafeRelease(v);
+    m_cc_hud_srvs.clear();
+    m_cc_out_rtv_y.clear();
+    m_cc_out_rtv_uv.clear();
+    SafeRelease(m_pCcVideoY);
+    SafeRelease(m_pCcVideoUV);
+    SafeRelease(m_pCcVideo);
+    SafeRelease(m_pCcParamsHud);
+    SafeRelease(m_pCcParamsNoHud);
+    SafeRelease(m_pCcPSY);
+    SafeRelease(m_pCcPSUV);
+    SafeRelease(m_pCcVS);
+    m_cc_failed = false;
+    m_cc_logged_source = false;
+}
+
+bool D3D11NvencPipeline::EnsureColorCompositeResources() {
+    if (m_cc_failed) return false;
+    if (m_pCcVS && m_pCcVideo && m_cc_out_rtv_uv.size() == m_ring_nv12_textures.size() &&
+        m_cc_hud_srvs.size() == m_ring_hud_textures.size()) return true;
+    auto fail = [&](const char* what, HRESULT hr) {
+        printf("[NV COLOR ERROR] shader composite unavailable (%s, hr=0x%08X)\n", what, (unsigned)hr);
+        fflush(stdout);
+        m_cc_failed = true;
+        return false;
+    };
+    if (!m_pDevice || !m_pContext || m_ring_nv12_textures.empty() || m_ring_hud_textures.empty()) return fail("no ring", E_FAIL);
+    HRESULT hr = S_OK;
+    if (!m_pCcVS) {
+        HMODULE hc = LoadLibraryA("d3dcompiler_47.dll");   // part of Windows 10/11, no import added
+        PFN_D3DCOMPILE_P1054L2 compile = hc ? (PFN_D3DCOMPILE_P1054L2)GetProcAddress(hc, "D3DCompile") : nullptr;
+        if (!compile) return fail("d3dcompiler_47", E_FAIL);
+        const char* entries[3] = { "VS", "PSY", "PSUV" };
+        const char* targets[3] = { "vs_4_0", "ps_4_0", "ps_4_0" };
+        ID3DBlob* blobs[3] = {};
+        for (int k = 0; k < 3; ++k) {
+            ID3DBlob* err = nullptr;
+            hr = compile(kColorCompositeHlsl, sizeof(kColorCompositeHlsl) - 1, "p1054l2_color", nullptr, nullptr,
+                         entries[k], targets[k], D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &blobs[k], &err);
+            if (err) {
+                if (FAILED(hr)) printf("[NV COLOR ERROR] %s: %s\n", entries[k], (const char*)err->GetBufferPointer());
+                err->Release();
+            }
+            if (FAILED(hr)) { for (auto* b : blobs) SafeRelease(b); return fail("compile", hr); }
+        }
+        hr = m_pDevice->CreateVertexShader(blobs[0]->GetBufferPointer(), blobs[0]->GetBufferSize(), nullptr, &m_pCcVS);
+        if (SUCCEEDED(hr)) hr = m_pDevice->CreatePixelShader(blobs[1]->GetBufferPointer(), blobs[1]->GetBufferSize(), nullptr, &m_pCcPSY);
+        if (SUCCEEDED(hr)) hr = m_pDevice->CreatePixelShader(blobs[2]->GetBufferPointer(), blobs[2]->GetBufferSize(), nullptr, &m_pCcPSUV);
+        for (auto* b : blobs) SafeRelease(b);
+        if (FAILED(hr)) return fail("create shaders", hr);
+    }
+    if (!m_pCcParamsHud) {
+        const bool hlg = (m_color.signal == TELEM_NV_COLOR_SIGNAL_HLG_BT2020);
+        const bool full = (m_color.full_range != 0);
+        const bool out10 = (m_config.bit_depth == 10);
+        const float kr = hlg ? 0.2627f : 0.2126f, kb = hlg ? 0.0593f : 0.0722f, kg = 1.0f - kr - kb;
+        ColorCompositeParams p{};
+        p.kY[0] = kr; p.kY[1] = kg; p.kY[2] = kb; p.kY[3] = 1.0f;
+        p.kCb[0] = -kr / (2.0f * (1.0f - kb)); p.kCb[1] = -kg / (2.0f * (1.0f - kb)); p.kCb[2] = 0.5f;
+        p.kCr[0] = 0.5f; p.kCr[1] = -kg / (2.0f * (1.0f - kr)); p.kCr[2] = -kb / (2.0f * (1.0f - kr));
+        const float maxc = out10 ? 1023.0f : 255.0f;
+        if (full) {   // ITU-T H.273 full range: Y = (2^n - 1) Y', C = 2^(n-1) + (2^n - 1) C'
+            p.rng[0] = 0.0f; p.rng[1] = maxc; p.rng[2] = out10 ? 512.0f : 128.0f; p.rng[3] = maxc;
+        } else {      // limited range: 16/219/128/224 * 2^(n-8)
+            const float s = out10 ? 4.0f : 1.0f;
+            p.rng[0] = 16.0f * s; p.rng[1] = 219.0f * s; p.rng[2] = 128.0f * s; p.rng[3] = 224.0f * s;
+        }
+        const bool in10 = (DecodeFormat() == DXGI_FORMAT_P010);
+        p.io[0] = in10 ? (65535.0f / 64.0f) : 255.0f;
+        p.io[1] = out10 ? (64.0f / 65535.0f) : (1.0f / 255.0f);
+        p.io[2] = maxc;
+        p.io[3] = (in10 && !out10) ? (full ? 2.0f : 1.0f) : 0.0f;
+        if (!in10 && out10) {   // 8 -> 10 bit: exact code scaling of the source (limited: *4, full: *1023/255)
+            p.io[3] = full ? 4.0f : 3.0f;
+        }
+        D3D11_BUFFER_DESC bd{};
+        bd.ByteWidth = sizeof(ColorCompositeParams); bd.Usage = D3D11_USAGE_IMMUTABLE; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        D3D11_SUBRESOURCE_DATA sd{ &p, 0, 0 };
+        hr = m_pDevice->CreateBuffer(&bd, &sd, &m_pCcParamsHud);
+        p.kY[3] = 0.0f;
+        if (SUCCEEDED(hr)) hr = m_pDevice->CreateBuffer(&bd, &sd, &m_pCcParamsNoHud);
+        if (FAILED(hr)) return fail("constant buffers", hr);
+    }
+    const bool in10 = (DecodeFormat() == DXGI_FORMAT_P010), out10 = (m_config.bit_depth == 10);
+    if (!m_pCcVideo) {
+        D3D11_TEXTURE2D_DESC d{};
+        d.Width = m_config.width; d.Height = m_config.height; d.MipLevels = 1; d.ArraySize = 1; d.Format = DecodeFormat();
+        d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        hr = m_pDevice->CreateTexture2D(&d, nullptr, &m_pCcVideo);
+        if (FAILED(hr)) return fail("video copy texture", hr);
+        D3D11_SHADER_RESOURCE_VIEW_DESC sv{};
+        sv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; sv.Texture2D.MipLevels = 1;
+        sv.Format = in10 ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R8_UNORM;
+        hr = m_pDevice->CreateShaderResourceView(m_pCcVideo, &sv, &m_pCcVideoY);
+        sv.Format = in10 ? DXGI_FORMAT_R16G16_UNORM : DXGI_FORMAT_R8G8_UNORM;
+        if (SUCCEEDED(hr)) hr = m_pDevice->CreateShaderResourceView(m_pCcVideo, &sv, &m_pCcVideoUV);
+        if (FAILED(hr)) return fail("video plane SRVs", hr);
+    }
+    if (m_cc_out_rtv_uv.size() != m_ring_nv12_textures.size()) {
+        for (auto* v : m_cc_out_rtv_y) SafeRelease(v);
+        for (auto* v : m_cc_out_rtv_uv) SafeRelease(v);
+        m_cc_out_rtv_y.clear(); m_cc_out_rtv_uv.clear();
+        for (auto* t : m_ring_nv12_textures) {
+            D3D11_RENDER_TARGET_VIEW_DESC rv{};
+            rv.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+            rv.Format = out10 ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R8_UNORM;
+            ID3D11RenderTargetView* y = nullptr; ID3D11RenderTargetView* uv = nullptr;
+            hr = m_pDevice->CreateRenderTargetView(t, &rv, &y);
+            rv.Format = out10 ? DXGI_FORMAT_R16G16_UNORM : DXGI_FORMAT_R8G8_UNORM;
+            if (SUCCEEDED(hr)) hr = m_pDevice->CreateRenderTargetView(t, &rv, &uv);
+            if (FAILED(hr)) { SafeRelease(y); SafeRelease(uv); return fail("output plane RTVs", hr); }
+            m_cc_out_rtv_y.push_back(y); m_cc_out_rtv_uv.push_back(uv);
+        }
+    }
+    if (m_cc_hud_srvs.size() != m_ring_hud_textures.size()) {
+        for (auto* v : m_cc_hud_srvs) SafeRelease(v);
+        m_cc_hud_srvs.clear();
+        for (auto* t : m_ring_hud_textures) {
+            ID3D11ShaderResourceView* s = nullptr;
+            hr = m_pDevice->CreateShaderResourceView(t, nullptr, &s);
+            if (FAILED(hr)) return fail("HUD SRV", hr);
+            m_cc_hud_srvs.push_back(s);
+        }
+    }
+    return true;
+}
+
+bool D3D11NvencPipeline::CompositeExplicit(ID3D11VideoProcessorInputView* pVideoInView, int ring_slot, bool include_hud) {
+    if (!pVideoInView || ring_slot < 0 || ring_slot >= (int)m_ring_nv12_textures.size()) return false;
+    if (!EnsureColorCompositeResources()) return false;
+    // 1. Decoder frame -> SRV-capable copy (same format, codes unchanged)
+    ID3D11Resource* pRes = nullptr;
+    pVideoInView->GetResource(&pRes);
+    if (!pRes) return false;
+    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd{};
+    pVideoInView->GetDesc(&ivd);
+    ID3D11Texture2D* pTex = nullptr;
+    D3D11_TEXTURE2D_DESC td{};
+    if (FAILED(pRes->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&pTex)) || !pTex) { pRes->Release(); return false; }
+    pTex->GetDesc(&td);
+    pTex->Release();
+    if (td.Format != DecodeFormat() || td.Width < m_config.width || td.Height < m_config.height) {
+        printf("[NV COLOR ERROR] decoder frame format=%u %ux%u, expected format=%u >= %ux%u\n", (unsigned)td.Format,
+               td.Width, td.Height, (unsigned)DecodeFormat(), m_config.width, m_config.height);
+        fflush(stdout);
+        pRes->Release();
+        return false;
+    }
+    if (!m_cc_logged_source) {
+        printf("[NV COLOR] shader composite: decoder surface %ux%u format=%u array=%u -> copy %ux%u\n", td.Width, td.Height,
+               (unsigned)td.Format, td.ArraySize, m_config.width, m_config.height);
+        fflush(stdout);
+        m_cc_logged_source = true;
+    }
+    const UINT sub = D3D11CalcSubresource(ivd.Texture2D.MipSlice, ivd.Texture2D.ArraySlice, td.MipLevels);
+    D3D11_BOX box{ 0, 0, 0, m_config.width, m_config.height, 1 };
+    m_pContext->CopySubresourceRegion(m_pCcVideo, 0, 0, 0, 0, pRes, sub, &box);
+    pRes->Release();
+
+    // 2. Luma and chroma passes into the ring output planes
+    m_pContext->IASetInputLayout(nullptr);
+    m_pContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    m_pContext->VSSetShader(m_pCcVS, nullptr, 0);
+    ID3D11Buffer* cb = include_hud ? m_pCcParamsHud : m_pCcParamsNoHud;
+    m_pContext->PSSetConstantBuffers(0, 1, &cb);
+    ID3D11ShaderResourceView* srvs[3] = { m_pCcVideoY, m_pCcVideoUV, include_hud ? m_cc_hud_srvs[ring_slot] : nullptr };
+    m_pContext->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+    m_pContext->OMSetDepthStencilState(nullptr, 0);
+    m_pContext->RSSetState(nullptr);
+    ID3D11RenderTargetView* rtv = m_cc_out_rtv_y[ring_slot];
+    m_pContext->OMSetRenderTargets(1, &rtv, nullptr);
+    m_pContext->PSSetShaderResources(0, 3, srvs);
+    D3D11_VIEWPORT vp{ 0.0f, 0.0f, (float)m_config.width, (float)m_config.height, 0.0f, 1.0f };
+    m_pContext->RSSetViewports(1, &vp);
+    m_pContext->PSSetShader(m_pCcPSY, nullptr, 0);
+    m_pContext->Draw(3, 0);
+    rtv = m_cc_out_rtv_uv[ring_slot];
+    m_pContext->OMSetRenderTargets(1, &rtv, nullptr);
+    vp.Width = (float)(m_config.width / 2); vp.Height = (float)(m_config.height / 2);
+    m_pContext->RSSetViewports(1, &vp);
+    m_pContext->PSSetShader(m_pCcPSUV, nullptr, 0);
+    m_pContext->Draw(3, 0);
+    ID3D11ShaderResourceView* nullSrv[3] = {};
+    ID3D11RenderTargetView* nullRtv = nullptr;
+    ID3D11Buffer* nullCb = nullptr;
+    m_pContext->PSSetShaderResources(0, 3, nullSrv);
+    m_pContext->OMSetRenderTargets(1, &nullRtv, nullptr);
+    m_pContext->PSSetConstantBuffers(0, 1, &nullCb);
+    m_pContext->VSSetShader(nullptr, nullptr, 0);
+    m_pContext->PSSetShader(nullptr, nullptr, 0);
+    return true;
+}
+
+bool D3D11NvencPipeline::GetColorInfo(TelemColorInfo& out) const {
+    if (!m_configured || out.struct_size < sizeof(TelemColorInfo)) return false;
+    out = m_color_info;
+    return true;
+}
+
+bool D3D11NvencPipeline::DebugCompositeFrame(const void* video_planes, uint32_t video_bytes, const void* hud_bgra,
+                                             uint32_t hud_bytes, int32_t hud_premultiplied, void* out_planes,
+                                             uint32_t out_bytes) {
+    if (!m_configured || m_is_active || !m_pDevice || !m_pContext || !m_pVideoDevice || !m_pVPEnum
+        || m_ring_hud_textures.empty() || m_ring_nv12_textures.empty() || !video_planes || !out_planes) return false;
+    const UINT W = m_config.width, H = m_config.height;
+    const DXGI_FORMAT inFmt = DecodeFormat(), outFmt = OutputFormat();
+    const UINT inBps = (inFmt == DXGI_FORMAT_P010) ? 2 : 1, outBps = (outFmt == DXGI_FORMAT_P010) ? 2 : 1;
+    const size_t inNeed = (size_t)W * H * 3 / 2 * inBps, outNeed = (size_t)W * H * 3 / 2 * outBps;
+    if (video_bytes < inNeed || out_bytes < outNeed) return false;
+    if (hud_bgra && hud_bytes < (size_t)W * H * 4) return false;
+
+    D3D11_TEXTURE2D_DESC vd{};
+    vd.Width = W; vd.Height = H; vd.MipLevels = 1; vd.ArraySize = 1; vd.Format = inFmt;
+    vd.SampleDesc.Count = 1; vd.Usage = D3D11_USAGE_DEFAULT; vd.BindFlags = 0;
+    D3D11_SUBRESOURCE_DATA sd{ video_planes, W * inBps, 0 };
+    ID3D11Texture2D* pVideo = nullptr;
+    HRESULT hr = m_pDevice->CreateTexture2D(&vd, &sd, &pVideo);
+    if (FAILED(hr)) { printf("[NV COLOR PROBE] input texture failed 0x%08X\n", (unsigned)hr); fflush(stdout); return false; }
+    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd{};
+    ivd.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
+    ID3D11VideoProcessorInputView* pIn = nullptr;
+    hr = m_pVideoDevice->CreateVideoProcessorInputView(pVideo, m_pVPEnum, &ivd, &pIn);
+    if (FAILED(hr)) { printf("[NV COLOR PROBE] input view failed 0x%08X\n", (unsigned)hr); fflush(stdout); pVideo->Release(); return false; }
+
+    const bool include_hud = (hud_bgra != nullptr);
+    if (include_hud) {
+        if (m_color_explicit && !hud_premultiplied) {
+            // The explicit shader composite consumes premultiplied BGRA (as rendered by D2D).
+            std::vector<uint8_t> pm((const uint8_t*)hud_bgra, (const uint8_t*)hud_bgra + (size_t)W * H * 4);
+            for (size_t i = 0; i < pm.size(); i += 4)
+                for (int c = 0; c < 3; ++c) pm[i + c] = (uint8_t)((pm[i + c] * pm[i + 3] + 127) / 255);
+            m_pContext->UpdateSubresource(m_ring_hud_textures[0], 0, nullptr, pm.data(), W * 4, 0);
+        } else {
+            m_pContext->UpdateSubresource(m_ring_hud_textures[0], 0, nullptr, hud_bgra, W * 4, 0);
+        }
+        if (!m_color_explicit && hud_premultiplied && m_hud_unpremultiply) UnpremultiplyHud(0);
+    }
+    const bool ok = Composite(pIn, 0, include_hud);
+    pIn->Release();
+    pVideo->Release();
+    if (!ok) { printf("[NV COLOR PROBE] composite failed\n"); fflush(stdout); return false; }
+
+    D3D11_TEXTURE2D_DESC od{};
+    m_ring_nv12_textures[0]->GetDesc(&od);
+    od.Usage = D3D11_USAGE_STAGING; od.BindFlags = 0; od.CPUAccessFlags = D3D11_CPU_ACCESS_READ; od.MiscFlags = 0;
+    ID3D11Texture2D* pStage = nullptr;
+    if (FAILED(m_pDevice->CreateTexture2D(&od, nullptr, &pStage))) return false;
+    m_pContext->CopyResource(pStage, m_ring_nv12_textures[0]);
+    D3D11_MAPPED_SUBRESOURCE m{};
+    hr = m_pContext->Map(pStage, 0, D3D11_MAP_READ, 0, &m);
+    if (FAILED(hr)) { pStage->Release(); return false; }
+    const size_t row = (size_t)W * outBps;
+    uint8_t* dst = static_cast<uint8_t*>(out_planes);
+    const uint8_t* src = static_cast<const uint8_t*>(m.pData);
+    for (UINT y = 0; y < H; ++y) memcpy(dst + y * row, src + (size_t)y * m.RowPitch, row);              // luma
+    const uint8_t* srcUv = src + (size_t)m.RowPitch * H;
+    for (UINT y = 0; y < H / 2; ++y) memcpy(dst + (size_t)H * row + y * row, srcUv + (size_t)y * m.RowPitch, row);  // CbCr
+    m_pContext->Unmap(pStage, 0);
+    pStage->Release();
+    printf("[NV COLOR PROBE] ok input=%s output=%s hud=%d premultiplied=%d explicit=%d\n",
+           inFmt == DXGI_FORMAT_P010 ? "P010" : "NV12", outFmt == DXGI_FORMAT_P010 ? "P010" : "NV12",
+           include_hud ? 1 : 0, (int)hud_premultiplied, m_color_explicit ? 1 : 0);
     fflush(stdout);
     return true;
 }

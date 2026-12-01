@@ -1352,7 +1352,7 @@ class TelemColorInfo(ctypes.Structure):
 
 
 def native_color_caps(dll: Any) -> int:
-    """TELEM_NV_COLOR_CAP_* bits of a loaded NVIDIA Native DLL; 0 for builds before P10.54L2 (incl. Pascal)."""
+    """TELEM_NV_COLOR_CAP_* bits of a loaded NVIDIA Native DLL; 0 for legacy builds without colour caps."""
     fn = getattr(dll, "telem_nvenc_get_color_caps", None)
     if fn is None:
         return 0
