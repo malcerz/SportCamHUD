@@ -21,6 +21,31 @@ from typing import Any, Callable, Mapping, Optional, Sequence, Union
 import numpy as np
 
 
+def _serialize_active_time_mapper(mapper: Any) -> Optional[dict[str, Any]]:
+    """JSON form of an ``ActiveTimeMapper`` (its active intervals fully define it)."""
+    intervals = getattr(mapper, "active_intervals", None) if mapper is not None else None
+    if intervals is None:
+        return None
+    start_dt = getattr(mapper, "start_dt", None)
+    end_dt = getattr(mapper, "end_dt", None)
+    return {
+        "active_intervals": [[s.isoformat(), e.isoformat()] for s, e in intervals],
+        "start_dt": start_dt.isoformat() if start_dt is not None else None,
+        "end_dt": end_dt.isoformat() if end_dt is not None else None,
+    }
+
+
+def _deserialize_active_time_mapper(data: Any) -> Any:
+    if not isinstance(data, dict) or data.get("active_intervals") is None:
+        return None
+    from src.telemetry_active_time import ActiveTimeMapper
+    return ActiveTimeMapper(
+        [(datetime.fromisoformat(s), datetime.fromisoformat(e)) for s, e in data["active_intervals"]],
+        start_dt=datetime.fromisoformat(data["start_dt"]) if data.get("start_dt") else None,
+        end_dt=datetime.fromisoformat(data["end_dt"]) if data.get("end_dt") else None,
+    )
+
+
 @dataclass(slots=True)
 class RenderTelemetryStatic:
     """Per-export (frame-independent) telemetry values and metadata."""
@@ -64,6 +89,10 @@ class RenderTelemetryStatic:
                     "window_s": getattr(v, "window_s", None),
                     "skip_pauses": bool(getattr(v, "skip_pauses", False)),
                     "base_start_dt": v.base_start_dt.isoformat() if getattr(v, "base_start_dt", None) else None,
+                    # P10.54I: columnar/JSON caches (prepared HUD provider and its child processes)
+                    # must keep the pause model, otherwise the cursor of a skip-pauses chart is
+                    # placed with uncompressed time on a compressed axis.
+                    "active_time_mapper": _serialize_active_time_mapper(getattr(v, "active_time_mapper", None)),
                 }
             elif isinstance(v, (list, tuple)):
                 serialized_chart_data[k] = [float(x) for x in v]
@@ -161,6 +190,7 @@ class RenderTelemetryStatic:
                     window_s=v.get("window_s"),
                     skip_pauses=bool(v.get("skip_pauses", False)),
                     base_start_dt=base_dt,
+                    active_time_mapper=_deserialize_active_time_mapper(v.get("active_time_mapper")),
                 )
             else:
                 reconstructed_cd[k] = v
