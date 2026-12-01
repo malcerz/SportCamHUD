@@ -2569,6 +2569,29 @@ def export_nvidia_native_d3d11(
                 f"Użyj materiałów o zgodnym klatkażu."
             )
 
+    # P10.54L2: colour plan (source signal -> decode/output depth, VUI, LIVE MUX tags) of EVERY clip, decided
+    # before any process starts. Unsupported combinations (HLG -> 8-bit SDR without tone mapping, PQ, unknown
+    # signalling, a DLL without the colour ABI) raise NvidiaColorUnsupported here - never a silent relabel.
+    from src.ffmpeg.nvidia_color import (
+        NvidiaColorUnsupported, describe_info, dll_display_name, plan_nvidia_native_color, probe_clips,
+        verify_applied,
+    )
+    from src.ffmpeg.nvidia_config import TelemColorConfig, native_color_caps, query_native_color_info
+    _color_dll = load_native_pipeline()
+    color_caps = native_color_caps(_color_dll)
+    color_plan = plan_nvidia_native_color(
+        codec, probe_clips([c["path"] for c in probed_clips_info], ffprobe_exe), color_caps,
+        dll_display_name(_color_dll))
+    _color_msg = (
+        f"[NVIDIA COLOR] plan={color_plan.label} explicit={int(color_plan.explicit)} source={color_plan.source_kind} "
+        f"tags={'/'.join(color_plan.tags)} vui={'/'.join(map(str, color_plan.vui))} dll_color_caps=0x{color_caps:02X} "
+        f"dll={dll_display_name(_color_dll)}"
+    )
+    print(_color_msg, flush=True)
+    if export_log_path:
+        from src.export_log import append_export_log
+        append_export_log(export_log_path, _color_msg)
+
     # Frame-index contract (src/ffmpeg/nvidia_cut_plan.py): the DLL decodes the UNCUT source
     # clips; a cut export is a list of contiguous source segments. ``video_timeline`` of a cut
     # export is the timeline left after the cuts (its clips are retained fragments), so it must
@@ -2883,6 +2906,7 @@ def export_nvidia_native_d3d11(
             "-t", f"{duration_s:.6f}",
             "-c:v", "copy",
             *live_audio.codec_args,
+            *color_plan.mux_color_args(),
             "-tag:v", v_tag,
             "-f", "mp4",
             "-progress", "pipe:1",
@@ -2901,6 +2925,7 @@ def export_nvidia_native_d3d11(
             "-t", f"{duration_s:.6f}",
             "-c:v", "copy",
             "-an",
+            *color_plan.mux_color_args(),
             "-tag:v", v_tag,
             "-f", "mp4",
             "-progress", "pipe:1",
@@ -2961,7 +2986,7 @@ def export_nvidia_native_d3d11(
     enc_cfg = TelemEncoderConfig(
         codec=spec["codec"],
         quality_mode=spec["quality_mode"],
-        bit_depth=10,
+        bit_depth=color_plan.output_bits,   # P10.54L2: 8 (NV12 / HEVC Main) or 10 (P010 / Main10, AV1 10-bit)
         bitrate_bps=target_bps,
         max_bitrate_bps=max_bps,
         vbv_size_bits=vbv_bits,
@@ -2983,7 +3008,7 @@ def export_nvidia_native_d3d11(
         fps_num=target_fps_num,
         fps_den=target_fps_den,
         ring_size=0,
-        bit_depth=10,
+        bit_depth=color_plan.output_bits,
         preset_p1_to_p7=p_info["preset_num"],
         tuning_info=1,
         async_nvenc=1,
@@ -3119,10 +3144,34 @@ def export_nvidia_native_d3d11(
         dll.telem_nvenc_set_hud_rotation(handle, 1 if should_rot180 else 0)
         print(f"[NVIDIA NATIVE] Set HUD rotation 180: {bool(should_rot180)}", flush=True)
 
+    if color_plan.explicit:
+        # P10.54L2: explicit colour ABI (Modern DLL only; never passed to a DLL without the capability).
+        _cc = TelemColorConfig(struct_size=ctypes.sizeof(TelemColorConfig), signal=color_plan.signal,
+                               full_range=int(color_plan.full_range), source_bit_depth=color_plan.source_bits)
+        if not dll.telem_nvenc_set_color_config(handle, ctypes.byref(_cc)):
+            dll.telem_nvenc_destroy(handle)
+            proc_mux.kill()
+            raise NvidiaColorUnsupported(f"Biblioteka NVIDIA odrzuciła konfigurację koloru: {color_plan.label}")
+
     if not dll.telem_nvenc_configure(handle, ctypes.byref(cfg)):
         dll.telem_nvenc_destroy(handle)
         proc_mux.kill()
-        raise RuntimeError(f"Configure failed for profile {profile_name}")
+        raise RuntimeError(f"Configure failed for profile {profile_name} ({color_plan.label})")
+
+    _color_info = query_native_color_info(dll, handle)
+    _color_problems = verify_applied(color_plan, _color_info)
+    _applied_msg = f"[NVIDIA COLOR] applied {describe_info(_color_info)}"
+    print(_applied_msg, flush=True)
+    if export_log_path:
+        from src.export_log import append_export_log
+        append_export_log(export_log_path, _applied_msg)
+    if _color_problems:
+        dll.telem_nvenc_destroy(handle)
+        proc_mux.kill()
+        raise RuntimeError("NVIDIA Native: zastosowana konfiguracja koloru różni się od planu: "
+                           + "; ".join(_color_problems))
+    if active_process_holder is not None:
+        active_process_holder["actual_color"] = color_plan.label
 
     # P10.54J: report the GPU the DLL actually selected (DXGI adapter), not an assumption.
     from src.ffmpeg.nvidia_config import query_native_adapter

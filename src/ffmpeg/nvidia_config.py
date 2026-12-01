@@ -1303,6 +1303,75 @@ class TelemNvencConfig(ctypes.Structure):
     ]
 
 
+# P10.54L2 (additive ABI, telem_nvenc_api.h): explicit colour signal of the NVIDIA Native export.
+NV_COLOR_SIGNAL_SDR_BT709 = 1
+NV_COLOR_SIGNAL_HLG_BT2020 = 2
+NV_COLOR_CAP_CONFIG = 0x01
+NV_COLOR_CAP_SDR8_BT709 = 0x02
+NV_COLOR_CAP_SDR10_BT709 = 0x04
+NV_COLOR_CAP_HLG10_BT2020 = 0x08
+NV_COLOR_CAP_SDR10_TO_SDR8 = 0x10
+NV_COLOR_CAP_AV1_SIGNAL = 0x20
+NV_COLOR_CAP_RANGE = 0x40
+NV_COLOR_CAP_DEBUG_FRAME = 0x80
+
+
+class TelemColorConfig(ctypes.Structure):
+    _pack_ = 1
+    _fields_ = [
+        ("struct_size", ctypes.c_uint32),
+        ("signal", ctypes.c_uint32),
+        ("full_range", ctypes.c_uint32),
+        ("source_bit_depth", ctypes.c_uint32),
+        ("reserved", ctypes.c_uint32 * 4),
+    ]
+
+
+class TelemColorInfo(ctypes.Structure):
+    _pack_ = 1
+    _fields_ = [
+        ("struct_size", ctypes.c_uint32),
+        ("explicit_config", ctypes.c_uint32),
+        ("signal", ctypes.c_uint32),
+        ("full_range", ctypes.c_uint32),
+        ("source_bit_depth", ctypes.c_uint32),
+        ("output_bit_depth", ctypes.c_uint32),
+        ("decode_format", ctypes.c_uint32),
+        ("output_format", ctypes.c_uint32),
+        ("vp_color_space_video", ctypes.c_uint32),
+        ("vp_color_space_hud", ctypes.c_uint32),
+        ("vp_color_space_output", ctypes.c_uint32),
+        ("vui_primaries", ctypes.c_uint32),
+        ("vui_transfer", ctypes.c_uint32),
+        ("vui_matrix", ctypes.c_uint32),
+        ("vui_full_range", ctypes.c_uint32),
+        ("codec", ctypes.c_uint32),
+        ("compositor", ctypes.c_uint32),
+        ("reserved", ctypes.c_uint32 * 7),
+    ]
+
+
+def native_color_caps(dll: Any) -> int:
+    """TELEM_NV_COLOR_CAP_* bits of a loaded NVIDIA Native DLL; 0 for builds before P10.54L2 (incl. Pascal)."""
+    fn = getattr(dll, "telem_nvenc_get_color_caps", None)
+    if fn is None:
+        return 0
+    try:
+        return int(fn())
+    except Exception:
+        return 0
+
+
+def query_native_color_info(dll: Any, handle: Any) -> Optional[dict]:
+    """Colour setup the configured pipeline applied (None for DLLs without telem_nvenc_get_color_info)."""
+    if not handle or not hasattr(dll, "telem_nvenc_get_color_info"):
+        return None
+    info = TelemColorInfo(struct_size=ctypes.sizeof(TelemColorInfo))
+    if not dll.telem_nvenc_get_color_info(handle, ctypes.byref(info)):
+        return None
+    return {name: int(getattr(info, name)) for name, _ in TelemColorInfo._fields_ if name != "reserved"}
+
+
 class TelemProgressInfo(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
@@ -1464,6 +1533,20 @@ def load_native_pipeline(dll_path: Optional[Path] = None) -> ctypes.CDLL:
         dll.telem_nvenc_debug_alpha_probe.restype = ctypes.c_int
         dll.telem_nvenc_debug_alpha_probe.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float), ctypes.c_uint32,
                                                       ctypes.c_uint32, ctypes.c_int32, ctypes.POINTER(ctypes.c_float)]
+    if hasattr(dll, "telem_nvenc_get_color_caps"):   # P10.54L2 (additive exports, Modern DLL only)
+        dll.telem_nvenc_get_color_caps.restype = ctypes.c_uint32
+        dll.telem_nvenc_get_color_caps.argtypes = []
+    if hasattr(dll, "telem_nvenc_set_color_config"):
+        dll.telem_nvenc_set_color_config.restype = ctypes.c_int
+        dll.telem_nvenc_set_color_config.argtypes = [ctypes.c_void_p, ctypes.POINTER(TelemColorConfig)]
+    if hasattr(dll, "telem_nvenc_get_color_info"):
+        dll.telem_nvenc_get_color_info.restype = ctypes.c_int
+        dll.telem_nvenc_get_color_info.argtypes = [ctypes.c_void_p, ctypes.POINTER(TelemColorInfo)]
+    if hasattr(dll, "telem_nvenc_debug_composite_frame"):
+        dll.telem_nvenc_debug_composite_frame.restype = ctypes.c_int
+        dll.telem_nvenc_debug_composite_frame.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32,
+                                                          ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int32,
+                                                          ctypes.c_void_p, ctypes.c_uint32]
     if hasattr(dll, "telem_nvenc_set_chart_static"):
         dll.telem_nvenc_set_chart_static.restype = ctypes.c_int
         dll.telem_nvenc_set_chart_static.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p,

@@ -617,6 +617,55 @@ typedef struct TelemPipelineStats {
     double   clip_switch_ms;
 } TelemPipelineStats;
 
+// P10.54L2 (additive): explicit colour signal of the export. Depth, matrix, transfer, primaries and range
+// are independent: TelemNvencConfig.bit_depth is the OUTPUT depth (NV12 / P010), this struct describes the
+// signal and the SOURCE decode depth. With it the frame is composited by a shader (exact matrix of the signal,
+// range, rounding and 10 -> 8 bit reduction; video codes pass through, no tone mapping) instead of the
+// VideoProcessor blend, which on NVIDIA drivers has no BT.2020 YCbCr output. Without telem_nvenc_set_color_config()
+// the DLL keeps the legacy behaviour (P010 decode, VideoProcessor blend with driver-default colour spaces,
+// HEVC 10-bit and AV1 tagged BT.2020 HLG full range, HEVC 8-bit without colour description).
+#define TELEM_NV_COLOR_SIGNAL_SDR_BT709   1u   // BT.709 primaries / transfer / matrix
+#define TELEM_NV_COLOR_SIGNAL_HLG_BT2020  2u   // BT.2020 primaries, ARIB STD-B67 (HLG), BT.2020 NCL matrix
+
+// telem_nvenc_get_color_caps() bits
+#define TELEM_NV_COLOR_CAP_CONFIG         0x01u  // telem_nvenc_set_color_config / telem_nvenc_get_color_info exist
+#define TELEM_NV_COLOR_CAP_SDR8_BT709     0x02u  // 8-bit source -> NV12 -> HEVC Main, BT.709
+#define TELEM_NV_COLOR_CAP_SDR10_BT709    0x04u  // 10-bit SDR source -> P010 -> HEVC Main10 / AV1 10-bit, BT.709
+#define TELEM_NV_COLOR_CAP_HLG10_BT2020   0x08u  // 10-bit HLG source -> P010 -> HEVC Main10 / AV1 10-bit, BT.2020 HLG
+#define TELEM_NV_COLOR_CAP_SDR10_TO_SDR8  0x10u  // 10-bit SDR source -> NV12 (depth reduction, no tone mapping)
+#define TELEM_NV_COLOR_CAP_AV1_SIGNAL     0x20u  // AV1 sequence header follows the signal (SDR or HLG)
+#define TELEM_NV_COLOR_CAP_RANGE          0x40u  // full / limited range kept from the source and signalled
+#define TELEM_NV_COLOR_CAP_DEBUG_FRAME    0x80u  // telem_nvenc_debug_composite_frame exists
+
+typedef struct TelemColorConfig {
+    uint32_t struct_size;        // sizeof(TelemColorConfig) (32); smaller values are rejected
+    uint32_t signal;             // TELEM_NV_COLOR_SIGNAL_*
+    uint32_t full_range;         // 0 = limited (tv), 1 = full (pc): range of the source, kept on output
+    uint32_t source_bit_depth;   // 8 (NV12 decode) or 10 (P010 decode)
+    uint32_t reserved[4];        // must be 0
+} TelemColorConfig;
+
+typedef struct TelemColorInfo {
+    uint32_t struct_size;            // in: sizeof(TelemColorInfo) (96)
+    uint32_t explicit_config;        // 1 = telem_nvenc_set_color_config applied, 0 = legacy behaviour
+    uint32_t signal;                 // TELEM_NV_COLOR_SIGNAL_* (legacy: 2 for 10-bit, 0 for 8-bit)
+    uint32_t full_range;             // range signalled in the bitstream
+    uint32_t source_bit_depth;       // decode depth
+    uint32_t output_bit_depth;       // NV12 = 8, P010 = 10
+    uint32_t decode_format;          // DXGI_FORMAT requested from the decoder
+    uint32_t output_format;          // DXGI_FORMAT of the VideoProcessor output / NVENC input
+    uint32_t vp_color_space_video;   // DXGI_COLOR_SPACE_TYPE of the preview-tap VideoProcessor input, 0xFFFFFFFF = driver default
+    uint32_t vp_color_space_hud;     // HUD stream colour space of the VideoProcessor, 0xFFFFFFFF = default / not used
+    uint32_t vp_color_space_output;  // preview-tap VideoProcessor output colour space, 0xFFFFFFFF = driver default
+    uint32_t vui_primaries;          // ISO/IEC 23091-4 codes written to the bitstream (0 = none)
+    uint32_t vui_transfer;
+    uint32_t vui_matrix;
+    uint32_t vui_full_range;
+    uint32_t codec;                  // TelemCodec
+    uint32_t compositor;             // 0 = D3D11 VideoProcessor blend (legacy), 1 = P10.54L2 shader composite
+    uint32_t reserved[7];
+} TelemColorInfo;
+
 // Map tile cache statistics
 typedef struct TelemMapCacheStats {
     uint32_t total_tiles;
@@ -718,6 +767,20 @@ TELEM_NVENC_API int         telem_nvenc_get_adapter_info(HTelemNvenc handle, wch
 // out_values: [bg Y,U,V] then per alpha, per row (white, red): HUD BGRA as rendered (4), HUD BGRA fed to
 // the VP (4), output Y,U,V (3) -> 3 + count*22 floats, 10-bit code values (8-bit for NV12 outputs).
 TELEM_NVENC_API int         telem_nvenc_debug_alpha_probe(HTelemNvenc handle, const float* alphas, uint32_t count, uint32_t bg_y10, int32_t unpremultiply, float* out_values);
+
+// P10.54L2 (additive): colour capabilities of this build (TELEM_NV_COLOR_CAP_* bits).
+TELEM_NVENC_API uint32_t    telem_nvenc_get_color_caps(void);
+// P10.54L2 (additive): explicit colour signal; call before telem_nvenc_configure(). Returns 0 for invalid values
+// (unknown signal, HLG from an 8-bit source, non-zero reserved fields) without changing the pipeline.
+TELEM_NVENC_API int         telem_nvenc_set_color_config(HTelemNvenc handle, const TelemColorConfig* config);
+// P10.54L2 (additive): colour setup actually applied after telem_nvenc_configure().
+TELEM_NVENC_API int         telem_nvenc_get_color_info(HTelemNvenc handle, TelemColorInfo* out_info);
+// P10.54L2 (additive, diagnostics): production composite of one frame read back before NVENC.
+// video_planes: tightly packed decode-format frame (NV12: W*H luma bytes + W*H/2 interleaved CbCr bytes; P010: the
+// same layout in 16-bit words, code << 6). hud_bgra: W*H*4 bytes or NULL (no HUD stream); hud_premultiplied = 1 runs
+// the production premultiplied -> straight pass first. out_planes receives the output frame in the same packed
+// layout of the OUTPUT format (NV12 / P010). Requires telem_nvenc_configure() and no running export.
+TELEM_NVENC_API int         telem_nvenc_debug_composite_frame(HTelemNvenc handle, const void* video_planes, uint32_t video_bytes, const void* hud_bgra, uint32_t hud_bytes, int32_t hud_premultiplied, void* out_planes, uint32_t out_bytes);
 
 #ifdef __cplusplus
 }

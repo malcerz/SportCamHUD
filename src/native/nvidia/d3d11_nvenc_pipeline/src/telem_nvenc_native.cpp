@@ -175,4 +175,28 @@ TELEM_NVENC_API int telem_nvenc_debug_alpha_probe(HTelemNvenc handle, const floa
     return pipeline->DebugAlphaProbe(alphas, count, bg_y10, unpremultiply, out_values) ? 1 : 0;
 }
 
+TELEM_NVENC_API uint32_t telem_nvenc_get_color_caps(void) {
+    return TELEM_NV_COLOR_CAP_CONFIG | TELEM_NV_COLOR_CAP_SDR8_BT709 | TELEM_NV_COLOR_CAP_SDR10_BT709 |
+           TELEM_NV_COLOR_CAP_HLG10_BT2020 | TELEM_NV_COLOR_CAP_SDR10_TO_SDR8 | TELEM_NV_COLOR_CAP_AV1_SIGNAL |
+           TELEM_NV_COLOR_CAP_RANGE | TELEM_NV_COLOR_CAP_DEBUG_FRAME;
+}
+
+TELEM_NVENC_API int telem_nvenc_set_color_config(HTelemNvenc handle, const TelemColorConfig* config) {
+    if (!handle || !config) return 0;
+    D3D11NvencPipeline* pipeline = static_cast<D3D11NvencPipeline*>(handle);
+    return pipeline->SetColorConfig(*config) ? 1 : 0;
+}
+
+TELEM_NVENC_API int telem_nvenc_get_color_info(HTelemNvenc handle, TelemColorInfo* out_info) {
+    if (!handle || !out_info) return 0;
+    const D3D11NvencPipeline* pipeline = static_cast<const D3D11NvencPipeline*>(handle);
+    return pipeline->GetColorInfo(*out_info) ? 1 : 0;
+}
+
+TELEM_NVENC_API int telem_nvenc_debug_composite_frame(HTelemNvenc handle, const void* video_planes, uint32_t video_bytes, const void* hud_bgra, uint32_t hud_bytes, int32_t hud_premultiplied, void* out_planes, uint32_t out_bytes) {
+    if (!handle) return 0;
+    D3D11NvencPipeline* pipeline = static_cast<D3D11NvencPipeline*>(handle);
+    return pipeline->DebugCompositeFrame(video_planes, video_bytes, hud_bgra, hud_bytes, hud_premultiplied, out_planes, out_bytes) ? 1 : 0;
+}
+
 } // extern "C"

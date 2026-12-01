@@ -1455,6 +1455,30 @@ class RenderMixin:
                 user_message=err_msg,
                 recommended_action="Wybierz rozdzielczość 4K (3840x2160) lub niższą w zakładce Eksport.",
             )
+        if encoder in ("nv", "nvidia") and options.get("nvidia_backend") in ("native_d3d11", "NVIDIA Native D3D11"):
+            # P10.54L2: same colour rule as the exporter (e.g. HLG -> H.265 8-bit SDR needs tone mapping, which
+            # NVIDIA Native does not have) - refused before HUD preparation, never relabelled.
+            from src.ffmpeg.nvidia_color import (
+                NvidiaColorUnsupported, dll_display_name, plan_nvidia_native_color, probe_clips,
+            )
+            from src.ffmpeg.nvidia_config import load_native_pipeline, native_color_caps
+            from src.ffmpeg.render_errors import PreflightError
+            try:
+                _nv_dll = load_native_pipeline()
+                _nv_plan = plan_nvidia_native_color(
+                    options.get("nvidia_codec", "HEVC"),
+                    probe_clips(self.video_paths or ([self.video_path] if self.video_path else []), ffprobe_exe),
+                    native_color_caps(_nv_dll), dll_display_name(_nv_dll))
+                print(f"[RenderCapabilityGate] NVIDIA colour: {_nv_plan.label}", flush=True)
+            except NvidiaColorUnsupported as _nv_exc:
+                print(f"[RenderCapabilityGate] BLOCKED colour: {_nv_exc}", flush=True)
+                raise PreflightError(
+                    code="UNSUPPORTED_COLOR",
+                    stage="preflight_color",
+                    user_message=str(_nv_exc),
+                    recommended_action="Dla materiału HLG wybierz H.265 Main10 lub AV1; konwersja HDR→SDR "
+                                       "(tone mapping) nie jest dostępna w NVIDIA Native.",
+                )
 
         _start_mark("resolution_check_end")
         import copy

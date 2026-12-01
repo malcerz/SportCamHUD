@@ -133,7 +133,21 @@ public:
     // background, read back before NVENC (see telem_nvenc_debug_alpha_probe in telem_nvenc_api.h).
     bool DebugAlphaProbe(const float* alphas, uint32_t count, uint32_t bg_y10, int32_t unpremultiply, float* out_values);
 
+    // P10.54L2: explicit colour signal (see TelemColorConfig in telem_nvenc_api.h).
+    bool SetColorConfig(const TelemColorConfig& config);
+    bool GetColorInfo(TelemColorInfo& out_info) const;
+    bool DebugCompositeFrame(const void* video_planes, uint32_t video_bytes, const void* hud_bgra, uint32_t hud_bytes,
+                             int32_t hud_premultiplied, void* out_planes, uint32_t out_bytes);
+
 private:
+    // P10.54L2 colour helpers
+    bool ValidateColorSetup();
+    void ApplyPreviewColorSpaces();
+    bool EnsureColorCompositeResources();
+    void ReleaseColorCompositeResources();
+    bool CompositeExplicit(ID3D11VideoProcessorInputView* pVideoInView, int ring_slot, bool include_hud);
+    DXGI_FORMAT DecodeFormat() const;
+    DXGI_FORMAT OutputFormat() const { return (m_config.bit_depth == 10) ? DXGI_FORMAT_P010 : DXGI_FORMAT_NV12; }
     // Core Subsystems
     bool SelectAdapter();
     bool CreateDevice();
@@ -238,6 +252,25 @@ private:
     ID3D11VideoContext*                 m_pVideoContext;
     ID3D11VideoProcessorEnumerator*     m_pVPEnum;
     ID3D11VideoProcessor*               m_pVP;
+    // P10.54L2 explicit colour signal (m_color_explicit == false -> legacy behaviour, byte-identical to P10.54J)
+    ID3D11VideoContext1*                m_pVideoContext1 = nullptr;
+    bool                                m_color_explicit = false;
+    TelemColorConfig                    m_color{};
+    TelemColorInfo                      m_color_info{};
+    // P10.54L2 shader composite: decoder frame copy -> (luma, chroma) passes into the ring output planes
+    bool                                m_cc_failed = false;
+    ID3D11VertexShader*                 m_pCcVS = nullptr;
+    ID3D11PixelShader*                  m_pCcPSY = nullptr;
+    ID3D11PixelShader*                  m_pCcPSUV = nullptr;
+    ID3D11Buffer*                       m_pCcParamsHud = nullptr;
+    ID3D11Buffer*                       m_pCcParamsNoHud = nullptr;
+    ID3D11Texture2D*                    m_pCcVideo = nullptr;     // decode-format copy of the decoder frame
+    ID3D11ShaderResourceView*           m_pCcVideoY = nullptr;
+    ID3D11ShaderResourceView*           m_pCcVideoUV = nullptr;
+    std::vector<ID3D11ShaderResourceView*> m_cc_hud_srvs;
+    std::vector<ID3D11RenderTargetView*>   m_cc_out_rtv_y;
+    std::vector<ID3D11RenderTargetView*>   m_cc_out_rtv_uv;
+    bool                                m_cc_logged_source = false;
 
     // Ring Resources (Persistent D3D11 Textures, VP Views & D2D Targets)
     std::vector<ID3D11Texture2D*>                m_ring_nv12_textures;
