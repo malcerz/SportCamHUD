@@ -3124,6 +3124,18 @@ def export_nvidia_native_d3d11(
         proc_mux.kill()
         raise RuntimeError(f"Configure failed for profile {profile_name}")
 
+    # P10.54J: report the GPU the DLL actually selected (DXGI adapter), not an assumption.
+    from src.ffmpeg.nvidia_config import query_native_adapter
+    _adapter = query_native_adapter(dll, handle)
+    _adapter_name = (_adapter or {}).get("name") or ""
+    if _adapter:
+        print(f"[NVIDIA NATIVE] adapter={_adapter_name!r} vendor=0x{_adapter['vendor_id']:04X} "
+              f"device=0x{_adapter['device_id']:04X} luid={_adapter['luid']}", flush=True)
+    else:
+        print("[NVIDIA NATIVE] adapter=unknown (DLL without telem_nvenc_get_adapter_info)", flush=True)
+    if active_process_holder is not None and _adapter_name:
+        active_process_holder["actual_adapter"] = _adapter_name
+
     if export_log_path:
         from src.export_log import append_export_log
         append_export_log(

@@ -1396,6 +1396,19 @@ class TelemCompressionStats(ctypes.Structure):
 _LOADED_DLL: Optional[ctypes.CDLL] = None
 
 
+def query_native_adapter(dll: ctypes.CDLL, handle: Any) -> Optional[dict]:
+    """Adapter the configured native pipeline actually runs on (None for DLLs without the export)."""
+    if not handle or not hasattr(dll, "telem_nvenc_get_adapter_info"):
+        return None
+    name = ctypes.create_unicode_buffer(128)
+    vendor, device, luid = ctypes.c_uint32(0), ctypes.c_uint32(0), ctypes.c_uint64(0)
+    if not dll.telem_nvenc_get_adapter_info(handle, name, len(name), ctypes.byref(vendor), ctypes.byref(device),
+                                            ctypes.byref(luid)):
+        return None
+    return {"name": name.value.strip(), "vendor_id": int(vendor.value), "device_id": int(device.value),
+            "luid": f"{int(luid.value):016x}"}
+
+
 def load_native_pipeline(dll_path: Optional[Path] = None) -> ctypes.CDLL:
     """Load and bind telem_nvenc_native.dll with full signature definitions."""
     global _LOADED_DLL
@@ -1442,6 +1455,15 @@ def load_native_pipeline(dll_path: Optional[Path] = None) -> ctypes.CDLL:
 
     dll.telem_nvenc_set_chart_samples.restype = ctypes.c_int
     dll.telem_nvenc_set_chart_samples.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_float), ctypes.c_uint32]
+    if hasattr(dll, "telem_nvenc_get_adapter_info"):   # P10.54J (additive export)
+        dll.telem_nvenc_get_adapter_info.restype = ctypes.c_int
+        dll.telem_nvenc_get_adapter_info.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32,
+                                                     ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32),
+                                                     ctypes.POINTER(ctypes.c_uint64)]
+    if hasattr(dll, "telem_nvenc_debug_alpha_probe"):   # P10.54J diagnostics (additive export)
+        dll.telem_nvenc_debug_alpha_probe.restype = ctypes.c_int
+        dll.telem_nvenc_debug_alpha_probe.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float), ctypes.c_uint32,
+                                                      ctypes.c_uint32, ctypes.c_int32, ctypes.POINTER(ctypes.c_float)]
     if hasattr(dll, "telem_nvenc_set_chart_static"):
         dll.telem_nvenc_set_chart_static.restype = ctypes.c_int
         dll.telem_nvenc_set_chart_static.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p,

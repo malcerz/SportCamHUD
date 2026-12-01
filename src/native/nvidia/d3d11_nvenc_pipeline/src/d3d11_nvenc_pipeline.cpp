@@ -3,6 +3,7 @@
 #include <iostream>
 #include <iomanip>
 #include <algorithm>
+#include <d3dcompiler.h>
 
 // Static GUID definitions
 static const GUID GUID_IID_ID3D11Multithread = { 0x9B7E4E00, 0x342C, 0x4106, { 0xA1, 0x9F, 0x4F, 0x27, 0x04, 0xF6, 0x89, 0xF0 } };
@@ -549,6 +550,7 @@ bool D3D11NvencPipeline::CreateVideoProcessor() {
 }
 
 bool D3D11NvencPipeline::CreateRingResources() {
+    ReleaseUnpremultiplyResources();   // RTVs/scratch belong to the previous ring textures
     for (auto* pView : m_ring_vp_out_views) SafeRelease(pView);
     for (auto* pTex : m_ring_nv12_textures) SafeRelease(pTex);
     for (auto* pInView : m_ring_vp_in_view_huds) SafeRelease(pInView);
@@ -2381,6 +2383,17 @@ bool D3D11NvencPipeline::DrainNvenc(HANDLE hOutputFile) {
 bool D3D11NvencPipeline::StartExport(const std::wstring& output_hevc_path, uint32_t start_frame, uint32_t frame_count, bool include_hud) {
     if (m_is_active) return false;
     if (!m_configured || !m_video_opened) return false;
+    {
+        // P10.54J: the VideoProcessor blends the HUD stream as straight alpha; the D2D HUD is premultiplied.
+        //   default                        premultiplied -> straight GPU pass before every composite
+        //   TELEM_NV_HUD_UNPREMULTIPLY=0   legacy input (translucent pixels multiplied by alpha twice), A/B only
+        const char* mode = getenv("TELEM_NV_HUD_UNPREMULTIPLY");
+        m_hud_unpremultiply = !(mode && mode[0] == '0');
+        if (include_hud && m_hud_unpremultiply && !EnsureUnpremultiplyResources()) m_hud_unpremultiply = false;
+        printf("[NV ALPHA] export composite mode=%s\n",
+               !include_hud ? "no-hud" : (m_hud_unpremultiply ? "straight (gpu-unpremultiply)" : "premultiplied-legacy"));
+        fflush(stdout);
+    }
 
     if (m_worker_thread.joinable()) return false;
     {
@@ -2596,6 +2609,7 @@ void D3D11NvencPipeline::FrameLoopThread(std::wstring output_path, uint32_t star
         uint32_t hud_nonzero_alpha = 0;
         if (include_hud) {
             hr_d2d = RenderHud(cur_state, slot);
+            if (SUCCEEDED(hr_d2d) && m_hud_unpremultiply) UnpremultiplyHud(slot);
         }
         double thud1 = GetQpcTimeSec();
         t_hud_total += (thud1 - thud0);
@@ -2992,6 +3006,7 @@ void D3D11NvencPipeline::Destroy() {
     m_pHudTexture = nullptr;
     SafeRelease(m_pStagingHudTex);
     SafeRelease(m_pHudSyncStagingTex);
+    ReleaseUnpremultiplyResources();
 
     ReleasePreviewTap();
 
@@ -3455,5 +3470,216 @@ bool D3D11NvencPipeline::SetChartStatic(const char* indicator_key, const uint8_t
         else if (ind->GetType() == TELEM_IND_TIME_DISPLAY && ind->GetKey() == indicator_key)
             static_cast<TimeDisplayIndicator*>(ind.get())->SetIcon(rgba, width, height);
     }
+    return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// P10.54J: premultiplied -> straight HUD conversion for the VideoProcessor composite
+// ---------------------------------------------------------------------------------------------
+namespace {
+const char kUnpremulHlsl[] =
+    "Texture2D<float4> src : register(t0);\n"
+    "float4 VS(uint id : SV_VertexID) : SV_Position {\n"
+    "  float2 uv = float2((id << 1) & 2, id & 2);\n"
+    "  return float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);\n"
+    "}\n"
+    "float4 PS(float4 pos : SV_Position) : SV_Target {\n"
+    "  float4 c = src.Load(int3(pos.xy, 0));\n"
+    "  if (c.a <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);\n"
+    "  return float4(saturate(c.rgb / c.a), c.a);\n"
+    "}\n";
+
+typedef HRESULT(WINAPI* PFN_D3DCOMPILE_P1054J)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADER_MACRO*, ID3DInclude*,
+                                               LPCSTR, LPCSTR, UINT, UINT, ID3DBlob**, ID3DBlob**);
+}  // namespace
+
+void D3D11NvencPipeline::ReleaseUnpremultiplyResources() {
+    for (auto* v : m_ring_hud_rtvs) SafeRelease(v);
+    m_ring_hud_rtvs.clear();
+    SafeRelease(m_pUnpremulScratchSRV);
+    SafeRelease(m_pUnpremulScratch);
+    SafeRelease(m_pUnpremulPS);
+    SafeRelease(m_pUnpremulVS);
+    m_unpremul_failed = false;
+}
+
+bool D3D11NvencPipeline::EnsureUnpremultiplyResources() {
+    if (m_unpremul_failed) return false;
+    if (m_pUnpremulVS && m_pUnpremulPS && m_pUnpremulScratchSRV && m_ring_hud_rtvs.size() == m_ring_hud_textures.size())
+        return true;
+    auto fail = [&](const char* what, HRESULT hr) {
+        printf("[NV ALPHA] unpremultiply pass unavailable (%s, hr=0x%08X): legacy premultiplied composite\n", what, (unsigned)hr);
+        fflush(stdout);
+        m_unpremul_failed = true;
+        return false;
+    };
+    if (!m_pDevice || !m_pContext || m_ring_hud_textures.empty()) return fail("no ring", E_FAIL);
+    if (!m_pUnpremulVS || !m_pUnpremulPS) {
+        // d3dcompiler_47.dll is part of Windows 10/11; loaded at run time so the DLL gains no import.
+        HMODULE hc = LoadLibraryA("d3dcompiler_47.dll");
+        PFN_D3DCOMPILE_P1054J compile = hc ? (PFN_D3DCOMPILE_P1054J)GetProcAddress(hc, "D3DCompile") : nullptr;
+        if (!compile) return fail("d3dcompiler_47", E_FAIL);
+        ID3DBlob* vs = nullptr; ID3DBlob* ps = nullptr; ID3DBlob* err = nullptr;
+        HRESULT hr = compile(kUnpremulHlsl, sizeof(kUnpremulHlsl) - 1, "unpremul", nullptr, nullptr, "VS", "vs_4_0", 0, 0, &vs, &err);
+        if (err) { err->Release(); err = nullptr; }
+        if (FAILED(hr)) return fail("compile VS", hr);
+        hr = compile(kUnpremulHlsl, sizeof(kUnpremulHlsl) - 1, "unpremul", nullptr, nullptr, "PS", "ps_4_0", 0, 0, &ps, &err);
+        if (err) { err->Release(); err = nullptr; }
+        if (FAILED(hr)) { vs->Release(); return fail("compile PS", hr); }
+        hr = m_pDevice->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &m_pUnpremulVS);
+        if (SUCCEEDED(hr)) hr = m_pDevice->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &m_pUnpremulPS);
+        vs->Release(); ps->Release();
+        if (FAILED(hr)) return fail("create shaders", hr);
+    }
+    if (!m_pUnpremulScratch) {
+        D3D11_TEXTURE2D_DESC d{};
+        m_ring_hud_textures[0]->GetDesc(&d);
+        d.BindFlags = D3D11_BIND_SHADER_RESOURCE; d.MiscFlags = 0; d.CPUAccessFlags = 0; d.Usage = D3D11_USAGE_DEFAULT;
+        HRESULT hr = m_pDevice->CreateTexture2D(&d, nullptr, &m_pUnpremulScratch);
+        if (SUCCEEDED(hr)) hr = m_pDevice->CreateShaderResourceView(m_pUnpremulScratch, nullptr, &m_pUnpremulScratchSRV);
+        if (FAILED(hr)) return fail("scratch texture", hr);
+    }
+    if (m_ring_hud_rtvs.size() != m_ring_hud_textures.size()) {
+        for (auto* v : m_ring_hud_rtvs) SafeRelease(v);
+        m_ring_hud_rtvs.clear();
+        for (auto* t : m_ring_hud_textures) {
+            ID3D11RenderTargetView* rtv = nullptr;
+            HRESULT hr = m_pDevice->CreateRenderTargetView(t, nullptr, &rtv);
+            if (FAILED(hr)) return fail("HUD RTV", hr);
+            m_ring_hud_rtvs.push_back(rtv);
+        }
+    }
+    return true;
+}
+
+// The HUD slot is cleared and fully redrawn by RenderHud() every frame, so it can be rewritten in place:
+// copy -> scratch, then a full-screen pass writes straight colour back (alpha unchanged, a == 0 -> 0).
+void D3D11NvencPipeline::UnpremultiplyHud(int slot) {
+    if (slot < 0 || slot >= (int)m_ring_hud_textures.size() || !EnsureUnpremultiplyResources()) return;
+    D3D11_TEXTURE2D_DESC d{};
+    m_ring_hud_textures[slot]->GetDesc(&d);
+    m_pContext->CopyResource(m_pUnpremulScratch, m_ring_hud_textures[slot]);
+    m_pContext->IASetInputLayout(nullptr);
+    m_pContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    m_pContext->VSSetShader(m_pUnpremulVS, nullptr, 0);
+    m_pContext->PSSetShader(m_pUnpremulPS, nullptr, 0);
+    ID3D11RenderTargetView* rtv = m_ring_hud_rtvs[slot];
+    m_pContext->OMSetRenderTargets(1, &rtv, nullptr);
+    m_pContext->PSSetShaderResources(0, 1, &m_pUnpremulScratchSRV);
+    m_pContext->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+    m_pContext->OMSetDepthStencilState(nullptr, 0);
+    m_pContext->RSSetState(nullptr);
+    D3D11_VIEWPORT vp{ 0.0f, 0.0f, (float)d.Width, (float)d.Height, 0.0f, 1.0f };
+    m_pContext->RSSetViewports(1, &vp);
+    m_pContext->Draw(3, 0);
+    ID3D11ShaderResourceView* nullSrv = nullptr;
+    ID3D11RenderTargetView* nullRtv = nullptr;
+    m_pContext->PSSetShaderResources(0, 1, &nullSrv);
+    m_pContext->OMSetRenderTargets(1, &nullRtv, nullptr);
+    m_pContext->VSSetShader(nullptr, nullptr, 0);
+    m_pContext->PSSetShader(nullptr, nullptr, 0);
+}
+
+bool D3D11NvencPipeline::GetAdapterInfo(wchar_t* out_name, uint32_t name_chars, uint32_t* out_vendor_id, uint32_t* out_device_id, uint64_t* out_luid) const {
+    if (!m_pAdapter) return false;
+    if (out_name && name_chars) {
+        wcsncpy_s(out_name, name_chars, m_adapter_desc.Description, _TRUNCATE);
+    }
+    if (out_vendor_id) *out_vendor_id = m_adapter_desc.VendorId;
+    if (out_device_id) *out_device_id = m_adapter_desc.DeviceId;
+    if (out_luid) *out_luid = ((uint64_t)(uint32_t)m_adapter_desc.AdapterLuid.HighPart << 32) | (uint64_t)m_adapter_desc.AdapterLuid.LowPart;
+    return true;
+}
+
+bool D3D11NvencPipeline::DebugAlphaProbe(const float* alphas, uint32_t count, uint32_t bg_y10, int32_t unpremultiply, float* out) {
+    if (!m_pDevice || !m_pD2DContext || !m_pVideoDevice || m_ring_hud_textures.empty() || m_ring_nv12_textures.empty()
+        || m_ring_d2d_bitmap_targets.empty() || !alphas || !out || count == 0 || count > 16 || m_is_active) return false;
+    const UINT W = m_config.width, H = m_config.height;
+    if (W < 300 + count * 300 || H < 1000) return false;
+    // 1. Known background: P010 frame with constant luma and neutral chroma (VP input, as decoded HLG video)
+    std::vector<uint16_t> p010((size_t)W * H + (size_t)W * (H / 2));
+    for (size_t i = 0; i < (size_t)W * H; ++i) p010[i] = (uint16_t)(bg_y10 << 6);
+    for (size_t i = (size_t)W * H; i < p010.size(); ++i) p010[i] = (uint16_t)(512 << 6);
+    D3D11_TEXTURE2D_DESC vd{};
+    vd.Width = W; vd.Height = H; vd.MipLevels = 1; vd.ArraySize = 1; vd.Format = DXGI_FORMAT_P010;
+    vd.SampleDesc.Count = 1; vd.Usage = D3D11_USAGE_DEFAULT; vd.BindFlags = 0;
+    D3D11_SUBRESOURCE_DATA sd{ p010.data(), W * 2, 0 };
+    ID3D11Texture2D* pVideo = nullptr;
+    HRESULT hr = m_pDevice->CreateTexture2D(&vd, &sd, &pVideo);
+    if (FAILED(hr)) { printf("[NV ALPHA PROBE] P010 texture failed 0x%08X\n", (unsigned)hr); return false; }
+    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd{};
+    ivd.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
+    ID3D11VideoProcessorInputView* pIn = nullptr;
+    hr = m_pVideoDevice->CreateVideoProcessorInputView(pVideo, m_pVPEnum, &ivd, &pIn);
+    if (FAILED(hr)) { printf("[NV ALPHA PROBE] VP input view failed 0x%08X\n", (unsigned)hr); pVideo->Release(); return false; }
+
+    // 2. Patches through the production D2D target (premultiplied): row 0 white, row 1 red, 200x200 each
+    m_pD2DContext->SetTarget(m_ring_d2d_bitmap_targets[0]);
+    m_pD2DContext->BeginDraw();
+    m_pD2DContext->SetTransform(D2D1::Matrix3x2F::Identity());
+    m_pD2DContext->Clear(D2D1::ColorF(0, 0, 0, 0));
+    ID2D1SolidColorBrush* pB = nullptr;
+    m_pD2DContext->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), &pB);
+    for (uint32_t k = 0; k < count && pB; ++k) {
+        for (int row = 0; row < 2; ++row) {
+            const float x = 200.0f + k * 300.0f, y = 300.0f + row * 400.0f;
+            pB->SetColor(row == 0 ? D2D1::ColorF(1, 1, 1, alphas[k]) : D2D1::ColorF(1, 0, 0, alphas[k]));
+            D2D1_RECT_F r = D2D1::RectF(x, y, x + 200.0f, y + 200.0f);
+            m_pD2DContext->FillRectangle(&r, pB);
+        }
+    }
+    if (pB) pB->Release();
+    m_pD2DContext->EndDraw();
+    m_pD2DContext->SetTarget(nullptr);
+    m_pContext->Flush();
+
+    auto readback = [&](ID3D11Texture2D* tex, std::vector<uint8_t>& dst, DXGI_FORMAT& fmt) -> UINT {
+        D3D11_TEXTURE2D_DESC d{}; tex->GetDesc(&d);
+        fmt = d.Format;
+        d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; d.MiscFlags = 0;
+        ID3D11Texture2D* st = nullptr;
+        if (FAILED(m_pDevice->CreateTexture2D(&d, nullptr, &st))) return 0;
+        m_pContext->CopyResource(st, tex);
+        D3D11_MAPPED_SUBRESOURCE m{};
+        UINT pitch = 0;
+        if (SUCCEEDED(m_pContext->Map(st, 0, D3D11_MAP_READ, 0, &m))) {
+            pitch = m.RowPitch;
+            const bool yuv = (d.Format == DXGI_FORMAT_P010 || d.Format == DXGI_FORMAT_NV12);
+            const size_t bytes = yuv ? (size_t)m.RowPitch * d.Height * 3 / 2 : (size_t)m.RowPitch * d.Height;
+            dst.assign((uint8_t*)m.pData, (uint8_t*)m.pData + bytes);
+            m_pContext->Unmap(st, 0);
+        }
+        st->Release();
+        return pitch;
+    };
+    DXGI_FORMAT f0 = DXGI_FORMAT_UNKNOWN, f1 = DXGI_FORMAT_UNKNOWN, fo = DXGI_FORMAT_UNKNOWN;
+    std::vector<uint8_t> hudPre; const UINT hp = readback(m_ring_hud_textures[0], hudPre, f0);
+    // 3. Production composite path for slot 0
+    if (unpremultiply) UnpremultiplyHud(0);
+    std::vector<uint8_t> hudIn; const UINT hi = readback(m_ring_hud_textures[0], hudIn, f1);
+    const bool ok = Composite(pIn, 0, true);
+    std::vector<uint8_t> yuv; const UINT yp = ok ? readback(m_ring_nv12_textures[0], yuv, fo) : 0;
+    pIn->Release(); pVideo->Release();
+    if (!ok || !hp || !hi || !yp) { printf("[NV ALPHA PROBE] composite=%d pitches %u %u %u\n", ok ? 1 : 0, hp, hi, yp); return false; }
+    const bool p010_out = (fo == DXGI_FORMAT_P010);
+    auto Y = [&](UINT x, UINT y) -> float {
+        return p010_out ? (float)(*(const uint16_t*)&yuv[(size_t)y * yp + x * 2] >> 6) : (float)yuv[(size_t)y * yp + x];
+    };
+    auto UV = [&](UINT x, UINT y, int c) -> float {
+        const size_t base = (size_t)yp * H + (size_t)(y / 2) * yp;
+        return p010_out ? (float)(*(const uint16_t*)&yuv[base + (x / 2) * 4 + c * 2] >> 6) : (float)yuv[base + (x / 2) * 2 + c];
+    };
+    out[0] = Y(60, 60); out[1] = UV(60, 60, 0); out[2] = UV(60, 60, 1);
+    size_t o = 3;
+    for (uint32_t k = 0; k < count; ++k) {
+        for (int row = 0; row < 2; ++row) {
+            const UINT x = 300 + k * 300, y = 400 + row * 400;
+            for (int c = 0; c < 4; ++c) out[o++] = hudPre[(size_t)y * hp + x * 4 + c];
+            for (int c = 0; c < 4; ++c) out[o++] = hudIn[(size_t)y * hi + x * 4 + c];
+            out[o++] = Y(x, y); out[o++] = UV(x, y, 0); out[o++] = UV(x, y, 1);
+        }
+    }
+    printf("[NV ALPHA PROBE] ok count=%u unpremultiply=%d output=%s\n", count, (int)unpremultiply, p010_out ? "P010" : "NV12");
+    fflush(stdout);
     return true;
 }

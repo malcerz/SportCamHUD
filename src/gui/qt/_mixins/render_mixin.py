@@ -1176,6 +1176,9 @@ class RenderMixin:
             "requested_render_mode": str(requested_render_mode.value),
             "actual_backend": str(encoder),
             "actual_encoder": "libx265" if encoder == "cpu" else str(encoder),
+            # Filled by the backend that knows the GPU (Generic plan, NVIDIA Native DLL); never inherited
+            # from the previous queue job through render_process_holder.
+            "actual_adapter": "",
             "fallback_reason": "none",
         }
         options["_routing_info"] = dict(_routing_defaults)
