@@ -53,3 +53,39 @@ def test_history_without_mapper_still_round_trips():
         RenderTelemetryStatic(chart_data={"k": hist}).to_dict()).chart_data["k"]
     assert restored.active_time_mapper is None
     assert list(restored) == [1.0, 2.0]
+
+
+def _disk_cache(tmp_path, hist):
+    import numpy as np
+    from src.render_telemetry_cache import RenderTelemetryCache
+    cache = RenderTelemetryCache(frames=2, fps=30.0, base_dt=datetime(2026, 11, 30, 14, 0, 0), tz_offset_hours=0,
+                                 columns={"target_ts": np.array([0.0, 1 / 30.0])}, string_tables={},
+                                 static=RenderTelemetryStatic(chart_data={"fit_heart_rate_text": hist}))
+    return cache.save(tmp_path / "cache")
+
+
+def test_disk_manifest_round_trip_keeps_mapper(tmp_path):
+    from src.render_telemetry_cache import RenderTelemetryCache
+    hist, mapper = _history_with_pause()
+    loaded = RenderTelemetryCache.load(_disk_cache(tmp_path, hist), mmap=True)
+    restored = loaded.static.chart_data["fit_heart_rate_text"]
+    assert restored.active_time_mapper.active_intervals == mapper.active_intervals
+
+
+def test_pre_p10_54i_disk_cache_is_reattached_from_telemetry(tmp_path):
+    """A manifest written before P10.54I has no ``active_time_mapper`` field: loading yields None and the
+    RenderPreparationService disk-hit path restores it from the loaded FIT telemetry."""
+    import json
+    from types import SimpleNamespace
+    from src.render_preparation import _reattach_chart_active_mapper
+    from src.render_telemetry_cache import RenderTelemetryCache
+    hist, mapper = _history_with_pause()
+    manifest = _disk_cache(tmp_path, hist)
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    data["static"]["chart_data"]["fit_heart_rate_text"].pop("active_time_mapper")
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    loaded = RenderTelemetryCache.load(manifest, mmap=True)
+    assert loaded.static.chart_data["fit_heart_rate_text"].active_time_mapper is None
+    telemetry = SimpleNamespace(fit_data=SimpleNamespace(active_time_mapper=mapper))
+    _reattach_chart_active_mapper(loaded, telemetry)
+    assert loaded.static.chart_data["fit_heart_rate_text"].active_time_mapper is mapper
