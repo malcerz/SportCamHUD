@@ -3338,10 +3338,17 @@ def export_nvidia_native_d3d11(
             if live_comp_stats.frames_analyzed > 0:
                 cur_qp_val = int(live_comp_stats.current_qp)
                 avg_qp_val = float(live_comp_stats.mean_qp)
-                hud_state["rate_control"] = "VBR"
-                hud_state["current_qp"] = cur_qp_val
-                hud_state["avg_qp"] = avg_qp_val
-                hud_state["compression_text"] = f"QP: {cur_qp_val} | QP avg: {avg_qp_val:.1f}"
+                is_av1_comp = bool(getattr(live_comp_stats, "is_av1", 0))
+                if avg_qp_val > 0.0 and cur_qp_val > 0:
+                    hud_state["rate_control"] = "VBR"
+                    if is_av1_comp:
+                        hud_state["is_av1"] = True
+                        hud_state["quant_metric"] = "base_q_idx"
+                        hud_state["compression_text"] = f"QIndex: {cur_qp_val} | QIndex avg: {avg_qp_val:.1f}"
+                    else:
+                        hud_state["current_qp"] = cur_qp_val
+                        hud_state["avg_qp"] = avg_qp_val
+                        hud_state["compression_text"] = f"QP: {cur_qp_val} | QP avg: {avg_qp_val:.1f}"
 
             if on_render_progress:
                 on_render_progress(

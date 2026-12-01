@@ -4277,7 +4277,13 @@ class RenderTab(QWidget):
 
 
 
-            quality_details = f"\n   |_ Średnie QP: {job.average_qp:.1f}" if getattr(job, "average_qp", None) is not None else ""
+            raw_avg_qp = getattr(job, "average_qp", None)
+            is_av1_job = "av1" in str(getattr(job, "codec", "") or "").lower()
+            quality_details = (
+                f"\n   |_ Średnie QP: {float(raw_avg_qp):.1f}"
+                if (raw_avg_qp is not None and float(raw_avg_qp) > 0.0 and not is_av1_job)
+                else ""
+            )
 
             from src.qp_post_export import format_qp_summary_lines
             for _qp_line in format_qp_summary_lines(
@@ -6657,6 +6663,11 @@ class RenderTab(QWidget):
 
 
 
+            # Only display rate-control / QP diagnostics when the backend explicitly
+            # reports an active rate_control mode (e.g. AMD/NVIDIA Native VBR);
+            # legacy/retired QP fields without rate_control stay hidden.
+            has_rc = bool(str(getattr(snapshot, "rate_control", "") or "").strip())
+
             self._set_stats(
 
                 completed_val, total_val, snapshot.elapsed_s,
@@ -6667,11 +6678,11 @@ class RenderTab(QWidget):
 
                 is_indeterminate=is_indeterminate,
 
-                qp=snapshot.qp,
+                qp=snapshot.qp if has_rc else None,
 
-                avg_qp=snapshot.avg_qp,
+                avg_qp=snapshot.avg_qp if has_rc else None,
 
-                rate_text=getattr(snapshot, "compression_text", "") or "",
+                rate_text=(getattr(snapshot, "compression_text", "") or "") if has_rc else "",
 
                 global_pct=snapshot.global_percent,
 
@@ -7157,13 +7168,13 @@ class RenderTab(QWidget):
 
             qp_part = f"   |   {rate_text}"
 
-        elif qp is not None:
+        elif qp is not None and float(qp) > 0.0:
 
-            qp_part = f"   |   QP: {qp:.1f}"
+            qp_part = f"   |   QP: {float(qp):.1f}"
 
-        elif avg_qp is not None:
+        elif avg_qp is not None and float(avg_qp) > 0.0:
 
-            qp_part = f"   |   QP avg: {avg_qp:.1f}"
+            qp_part = f"   |   QP avg: {float(avg_qp):.1f}"
 
         # Jedna linia — bez newline, bez łamania; stała wysokość labela
 
@@ -7404,6 +7415,8 @@ class RenderTab(QWidget):
 
 
         qp_fin = _stats.get("avg_qp") if _stats else None
+        is_av1_fin = "av1" in str((_stats or {}).get("actual_encoder") or (_stats or {}).get("codec") or "").lower()
+        qp_fin_val = float(qp_fin) if (qp_fin is not None and not is_av1_fin and float(qp_fin) > 0.0) else None
 
         hw_lbl = self._format_hw_summary_label(
             _stats.get("actual_adapter") if _stats else "",
@@ -7414,7 +7427,7 @@ class RenderTab(QWidget):
 
         self._set_stats(self._render_total, self._render_total, elapsed, avg_fps,
 
-                        "Zakończono", final_eta="00:00", qp=float(qp_fin) if qp_fin is not None else None)
+                        "Zakończono", final_eta="00:00", qp=qp_fin_val)
 
         self._end_render()
 
@@ -7456,7 +7469,14 @@ class RenderTab(QWidget):
         if eff_fps and eff_fps > 0 and not used_wall_fallback and (not avg_fps or abs(float(eff_fps) - float(avg_fps)) >= 0.5):
             extra_fps_lines += f"\nEfektywna sesji (całkowita): {float(eff_fps):.1f} FPS"
 
-        quality_line = f"\nŚrednie QP: {float(stats['avg_qp']):.1f}" if stats and stats.get("avg_qp") is not None else ""
+        from src.ffmpeg.export_stats import is_av1_quality_metric
+        raw_popup_qp = stats.get("avg_qp") if stats else None
+        show_popup_qp = (
+            raw_popup_qp is not None
+            and float(raw_popup_qp) > 0.0
+            and not is_av1_quality_metric(stats)
+        )
+        quality_line = f"\nŚrednie QP: {float(raw_popup_qp):.1f}" if show_popup_qp else ""
 
         from src.monitoring.power_stats import PowerSnapshot, format_power_pair
 

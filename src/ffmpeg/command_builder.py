@@ -57,7 +57,14 @@ RESOLUTION_MAP: dict[str, tuple[int, int] | None] = {
 }
 
 
-def cuda_visible_window(width: int, height: int) -> str:
+def _is_nvidia_10bit(nvidia_codec: str, is_10bit: bool) -> bool:
+    """Return True when the NVIDIA encoder targets a 10-bit HEVC/AV1 surface."""
+    codec_l = str(nvidia_codec).lower()
+    is_sdr_nv = "sdr" in codec_l or "264" in codec_l
+    return bool(is_10bit and not is_sdr_nv and ("hevc" in codec_l or "av1" in codec_l))
+
+
+def cuda_visible_window(width: int, height: int, pix_fmt: str = "yuv420p") -> str:
     """Filter chain that restores the visible size after ``overlay_cuda``.
 
     ``scale_cuda`` allocates its frame pool with 32-line alignment (2160 ->
@@ -66,11 +73,13 @@ def cuda_visible_window(width: int, height: int) -> str:
     without a conformance window.  The picture occupies the top-left
     ``width`` x ``height``; ``crop`` marks that window on the CUDA frame and a
     same-size ``scale_cuda`` (passthrough disabled, fixed-function kernel)
-    copies exactly that window on the GPU.  Verified bit-exact against the
-    pre-overlay frame.
+    copies exactly that window on the GPU.  For 10-bit NVENC encodes
+    (``-highbitdepth 1``) this also converts the ``overlay_cuda`` output from
+    ``yuv420p`` to ``p010`` on the GPU so NVENC never reads an 8-bit surface
+    with a 10-bit stride.
     """
     return (f"crop={int(width)}:{int(height)}:0:0,"
-            f"scale_cuda={int(width)}:{int(height)}:format=yuv420p:use_filters=0:passthrough=0")
+            f"scale_cuda={int(width)}:{int(height)}:format={pix_fmt}:use_filters=0:passthrough=0")
 
 # NVIDIA rotation=180 CUDA fast-path (production default).
 #
@@ -934,8 +943,9 @@ intel_codec: str = "hevc",
                 ov_input = "[1:v]setpts=PTS-STARTPTS,format=rgba,format=yuva420p,hwupload_cuda[ov]"
             ov_op = f"overlay_cuda=x={scaled_hud_x}:y={scaled_hud_y}:shortest=1"
             filter_complex = f"{base_filter};{ov_input};[base][ov]{ov_op}[vtemp]"
+        cuda_out_fmt = "p010" if _is_nvidia_10bit(nvidia_codec, is_10bit) else "yuv420p"
         filter_complex = filter_complex.replace("[vtemp]", "[nv_pool]", 1)
-        filter_complex += f";[nv_pool]{cuda_visible_window(render_w, render_h)}[vtemp]"
+        filter_complex += f";[nv_pool]{cuda_visible_window(render_w, render_h, pix_fmt=cuda_out_fmt)}[vtemp]"
     elif encoder == "amd" and use_gpu_compositor and not needs_cpu_rotation:
         if "-init_hw_device" not in input_args:
             input_args = ["-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl", *input_args]
@@ -1216,8 +1226,7 @@ intel_codec: str = "hevc",
 
     if encoder == "nv":
         from src.ffmpeg.nvidia_config import resolve_nvenc_ffmpeg_params
-        is_sdr_nv = "sdr" in str(nvidia_codec).lower() or "264" in str(nvidia_codec).lower()
-        is_10bit_nv = bool(is_10bit and not is_sdr_nv and ("hevc" in str(nvidia_codec).lower() or "av1" in str(nvidia_codec).lower()))
+        is_10bit_nv = _is_nvidia_10bit(nvidia_codec, is_10bit)
         nv_params = resolve_nvenc_ffmpeg_params(
             codec=nvidia_codec,
             quality=nvidia_quality,

@@ -2128,7 +2128,12 @@ active_process_holder=getattr(self, "render_process_holder", {}),
             if not success and not self.render_cancel_event.is_set():
                 raise RuntimeError("NVIDIA Native D3D11 export nie powiódł się.")
             _comp = (self.render_process_holder or {}).get("compression_stats")
-            _avg_qp = float(getattr(_comp, "avg_qp", getattr(_comp, "mean_qp", 0.0)) or 0.0) if (_comp is not None and getattr(_comp, "frames_analyzed", 0) > 0) else 0.0
+            _raw_avg_qp = (
+                float(getattr(_comp, "avg_qp", getattr(_comp, "mean_qp", 0.0)) or 0.0)
+                if (_comp is not None and getattr(_comp, "frames_analyzed", 0) > 0 and not getattr(_comp, "is_av1", 0))
+                else None
+            )
+            _avg_qp = _raw_avg_qp if (_raw_avg_qp is not None and _raw_avg_qp > 0.0) else None
             return {
                 "png_duration": 0,
                 "avg_qp": _avg_qp,
