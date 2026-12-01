@@ -27,6 +27,9 @@ public:
     virtual const std::string& GetKey() const = 0;
     virtual TelemIndicatorType GetType() const = 0;
     virtual int32_t GetZOrder() const = 0;
+    virtual bool GetStraightBounds(D2D1_RECT_F*) const { return false; }
+    virtual bool GetAlphaScale(D2D1_RECT_F*, float*) const { return false; }
+    virtual bool GetFixedBounds(D2D1_RECT_F*) const { return false; }
 };
 
 #endif // INDICATOR_BASE_H

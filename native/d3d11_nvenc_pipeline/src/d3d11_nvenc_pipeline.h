@@ -126,6 +126,12 @@ public:
     void ReleasePreviewTap();
     bool PollPreviewFrame(uint8_t* out_bgra, uint32_t buffer_size, uint32_t* out_width, uint32_t* out_height, uint32_t* out_frame_idx, double* out_pts);
 
+    // P10.54J/K: adapter actually used by this pipeline (DXGI description chosen in SelectAdapter()).
+    bool GetAdapterInfo(wchar_t* out_name, uint32_t name_chars, uint32_t* out_vendor_id, uint32_t* out_device_id, uint64_t* out_luid) const;
+    // P10.54J/K diagnostics: production VideoProcessor composite of translucent patches over a constant
+    // background, read back before NVENC (see telem_nvenc_debug_alpha_probe in telem_nvenc_api.h).
+    bool DebugAlphaProbe(const float* alphas, uint32_t count, uint32_t bg_y10, int32_t unpremultiply, float* out_values);
+
 private:
     // Core Subsystems
     bool SelectAdapter();
@@ -150,6 +156,11 @@ private:
 
     // Compositing
     bool Composite(ID3D11VideoProcessorInputView* pVideoInView, int ring_slot, bool include_hud);
+    // P10.54J/K: D2D renders premultiplied BGRA, the D3D11 VideoProcessor blends stream alpha as straight
+    // colour; convert the HUD slot in place (premultiplied -> straight) right before Composite().
+    bool EnsureUnpremultiplyResources();
+    void UnpremultiplyHud(int slot);
+    void ReleaseUnpremultiplyResources();
 
 struct TelemEncodeDiagInfo {
     uint32_t encode_status = 0;
@@ -237,6 +248,14 @@ private:
     std::vector<ID3D11Query*>                    m_ring_hud_queries;
     std::vector<ID3D11Query*>                    m_ring_vp_queries;
     ID3D11Texture2D*                             m_pHudSyncStagingTex;
+    // P10.54J/K premultiplied -> straight HUD pass (export composite only; preview readback untouched)
+    bool                                         m_hud_unpremultiply = true;   // TELEM_NV_HUD_UNPREMULTIPLY=0 -> legacy
+    bool                                         m_unpremul_failed = false;
+    ID3D11VertexShader*                          m_pUnpremulVS = nullptr;
+    ID3D11PixelShader*                           m_pUnpremulPS = nullptr;
+    ID3D11Texture2D*                             m_pUnpremulScratch = nullptr;
+    ID3D11ShaderResourceView*                    m_pUnpremulScratchSRV = nullptr;
+    std::vector<ID3D11RenderTargetView*>         m_ring_hud_rtvs;
 
     // Media Foundation Decoder
     IMFDXGIDeviceManager* m_pDevMgr;

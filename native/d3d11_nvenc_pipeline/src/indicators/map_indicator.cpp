@@ -602,10 +602,7 @@ void MapIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state
         D2D1_LAYER_OPTIONS_NONE
     );
 
-    // Straight output (export composite): the map content is opaque (tiles, background, track,
-    // marker, attribution over them). It is drawn at full opacity; the pipeline then scales ONLY
-    // the alpha channel of the map box by the opacity (GetAlphaScale), which leaves straight colour.
-    if (g_hud_straight_output && alpha < 0.999f) layerParams.opacity = 1.0f;
+    // The production HUD target uses premultiplied alpha; keep the layer opacity.
 
     pD2D->PushLayer(&layerParams, m_pLayer);
 

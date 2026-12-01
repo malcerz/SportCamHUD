@@ -34,12 +34,18 @@ def test_frame_state_matches_native_header():
     assert ctypes.sizeof(TelemFrameState) == _header_frame_state_size() == 656
 
 SRC_HEADER = Path(__file__).resolve().parents[1] / "src" / "native" / "nvidia" / "d3d11_nvenc_pipeline" / "include" / "telem_nvenc_api.h"
+PASCAL_HEADER = Path(__file__).resolve().parents[1] / "native" / "d3d11_nvenc_pipeline" / "include" / "telem_nvenc_api.h"
 
 
 def test_production_build_source_header_matches_python_abi():
     """tools/build_nvidia_native.py compiles src/native/nvidia/...: its TelemFrameState must be the 656-byte layout
     Python uploads to telem_nvenc_native.dll (a 648-byte build desynchronised every state after the first)."""
     assert _header_frame_state_size(SRC_HEADER) == ctypes.sizeof(TelemFrameState) == 656
+
+
+def test_pascal_source_header_stays_648_bytes():
+    """native/d3d11_nvenc_pipeline builds telem_nvenc_p400.dll: TelemFrameState must remain 648 bytes."""
+    assert _header_frame_state_size(PASCAL_HEADER) == TELEM_FRAME_STATE_LEGACY_SIZE == 648
 
 
 

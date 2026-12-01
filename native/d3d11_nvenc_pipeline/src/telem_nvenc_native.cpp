@@ -157,4 +157,16 @@ TELEM_NVENC_API int telem_nvenc_poll_preview_frame(HTelemNvenc handle, uint8_t* 
     return pipeline->PollPreviewFrame(out_bgra, buffer_size, out_width, out_height, out_frame_idx, out_pts) ? 1 : 0;
 }
 
+TELEM_NVENC_API int telem_nvenc_get_adapter_info(HTelemNvenc handle, wchar_t* out_name, uint32_t name_chars, uint32_t* out_vendor_id, uint32_t* out_device_id, uint64_t* out_luid) {
+    if (!handle) return 0;
+    const D3D11NvencPipeline* pipeline = static_cast<const D3D11NvencPipeline*>(handle);
+    return pipeline->GetAdapterInfo(out_name, name_chars, out_vendor_id, out_device_id, out_luid) ? 1 : 0;
+}
+
+TELEM_NVENC_API int telem_nvenc_debug_alpha_probe(HTelemNvenc handle, const float* alphas, uint32_t count, uint32_t bg_y10, int32_t unpremultiply, float* out_values) {
+    if (!handle) return 0;
+    D3D11NvencPipeline* pipeline = static_cast<D3D11NvencPipeline*>(handle);
+    return pipeline->DebugAlphaProbe(alphas, count, bg_y10, unpremultiply, out_values) ? 1 : 0;
+}
+
 } // extern "C"

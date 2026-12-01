@@ -67,6 +67,10 @@ typedef struct TelemFrameState {
     float    lean_roll_deg;
     char     lean_str[32];
 } TelemFrameState;
+#ifdef __cplusplus
+// Pascal ABI guard: Python telemetry_array_for_dll() packs 648-byte records for telem_nvenc_p400*.dll.
+static_assert(sizeof(TelemFrameState) == 648, "Pascal TelemFrameState ABI must stay 648 bytes");
+#endif
 
 // Telemetry field mapping enum
 typedef enum TelemFieldId {
@@ -699,6 +703,15 @@ TELEM_NVENC_API void        telem_nvenc_destroy(HTelemNvenc handle);
 // Live Render Preview Tap (Stage 8L.4)
 TELEM_NVENC_API int         telem_nvenc_set_preview_tap(HTelemNvenc handle, int enabled, uint32_t width, uint32_t height, double target_fps);
 TELEM_NVENC_API int         telem_nvenc_poll_preview_frame(HTelemNvenc handle, uint8_t* out_bgra, uint32_t buffer_size, uint32_t* out_width, uint32_t* out_height, uint32_t* out_frame_idx, double* out_pts);
+
+// P10.54J/K (additive): DXGI adapter used by the pipeline after telem_nvenc_configure(). Returns 1 on success.
+TELEM_NVENC_API int         telem_nvenc_get_adapter_info(HTelemNvenc handle, wchar_t* out_name, uint32_t name_chars, uint32_t* out_vendor_id, uint32_t* out_device_id, uint64_t* out_luid);
+// P10.54J/K (additive, diagnostics): draws white and red patches with the given alphas (count <= 16) over a
+// constant background (10-bit luma bg_y10, neutral chroma), runs the production VideoProcessor composite
+// with (unpremultiply=1) or without (0) the premultiplied->straight pass and reads the output before NVENC.
+// out_values: [bg Y,U,V] then per alpha, per row (white, red): HUD BGRA as rendered (4), HUD BGRA fed to
+// the VP (4), output Y,U,V (3) -> 3 + count*22 floats, 10-bit code values (8-bit for NV12 outputs).
+TELEM_NVENC_API int         telem_nvenc_debug_alpha_probe(HTelemNvenc handle, const float* alphas, uint32_t count, uint32_t bg_y10, int32_t unpremultiply, float* out_values);
 
 #ifdef __cplusplus
 }
