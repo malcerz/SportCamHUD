@@ -677,6 +677,12 @@ class MainWindow(QMainWindow):
         if not event.isAccepted():
             return
 
+        # Close the licence window (and its helper process) with the application
+        try:
+            self._settings_tab.shutdown()
+        except Exception:
+            pass
+
         # Clean up any remaining registered children
         RenderProcessRegistry.get_instance().terminate_all_render_children(timeout=0.5)
 

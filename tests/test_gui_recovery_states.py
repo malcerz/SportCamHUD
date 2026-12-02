@@ -2,13 +2,15 @@
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import threading
 from types import SimpleNamespace
 
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -147,19 +149,145 @@ def test_settings_restore_is_silent_and_user_change_is_not(tmp_path):
     assert spy.count() == 1 and spy.at(0) == ["auto_activity_source", "none"]
 
 
-def test_settings_has_left_controls_and_right_white_license_panel(qapp):
+def test_settings_uses_full_width_and_license_button_is_last_under_map_cache(qapp):
+    from PySide6.QtWidgets import QPushButton, QSplitter
     from src.gui.qt.tabs.settings_tab import SettingsTab
-    from PySide6.QtGui import QColor, QPalette
     tab = SettingsTab()
     tab.resize(1500, 950)
     tab.show()
     qapp.processEvents()
-    assert tab.settings_splitter.widget(0) is tab.settings_scroll
-    assert tab.settings_splitter.widget(1) is tab.licenses_panel
-    assert tab.settings_scroll.geometry().right() < tab.licenses_panel.geometry().left()
+    assert not hasattr(tab, "licenses_panel") and not hasattr(tab, "settings_splitter")
+    assert not tab.findChildren(QSplitter)
+    assert tab.settings_scroll.geometry().width() == tab.width()
     assert tab.settings_content.isAncestorOf(tab.cmb_font)
-    assert tab.licenses_panel.text.isReadOnly()
-    assert tab.licenses_panel.text.palette().color(QPalette.Base) == QColor("white")
+    assert tab.settings_content.isAncestorOf(tab.btn_licenses)
+    button = tab.btn_licenses
+    assert isinstance(button, QPushButton) and button.text() == "Licencje komponentów zewnętrznych"
+    assert button.width() < tab.width() // 3
+    top = lambda w: w.mapTo(tab.settings_content, w.rect().topLeft()).y()
+    assert top(button) > top(tab.map_cache_group) + tab.map_cache_group.height() - 1
+    layout = tab.settings_content.layout()
+    assert layout.itemAt(layout.count() - 1).layout().indexOf(button) == 0
+    tab.close()
+
+
+def test_license_window_opens_resizes_reuses_and_stops_probe_on_close(tmp_path, qapp):
+    from PySide6.QtWidgets import QPushButton
+    from src.gui.qt.license_dialog import LicenseDialog
+    from src.gui.qt.tabs.settings_tab import SettingsTab
+    root = tmp_path / "portable"
+    (root / "python").mkdir(parents=True)
+    (root / "THIRD_PARTY_NOTICES.txt").write_text("Actual bundled notices")
+    (root / "portable_manifest.json").write_text("{}")
+    tab = SettingsTab()
+    tab.base_dir = root
+    tab.show()
+    assert tab._license_window is None
+    QTest.mouseClick(tab.btn_licenses, Qt.LeftButton)
+    window = tab._license_window
+    assert isinstance(window, LicenseDialog) and window.isVisible() and not window.isModal()
+    assert window.windowTitle() == "Licencje zewnętrznych komponentów"
+    for _ in range(300):
+        qapp.processEvents()
+        if window.documents.count():
+            break
+        QTest.qWait(10)
+    assert [window.documents.itemText(i) for i in range(window.documents.count())] == ["THIRD_PARTY_NOTICES.txt"]
+    assert window.text.toPlainText() == "Actual bundled notices"
+    tab.show_licenses()
+    assert tab._license_window is window
+    window.resize(1200, 800)
+    qapp.processEvents()
+    assert window.size().width() == 1200 and window.panel.text.width() > 1000
+    window.resize(window.minimumSize())
+    qapp.processEvents()
+    assert window.panel.text.height() > 0
+    class Probe:
+        killed = False
+        def kill(self):
+            self.killed = True
+
+    probe = window.panel._probe = Probe()
+    window.close()
+    for _ in range(20):
+        QTest.qWait(10)
+        QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert probe.killed
+    assert tab._license_window is None
+    tab.show_licenses()  # reopening after close creates a fresh window
+    assert tab._license_window is not window and tab._license_window.isVisible()
+    tab.shutdown()
+    tab.close()
+
+
+def test_license_window_probe_is_killed_when_application_shuts_down(tmp_path, qapp):
+    from src.gui.qt.tabs.settings_tab import SettingsTab
+    tab = SettingsTab()
+    tab.show_licenses()
+    window = tab._license_window
+
+    class Probe:
+        killed = False
+        def kill(self):
+            self.killed = True
+
+    probe = window.panel._probe = Probe()
+    tab.shutdown()
+    qapp.processEvents()
+    assert probe.killed and window.panel._probe is None
+    assert tab._license_window is None
+    tab.shutdown()  # idempotent
+
+
+def test_main_window_close_closes_license_window_and_its_probe(qapp):
+    win = window()
+    tab = win._settings_tab
+    tab.show_licenses()
+    license_window = tab._license_window
+    assert license_window.isVisible()
+
+    class Probe:
+        killed = False
+        def kill(self):
+            self.killed = True
+
+    probe = license_window.panel._probe = Probe()
+    win.close()
+    for _ in range(20):
+        QTest.qWait(10)
+        QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert probe.killed
+    assert tab._license_window is None
+    assert not win.isVisible()
+
+
+@pytest.mark.parametrize("language,button,title", [
+    ("pl", "Licencje komponentów zewnętrznych", "Licencje zewnętrznych komponentów"),
+    ("en", "Third-party component licenses", "Third-party licenses"),
+])
+def test_license_button_and_window_are_localized(language, button, title, tmp_path):
+    code = """
+import sys
+from PySide6.QtWidgets import QApplication
+from src.export_paths import update_app_preferences
+from src.gui.qt.i18n import install_language
+language, button, title = sys.argv[1:]
+update_app_preferences({"ui_language": language})
+app = QApplication([])
+assert install_language(app) == language
+from src.gui.qt.tabs.settings_tab import SettingsTab
+tab = SettingsTab()
+assert tab.btn_licenses.text() == button, tab.btn_licenses.text()
+assert tab.btn_licenses.toolTip()
+tab.show_licenses()
+assert tab._license_window.windowTitle() == title
+tab.shutdown()
+tab.close()
+"""
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONUTF8="1", APPDATA=str(tmp_path))
+    result = subprocess.run([sys.executable, "-c", code, language, button, title],
+                            capture_output=True, text=True, encoding="utf-8", env=env, timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 @pytest.mark.parametrize("provider", ["garmin", "strava", "strava_oauth"])

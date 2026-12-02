@@ -10,7 +10,7 @@ from PySide6.QtCore import Qt, Signal, QTimer, QSignalBlocker
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QGroupBox, QFormLayout, QComboBox,
     QSpinBox, QPushButton, QLineEdit, QHBoxLayout, QFileDialog,
-    QCheckBox, QMessageBox, QLabel, QSplitter, QScrollArea,
+    QCheckBox, QMessageBox, QLabel, QScrollArea, QSizePolicy,
 )
 from PySide6.QtGui import QFontDatabase
 
@@ -46,22 +46,14 @@ class SettingsTab(QWidget):
         self.signals.sig_progress.connect(self._on_progress)
 
     def _build_ui(self) -> None:
-        from src.gui.qt.license_dialog import LicensePanel
         outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        self.settings_splitter = QSplitter(Qt.Horizontal)
-        outer.addWidget(self.settings_splitter)
+        self._license_window = None
         self.settings_scroll = QScrollArea()
         self.settings_scroll.setWidgetResizable(True)
         self.settings_content = QWidget()
         self.settings_scroll.setWidget(self.settings_content)
-        self.settings_splitter.addWidget(self.settings_scroll)
-        self.licenses_panel = LicensePanel(self.base_dir, self)
-        self.settings_splitter.addWidget(self.licenses_panel)
-        self.settings_splitter.setChildrenCollapsible(False)
-        self.settings_splitter.setStretchFactor(0, 2)
-        self.settings_splitter.setStretchFactor(1, 1)
-        self.settings_splitter.setSizes([1000, 500])
+        outer.addWidget(self.settings_scroll)
         vbox = QVBoxLayout(self.settings_content)
         vbox.setAlignment(Qt.AlignTop)
         vbox.setContentsMargins(24, 24, 24, 24)
@@ -340,6 +332,16 @@ class SettingsTab(QWidget):
 
         vbox.addStretch()
 
+        # Dokumenty licencyjne: osobne, skalowalne okno otwierane na żądanie.
+        row_licenses = QHBoxLayout()
+        self.btn_licenses = QPushButton(tr("Licencje komponentów zewnętrznych"))
+        self.btn_licenses.setToolTip(tr("Otwiera okno z dokumentami licencyjnymi i informacjami THIRD_PARTY_NOTICES dołączonymi do aplikacji."))
+        self.btn_licenses.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self.btn_licenses.clicked.connect(self.show_licenses)
+        row_licenses.addWidget(self.btn_licenses)
+        row_licenses.addStretch()
+        vbox.addLayout(row_licenses)
+
     def _esri_changed(self):
         from src.integrations.esri import esri_client
         self._esri_generation += 1
@@ -393,8 +395,31 @@ class SettingsTab(QWidget):
         self.settings_scroll.ensureWidgetVisible(self.esri_group)
         self.edit_esri_key.setFocus()
 
+    def show_licenses(self) -> None:
+        """Otwiera (lub przywołuje) okno licencji komponentów zewnętrznych."""
+        from src.gui.qt.license_dialog import LicenseDialog
+        window = self._license_window
+        if window is None:
+            window = LicenseDialog(self.base_dir, self.window())
+            window.setModal(False)
+            window.setAttribute(Qt.WA_DeleteOnClose, True)
+            window.destroyed.connect(lambda *_: setattr(self, "_license_window", None))
+            self._license_window = window
+        window.show()
+        window.raise_()
+        window.activateWindow()
+
+    def shutdown(self) -> None:
+        """Zamyka okno licencji i jego proces pomocniczy przy zamykaniu aplikacji."""
+        window, self._license_window = self._license_window, None
+        if window is not None:
+            try:
+                window.close()
+            except RuntimeError:
+                pass  # Okno zostało już zniszczone.
+
     def closeEvent(self, event):
-        self.licenses_panel.stop_probe()
+        self.shutdown()
         super().closeEvent(event)
 
     def _on_auto_source_changed(self, _index: int = 0, *, notify: bool = True) -> None:

@@ -1,4 +1,4 @@
-"""Run the real two-column Settings licence panel against dev or Portable.
+"""Run the real Settings licence window (opened from its button) against dev or Portable.
 
 Read-only: does not build/update Portable or load account credentials/preferences.
 """
@@ -40,7 +40,7 @@ def main():
     tab.resize(1500, 950); tab.show(); QTest.qWait(100)
     ticks = []
     heartbeat = QTimer(); heartbeat.timeout.connect(lambda: ticks.append(1)); heartbeat.start(10)
-    dialog = tab.licenses_panel
+    tab.show_licenses(); window = tab._license_window; dialog = window.panel
     for _ in range(3000):
         QTest.qWait(10)
         if dialog.documents.count(): break
@@ -74,7 +74,7 @@ def main():
             if isinstance(data,str): assert Path(data).is_relative_to(root)
     assert ticks
     (out / "result.json").write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
-    dialog.close(); tab.close(); app.processEvents()
+    tab.shutdown(); tab.close(); app.processEvents()
     print(f"PASS documents={result['document_count']} heartbeat={len(ticks)} probes={list(probes)}")
 
 

@@ -1603,5 +1603,7 @@
   "−0,1 s": "−0.1 s",
   "⏸ Pauza": "⏸ Pause",
   "⏹ STOP": "⏹ Stop",
-  "✂ Wytnij": "✂ Cut"
+  "✂ Wytnij": "✂ Cut",
+  "Licencje komponentów zewnętrznych": "Third-party component licenses",
+  "Otwiera okno z dokumentami licencyjnymi i informacjami THIRD_PARTY_NOTICES dołączonymi do aplikacji.": "Opens a window with the license documents and THIRD_PARTY_NOTICES included with the application."
 }

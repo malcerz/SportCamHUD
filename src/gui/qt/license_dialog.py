@@ -9,7 +9,7 @@ import sys
 import sysconfig
 import threading
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QWidget, QDialog, QVBoxLayout, QLabel, QComboBox, QPlainTextEdit, QDialogButtonBox
 from src.gui.qt.i18n import tr
 
@@ -32,7 +32,7 @@ def license_documents(app_root: Path) -> list[tuple[str, Path]]:
             if in_license_directory or path.name.lower().startswith(("license", "licence", "copying", "notice", "copyright")):
                 add(path, base, prefix)
 
-    for name in ("THIRD_PARTY_NOTICES.txt", "LICENSE", "LICENSE.txt", "portable_manifest.json"):
+    for name in ("THIRD_PARTY_NOTICES.txt", "LICENSE", "LICENSE.txt"):
         add(root / name, root)
     for directory in ("runtime/telemetry_parser", "third_party/gpmf-parser", "runtime/common/ffmpeg", "mpv-dev"):
         scan(root / directory, directory + "/")
@@ -182,16 +182,19 @@ class LicensePanel(QWidget):
 
 
 class LicenseDialog(QDialog):
-    """Compatibility wrapper for focused document reading and tests."""
+    """Separate, resizable window with the licence documents (settings button)."""
     def __init__(self, app_root: Path, parent=None):
         super().__init__(parent)
         self.setWindowTitle(tr("Licencje zewnętrznych komponentów"))
-        self.resize(850, 600)
+        self.setWindowFlag(Qt.WindowMaximizeButtonHint, True)
+        self.setSizeGripEnabled(True)
+        self.setMinimumSize(480, 320)
+        self.resize(900, 650)
         layout = QVBoxLayout(self)
         self.panel = LicensePanel(app_root, self)
         self.documents = self.panel.documents
         self.text = self.panel.text
-        layout.addWidget(self.panel)
+        layout.addWidget(self.panel, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
         buttons.rejected.connect(self.close)
         layout.addWidget(buttons)
@@ -199,6 +202,10 @@ class LicenseDialog(QDialog):
     @property
     def _probe(self):
         return self.panel._probe
+
+    def done(self, result):
+        self.panel.stop_probe()
+        super().done(result)
 
     def closeEvent(self, event):
         self.panel.stop_probe()
