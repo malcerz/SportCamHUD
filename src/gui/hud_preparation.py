@@ -17,6 +17,8 @@ import threading
 import time
 from typing import Callable, Optional
 
+from src.gui.qt.i18n import tr_text
+
 HUD_PREPARING = "HUD_PREPARING"
 HUD_READY = "HUD_READY"
 
@@ -108,15 +110,15 @@ class HudPreparation:
     def snapshot(self, force_inactive: bool = False) -> dict:
         with self._lock:
             keys = [k for k in STAGE_ORDER if k in self._stages] + [k for k in self._stages if k not in STAGE_ORDER]
-            stages = [{"key": k, "label": self._labels.get(k) or STAGE_LABELS.get(k, k), **self._stages[k]} for k in keys]
+            stages = [{"key": k, **self._stages[k], "label": tr_text(self._labels.get(k) or STAGE_LABELS.get(k, k))} for k in keys]
             seq = next(_SEQ)
             closed = self._closed
         active = (not force_inactive and not closed and any(s["state"] in (PENDING, ACTIVE) for s in stages))
         current = next((s for s in stages if s["state"] == ACTIVE), None) or \
             next((s for s in stages if s["state"] == PENDING), None)
         determinate = bool(current and current["total"] and current["total"] >= 1 and current["done"] is not None)
-        errors = [{"stage": s["key"], "label": s["label"], "indicator": STAGE_INDICATOR.get(s["key"], s["label"]),
-                   "error": s["error"]} for s in stages if s["state"] == ERROR]
+        errors = [{"stage": s["key"], "label": s["label"], "indicator": tr_text(STAGE_INDICATOR.get(s["key"], s["label"])),
+                   "error": tr_text(s["error"])} for s in stages if s["state"] == ERROR]
         return {
             "state": HUD_PREPARING if active else HUD_READY,
             "active": active,

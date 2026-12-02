@@ -11,6 +11,7 @@ import threading
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QWidget, QDialog, QVBoxLayout, QLabel, QComboBox, QPlainTextEdit, QDialogButtonBox
+from src.gui.qt.i18n import tr
 
 
 def license_documents(app_root: Path) -> list[tuple[str, Path]]:
@@ -43,7 +44,7 @@ def license_documents(app_root: Path) -> list[tuple[str, Path]]:
     else:
         python_root = Path(sys.base_prefix)
         site = Path(sysconfig.get_path("purelib"))
-        prefix = "Środowisko developerskie: "
+        prefix = tr("Środowisko developerskie: ")
     for name in ("LICENSE", "LICENSE.txt", "LICENSE.md"):
         add(python_root / name, python_root, prefix)
     if site.is_dir():
@@ -67,12 +68,12 @@ class LicensePanel(QWidget):
         if _tm is not None:
             _tm.theme_changed.connect(self._apply_theme)
         layout = QVBoxLayout(self)
-        title = QLabel("Licencje zewnętrznych komponentów")
+        title = QLabel(tr("Licencje zewnętrznych komponentów"))
         title.setStyleSheet("font-weight: bold; padding: 4px;")
         layout.addWidget(title)
-        note = QLabel("Dokumenty dołączone do aplikacji i używanego środowiska Python. "
+        note = QLabel(tr("Dokumenty dołączone do aplikacji i używanego środowiska Python. "
                       "Wyświetlane są oryginalne treści; brak dokumentu nie potwierdza licencji komponentu. "
-                      "THIRD_PARTY_NOTICES może zawierać informacje ogólne zależne od wydania.")
+                      "THIRD_PARTY_NOTICES może zawierać informacje ogólne zależne od wydania."))
         note.setWordWrap(True)
         layout.addWidget(note)
         self.documents = QComboBox()
@@ -81,7 +82,7 @@ class LicensePanel(QWidget):
         layout.addWidget(self.documents)
         self.text = QPlainTextEdit()
         self.text.setReadOnly(True)
-        self.text.setPlainText("Wczytywanie dokumentów...")
+        self.text.setPlainText(tr("Wczytywanie dokumentów..."))
         layout.addWidget(self.text)
         self.documents_ready.connect(self._populate)
         self.probe_ready.connect(self._show_probe_result)
@@ -115,7 +116,7 @@ class LicensePanel(QWidget):
 
     def _populate(self, documents):
         if isinstance(documents, str):
-            self.text.setPlainText("Nie udało się odczytać dokumentów: " + documents)
+            self.text.setPlainText(tr("Nie udało się odczytać dokumentów: ") + documents)
             return
         for label, path in documents:
             self.documents.addItem(label, str(path))
@@ -123,16 +124,16 @@ class LicensePanel(QWidget):
             for directory in (self.app_root / "runtime/common/ffmpeg", self.app_root):
                 executable = directory / name
                 if executable.is_file():
-                    self.documents.addItem(name + " — licencja zgłoszona przez dołączony program", {"executable": str(executable)})
+                    self.documents.addItem(name + tr(" — licencja zgłoszona przez dołączony program"), {"executable": str(executable)})
                     break
         if not self.documents.count():
-            self.text.setPlainText("W tym katalogu aplikacji nie znaleziono dokumentów licencyjnych.")
+            self.text.setPlainText(tr("W tym katalogu aplikacji nie znaleziono dokumentów licencyjnych."))
 
     def _show_document(self, _index):
         path = self.documents.currentData()
         self.stop_probe()
         if isinstance(path, dict):
-            self.text.setPlainText("Odczytywanie informacji z dołączonego programu...")
+            self.text.setPlainText(tr("Odczytywanie informacji z dołączonego programu..."))
             try:
                 probe = self._probe = subprocess.Popen(
                     [path["executable"], "-L"], stdin=subprocess.DEVNULL,
@@ -140,7 +141,7 @@ class LicensePanel(QWidget):
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
             except OSError as exc:
-                self.text.setPlainText("Nie udało się uruchomić odczytu licencji.\n" + str(exc))
+                self.text.setPlainText(tr("Nie udało się uruchomić odczytu licencji.\n") + str(exc))
                 return
 
             def read_probe():
@@ -151,7 +152,7 @@ class LicensePanel(QWidget):
                     output, _ = probe.communicate()
                 message = output.decode("utf-8", "replace")
                 if probe.returncode:
-                    message = "Odczyt licencji nie powiódł się.\n" + message
+                    message = tr("Odczyt licencji nie powiódł się.\n") + message
                 try:
                     self.probe_ready.emit(probe, message)
                 except RuntimeError:
@@ -163,7 +164,7 @@ class LicensePanel(QWidget):
             try:
                 self.text.setPlainText(Path(path).read_text(encoding="utf-8-sig", errors="replace"))
             except OSError as exc:
-                self.text.setPlainText("Nie udało się odczytać dokumentu: " + str(exc))
+                self.text.setPlainText(tr("Nie udało się odczytać dokumentu: ") + str(exc))
 
     def stop_probe(self):
         if self._probe is not None:
@@ -184,7 +185,7 @@ class LicenseDialog(QDialog):
     """Compatibility wrapper for focused document reading and tests."""
     def __init__(self, app_root: Path, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Licencje zewnętrznych komponentów")
+        self.setWindowTitle(tr("Licencje zewnętrznych komponentów"))
         self.resize(850, 600)
         layout = QVBoxLayout(self)
         self.panel = LicensePanel(app_root, self)

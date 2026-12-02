@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QFontDatabase
 
+from src.gui.qt.i18n import LANGUAGES, active_language, preferred_language, tr, tr_text
 from src.gui.qt.signals import get_signals
 
 
@@ -66,62 +67,64 @@ class SettingsTab(QWidget):
         vbox.setContentsMargins(24, 24, 24, 24)
 
         # ── Ogólne ────────────────────────────────────────────────────
-        general = QGroupBox("Ogólne")
+        general = QGroupBox(tr("Ogólne"))
         general.setStyleSheet("QGroupBox { font-size: 13px; font-weight: bold; }")
         form = QFormLayout(general)
         form.setSpacing(10)
 
         self.cmb_lang = QComboBox()
-        self.cmb_lang.addItems(["Polski", "English"])
-        form.addRow("Język:", self.cmb_lang)
+        for code, label in LANGUAGES.items():
+            self.cmb_lang.addItem(label, code)
+        form.addRow(tr("Język:"), self.cmb_lang)
 
         # Motyw GUI: Jasny / Ciemny (ThemeManager). Zmiana działa od razu; trwały zapis - "Zapisz ustawienia".
         from src.gui.qt.theme_manager import THEME_NAMES, ThemeManager, normalize_theme_name
         self.cmb_theme = QComboBox()
-        self.cmb_theme.addItems(list(THEME_NAMES))
+        for name in THEME_NAMES:
+            self.cmb_theme.addItem(tr(name), name)
         mgr = ThemeManager.instance()
-        self.cmb_theme.setCurrentText(mgr.name if mgr is not None else THEME_NAMES[0])
-        self.cmb_theme.currentTextChanged.connect(self._on_theme_selected)
-        form.addRow("Motyw:", self.cmb_theme)
+        self.cmb_theme.setCurrentIndex(self.cmb_theme.findData(mgr.name if mgr is not None else THEME_NAMES[0]))
+        self.cmb_theme.currentIndexChanged.connect(self._on_theme_selected)
+        form.addRow(tr("Motyw:"), self.cmb_theme)
 
         # Startowy preset
         row_preset = QHBoxLayout()
         self.edit_startup_preset = QLineEdit("")
         self.edit_startup_preset.setMinimumHeight(28)
-        self.edit_startup_preset.setPlaceholderText("(domyślny def_layout.json)")
+        self.edit_startup_preset.setPlaceholderText(tr("(domyślny def_layout.json)"))
         # Trwały zapis wyłącznie zielonym „Zapisz ustawienia”.
         row_preset.addWidget(self.edit_startup_preset)
-        btn_preset = QPushButton("Wybierz")
+        btn_preset = QPushButton(tr("Wybierz"))
         btn_preset.setMinimumHeight(28)
         btn_preset.clicked.connect(
             lambda: self._browse_file(self.edit_startup_preset, "preset")
         )
         row_preset.addWidget(btn_preset)
-        btn_clear = QPushButton("Wyczyść")
+        btn_clear = QPushButton(tr("Wyczyść"))
         btn_clear.setMinimumHeight(28)
         btn_clear.clicked.connect(lambda: self.edit_startup_preset.setText(""))
         row_preset.addWidget(btn_clear)
-        form.addRow("Startowy preset:", row_preset)
+        form.addRow(tr("Startowy preset:"), row_preset)
 
         row_export_dir = QHBoxLayout()
         self.edit_default_export_dir = QLineEdit("")
         self.edit_default_export_dir.setMinimumHeight(28)
-        self.edit_default_export_dir.setPlaceholderText("Domyślnie: katalog filmu źródłowego.")
+        self.edit_default_export_dir.setPlaceholderText(tr("Domyślnie: katalog filmu źródłowego."))
         row_export_dir.addWidget(self.edit_default_export_dir)
-        self.btn_export_dir = QPushButton("Wybierz")
+        self.btn_export_dir = QPushButton(tr("Wybierz"))
         self.btn_export_dir.setMinimumHeight(28)
         self.btn_export_dir.clicked.connect(self._browse_default_export_dir)
         row_export_dir.addWidget(self.btn_export_dir)
-        self.btn_clear_export_dir = QPushButton("Wyczyść")
+        self.btn_clear_export_dir = QPushButton(tr("Wyczyść"))
         self.btn_clear_export_dir.setMinimumHeight(28)
         self.btn_clear_export_dir.clicked.connect(self._clear_default_export_dir)
         row_export_dir.addWidget(self.btn_clear_export_dir)
-        form.addRow("Domyślny folder eksportu:", row_export_dir)
+        form.addRow(tr("Domyślny folder eksportu:"), row_export_dir)
 
         vbox.addWidget(general)
 
         # ── Czcionka HUD ──────────────────────────────────────────────
-        font_group = QGroupBox("Czcionka HUD")
+        font_group = QGroupBox(tr("Czcionka HUD"))
         font_group.setStyleSheet("QGroupBox { font-size: 13px; font-weight: bold; }")
         font_form = QFormLayout(font_group)
         font_form.setSpacing(10)
@@ -134,7 +137,7 @@ class SettingsTab(QWidget):
         self.cmb_font.currentTextChanged.connect(
             lambda f: self.signals.sig_settings_changed.emit("font", f)
         )
-        font_form.addRow("Czcionka:", self.cmb_font)
+        font_form.addRow(tr("Czcionka:"), self.cmb_font)
 
         self.spin_outline = QSpinBox()
         self.spin_outline.setRange(0, 10)
@@ -142,16 +145,16 @@ class SettingsTab(QWidget):
         self.spin_outline.valueChanged.connect(
             lambda v: self.signals.sig_settings_changed.emit("outline", v)
         )
-        font_form.addRow("Obramowanie:", self.spin_outline)
+        font_form.addRow(tr("Obramowanie:"), self.spin_outline)
 
         # Przycisk jawnego zapisu ustawień globalnych
-        self.btn_save_settings = QPushButton("Zapisz ustawienia")
+        self.btn_save_settings = QPushButton(tr("Zapisz ustawienia"))
         self.btn_save_settings.setMinimumHeight(32)
         self.btn_save_settings.setToolTip(
-            "Zapisuje wszystkie ustawienia z tej zakładki (startowy preset, "
+            tr("Zapisuje wszystkie ustawienia z tej zakładki (startowy preset, "
             "folder eksportu, język, motyw, pomijanie pauz, log eksportu AMD, "
             "czcionkę, obramowanie). "
-            "Zostaną przywrócone po ponownym uruchomieniu."
+            "Zostaną przywrócone po ponownym uruchomieniu.")
         )
         self.btn_save_settings.setStyleSheet(
             "QPushButton { background-color: #2a5a2a; color: #aaffaa; "
@@ -164,7 +167,7 @@ class SettingsTab(QWidget):
         vbox.addWidget(font_group)
 
         # ── Wydajność ─────────────────────────────────────────────────
-        perf_group = QGroupBox("Wydajność")
+        perf_group = QGroupBox(tr("Wydajność"))
         perf_group.setStyleSheet("QGroupBox { font-size: 13px; font-weight: bold; }")
         perf_form = QFormLayout(perf_group)
         perf_form.setSpacing(10)
@@ -173,39 +176,39 @@ class SettingsTab(QWidget):
         self.edit_cache = QLineEdit("cache/")
         self.edit_cache.setMinimumHeight(28)
         row_cache.addWidget(self.edit_cache)
-        btn_cache = QPushButton("Wybierz")
+        btn_cache = QPushButton(tr("Wybierz"))
         btn_cache.setMinimumHeight(28)
         btn_cache.clicked.connect(lambda: self._browse_dir(self.edit_cache))
         row_cache.addWidget(btn_cache)
-        self.btn_clear_cache = QPushButton("Czyść cache")
+        self.btn_clear_cache = QPushButton(tr("Czyść cache"))
         self.btn_clear_cache.setMinimumHeight(28)
         self.btn_clear_cache.setToolTip(
-            "Cache można wyczyścić po zakończeniu aktywnego zadania."
+            tr("Cache można wyczyścić po zakończeniu aktywnego zadania.")
         )
         self.btn_clear_cache.clicked.connect(self._clear_generated_cache)
         row_cache.addWidget(self.btn_clear_cache)
-        perf_form.addRow("Katalog cache:", row_cache)
+        perf_form.addRow(tr("Katalog cache:"), row_cache)
 
         # Ścieżka ffmpeg
         row_ffmpeg = QHBoxLayout()
         self.edit_ffmpeg = QLineEdit("")
         self.edit_ffmpeg.setMinimumHeight(28)
-        self.edit_ffmpeg.setPlaceholderText("(auto-wykrywanie)")
+        self.edit_ffmpeg.setPlaceholderText(tr("(auto-wykrywanie)"))
         row_ffmpeg.addWidget(self.edit_ffmpeg)
-        btn_ffmpeg = QPushButton("Wybierz")
+        btn_ffmpeg = QPushButton(tr("Wybierz"))
         btn_ffmpeg.setMinimumHeight(28)
         btn_ffmpeg.clicked.connect(lambda: self._browse_file(self.edit_ffmpeg, "ffmpeg"))
         row_ffmpeg.addWidget(btn_ffmpeg)
-        perf_form.addRow("Ścieżka ffmpeg:", row_ffmpeg)
+        perf_form.addRow(tr("Ścieżka ffmpeg:"), row_ffmpeg)
 
         vbox.addWidget(perf_group)
 
-        diagnostics_group = QGroupBox("Diagnostyka")
+        diagnostics_group = QGroupBox(tr("Diagnostyka"))
         diagnostics_group.setStyleSheet("QGroupBox { font-size: 13px; font-weight: bold; }")
         diagnostics_form = QFormLayout(diagnostics_group)
-        self.chk_export_logging = QCheckBox("Zapisuj logi eksportu")
+        self.chk_export_logging = QCheckBox(tr("Zapisuj logi eksportu"))
         self.chk_export_logging.setToolTip(
-            "Log eksportu zapisywany w tym samym miejscu co film, pod tą samą nazwą (.log)."
+            tr("Log eksportu zapisywany w tym samym miejscu co film, pod tą samą nazwą (.log).")
         )
         self.chk_amd_export_logging = self.chk_export_logging  # Compatibility alias
         self.chk_export_logging.toggled.connect(
@@ -215,12 +218,12 @@ class SettingsTab(QWidget):
         vbox.addWidget(diagnostics_group)
 
         # ── Wykresy ───────────────────────────────────────────────────
-        charts_group = QGroupBox("Wykresy")
+        charts_group = QGroupBox(tr("Wykresy"))
         charts_group.setStyleSheet("QGroupBox { font-size: 13px; font-weight: bold; }")
         charts_form = QFormLayout(charts_group)
         charts_form.setSpacing(10)
 
-        self.chk_skip_pauses = QCheckBox("Pomiń pauzy aktywności")
+        self.chk_skip_pauses = QCheckBox(tr("Pomiń pauzy aktywności"))
         self.chk_skip_pauses.setChecked(False)
         self.chk_skip_pauses.toggled.connect(
             lambda v: self.signals.sig_settings_changed.emit("charts_skip_pauses", v)
@@ -230,7 +233,7 @@ class SettingsTab(QWidget):
         vbox.addWidget(charts_group)
 
         # ── Integracje / Dane aktywności ──────────────────────────────
-        integ_group = QGroupBox("Integracje / Dane aktywności")
+        integ_group = QGroupBox(tr("Integracje / Dane aktywności"))
         integ_group.setStyleSheet("QGroupBox { font-size: 13px; font-weight: bold; }")
         integ_form = QFormLayout(integ_group)
         integ_form.setSpacing(10)
@@ -239,7 +242,7 @@ class SettingsTab(QWidget):
         self.cmb_auto_source.addItem("--", "none")
         self.cmb_auto_source.addItem("Garmin Connect", "garmin")
         self.cmb_auto_source.addItem("Strava", "strava")
-        integ_form.addRow("Automatyczne źródło aktywności:", self.cmb_auto_source)
+        integ_form.addRow(tr("Automatyczne źródło aktywności:"), self.cmb_auto_source)
 
         # Garmin panel
         self.garmin_container = QWidget()
@@ -248,19 +251,19 @@ class SettingsTab(QWidget):
         garmin_layout.setSpacing(8)
 
         row_garmin_btn = QHBoxLayout()
-        self.btn_garmin_connect = QPushButton("Połącz z Garmin Connect")
+        self.btn_garmin_connect = QPushButton(tr("Połącz z Garmin Connect"))
         self.btn_garmin_connect.setMinimumHeight(28)
         self.btn_garmin_connect.clicked.connect(self._on_garmin_connect_clicked)
         row_garmin_btn.addWidget(self.btn_garmin_connect)
-        self.btn_garmin_test = QPushButton("Sprawdź połączenie")
+        self.btn_garmin_test = QPushButton(tr("Sprawdź połączenie"))
         self.btn_garmin_test.setMinimumHeight(28)
         self.btn_garmin_test.clicked.connect(self._on_garmin_test_clicked)
         row_garmin_btn.addWidget(self.btn_garmin_test)
-        self.btn_garmin_disconnect = QPushButton("Rozłącz")
+        self.btn_garmin_disconnect = QPushButton(tr("Rozłącz"))
         self.btn_garmin_disconnect.setMinimumHeight(28)
         self.btn_garmin_disconnect.clicked.connect(self._on_garmin_disconnect_clicked)
         row_garmin_btn.addWidget(self.btn_garmin_disconnect)
-        self.lbl_garmin_status = QLabel("Status: Niepołączono")
+        self.lbl_garmin_status = QLabel(tr("Status: Niepołączono"))
         self.lbl_garmin_status.setStyleSheet("color: #888888;")
         row_garmin_btn.addWidget(self.lbl_garmin_status, 1)
         garmin_layout.addRow("", row_garmin_btn)
@@ -275,29 +278,29 @@ class SettingsTab(QWidget):
 
         self.edit_strava_client_id = QLineEdit("")
         self.edit_strava_client_id.setMinimumHeight(28)
-        self.edit_strava_client_id.setPlaceholderText("np. 123456")
+        self.edit_strava_client_id.setPlaceholderText(tr("np. 123456"))
         self.edit_strava_client_id.textChanged.connect(self._on_strava_client_id_changed)
-        strava_layout.addRow("Client ID:", self.edit_strava_client_id)
+        strava_layout.addRow(tr("Client ID:"), self.edit_strava_client_id)
 
         self.edit_strava_client_secret = QLineEdit("")
         self.edit_strava_client_secret.setMinimumHeight(28)
         self.edit_strava_client_secret.setEchoMode(QLineEdit.Password)
-        self.edit_strava_client_secret.setPlaceholderText("(wprowadź client secret)")
+        self.edit_strava_client_secret.setPlaceholderText(tr("(wprowadź client secret)"))
         self.edit_strava_client_secret.textChanged.connect(self._on_strava_client_secret_changed)
-        strava_layout.addRow("Client Secret:", self.edit_strava_client_secret)
+        strava_layout.addRow(tr("Client Secret:"), self.edit_strava_client_secret)
 
         row_strava_btn = QHBoxLayout()
-        self.btn_strava_connect = QPushButton("Połącz ze Strava")
+        self.btn_strava_connect = QPushButton(tr("Połącz ze Strava"))
         self.btn_strava_connect.setMinimumHeight(28)
         self.btn_strava_connect.clicked.connect(self._on_strava_connect_clicked)
         row_strava_btn.addWidget(self.btn_strava_connect)
 
-        self.btn_strava_test = QPushButton("Sprawdź połączenie")
+        self.btn_strava_test = QPushButton(tr("Sprawdź połączenie"))
         self.btn_strava_test.setMinimumHeight(28)
         self.btn_strava_test.clicked.connect(self._on_strava_test_clicked)
         row_strava_btn.addWidget(self.btn_strava_test)
 
-        self.lbl_strava_status = QLabel("Status: Niepołączono")
+        self.lbl_strava_status = QLabel(tr("Status: Niepołączono"))
         self.lbl_strava_status.setStyleSheet("color: #888888;")
         row_strava_btn.addWidget(self.lbl_strava_status, 1)
         strava_layout.addRow("", row_strava_btn)
@@ -308,16 +311,16 @@ class SettingsTab(QWidget):
 
         vbox.addWidget(integ_group)
 
-        self.esri_group = QGroupBox("Integracje → Esri World Imagery")
+        self.esri_group = QGroupBox(tr("Integracje → Esri World Imagery"))
         esri_form = QFormLayout(self.esri_group)
         self.edit_esri_key = QLineEdit()
         self.edit_esri_key.setEchoMode(QLineEdit.Password)
-        self.edit_esri_key.setPlaceholderText("Wprowadź nowy klucz; zapisany klucz pozostaje ukryty")
-        esri_form.addRow("Klucz API Esri:", self.edit_esri_key)
+        self.edit_esri_key.setPlaceholderText(tr("Wprowadź nowy klucz; zapisany klucz pozostaje ukryty"))
+        esri_form.addRow(tr("Klucz API Esri:"), self.edit_esri_key)
         esri_buttons = QHBoxLayout()
-        self.btn_esri_save = QPushButton("Zapisz")
-        self.btn_esri_test = QPushButton("Sprawdź połączenie")
-        self.btn_esri_delete = QPushButton("Usuń klucz")
+        self.btn_esri_save = QPushButton(tr("Zapisz"))
+        self.btn_esri_test = QPushButton(tr("Sprawdź połączenie"))
+        self.btn_esri_delete = QPushButton(tr("Usuń klucz"))
         self.btn_esri_save.clicked.connect(self._save_esri_key)
         self.btn_esri_test.clicked.connect(self._test_esri_key)
         self.btn_esri_delete.clicked.connect(self._delete_esri_key)
@@ -325,12 +328,10 @@ class SettingsTab(QWidget):
             esri_buttons.addWidget(button)
         esri_form.addRow(esri_buttons)
         from src.integrations.esri import esri_client, INSTRUCTIONS
-        self.lbl_esri_status = QLabel(esri_client.status)
+        self.lbl_esri_status = QLabel(tr(esri_client.status))
         self.lbl_esri_status.setWordWrap(True)
         esri_form.addRow("Status:", self.lbl_esri_status)
-        info = QLabel(f'<a href="{INSTRUCTIONS}">Jak uzyskać klucz Esri</a><br>'
-                      'Wymagane uprawnienie: premium:user:basemaps.<br>'
-                      'Klucz należy do Ciebie. Odpowiadasz za koszty swojego konta Esri.')
+        info = QLabel(tr('<a href="{0}">Jak uzyskać klucz Esri</a><br>Wymagane uprawnienie: premium:user:basemaps.<br>Klucz należy do Ciebie. Odpowiadasz za koszty swojego konta Esri.', f'{INSTRUCTIONS}'))
         info.setOpenExternalLinks(True)
         info.setWordWrap(True)
         esri_form.addRow(info)
@@ -344,7 +345,7 @@ class SettingsTab(QWidget):
         self._esri_generation += 1
         esri_client.credentials_changed()
         self.edit_esri_key.clear()
-        self.lbl_esri_status.setText(esri_client.status)
+        self.lbl_esri_status.setText(tr(esri_client.status))
         self.btn_esri_test.setEnabled(True)
         self.signals.sig_map_credentials_changed.emit()
 
@@ -352,28 +353,28 @@ class SettingsTab(QWidget):
         from src.integrations.credential_store import save_map_api_key
         key = self.edit_esri_key.text().strip()
         if not key:
-            self.lbl_esri_status.setText("Wprowadź klucz API Esri")
+            self.lbl_esri_status.setText(tr("Wprowadź klucz API Esri"))
             return
         if save_map_api_key("esri", key):
             self._esri_changed()
         else:
-            self.lbl_esri_status.setText("Nie udało się zapisać klucza w Windows Credential Manager")
+            self.lbl_esri_status.setText(tr("Nie udało się zapisać klucza w Windows Credential Manager"))
 
     def _delete_esri_key(self):
         from src.integrations.credential_store import delete_map_api_key
         if delete_map_api_key("esri"):
             self._esri_changed()
         else:
-            self.lbl_esri_status.setText("Nie udało się usunąć klucza z Windows Credential Manager")
+            self.lbl_esri_status.setText(tr("Nie udało się usunąć klucza z Windows Credential Manager"))
 
     def _test_esri_key(self):
         from src.integrations.esri import esri_client
         if self.edit_esri_key.text().strip():
-            self.lbl_esri_status.setText("Najpierw zapisz wprowadzony klucz")
+            self.lbl_esri_status.setText(tr("Najpierw zapisz wprowadzony klucz"))
             return
         generation = self._esri_generation
         self.btn_esri_test.setEnabled(False)
-        self.lbl_esri_status.setText("Sprawdzanie połączenia…")
+        self.lbl_esri_status.setText(tr("Sprawdzanie połączenia…"))
         def run():
             ok, message = esri_client.test_connection()
             self.sig_esri_status.emit(generation, ok, message)
@@ -383,7 +384,7 @@ class SettingsTab(QWidget):
         if generation != self._esri_generation:
             return
         self.btn_esri_test.setEnabled(True)
-        self.lbl_esri_status.setText(message)
+        self.lbl_esri_status.setText(tr(message))
         self.lbl_esri_status.setStyleSheet("color: #88cc88" if ok else "color: #eeaa77")
         if ok:
             self.signals.sig_map_credentials_changed.emit()
@@ -415,22 +416,22 @@ class SettingsTab(QWidget):
             import PySide6.QtWebEngineWidgets  # noqa: F401
             import PySide6.QtWebEngineCore  # noqa: F401
         except ImportError as exc:
-            self._update_garmin_status(f"Status: Brak Qt WebEngine ({exc}). Zainstaluj pełny pakiet PySide6.", "#ff5555")
+            self._update_garmin_status(tr("Status: Brak Qt WebEngine ({0}). Zainstaluj pełny pakiet PySide6.", exc), "#ff5555")
             return
         try:
             from src.gui.qt.garmin_login import GarminLoginDialog
         except Exception as exc:
-            self._update_garmin_status(f"Status: Błąd modułu logowania Garmin ({exc}).", "#ff5555")
+            self._update_garmin_status(tr("Status: Błąd modułu logowania Garmin ({0}).", exc), "#ff5555")
             return
         self._set_garmin_busy(True)
-        self.lbl_garmin_status.setText("Status: Oczekiwanie na logowanie na stronie Garmin…")
+        self.lbl_garmin_status.setText(tr("Status: Oczekiwanie na logowanie na stronie Garmin…"))
         self.lbl_garmin_status.setStyleSheet("color: #ffa500;")
         self._garmin_dialog = GarminLoginDialog(self)
         self._garmin_dialog.auth_finished.connect(self._on_garmin_auth_finished)
         self._garmin_dialog.show()
 
     def _on_garmin_auth_finished(self, ok: bool, message: str) -> None:
-        text = "Status: Połączono z Garmin Connect" if ok else f"Status: {message}"
+        text = tr("Status: Połączono z Garmin Connect") if ok else tr("Status: {0}", tr(message))
         if ok and message != "Garmin Connect":
             text += f" — {message}"
         self._update_garmin_status(text, "#44ff44" if ok else "#ff5555")
@@ -445,15 +446,15 @@ class SettingsTab(QWidget):
         from src.integrations.garmin_auth import GarminAuthClient, GarminAuthError
         try:
             GarminAuthClient().logout()
-            self.sig_garmin_status.emit("Status: Niepołączono", "#888888")
+            self.sig_garmin_status.emit(tr("Status: Niepołączono"), "#888888")
         except GarminAuthError as exc:
-            self.sig_garmin_status.emit(f"Status: {exc}", "#ff5555")
+            self.sig_garmin_status.emit(tr("Status: {0}", tr(str(exc))), "#ff5555")
 
     def _on_garmin_test_clicked(self) -> None:
         if self._garmin_busy:
             return
         self._set_garmin_busy(True)
-        self.lbl_garmin_status.setText("Status: Sprawdzanie zapisanej sesji...")
+        self.lbl_garmin_status.setText(tr("Status: Sprawdzanie zapisanej sesji..."))
         self.lbl_garmin_status.setStyleSheet("color: #ffa500;")
         threading.Thread(target=self._bg_test_garmin, daemon=True).start()
 
@@ -463,15 +464,15 @@ class SettingsTab(QWidget):
             provider = GarminProvider()
             ok, msg = provider.test_connection()
         except Exception as exc:
-            ok, msg = False, f"Błąd połączenia: {exc}"
+            ok, msg = False, tr("Błąd połączenia: {0}", tr(str(exc)))
         if ok:
-            self.sig_garmin_status.emit(f"Status: Połączono z Garmin Connect — {msg}", "#44ff44")
+            self.sig_garmin_status.emit(tr("Status: Połączono z Garmin Connect — {0}", msg), "#44ff44")
         else:
-            self.sig_garmin_status.emit(f"Status: {msg}", "#ff5555")
+            self.sig_garmin_status.emit(tr("Status: {0}", tr(msg)), "#ff5555")
 
     def _update_garmin_status(self, text: str, color: str) -> None:
         self._set_garmin_busy(False)
-        self.lbl_garmin_status.setText(text)
+        self.lbl_garmin_status.setText(tr(text))
         self.lbl_garmin_status.setStyleSheet(f"color: {color};")
 
     def _on_strava_client_id_changed(self, text: str) -> None:
@@ -484,7 +485,7 @@ class SettingsTab(QWidget):
 
     def _on_strava_connect_clicked(self) -> None:
         self.btn_strava_connect.setEnabled(False)
-        self.lbl_strava_status.setText("Oczekiwanie na autoryzację w przeglądarce...")
+        self.lbl_strava_status.setText(tr("Oczekiwanie na autoryzację w przeglądarce..."))
         self.lbl_strava_status.setStyleSheet("color: #ffa500;")
         threading.Thread(target=self._bg_connect_strava, args=(
             self.edit_strava_client_id.text().strip(), self.edit_strava_client_secret.text().strip(),
@@ -495,17 +496,17 @@ class SettingsTab(QWidget):
             from src.integrations import credential_store
             from src.integrations.strava import run_strava_oauth_flow
             secret = client_secret or credential_store.get_strava_client_secret() or ""
-            ok, msg = run_strava_oauth_flow(client_id, secret)
+            ok, msg = run_strava_oauth_flow(client_id, secret, translate=tr)
         except Exception as exc:
-            ok, msg = False, f"Błąd połączenia: {exc}"
+            ok, msg = False, tr("Błąd połączenia: {0}", tr(str(exc)))
         if ok:
-            self.sig_strava_status.emit(f"Status: Połączono jako {msg}", "#44ff44")
+            self.sig_strava_status.emit(tr("Status: Połączono jako {0}", msg), "#44ff44")
         else:
-            self.sig_strava_status.emit(f"Status: {msg}", "#ff5555")
+            self.sig_strava_status.emit(tr("Status: {0}", tr(msg)), "#ff5555")
 
     def _on_strava_test_clicked(self) -> None:
         self.btn_strava_test.setEnabled(False)
-        self.lbl_strava_status.setText("Sprawdzanie połączenia...")
+        self.lbl_strava_status.setText(tr("Sprawdzanie połączenia..."))
         self.lbl_strava_status.setStyleSheet("color: #ffa500;")
         threading.Thread(target=self._bg_test_strava, args=(self.edit_strava_client_id.text().strip(),), daemon=True).start()
 
@@ -513,18 +514,18 @@ class SettingsTab(QWidget):
         try:
             from src.integrations.strava import StravaProvider
             provider = StravaProvider(client_id=client_id)
-            ok, msg = provider.test_connection()
+            ok, msg = provider.test_connection(translate=tr)
         except Exception as exc:
-            ok, msg = False, f"Błąd połączenia: {exc}"
+            ok, msg = False, tr("Błąd połączenia: {0}", tr(str(exc)))
         if ok:
-            self.sig_strava_status.emit(f"Status: Połączono jako {msg}", "#44ff44")
+            self.sig_strava_status.emit(tr("Status: Połączono jako {0}", msg), "#44ff44")
         else:
-            self.sig_strava_status.emit(f"Status: {msg}", "#ff5555")
+            self.sig_strava_status.emit(tr("Status: {0}", tr(msg)), "#ff5555")
 
     def _update_strava_status(self, text: str, color: str) -> None:
         self.btn_strava_connect.setEnabled(True)
         self.btn_strava_test.setEnabled(True)
-        self.lbl_strava_status.setText(text)
+        self.lbl_strava_status.setText(tr(text))
         self.lbl_strava_status.setStyleSheet(f"color: {color};")
 
     def _load_integration_settings(self) -> None:
@@ -556,17 +557,17 @@ class SettingsTab(QWidget):
         from src.integrations import credential_store
         garmin_tokens = credential_store.get_garmin_tokens()
         if garmin_tokens:
-            self.lbl_garmin_status.setText("Status: Sesja zapisana")
+            self.lbl_garmin_status.setText(tr("Status: Sesja zapisana"))
             self.lbl_garmin_status.setStyleSheet("color: #aaffaa;")
 
         strava_tokens = credential_store.get_strava_tokens()
         strava_sec = credential_store.get_strava_client_secret()
         if strava_sec:
-            self.edit_strava_client_secret.setPlaceholderText("(secret zapisany w bezpiecznym magazynie)")
+            self.edit_strava_client_secret.setPlaceholderText(tr("(secret zapisany w bezpiecznym magazynie)"))
         if strava_tokens:
             athlete = strava_tokens.get("athlete", {})
-            name = f"{athlete.get('firstname', '')} {athlete.get('lastname', '')}".strip() or "Połączono"
-            self.lbl_strava_status.setText(f"Status: Połączono jako {name}")
+            name = f"{athlete.get('firstname', '')} {athlete.get('lastname', '')}".strip() or tr("Połączono")
+            self.lbl_strava_status.setText(tr('Status: Połączono jako {0}', f'{name}'))
             self.lbl_strava_status.setStyleSheet("color: #aaffaa;")
 
         self._on_auto_source_changed(self.cmb_auto_source.currentIndex(), notify=False)
@@ -576,7 +577,7 @@ class SettingsTab(QWidget):
 
     def _browse_default_export_dir(self) -> None:
         path = QFileDialog.getExistingDirectory(
-            self, "Wybierz domyślny folder eksportu", self.edit_default_export_dir.text().strip()
+            self, tr("Wybierz domyślny folder eksportu"), self.edit_default_export_dir.text().strip()
         )
         if path:
             self.edit_default_export_dir.setText(path)
@@ -599,24 +600,21 @@ class SettingsTab(QWidget):
         self.chk_export_logging.setChecked(load_export_logging_enabled())
         self.chk_export_logging.blockSignals(False)
         self.edit_startup_preset.setText(load_startup_preset(self.base_dir))
-        value = prefs.get("ui_language")
-        if isinstance(value, str) and value:
-            idx = self.cmb_lang.findText(value)
-            if idx >= 0:
-                self.cmb_lang.setCurrentIndex(idx)
+        language = preferred_language(prefs.get("ui_language"))
+        self.cmb_lang.setCurrentIndex(self.cmb_lang.findData(language))
         # Motyw: zapisana wartość (stare nazwy stylów Qt migrują do "Jasny"); bez ponownego stosowania - motyw
         # został zastosowany przy starcie aplikacji, a formularz tylko go odzwierciedla.
         from src.gui.qt.theme_manager import normalize_theme_name
         blocker = QSignalBlocker(self.cmb_theme)
-        self.cmb_theme.setCurrentText(normalize_theme_name(prefs.get("ui_theme")))
+        self.cmb_theme.setCurrentIndex(self.cmb_theme.findData(normalize_theme_name(prefs.get("ui_theme"))))
         del blocker
 
-    def _on_theme_selected(self, text: str) -> None:
+    def _on_theme_selected(self, index: int) -> None:
         """Natychmiastowa zmiana motywu (bez restartu). Dotyczy tylko GUI - nie renderera, HUD ani eksportu."""
         from src.gui.qt.theme_manager import ThemeManager
         mgr = ThemeManager.instance()
         if mgr is not None:
-            mgr.apply(text)
+            mgr.apply(self.cmb_theme.itemData(index))
 
     def _on_save_settings_clicked(self) -> None:
         """Zielony przycisk: jeden zapis wszystkich ustawień zakładki."""
@@ -626,18 +624,19 @@ class SettingsTab(QWidget):
         if not self._save_default_export_dir(show_message=False):
             return
         startup_preset = self.edit_startup_preset.text().strip()
+        language = self.cmb_lang.currentData()
         try:
             update_app_preferences({
                 "charts_skip_pauses": bool(self.chk_skip_pauses.isChecked()),
                 "export_logging_enabled": bool(self.chk_export_logging.isChecked()),
                 "amd_export_logging_enabled": bool(self.chk_export_logging.isChecked()),
                 "startup_preset": startup_preset,
-                "ui_language": self.cmb_lang.currentText(),
-                "ui_theme": normalize_theme_name(self.cmb_theme.currentText()),
+                "ui_language": LANGUAGES[language],
+                "ui_theme": normalize_theme_name(self.cmb_theme.currentData()),
                 "map_tile_cache_max_gb": float(self.spin_map_cache_max_gb.value()),
             })
         except OSError as exc:
-            QMessageBox.warning(self, "Zapisz ustawienia", f"Nie można zapisać ustawień:\n{exc}")
+            QMessageBox.warning(self, tr("Zapisz ustawienia"), tr('Nie można zapisać ustawień:\n{0}', f'{exc}'))
             return
         self.signals.sig_save_global_settings.emit()
         # Po zapisie layoutu (który zeruje _startup_preset w def_layout.json)
@@ -646,7 +645,11 @@ class SettingsTab(QWidget):
         from src.export_paths import startup_preset_conflict
         warning = startup_preset_conflict(startup_preset, default_layout_path(self.base_dir))
         if warning:
-            QMessageBox.warning(self, "Zapisz ustawienia", warning)
+            QMessageBox.warning(self, tr("Zapisz ustawienia"), tr_text(warning))
+        if language != active_language():
+            QMessageBox.information(
+                self, tr("Zapisz ustawienia"), tr("Uruchom ponownie SportCamHUD, aby zmienić język interfejsu.")
+            )
         print(
             f"[Settings] Zapisano ustawienia: skip_pauses={self.chk_skip_pauses.isChecked()} "
             f"export_logging={self.chk_export_logging.isChecked()} "
@@ -668,20 +671,20 @@ class SettingsTab(QWidget):
         if value and not deferred and not is_export_dir_usable(value):
             QMessageBox.warning(
                 self,
-                "Domyślny folder eksportu",
-                "Folder nie istnieje albo nie można w nim zapisywać. Wybierz istniejący, zapisywalny folder.",
+                tr("Domyślny folder eksportu"),
+                tr("Folder nie istnieje albo nie można w nim zapisywać. Wybierz istniejący, zapisywalny folder."),
             )
             return False
         try:
             save_default_export_dir(value)
         except OSError as exc:
-            QMessageBox.warning(self, "Domyślny folder eksportu", f"Nie można zapisać ustawienia:\n{exc}")
+            QMessageBox.warning(self, tr("Domyślny folder eksportu"), tr('Nie można zapisać ustawienia:\n{0}', f'{exc}'))
             return False
         if show_message:
-            message = "Zapisano ustawienie katalogu eksportu. Folder zostanie sprawdzony podczas eksportu."
+            message = tr("Zapisano ustawienie katalogu eksportu. Folder zostanie sprawdzony podczas eksportu.")
             if not deferred:
-                message = "Zapisano ustawienie katalogu eksportu."
-            QMessageBox.information(self, "Domyślny folder eksportu", message)
+                message = tr("Zapisano ustawienie katalogu eksportu.")
+            QMessageBox.information(self, tr("Domyślny folder eksportu"), message)
         return True
 
     def _clear_default_export_dir(self) -> None:
@@ -693,13 +696,13 @@ class SettingsTab(QWidget):
             self._on_garmin_test_clicked()
 
     def _browse_dir(self, target: QLineEdit) -> None:
-        path = QFileDialog.getExistingDirectory(self, "Wybierz katalog")
+        path = QFileDialog.getExistingDirectory(self, tr("Wybierz katalog"))
         if path:
             target.setText(path)
 
     def _browse_file(self, target: QLineEdit, _name: str) -> None:
         path, _ = QFileDialog.getOpenFileName(
-            self, "Wybierz plik", "", "Wszystkie (*)",
+            self, tr("Wybierz plik"), "", tr("Wszystkie (*)"),
         )
         if path:
             target.setText(path)
@@ -709,11 +712,11 @@ class SettingsTab(QWidget):
         self.btn_clear_cache.setEnabled(not active)
         if active:
             self.btn_clear_cache.setToolTip(
-                "Cache można wyczyścić po zakończeniu aktywnego zadania."
+                tr("Cache można wyczyścić po zakończeniu aktywnego zadania.")
             )
         else:
             self.btn_clear_cache.setToolTip(
-                "Usuń wygenerowany cache telemetryczny SportCamHUD."
+                tr("Usuń wygenerowany cache telemetryczny SportCamHUD.")
             )
 
     def _on_render_state(self, snapshot: object) -> None:
@@ -737,8 +740,8 @@ class SettingsTab(QWidget):
             return
         answer = QMessageBox.question(
             self,
-            "Czyść cache",
-            "Czy wyczyścić cache SportCamHUD?",
+            tr("Czyść cache"),
+            tr("Czy wyczyścić cache SportCamHUD?"),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
@@ -752,8 +755,8 @@ class SettingsTab(QWidget):
             megabytes = bytes_removed / (1024 * 1024)
             QMessageBox.information(
                 self,
-                "Czyść cache",
-                f"Wyczyszczono cache.\nUsunięto: {files} plików\nZwolniono: {megabytes:.2f} MB",
+                tr("Czyść cache"),
+                tr('Wyczyszczono cache.\nUsunięto: {0} plików\nZwolniono: {1} MB', f'{files}', f'{megabytes:.2f}'),
             )
             print(
                 f"[TelemetryCache] cleared files={files} bytes={bytes_removed}",
@@ -763,8 +766,8 @@ class SettingsTab(QWidget):
             print(f"[TelemetryCache] Cleanup failed: {exc}", flush=True)
             QMessageBox.warning(
                 self,
-                "Czyść cache",
-                f"Nie udało się wyczyścić cache:\n{exc}",
+                tr("Czyść cache"),
+                tr('Nie udało się wyczyścić cache:\n{0}', f'{exc}'),
             )
 
     def _on_global_font_restored(self, family_name: str) -> None:
@@ -788,7 +791,7 @@ class SettingsTab(QWidget):
 
     def _build_map_cache_section(self, vbox: QVBoxLayout) -> None:
         """Sekcja „Cache map” w ustawieniach."""
-        self.map_cache_group = QGroupBox("Cache map")
+        self.map_cache_group = QGroupBox(tr("Cache map"))
         self.map_cache_group.setStyleSheet("QGroupBox { font-size: 13px; font-weight: bold; }")
         cache_form = QFormLayout(self.map_cache_group)
         cache_form.setSpacing(10)
@@ -798,15 +801,15 @@ class SettingsTab(QWidget):
         self.edit_map_cache_dir = QLineEdit()
         self.edit_map_cache_dir.setMinimumHeight(28)
         self.edit_map_cache_dir.setReadOnly(True)
-        self.edit_map_cache_dir.setToolTip("Ścieżka do katalogu przechowującego trwały cache kafelków mapy.")
+        self.edit_map_cache_dir.setToolTip(tr("Ścieżka do katalogu przechowującego trwały cache kafelków mapy."))
         row_map_cache.addWidget(self.edit_map_cache_dir)
 
-        self.btn_browse_map_cache = QPushButton("Wybierz…")
+        self.btn_browse_map_cache = QPushButton(tr("Wybierz…"))
         self.btn_browse_map_cache.setMinimumHeight(28)
-        self.btn_browse_map_cache.setToolTip("Wybierz nowy folder na cache kafelków map.")
+        self.btn_browse_map_cache.setToolTip(tr("Wybierz nowy folder na cache kafelków map."))
         self.btn_browse_map_cache.clicked.connect(self._browse_map_cache_dir)
         row_map_cache.addWidget(self.btn_browse_map_cache)
-        cache_form.addRow("Lokalizacja cache map:", row_map_cache)
+        cache_form.addRow(tr("Lokalizacja cache map:"), row_map_cache)
 
         # 2. Limit przestrzeni (domyślnie 5 GB)
         row_limit = QHBoxLayout()
@@ -815,30 +818,30 @@ class SettingsTab(QWidget):
         self.spin_map_cache_max_gb.setValue(5)
         self.spin_map_cache_max_gb.setSuffix(" GB")
         self.spin_map_cache_max_gb.setMinimumHeight(28)
-        self.spin_map_cache_max_gb.setToolTip("Maksymalny rozmiar dyskowy dla kafelków map (domyślnie 5 GB).")
+        self.spin_map_cache_max_gb.setToolTip(tr("Maksymalny rozmiar dyskowy dla kafelków map (domyślnie 5 GB)."))
         self.spin_map_cache_max_gb.valueChanged.connect(self._on_map_cache_limit_changed)
         row_limit.addWidget(self.spin_map_cache_max_gb)
         row_limit.addStretch()
-        cache_form.addRow("Limit przestrzeni:", row_limit)
+        cache_form.addRow(tr("Limit przestrzeni:"), row_limit)
 
         # 3. Aktualny rozmiar cache i liczba kafelków
         row_stats = QHBoxLayout()
-        self.lbl_map_cache_stats = QLabel("Obliczanie…")
+        self.lbl_map_cache_stats = QLabel(tr("Obliczanie…"))
         self.lbl_map_cache_stats.setStyleSheet("font-weight: normal; color: #a0c0a0;")
         row_stats.addWidget(self.lbl_map_cache_stats)
 
-        self.btn_refresh_map_cache = QPushButton("Odśwież")
+        self.btn_refresh_map_cache = QPushButton(tr("Odśwież"))
         self.btn_refresh_map_cache.setMinimumHeight(26)
         self.btn_refresh_map_cache.clicked.connect(self._refresh_map_cache_stats)
         row_stats.addWidget(self.btn_refresh_map_cache)
         row_stats.addStretch()
-        cache_form.addRow("Aktualny rozmiar:", row_stats)
+        cache_form.addRow(tr("Aktualny rozmiar:"), row_stats)
 
         # 4. Przycisk „Wyczyść cache”
         row_actions = QHBoxLayout()
-        self.btn_clear_map_cache = QPushButton("Wyczyść cache")
+        self.btn_clear_map_cache = QPushButton(tr("Wyczyść cache"))
         self.btn_clear_map_cache.setMinimumHeight(28)
-        self.btn_clear_map_cache.setToolTip("Usuwa zapisane kafelki map z wybranej lokalizacji. Nie usuwa innych plików.")
+        self.btn_clear_map_cache.setToolTip(tr("Usuwa zapisane kafelki map z wybranej lokalizacji. Nie usuwa innych plików."))
         self.btn_clear_map_cache.setStyleSheet(
             "QPushButton { background-color: #5a2020; color: #ffcccc; font-weight: bold; border-radius: 4px; padding: 4px 12px; }"
             "QPushButton:hover { background-color: #7a2828; }"
@@ -850,9 +853,9 @@ class SettingsTab(QWidget):
 
         # Informacja licencyjna
         info = QLabel(
-            "Esri World Imagery korzysta z trwałego cache SQLite zgodnie z nagłówkami HTTP. "
+            tr("Esri World Imagery korzysta z trwałego cache SQLite zgodnie z nagłówkami HTTP. "
             "CARTO i OpenStreetMap również korzystają z cache dyskowego. Aktualny rozmiar "
-            "i liczba kafelków obejmują Esri. Wyczyść cache usuwa także kafelki Esri."
+            "i liczba kafelków obejmują Esri. Wyczyść cache usuwa także kafelki Esri.")
         )
         info.setStyleSheet("color: #888888; font-size: 11px; font-weight: normal;")
         info.setWordWrap(True)
@@ -890,9 +893,9 @@ class SettingsTab(QWidget):
             from src.moving_map import get_shared_tile_cache
             cache = get_shared_tile_cache()
             stats = cache.get_storage_stats()
-            self.lbl_map_cache_stats.setText(f"{stats['size_str']} ({stats['tiles_count']} kafelków)")
+            self.lbl_map_cache_stats.setText(tr('{0} ({1} kafelków)', f"{stats['size_str']}", f"{stats['tiles_count']}"))
         except Exception as exc:
-            self.lbl_map_cache_stats.setText(f"Błąd odczytu: {exc}")
+            self.lbl_map_cache_stats.setText(tr('Błąd odczytu: {0}', f'{exc}'))
 
     def _on_map_cache_limit_changed(self, val: int) -> None:
         """Zmiana limitu rozmiaru cache."""
@@ -910,13 +913,13 @@ class SettingsTab(QWidget):
         if self._is_map_busy():
             QMessageBox.warning(
                 self,
-                "Cache map",
-                "Nie można zmienić katalogu cache map w trakcie aktywnego pobierania lub renderowania.",
+                tr("Cache map"),
+                tr("Nie można zmienić katalogu cache map w trakcie aktywnego pobierania lub renderowania."),
             )
             return
 
         current = self.edit_map_cache_dir.text().strip()
-        new_dir = QFileDialog.getExistingDirectory(self, "Wybierz katalog cache map", current)
+        new_dir = QFileDialog.getExistingDirectory(self, tr("Wybierz katalog cache map"), current)
         if not new_dir:
             return
 
@@ -931,15 +934,11 @@ class SettingsTab(QWidget):
 
         if stats["tiles_count"] > 0:
             prompt_msg = (
-                f"Wybrano nowy katalog dla cache map:\n{new_path}\n\n"
-                f"Czy chcesz przenieść dotychczasowy cache ({stats['size_str']}, {stats['tiles_count']} kafelków)?\n\n"
-                "• Wybierz 'Tak', aby skopiować dane do nowego katalogu.\n"
-                "• Wybierz 'Nie', aby rozpocząć z pustym cache w nowej lokalizacji.\n"
-                "• Wybierz 'Anuluj', aby zachować obecną lokalizację."
+                tr("Wybrano nowy katalog dla cache map:\n{0}\n\nCzy chcesz przenieść dotychczasowy cache ({1}, {2} kafelków)?\n\n• Wybierz 'Tak', aby skopiować dane do nowego katalogu.\n• Wybierz 'Nie', aby rozpocząć z pustym cache w nowej lokalizacji.\n• Wybierz 'Anuluj', aby zachować obecną lokalizację.", f'{new_path}', f"{stats['size_str']}", f"{stats['tiles_count']}")
             )
             ans = QMessageBox.question(
                 self,
-                "Przenoszenie cache map",
+                tr("Przenoszenie cache map"),
                 prompt_msg,
                 QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel,
                 QMessageBox.Yes,
@@ -949,7 +948,7 @@ class SettingsTab(QWidget):
             if ans == QMessageBox.Yes:
                 ok, err = cache.migrate_cache(new_path)
                 if not ok:
-                    QMessageBox.critical(self, "Błąd migracji cache", f"Nie udało się przenieść cache map:\n{err}")
+                    QMessageBox.critical(self, tr("Błąd migracji cache"), tr('Nie udało się przenieść cache map:\n{0}', f'{err}'))
                     return
 
         cache.set_cache_dir(new_path)
@@ -957,15 +956,15 @@ class SettingsTab(QWidget):
         save_map_tile_cache_dir(new_path)
         self.edit_map_cache_dir.setText(str(new_path))
         self._refresh_map_cache_stats()
-        QMessageBox.information(self, "Cache map", f"Katalog cache map został zmieniony na:\n{new_path}")
+        QMessageBox.information(self, tr("Cache map"), tr('Katalog cache map został zmieniony na:\n{0}', f'{new_path}'))
 
     def _on_clear_map_cache_clicked(self) -> None:
         """Czyszczenie kafelków z bazy danych po potwierdzeniu."""
         if self._is_map_busy():
             QMessageBox.warning(
                 self,
-                "Wyczyść cache map",
-                "Nie można wyczyścić cache podczas aktywnego pobierania lub renderowania.",
+                tr("Wyczyść cache map"),
+                tr("Nie można wyczyścić cache podczas aktywnego pobierania lub renderowania."),
             )
             return
 
@@ -974,12 +973,11 @@ class SettingsTab(QWidget):
         stats = cache.get_storage_stats()
 
         prompt_msg = (
-            f"Czy na pewno chcesz usunąć cache map ({stats['size_str']}, {stats['tiles_count']} kafelków)?\n\n"
-            "Operacja usunie zapisane kafelki z bazy danych. Inne pliki w wybranym folderze oraz ustawienia pozostaną nienaruszone."
+            tr('Czy na pewno chcesz usunąć cache map ({0}, {1} kafelków)?\n\nOperacja usunie zapisane kafelki z bazy danych. Inne pliki w wybranym folderze oraz ustawienia pozostaną nienaruszone.', f"{stats['size_str']}", f"{stats['tiles_count']}")
         )
         ans = QMessageBox.question(
             self,
-            "Wyczyść cache map",
+            tr("Wyczyść cache map"),
             prompt_msg,
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
@@ -992,8 +990,8 @@ class SettingsTab(QWidget):
         deleted = result.get('deleted_tiles', 0)
         QMessageBox.information(
             self,
-            "Wyczyść cache map",
-            f"Cache map został wyczyszczony (usunięto {deleted} kafelków).",
+            tr("Wyczyść cache map"),
+            tr('Cache map został wyczyszczony (usunięto {0} kafelków).', f'{deleted}'),
         )
 
     def showEvent(self, event) -> None:

@@ -25,15 +25,16 @@ from src.telemetry_sync import (
     load_sync_state,
     material_key,
     save_sync_state,
-)
+)
+from src.gui.qt.i18n import tr
 
 OFFSET_LIMIT_S = 24 * 3600.0
 CLIP_AGREEMENT_S = 0.3
 AUTO_ATTITUDE_SYNC_DETAIL = "Automatycznie przy wczytaniu: SmartSync na orientacji kamery DJI (brak GYRO)."
 
 METHOD_LABELS = {
-    METHOD_NONE: "brak korekty (czas z plików)",
-    METHOD_MANUAL: "ręczna",
+    METHOD_NONE: tr("brak korekty (czas z plików)"),
+    METHOD_MANUAL: tr("ręczna"),
     METHOD_SMARTSYNC_IMU: "SmartSync IMU",
     METHOD_SMARTSYNC_GPS: "SmartSync GPS",
 }
@@ -247,7 +248,7 @@ class SyncMixin:
         elif state.method == METHOD_SMARTSYNC_IMU and state.detail == AUTO_ATTITUDE_SYNC_DETAIL:
             print(f"[TelemetrySync] automatic offset={state.offset_s:+.3f}s method={state.method}", flush=True)
         else:
-            self._sync_message = f"Przywrócono zapisaną synchronizację ({METHOD_LABELS.get(state.method, state.method)})."
+            self._sync_message = tr('Przywrócono zapisaną synchronizację ({0}).', f'{METHOD_LABELS.get(state.method, state.method)}')
             print(f"[TelemetrySync] restored offset={state.offset_s:+.3f}s method={state.method}", flush=True)
         self._sync_state = state
         # Register the applied signature even for zero/default sync. Otherwise
@@ -286,9 +287,9 @@ class SyncMixin:
         if status != "OK" or result.get("confidence_level") != "high" or result.get("offset_s") is None:
             if result.get("offset_s") is not None and status in ("AMBIGUOUS", "INSUFFICIENT_EVENTS"):
                 self._sync_proposal = _json_safe(result)
-            self._sync_message = f"Automatyczna SmartSync bez wiarygodnego dopasowania — czas z plików. {msg}"
+            self._sync_message = tr('Automatyczna SmartSync bez wiarygodnego dopasowania — czas z plików. {0}', f'{msg}')
             return None
-        self._sync_message = f"Automatyczna synchronizacja (orientacja kamery DJI). {msg}"
+        self._sync_message = tr("Automatyczna synchronizacja (orientacja kamery DJI). {0}", msg)
         return TelemetrySyncState(
             offset_s=round(float(result["offset_s"]), 3),
             clip_offsets_s={int(k): float(v) for k, v in (result.get("clip_offsets_s") or {}).items()},
@@ -330,7 +331,7 @@ class SyncMixin:
             offset_s=offset_s,
             clip_offsets_s=dict(self._sync_state.clip_offsets_s),
             method=METHOD_MANUAL,
-            detail="Przesunięcie ustawione ręcznie.",
+            detail=tr("Przesunięcie ustawione ręcznie."),
         )
 
     def _on_sync_nudge(self, delta_s: float) -> None:
@@ -343,7 +344,7 @@ class SyncMixin:
 
     def _on_sync_reset(self) -> None:
         self._sync_proposal = None
-        self.set_telemetry_sync_state(TelemetrySyncState(), message="Przywrócono czas z plików (offset 0).")
+        self.set_telemetry_sync_state(TelemetrySyncState(), message=tr("Przywrócono czas z plików (offset 0)."))
 
     def _on_sync_proposal_accept(self) -> None:
         prop = self._sync_proposal
@@ -359,7 +360,7 @@ class SyncMixin:
             detail="Propozycja SmartSync zaakceptowana ręcznie przez użytkownika.",
             smartsync=prop,
         )
-        self.set_telemetry_sync_state(state, message="Zastosowano propozycję SmartSync (zatwierdzoną ręcznie).")
+        self.set_telemetry_sync_state(state, message=tr("Zastosowano propozycję SmartSync (zatwierdzoną ręcznie)."))
 
     # ------------------------------------------------------------------
     # SmartSync (asynchronous)
@@ -369,7 +370,7 @@ class SyncMixin:
         if self._sync_auto_thread is not None and self._sync_auto_thread.is_alive():
             return
         if not self._sync_has_activity():
-            self._sync_message = "Brak wczytanego pliku FIT/GPX — automatyczna synchronizacja niemożliwa."
+            self._sync_message = tr("Brak wczytanego pliku FIT/GPX — automatyczna synchronizacja niemożliwa.")
             self._publish_sync_state()
             return
         self._sync_auto_cancel.clear()
@@ -394,11 +395,11 @@ class SyncMixin:
         try:
             result = self._run_smartsync()
         except SmartSyncCancelled:
-            result = {"status": "CANCELLED", "message": "SmartSync anulowany przez użytkownika."}
+            result = {"status": "CANCELLED", "message": tr("SmartSync anulowany przez użytkownika.")}
         except Exception as exc:
             import traceback
             traceback.print_exc()
-            result = {"status": "ERROR", "message": f"SmartSync: błąd analizy — {exc}"}
+            result = {"status": "ERROR", "message": tr('SmartSync: błąd analizy — {0}', f'{exc}')}
         result["elapsed_ms"] = round((_time.perf_counter() - started) * 1000.0, 1)
         print(f"[SmartSync] result {result.get('status')} offset={result.get('offset_s')} "
               f"method={result.get('method')} level={result.get('confidence_level')} "
@@ -410,12 +411,12 @@ class SyncMixin:
         cancel = self._sync_auto_cancel.is_set
         act = tm.activity_motion_arrays()
         if act is None:
-            return {"status": "NO_ACTIVITY", "message": "Brak wczytanego pliku FIT/GPX z czasem i ruchem."}
+            return {"status": "NO_ACTIVITY", "message": tr("Brak wczytanego pliku FIT/GPX z czasem i ruchem.")}
 
         gps_note = ""
         gps_track = list(getattr(tm, "gps_track", None) or [])
         if len(gps_track) >= 10:
-            self._sync_progress("dopasowanie śladu GPS kamery")
+            self._sync_progress(tr("dopasowanie śladu GPS kamery"))
             res = self._smartsync_gps(tm, gps_track)
             if res.get("status") == "OK":
                 return res
@@ -428,22 +429,22 @@ class SyncMixin:
         accel = self._vector_array(accel, getattr(tm, "accelerometer_samples", None))
         camera_yaw = None
         if gyro is None or len(gyro) < 50:
-            self._sync_progress("orientacja kamery (kwaternion)")
+            self._sync_progress(tr("orientacja kamery (kwaternion)"))
             from src import hud_profile
             _hp = hud_profile.start("smartsync.camera_attitude")
             camera_yaw = self._camera_attitude_yaw(tm, accel)
             hud_profile.stop(_hp)
         if (gyro is None or len(gyro) < 50) and camera_yaw is None:
             proto = str((getattr(tm, "camera_metadata", None) or {}).get("proto", ""))
-            extra = " (DJI Action 2, protokół dvtm_ac103 nie zapisuje IMU)" if "ac103" in proto else ""
-            return {"status": "NO_IMU", "message": f"Nagranie nie zawiera danych IMU{extra} — dostępna tylko regulacja ręczna. {gps_note}".strip()}
+            extra = tr(" (DJI Action 2, protokół dvtm_ac103 nie zapisuje IMU)") if "ac103" in proto else ""
+            return {"status": "NO_IMU", "message": tr('Nagranie nie zawiera danych IMU{0} — dostępna tylko regulacja ręczna. {1}', f'{extra}', f'{gps_note}').strip()}
 
         clips = self._sync_clip_windows()
         if not clips:
             start = getattr(tm, "start_dt_utc", None)
             dur = float(getattr(self, "video_duration_s", 0.0) or 0.0)
             if start is None or dur <= 0:
-                return {"status": "ERROR", "message": "Brak czasu rozpoczęcia nagrania."}
+                return {"status": "ERROR", "message": tr("Brak czasu rozpoczęcia nagrania.")}
             from datetime import timedelta
             clips = [(start, start + timedelta(seconds=dur))]
 
@@ -508,7 +509,7 @@ class SyncMixin:
         diag = dict(tmod.LAST_SMARTSYNC_DIAGNOSTICS)
         if d is None:
             return {"status": "GPS_REJECTED", "smartsync_gps": diag,
-                    "message": "Ślad GPS kamery nie pasuje do aktywności (brak fixu lub inny przejazd) — próba IMU."}
+                    "message": tr("Ślad GPS kamery nie pasuje do aktywności (brak fixu lub inny przejazd) — próba IMU.")}
         # FIT timestamps + d  <=>  shown at T - sync  =>  sync = -d
         off = -d.total_seconds()
         return {
@@ -516,8 +517,7 @@ class SyncMixin:
             "confidence": 1.0 if diag.get("p90_error_m", 999) <= 100 else 0.7,
             "confidence_level": "high", "events": int(diag.get("matched_points", 0)),
             "smartsync_gps": diag,
-            "message": (f"SmartSync GPS: {off:+.2f} s (punkty {diag.get('matched_points')}/{diag.get('total_points')}, "
-                        f"mediana błędu {diag.get('median_error_m', 0):.1f} m)."),
+            "message": (tr('SmartSync GPS: {0} s (punkty {1}/{2}, mediana błędu {3} m).', f'{off:+.2f}', f"{diag.get('matched_points')}", f"{diag.get('total_points')}", f"{diag.get('median_error_m', 0):.1f}")),
         }
 
     def _combine_clip_results(self, per_clip: list[dict], source: str, gps_note: str) -> dict[str, Any]:
@@ -538,7 +538,7 @@ class SyncMixin:
             return {**base_info, "status": "AMBIGUOUS", "offset_s": best.get("offset_s"),
                     "confidence": best.get("confidence"), "confidence_level": best.get("confidence_level"),
                     "events": sum(int(r.get("events") or 0) for r in per_clip),
-                    "message": "Żaden klip nie dał wiarygodnego dopasowania — pokazano propozycję, offset nie został zmieniony."}
+                    "message": tr("Żaden klip nie dał wiarygodnego dopasowania — pokazano propozycję, offset nie został zmieniony.")}
         offs = [r["offset_s"] for _, r in reliable]
         glob = float(median(offs))
         clip_offsets: dict[int, float] = {}
@@ -549,9 +549,9 @@ class SyncMixin:
             for i, r in reliable:
                 clip_offsets[i] = round(float(r["offset_s"]) - glob, 3)
         unreliable = [i + 1 for i, r in enumerate(per_clip) if (i, r) not in reliable]
-        msg = (f"SmartSync IMU: {glob:+.2f} s (wiarygodne klipy {len(reliable)}/{len(per_clip)}"
-               + (f", rozrzut {spread:.2f} s — zastosowano korekty per klip" if clip_offsets else "")
-               + (f"; klipy {unreliable} bez wiarygodnego dopasowania używają offsetu globalnego" if unreliable else "")
+        msg = (tr("SmartSync IMU: {0} s (wiarygodne klipy {1}/{2}", f"{glob:+.2f}", len(reliable), len(per_clip))
+               + (tr(", rozrzut {0} s — zastosowano korekty per klip", f"{spread:.2f}") if clip_offsets else "")
+               + (tr('; klipy {0} bez wiarygodnego dopasowania używają offsetu globalnego', f'{unreliable}') if unreliable else "")
                + ").")
         return {**base_info, "status": "OK", "offset_s": round(glob, 3), "clip_offsets_s": clip_offsets,
                 "confidence": round(min(r.get("confidence") or 0 for _, r in reliable), 3),
@@ -575,7 +575,7 @@ class SyncMixin:
                 detail=f"Zdarzenia: {result.get('events', 0)}.",
                 smartsync=_json_safe(result),
             )
-            self.set_telemetry_sync_state(state, message=f"Zastosowano. {msg}")
+            self.set_telemetry_sync_state(state, message=tr("Zastosowano. {0}", msg))
             return
         if result.get("offset_s") is not None and status in ("AMBIGUOUS", "INSUFFICIENT_EVENTS"):
             self._sync_proposal = _json_safe(result)

@@ -186,10 +186,12 @@ def main() -> int:
     sys.argv[0] = sys.executable
     from PySide6.QtWidgets import QApplication, QMessageBox
     from src.gui.qt.controller import AppController
+    from src.gui.qt.i18n import install_language
     from src.gui.qt.main_window import MainWindow
 
     t_boot = time.time()
     app = QApplication.instance() or QApplication([])
+    install_language(app)
     # MainWindow shows a MODAL QMessageBox on a render error (correct for a user, who clicks OK).  An unattended
     # harness would block in that dialog forever (P2.G root cause of the "hang after a failed export"): record the
     # dialog text instead and let the run finish with the error.

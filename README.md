@@ -1,169 +1,153 @@
 # SportCamHUD
 
-## [⬇ Download — najnowsze wydanie (GitHub Releases)](https://github.com/malcerz/SportCamHUD/releases/latest)
+[⬇ Download the latest release](https://github.com/malcerz/SportCamHUD/releases/latest) · **English** | [Polski](README_PL.md)
 
-**Windows 11 x64 · sprzętowe kodowanie wideo · GoPro / DJI / Garmin · FIT / GPX**
+**Windows 11 x64 · Hardware video encoding · GoPro / DJI / Garmin · FIT / GPX**
 
-SportCamHUD to aplikacja do nakładania spersonalizowanych wskaźników telemetrycznych (HUD) na filmy z kamer sportowych. Jest przeznaczona przede wszystkim do nagrań z jazdy na rowerze, motocyklem i innych aktywności rejestrowanych kamerą oraz urządzeniem GPS.
+SportCamHUD overlays customizable telemetry gauges, maps, and charts on action-camera footage. It is designed for cycling, motorcycling, and other activities recorded with a camera and GPS device.
 
-### Pobieranie i uruchamianie
+## Download and run
 
-Na stronie Releases wybierz:
-- **EXE Windows x64** — samodzielny pakiet, który rozpakowuje aplikację i uruchamia ją bez okna konsoli. Kolejne uruchomienia nie wymagają ponownego rozpakowania tej samej wersji.
-- **ZIP portable** — rozpakuj do wybranego katalogu i uruchom aplikację.
+- **Windows x64 EXE** — A self-extracting package that starts SportCamHUD without a console window. It extracts the app once per version.
+- **Portable ZIP** — Extract the archive to a folder of your choice and start the app there.
 
-Pakiety zawierają wymagany runtime. Nie trzeba instalować osobno Pythona ani FFmpeg. Aktualizacja EXE zachowuje ustawienia, własne układy HUD, presety i kolejkę. Pobranie wymaga dostępu do repozytorium, jeżeli jest prywatne.
+Both packages include Python, FFmpeg, and the required runtime. Updating the EXE preserves preferences, custom HUD layouts, presets, and the export queue. The app comes with English and Polish UI catalogs that work offline. Select the language under **Settings → General**, save, and restart.
 
-## Najważniejsze funkcje
+## Features
 
-- Odczyt telemetrii z plików FIT (np. Garmin), GPX oraz metadanych kamer GoPro (GPMF) i obsługiwanych metadanych DJI. Dostępność poszczególnych danych zależy od modelu kamery i nagrania.
-- Automatyczna i ręczna synchronizacja telemetrii z filmem; obsługa nagrań złożonych z kolejnych plików MP4.
-- Edytor HUD z podglądem filmu: swobodne rozmieszczanie wskaźników, regulacja rozmiaru, kolorów, czcionek, przezroczystości, zakresów i stylów; zapisywanie własnych układów i presetów.
-- Mapy z trasą GPS i aktualną pozycją, orientacją na północ lub zgodnie z kierunkiem jazdy, z możliwością wyboru stylu mapy (CARTO/OSM oraz zdjęcia satelitarne Esri). Pobrane kafelki są przechowywane w cache.
-- Wykresy obejmujące całą aktywność, film lub ruchome okno czasowe, z opcją pomijania pauz.
-- Przycinanie filmu, kolejka eksportu i podgląd HUD podczas renderowania.
-- Sprzętowe dekodowanie, kompozycja HUD i kodowanie GPU na obsługiwanych backendach. Eksport MP4 w H.265/HEVC 8-bit i Main10, a na wybranych backendach również H.264 i AV1. Zachowanie SDR lub HLG zależnie od materiału i możliwości backendu.
-- LIVE MUX — obsługa dźwięku bez wydzielania go wcześniej do osobnego pliku.
-- Statystyki eksportu: FPS, postęp, przewidywany czas zakończenia, rzeczywisty backend i GPU, QP/QIndex oraz pobór mocy i energia, gdy sprzęt i backend udostępniają odpowiednie dane.
-- Opcjonalna analiza QP po eksporcie i zapis logów eksportu (Ustawienia → Diagnostyka).
+- Read FIT telemetry (for example from Garmin), GPX, GoPro GPMF metadata, and supported DJI metadata. Available fields depend on the camera and recording.
+- Synchronize telemetry with video automatically or manually, including recordings split across consecutive MP4 files.
+- Arrange indicators in a live video preview. Adjust their size, color, font, opacity, range, and style, then save custom layouts and presets.
+- Show a GPS route and current position on north-up or track-up maps. Choose CARTO/OpenStreetMap styles or Esri satellite imagery. Downloaded tiles are cached.
+- Plot an entire activity, the duration of a video, or a moving time window, with the option to skip activity pauses.
+- Cut video segments, queue exports, and preview the HUD during rendering.
+- Use hardware decoding, HUD compositing, and encoding on supported backends. Export MP4 in 8-bit H.265/HEVC or HEVC Main10, with H.264 and AV1 on selected backends. SDR and HLG support depends on the source and backend.
+- Mux audio directly from the original MP4 during export using LIVE MUX.
+- Track FPS, progress, ETA, actual backend and GPU, QP/QIndex, and power and energy where the hardware and backend report them.
+- Enable post-export QP analysis or export logs under **Settings → Diagnostics**.
 
-## Dostępne wskaźniki HUD
+## HUD indicators
 
-| Kategoria | Wskaźniki |
+| Category | Indicators |
 | --- | --- |
-| Jazda i GPS | Prędkość chwilowa i średnia, dystans, wysokość, nachylenie, kompas/kierunek jazdy, kąt przechyłu (Lean) |
-| Dane sportowe | Tętno (bpm), kadencja (rpm), moc (W), temperatura otoczenia |
-| Mapa | Trasa GPS, aktualna pozycja, mapa statyczna lub podążająca za pozycją |
-| Czas | Data, godzina, czas od rozpoczęcia aktywności/nagrania |
-| Kamera | ISO, czas ekspozycji, temperatura kamery, poziom baterii (gdy dostępny) |
-| Urządzenia i czujniki | Bateria Garmina, napięcie baterii, temperatura urządzenia, Solar, dodatkowe pola FIT, np. dane kompatybilnego radaru rowerowego |
-| Własne elementy | Dowolny tekst, etykiety, jednostki i dodatkowe obsługiwane pola telemetryczne |
+| Ride and GPS | Instantaneous and average speed, distance, altitude, grade, compass/heading, and lean angle |
+| Fitness | Heart rate (bpm), cadence (rpm), power (W), and ambient temperature |
+| Maps | GPS track, current position, and static or position-following maps |
+| Time | Date, time of day, and elapsed activity or recording time |
+| Camera | ISO, exposure time, camera temperature, and battery level when available |
+| Devices and sensors | Garmin battery, battery voltage, device temperature, solar, and additional FIT fields such as data from compatible cycling radar |
+| Custom elements | Free text, labels, units, and additional supported telemetry fields |
 
-Wartości liczbowe można przedstawiać jako tekst, zegary wskazówkowe, paski liniowe i segmentowe lub wykresy. Dostępność wskaźników zależy od danych zapisanych w materiale źródłowym — program nie wymaga pliku FIT, jeśli kamera zapisała użyteczną telemetrię GPS. Przy dostępności prawidłowych danych z kilku źródeł domyślny priorytet GPS to FIT → GPX → GPMF.
+Display numeric values as text, analog gauges, linear or segmented bars, and charts. Indicator availability depends on the source data. Camera GPS works without a FIT file. The default priority for valid GPS data is FIT → GPX → GPMF.
 
-## Akceleracja sprzętowa — jaki enkoder wybrać?
+## Hardware acceleration and encoder selection
 
-SportCamHUD ma dedykowane potoki Native oraz uniwersalny potok **Generic D3D11**. Generic również korzysta ze sprzętowego dekodowania i kodowania GPU (AMD AMF, NVIDIA NVENC lub Intel QSV); nie jest trybem renderowania programowego CPU.
+SportCamHUD supports dedicated Native pipelines and a general-purpose **Generic D3D11** pipeline. Generic uses hardware decoding and encoding through AMD AMF, NVIDIA NVENC, or Intel QSV.
 
-Program był rozwijany, optymalizowany i testowany bezpośrednio na następujących konfiguracjach:
-
-| Sprzęt | Zalecany wybór dla typowego eksportu 4K | Kiedy wybrać Generic |
+| Hardware | Recommended for typical 4K exports | When to use Generic |
 | --- | --- | --- |
-| NVIDIA GeForce RTX 5070 Ti (Blackwell, 16 GB) | NVIDIA Native D3D11 — HEVC lub AV1 | Inna rozdzielczość niż 3840×2160 na wejściu lub wyjściu, albo problem z Native |
-| NVIDIA Quadro P400 (Pascal, 2 GB) | NVIDIA Native D3D11 — HEVC, dedykowana biblioteka Pascal | Eksport inny niż 4K→4K; w razie potrzeby wybór konkretnej karty |
-| AMD Ryzen 7 7730U z Radeon Graphics (Vega) | AMD Native (AMF) | Problemy ze ścieżką Native, inny układ AMD lub potrzeba wyboru adaptera |
-| Intel Core i7-1265U z Iris Xe Graphics (Surface Laptop 5) | Intel Native (QSV/oneVPL) | Materiał źródłowy inny niż 3840×2160 — dla HEVC; także gdy Native jest niedostępny |
-| Intel UHD Graphics 730 (Core i5-12400) | Generic D3D11 / Intel QSV — sprawdzony sprzętowy potok | Wybierz Generic i Intel UHD 730, gdy chcesz użyć iGPU zamiast osobnej karty |
-| Inne karty NVIDIA, AMD i Intel | Generic D3D11 jako pierwszy wybór | Zwłaszcza modele i generacje nieobjęte bezpośrednią optymalizacją/testami Native |
+| NVIDIA GeForce RTX 5070 Ti (Blackwell, 16 GB) | NVIDIA Native D3D11 with HEVC or AV1 | Input or output other than 3840×2160, or if Native fails |
+| NVIDIA Quadro P400 (Pascal, 2 GB) | NVIDIA Native D3D11 with HEVC and the dedicated Pascal runtime | Exports other than 4K → 4K, or when selecting a specific adapter |
+| AMD Ryzen 7 7730U with Radeon Graphics (Vega) | AMD Native (AMF) | Native issues, a different AMD GPU, or explicit adapter selection |
+| Intel Core i7-1265U with Iris Xe Graphics (Surface Laptop 5) | Intel Native (QSV/oneVPL) | HEVC from a non-3840×2160 source, or when Native is unavailable |
+| Intel UHD Graphics 730 (Core i5-12400) | Generic D3D11 with Intel QSV | Select Generic and Intel UHD 730 to route processing to the integrated GPU |
+| Other NVIDIA, AMD, and Intel GPUs | Start with Generic D3D11 | Especially for models and generations outside Native optimization and testing |
 
-Wydanie **1.16.1** zweryfikowano funkcjonalnie na czterech stanowiskach: Ryzen 7 7730U, RTX 5070 Ti, Quadro P400 z i5-12400 oraz Surface i7-1265U. UHD 730 przeszło wcześniejsze testy Generic. Nie oznacza to gwarancji zgodności ze wszystkimi kartami graficznymi.
+Version **1.16.1** was tested on four systems using the Ryzen 7 7730U, RTX 5070 Ti, Quadro P400 with i5-12400, and Surface i7-1265U. The UHD 730 passed earlier Generic tests. Compatibility varies by GPU and driver.
 
-### Kiedy należy użyć Generic D3D11?
+### When to use Generic D3D11
 
-W zakładce eksportu w polu **Encoder** wybierz **generic**, jeżeli:
-- używasz innego, niezweryfikowanego modelu GPU albo dedykowany backend Native nie jest dostępny lub nie działa prawidłowo;
-- na NVIDIA eksportujesz film w rozdzielczości innej niż 3840×2160 lub źródło ma inną rozdzielczość (np. 1080p, 720p, materiał pionowy). NVIDIA Native D3D11 jest przeznaczony do 4K UHD → 4K UHD;
-- na Intel kodujesz HEVC ze źródła innego niż 4K UHD. Intel Native obsługuje źródło 3840×2160 i skalowanie do obsługiwanych niższych rozdzielczości; przy nieobsługiwanej kombinacji HEVC program może skierować eksport do Generic;
-- komputer ma kilka GPU i chcesz jawnie wskazać kartę wykonującą dekodowanie, kompozycję i kodowanie. W trybie Generic dostępny jest wybór adaptera (gdy wykryto co najmniej dwa sprzętowe GPU) lub Auto.
+In the Export tab, select **generic** from **Encoder** in these cases:
 
-Generic jest zalecanym uniwersalnym backendem dla HEVC. Obsługa rozdzielczości, głębi bitowej i formatów zależy od możliwości sprzętu, sterownika oraz potoku. Program sprawdza dostępność backendów i nie należy zakładać obsługi wszystkich formatów przez każdą kartę. AV1 wymaga odpowiedniego enkodera sprzętowego — Quadro P400 nie obsługuje kodowania AV1.
+- Your GPU model is untested, or its Native backend is unavailable or fails.
+- On NVIDIA, the source or output is something other than 3840×2160, including 1080p, 720p, or portrait video. NVIDIA Native D3D11 targets 4K UHD → 4K UHD.
+- On Intel, you are encoding HEVC from a source other than 4K UHD. Intel Native accepts 3840×2160 input and can scale to supported lower resolutions. SportCamHUD may route unsupported HEVC combinations to Generic.
+- On a system with at least two detected hardware GPUs, you want a specific adapter to handle decoding, compositing, and encoding. Generic supports **Auto** and explicit adapter selection.
 
-**Ważne:** 10-bit nie oznacza automatycznie HDR. Materiał SDR10 może pozostać SDR BT.709, a HLG10 — HLG BT.2020. NVIDIA Native blokuje HLG→SDR8 bez prawidłowego tone mappingu. Dla pełnej precyzji 10-bit na NVIDIA wybierz Native D3D11 lub Generic (HEVC), zamiast starszego potoku CUDA z 8-bitową kompozycją.
+Generic is the recommended general-purpose HEVC backend. Supported resolutions, bit depths, and formats depend on the hardware, driver, and pipeline. AV1 requires a compatible hardware encoder. The Quadro P400 does not encode AV1.
 
-## Wsparcie projektu
+**Color and bit depth.** SDR10 can remain SDR BT.709, and HLG10 can remain HLG BT.2020. NVIDIA Native blocks HLG → SDR8 without correct tone mapping. For full 10-bit compositing precision on NVIDIA, select Native D3D11 or Generic with HEVC. The legacy CUDA pipeline composites at 8-bit precision.
 
-[Postaw mi kawę ☕](https://buycoffee.to/malcerz)
+## Support the project
 
----
+[Buy me a coffee ☕](https://buycoffee.to/malcerz)
 
-## Dokumentacja techniczna dla deweloperów
+## Developer documentation
 
-## NVIDIA Native AV1 w dystrybucji Windows x64
+### NVIDIA Native AV1 in the Windows x64 distribution
 
-`python tools/build_portable_release.py` pobiera i weryfikuje DLL NVIDIA wskazaną
-przez manifest wybranego commita oraz umieszcza ją w pakiecie pod
-`runtime/nvidia/bin/telem_nvenc_native.dll`. Gotowy pakiet uruchamia się bez dostępu
-do GitHub. Dla instalacji z checkoutu użyj `python tools/provision_runtime.py --vendors nvidia`,
-a następnie dodaj `--check`, aby sprawdzić zainstalowaną DLL.
+`python tools/build_portable_release.py` downloads and verifies the NVIDIA DLL pinned
+by the selected commit and puts it in `runtime/nvidia/bin/telem_nvenc_native.dll`.
+The assembled app runs without GitHub access. To provision a source checkout, run
+`python tools/provision_runtime.py --vendors nvidia`. Add `--check` to verify the installed DLL.
 
-Pobranie z prywatnego repozytorium korzysta z Git Credential Manager lub tokenu
-`GH_TOKEN` z odczytem zawartości repozytorium. Pozostałe pliki runtime nadal dostarcza
-dotychczasowa procedura składania pakietu.
+Private repository downloads use Git Credential Manager or a `GH_TOKEN` with
+repository contents read access. The existing packaging workflow supplies the other runtime files.
 
-## Budowanie wydania Portable ZIP i samodzielnego EXE
+### Build the Portable ZIP and standalone EXE
 
-Pełna procedura oraz przełączniki diagnostyczne opisane są w [docs/PORTABLE_ZIP_AND_EXE_RELEASE.md](docs/PORTABLE_ZIP_AND_EXE_RELEASE.md). Szybkie budowanie z bieżącego commita:
+See the [portable release guide](docs/PORTABLE_ZIP_AND_EXE_RELEASE.md) for the full process and diagnostic options. Build from the current commit:
 
 ```powershell
 python tools/build_portable_release.py --commit HEAD --target dist\portable\SportCamHUD
-# Spakuj dist\portable\SportCamHUD (korzeń SportCamHUD/) do <nazwa>.zip i wygeneruj <nazwa>.zip.sha256, następnie:
-python tools/build_sfx_exe.py --zip <nazwa>.zip --sha256-file <nazwa>.zip.sha256 --out-dir dist\portable\exe --name SportCamHUD-1.16.1-win64.exe
+# Zip the SportCamHUD folder, with SportCamHUD/ as the root, and generate the ZIP's .sha256 file.
+python tools/build_sfx_exe.py --zip <name>.zip --sha256-file <name>.zip.sha256 --out-dir dist\portable\exe --name SportCamHUD-1.16.1-win64.exe
 ```
 
-## Struktura ogólna
+### Repository structure
 
-Repozytorium dzieli się na katalogi: `src/gui` (interfejs PySide6), `src/indicators` (renderowanie wskaźników overlayu), pliki telemetryczne na poziomie głównym repo, oraz `tests/` i `archive/`.
+`src/gui` contains the PySide6 interface. `src/indicators` contains the overlay renderers. Root modules handle FIT and GPX telemetry. Tests are under `tests/`.
 
-## Moduły startowe
+| Entry point | Role | Dependencies |
+| --- | --- | --- |
+| `SportCamHUD.py` | Starts the PySide6 application | `src.telemetry_extract`, `src.gui.qt.application` |
+| `TeleMGP.py` | Backward-compatible entry point | `SportCamHUD.py`, `src.gui.qt.application` |
 
-| Plik | Rola | Zależności |
-|---|---|---|
-| SportCamHUD.py | Główny kanoniczny launcher aplikacji — uruchamia GUI PySide6 z zakładkami | src.telemetry_extract, src.gui.qt.application |
-| TeleMGP.py | Kompatybilny shim startowy zachowujący zgodność wsteczną | SportCamHUD.py, src.gui.qt.application |
+| Telemetry and preview module | Role | Dependencies |
+| --- | --- | --- |
+| `telemetry_fit.py` | Reads numeric FIT record fields, converts semicircles to degrees and m/s to km/h, and aligns data to the video timeline | `fitparse` (optional), `pathlib`, `math` |
+| `telemetry_gpx.py` | Reads GPX track points and Garmin power, ambient temperature, heart rate, and cadence extensions, then computes speed and distance with haversine | `xml.etree.ElementTree` |
+| `src/gui/qt/widgets/video_preview.py` | Provides the timeline, draggable HUD indicators, and cutting controls | PySide6, `src.gui.qt.signals` |
 
-## Moduły telemetryczne (root)
+| Interface component | Role |
+| --- | --- |
+| `src/gui/qt` | PySide6 application, signals, and tabs |
+| `src/gui/indicator_schemas.py` | Indicator configuration schemas |
+| `src/gui/layout_manager.py` | Overlay item positions and sizes |
+| `src/gui/telemetry_manager.py` | Loads telemetry for the interface |
+| `def_layout.json` | Default indicator layout |
 
-| Plik | Do czego służy | Zależności |
-|---|---|---|
-| telemetry_fit.py | Parsuje pliki FIT (Garmin) — odczytuje pola liczbowe z rekordów `record`, konwertuje semicircles→stopnie, m/s→km/h, synchronizuje z osią czasu wideo | fitparse (opcjonalna), pathlib, math |
-| telemetry_gpx.py | Parsuje pliki GPX (trkpt), obsługuje rozszerzenia Garmina (power, atemp, hr, cad), liczy prędkość i dystans metodą haversine | xml.etree.ElementTree |
-| video_preview_new.py | Widget podglądu wideo PySide6 z suwakiem osi czasu, przeciąganiem wskaźników myszką i przyciskami wycinania (cut/undo/restore) | PySide6, src.gui.qt.signals, src.gui.qt.widgets.marker_bar |
+### Overlay rendering in `src/indicators`
 
-## Pakiet src/gui — interfejs użytkownika
+- `compositor.py` combines all indicators into a frame through `compose_overlay` and `render_preview`.
+- `dispatcher.py` routes `render_value_indicator` to the appropriate renderer.
+- `chart_builder.py`, `chart_utils.py`, and `chart.py` build and draw charts.
+- `bar.py`, `gauge.py`, and `segment_bar.py` draw linear bars, analog gauges, and segmented bars.
+- `text.py` and `custom_text.py` draw telemetry text and custom text.
+- `time_display.py` draws a multiline date and time block that replaces the legacy `time_block`.
+- `static_map.py` and `moving_map.py` use `map_renderer.py` for their map overlays.
+- `rotated_paste.py` pastes rotated images, and `helpers.py` handles font caching, hex colors, and shared utilities.
+- `registry.py` registers indicator types. `frame_data.py` prepares frame data with `prepare_overlay_frame_data`.
 
-| Plik | Rola |
-|---|---|
-| qt/ (podkatalog) | Implementacja UI PySide6 (aplikacja, sygnały, zakładki) |
-| indicator_schemas.py | Definicje schematów/konfiguracji wskaźników nakładanych na wideo |
-| layout_manager.py | Zarządzanie układem elementów na overlayu (pozycje, rozmiary) |
-| telemetry_manager.py | Warstwa pośrednicząca ładująca dane telemetryczne dla GUI |
-| def_layout.json | Domyślny układ wskaźników (dane konfiguracyjne, nie kod) |
+These modules use Pillow for drawing and data from `telemetry_extract.py`, `telemetry_fit.py`, and `telemetry_gpx.py`.
 
-## Pakiet src/indicators — silnik renderowania overlayu
+### Supporting modules
 
-- compositor.py — główna funkcja `compose_overlay`/`render_preview`, składa wszystkie wskaźniki w jedną klatkę
-- dispatcher.py — `render_value_indicator`, routing do odpowiedniego renderera na podstawie typu wskaźnika
-- chart_builder.py / chart_utils.py / chart.py — budowanie danych wykresu i renderowanie wskaźnika typu wykres
-- bar.py, gauge.py, segment_bar.py — renderery pasków, zegarów wskazówkowych i pasków segmentowych
-- text.py, custom_text.py — renderowanie wskaźników tekstowych i tekstu niestandardowego
-- time_display.py — nowoczesny, wielolinijkowy blok czasu/daty (zastąpił legacy time_block)
-- static_map.py, moving_map.py — wskaźniki mapy statycznej i mapy podążającej za pozycją (korzystają z map_renderer.py)
-- rotated_paste.py — pomocnicza funkcja wklejania obrazu z rotacją
-- helpers.py — cache fontów, parsowanie kolorów hex, wspólne narzędzia
-- registry.py — rejestr dostępnych typów wskaźników
-- frame_data.py — przygotowanie danych klatki (`prepare_overlay_frame_data`)
+| Module | Role |
+| --- | --- |
+| `src/overlay_renderer.py` | Re-exports `src.indicators` for backward compatibility |
+| `src/map_renderer.py` | Fetches and caches map tiles and draws the GPS track and marker |
+| `src/telemetry_extract.py` | Parses ExifTool JSON, extracts telemetry samples, interpolates and smooths data, and handles video rotation |
+| `src/telemetry_gpmf_new.py` | Parses native GoPro GPMF telemetry |
+| `src/ffmpeg_pipeline.py` | Renders the final video through FFmpeg |
+| `src/video_helpers.py` | Provides video file utilities |
 
-Zależności: wszystkie moduły w `indicators/` opierają się na PIL (Pillow) do rysowania i na danych z telemetry_extract.py/telemetry_fit.py/telemetry_gpx.py.
+The Windows runtime uses Python 3.14. Core Python dependencies are listed in `pyproject.toml`, including Pillow. FIT parsing, video processing, and fast JSON use fitparse, OpenCV, and orjson. Tests use pytest. Ruff is available for linting.
 
-## Moduły pomocnicze na poziomie src/
-
-| Plik | Rola | Zależności |
-|---|---|---|
-| overlay_renderer.py | Warstwa kompatybilności wstecznej — re-eksportuje wszystko z src.indicators.* | src.indicators.* |
-| map_renderer.py | Pobieranie kafelków map (CartoCDN), cache dyskowy/pamięciowy, rysowanie trasy GPS i markera pozycji na mapie | PIL, urllib.request |
-| telemetry_extract.py | Parsowanie JSON z ExifTool, ekstrakcja próbek (prędkość, wysokość, ISO, ekspozycja, temperatura, trasa), interpolacja i wygładzanie (moving average, EMA), obsługa rotacji wideo | exiftool (subprocess), orjson (opcjonalnie), ffprobe |
-| telemetry_gpmf.py / telemetry_gpmf_new.py | Parsowanie natywnej telemetrii GoPro GPMF (starsza i nowsza wersja) | |
-| ffmpeg_pipeline.py | Pipeline renderowania finalnego wideo przez FFmpeg | |
-| video_helpers.py | Funkcje pomocnicze do obsługi plików wideo | |
-
-## Zależności zewnętrzne (pyproject.toml)
-
-Python ≥3.10, Pillow jako zależność podstawowa; opcjonalnie: fitparse (pliki FIT), opencv-python (przetwarzanie wideo), orjson (przyspieszenie JSON). Testy: pytest (katalog tests/). Lintowanie: Ruff.
-
-## Uproszczony graf zależności
-
-TeleMGP0.py → src.telemetry_extract, src.gui.qt.application
-src.gui.qt.application → src.gui.* (layout_manager, telemetry_manager, indicator_schemas)
-src.gui.* → src.indicators.* (compositor, dispatcher, registry)
-src.indicators.* → telemetry_extract.py, telemetry_fit.py, telemetry_gpx.py, telemetry_gpmf*.py, map_renderer.py
-ffmpeg_pipeline.py → video_helpers.py, src.indicators.compositor
+```text
+SportCamHUD.py → src.telemetry_extract, src.gui.qt.application
+src.gui.qt.application → layout_manager, telemetry_manager, indicator_schemas
+src.gui → src.indicators (compositor, dispatcher, registry)
+src.indicators → telemetry_extract, telemetry_fit, telemetry_gpx, map_renderer
+src.ffmpeg_pipeline → video_helpers, src.indicators.compositor
+```

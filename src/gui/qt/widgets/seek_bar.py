@@ -13,6 +13,7 @@ from PySide6.QtGui import QPainter, QColor, QPolygonF, QCursor
 from PySide6.QtWidgets import QWidget
 
 from src.export_ranges import ExportRanges
+from src.gui.qt.i18n import tr
 
 
 class SeekBar(QWidget):
@@ -49,7 +50,7 @@ class SeekBar(QWidget):
         self.setMaximumHeight(26)
         self.setMouseTracking(True)
         self.setCursor(QCursor(Qt.PointingHandCursor))
-        self.setToolTip("Przeciągnij pasek — przewijanie podglądu.")
+        self.setToolTip(tr("Przeciągnij pasek — przewijanie podglądu."))
 
     # ═════════════════════════════════════════════════════════════════════
     # API

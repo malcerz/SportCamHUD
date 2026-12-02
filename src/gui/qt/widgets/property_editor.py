@@ -42,7 +42,8 @@ from src.gui.qt.models import FieldSchema
 
 from src.gui.qt.signals import get_signals
 
-from src.gui.qt.widgets.icon_picker import IconPickerWidget
+from src.gui.qt.widgets.icon_picker import IconPickerWidget
+from src.gui.qt.i18n import tr, tr_text
 
 
 
@@ -86,7 +87,7 @@ class ColorSwatch(QLabel):
 
         self.setCursor(Qt.PointingHandCursor)
 
-        self.setToolTip("Kliknij, aby wybrać kolor")
+        self.setToolTip(tr("Kliknij, aby wybrać kolor"))
 
         self.set_color(color_name)
 
@@ -168,7 +169,7 @@ class PropertyEditor(QWidget):
 
         # Nagłówek
 
-        self.header = QLabel("<b>Właściwości</b>")
+        self.header = QLabel(tr("<b>Właściwości</b>"))
 
         self.header.setStyleSheet("font-size: 13px; padding-bottom: 4px;")
 
@@ -194,7 +195,7 @@ class PropertyEditor(QWidget):
 
         row.setContentsMargins(0, 0, 0, 0)
 
-        self.delete_btn = QPushButton("Usuń")
+        self.delete_btn = QPushButton(tr("Usuń"))
 
         self.delete_btn.setStyleSheet(
 
@@ -250,9 +251,9 @@ class PropertyEditor(QWidget):
 
         self.placeholder = QLabel(
 
-            "Kliknij przycisk danych po lewej,\n"
+            tr("Kliknij przycisk danych po lewej,\n"
 
-            "aby wyświetlić właściwości."
+            "aby wyświetlić właściwości.")
 
         )
 
@@ -384,7 +385,7 @@ class PropertyEditor(QWidget):
 
                         if cpath:
 
-                            self._field_rows["graphic_btn"].setToolTip(f"Grafika: {cpath}")
+                            self._field_rows["graphic_btn"].setToolTip(tr('Grafika: {0}', f'{cpath}'))
 
                 elif isinstance(w, QLineEdit):
 
@@ -467,7 +468,7 @@ class PropertyEditor(QWidget):
 
         self._current_key = stream_key
 
-        self.key_label.setText(f"Wskaźnik: {stream_key}")
+        self.key_label.setText(tr('Wskaźnik: {0}', f'{stream_key}'))
 
         self.delete_btn.setVisible(True)
 
@@ -589,7 +590,7 @@ class PropertyEditor(QWidget):
 
                 if w:
 
-                    hform.addRow(f"{field.label}:", w)
+                    hform.addRow(f"{tr(field.label)}:", w)
 
                     lbl = hform.labelForField(w)
 
@@ -599,11 +600,11 @@ class PropertyEditor(QWidget):
 
                         if getattr(field, "tooltip", None):
 
-                            lbl.setToolTip(field.tooltip)
+                            lbl.setToolTip(tr(field.tooltip))
 
                     if getattr(field, "tooltip", None) and hasattr(w, "setToolTip"):
 
-                        w.setToolTip(field.tooltip)
+                        w.setToolTip(tr(field.tooltip))
 
             outer.addLayout(hform)
 
@@ -679,7 +680,7 @@ class PropertyEditor(QWidget):
 
                         if field.section:
 
-                            sec_lbl = QLabel(f"<b>{field.section}</b>")
+                            sec_lbl = QLabel(f"<b>{tr(field.section)}</b>")
 
                             sec_lbl.setStyleSheet(
 
@@ -699,7 +700,7 @@ class PropertyEditor(QWidget):
 
                         if w:
 
-                            flayout.addRow(f"{field.label}:", w)
+                            flayout.addRow(f"{tr(field.label)}:", w)
 
                             lbl = flayout.labelForField(w)
 
@@ -709,16 +710,16 @@ class PropertyEditor(QWidget):
 
                                 if getattr(field, "tooltip", None):
 
-                                    lbl.setToolTip(field.tooltip)
+                                    lbl.setToolTip(tr(field.tooltip))
 
                             if getattr(field, "tooltip", None) and hasattr(w, "setToolTip"):
 
-                                w.setToolTip(field.tooltip)
+                                w.setToolTip(tr(field.tooltip))
 
                     if tab_name == "Korekta" and self._current_key == "time_display":
-                        btn_reset_td = QPushButton("Przywróć czas i datę nagrania")
+                        btn_reset_td = QPushButton(tr("Przywróć czas i datę nagrania"))
                         btn_reset_td.setToolTip(
-                            "Zeruje korektę czasu i wyłącza ręczną datę (powrót do czasu i daty z nagrania)."
+                            tr("Zeruje korektę czasu i wyłącza ręczną datę (powrót do czasu i daty z nagrania).")
                         )
                         btn_reset_td.clicked.connect(self._reset_time_display_override)
                         self._field_widgets["_btn_reset_time_display"] = btn_reset_td
@@ -728,7 +729,7 @@ class PropertyEditor(QWidget):
 
                         0, 0, QSizePolicy.Minimum, QSizePolicy.Expanding))
 
-                tabs.addTab(page, tab_name)
+                tabs.addTab(page, tr(tab_name))
 
             outer.addWidget(tabs)
 
@@ -742,7 +743,7 @@ class PropertyEditor(QWidget):
 
         smooth_hbox.setContentsMargins(0, 6, 0, 2)
 
-        smooth_label = QLabel("Wygładzanie:")
+        smooth_label = QLabel(tr("Wygładzanie:"))
 
         smooth_label.setStyleSheet("font-size: 10px; color: #aaa;")
 
@@ -752,11 +753,11 @@ class PropertyEditor(QWidget):
 
         self._smoothing_spin.setValue(int(values.get("smoothing", 0)))
 
-        self._smoothing_spin.setSuffix(" okno")
+        self._smoothing_spin.setSuffix(tr(" okno"))
 
         self._smoothing_spin.setToolTip(
 
-            "0 = brak wygładzania\n20 = maksymalne wygładzenie"
+            tr("0 = brak wygładzania\n20 = maksymalne wygładzenie")
 
         )
 
@@ -794,13 +795,13 @@ class PropertyEditor(QWidget):
 
         if not res or res == "none":
 
-            label.setText("— niedostępne")
+            label.setText(tr("— niedostępne"))
 
             label.setStyleSheet("color: #ff6b6b; font-size: 11px;")
 
         elif is_fb:
 
-            label.setText(f"→ {res.upper()} (automatycznie)")
+            label.setText(tr('→ {0} (automatycznie)', f'{res.upper()}'))
 
             label.setStyleSheet("color: #4da6ff; font-size: 11px;")
 
@@ -910,11 +911,11 @@ class PropertyEditor(QWidget):
 
                             val, label = c
 
-                            cmb.addItem(str(label), val)
+                            cmb.addItem(tr(str(label)), val)
 
                         else:
 
-                            cmb.addItem(str(c), c)
+                            cmb.addItem(tr(str(c)), c)
 
                 curr_val = value if value is not None else field.default
 
@@ -976,11 +977,11 @@ class PropertyEditor(QWidget):
 
                             val, label = c
 
-                            cmb.addItem(str(label), val)
+                            cmb.addItem(tr(str(label)), val)
 
                         else:
 
-                            cmb.addItem(str(c), c)
+                            cmb.addItem(tr(str(c)), c)
 
                 curr_val = value if value is not None else field.default
 
@@ -996,15 +997,15 @@ class PropertyEditor(QWidget):
 
 
 
-                btn_file = QPushButton("Plik…")
+                btn_file = QPushButton(tr("Plik…"))
 
-                btn_file.setToolTip("Wskaż plik graficzny (.png, .webp, .jpg itp.)")
+                btn_file.setToolTip(tr("Wskaż plik graficzny (.png, .webp, .jpg itp.)"))
 
                 custom_path = str(self._current_values.get("graphic_path") or "")
 
                 if custom_path:
 
-                    btn_file.setToolTip(f"Grafika: {custom_path}")
+                    btn_file.setToolTip(tr('Grafika: {0}', f'{custom_path}'))
 
 
 
@@ -1034,11 +1035,11 @@ class PropertyEditor(QWidget):
 
                         self,
 
-                        "Wybierz plik graficzny dla wskaźnika Lean",
+                        tr("Wybierz plik graficzny dla wskaźnika Lean"),
 
                         initial_dir,
 
-                        "Pliki graficzne (*.png *.jpg *.jpeg *.bmp *.webp *.gif *.tiff);;Wszystkie pliki (*.*)"
+                        tr("Pliki graficzne (*.png *.jpg *.jpeg *.bmp *.webp *.gif *.tiff);;Wszystkie pliki (*.*)")
 
                     )
 
@@ -1048,7 +1049,7 @@ class PropertyEditor(QWidget):
 
                         self._current_values["graphic"] = "bike"
 
-                        btn_file.setToolTip(f"Grafika: {path}")
+                        btn_file.setToolTip(tr('Grafika: {0}', f'{path}'))
 
                         self._emit_change("graphic_path", path)
 
@@ -1088,11 +1089,11 @@ class PropertyEditor(QWidget):
 
                             self,
 
-                            "Wybierz plik graficzny dla wskaźnika Lean",
+                            tr("Wybierz plik graficzny dla wskaźnika Lean"),
 
                             initial_dir,
 
-                            "Pliki graficzne (*.png *.jpg *.jpeg *.bmp *.webp *.gif *.tiff);;Wszystkie pliki (*.*)"
+                            tr("Pliki graficzne (*.png *.jpg *.jpeg *.bmp *.webp *.gif *.tiff);;Wszystkie pliki (*.*)")
 
                         )
 
@@ -1102,7 +1103,7 @@ class PropertyEditor(QWidget):
 
                             self._current_values["graphic"] = "bike"
 
-                            btn_file.setToolTip(f"Grafika: {path}")
+                            btn_file.setToolTip(tr('Grafika: {0}', f'{path}'))
 
                             self._emit_change("graphic_path", path)
 
@@ -1168,11 +1169,11 @@ class PropertyEditor(QWidget):
 
                         val, label = c
 
-                        cmb.addItem(str(label), val)
+                        cmb.addItem(tr(str(label)), val)
 
                     else:
 
-                        cmb.addItem(str(c), c)
+                        cmb.addItem(tr(str(c)), c)
 
             if value is not None:
 
@@ -1201,7 +1202,7 @@ class PropertyEditor(QWidget):
                 lean_status = QLabel("")
                 lean_status.setWordWrap(True)
                 lean_status.setStyleSheet("color: #ff6b6b; font-size: 11px;")
-                msg = str(self._current_values.get("_lean_status_msg") or "").strip()
+                msg = tr_text(str(self._current_values.get("_lean_status_msg") or "").strip())
                 lean_status.setText(msg)
                 lean_status.setVisible(bool(msg))
                 vbox_ax.addWidget(lean_status)
@@ -1333,7 +1334,7 @@ class PropertyEditor(QWidget):
                 vbox_d.setSpacing(2)
 
                 edit = QLineEdit(str(value) if value is not None else "")
-                edit.setPlaceholderText(field.placeholder or "RRRR/MM/DD")
+                edit.setPlaceholderText(tr(field.placeholder or "RRRR/MM/DD"))
                 edit.setMaxLength(10)
 
                 status_lbl = QLabel("")
@@ -1358,7 +1359,7 @@ class PropertyEditor(QWidget):
 
             if field.placeholder:
 
-                edit.setPlaceholderText(field.placeholder)
+                edit.setPlaceholderText(tr(field.placeholder))
 
             edit.textChanged.connect(
 
@@ -1382,9 +1383,9 @@ class PropertyEditor(QWidget):
 
             edit = QLineEdit(str(value) if value else "")
 
-            edit.setPlaceholderText("Domyślny")
+            edit.setPlaceholderText(tr("Domyślny"))
 
-            edit.setToolTip("Wpisz nazwę rodziny fontu (np. Digital-7, Comic Sans) lub wskaż plik")
+            edit.setToolTip(tr("Wpisz nazwę rodziny fontu (np. Digital-7, Comic Sans) lub wskaż plik"))
 
             try:
 
@@ -1412,9 +1413,9 @@ class PropertyEditor(QWidget):
 
             )
 
-            btn_font = QPushButton("Font…")
+            btn_font = QPushButton(tr("Font…"))
 
-            btn_font.setToolTip("Wybierz zainstalowaną czcionkę systemową")
+            btn_font.setToolTip(tr("Wybierz zainstalowaną czcionkę systemową"))
 
             btn_font.clicked.connect(
 
@@ -1422,9 +1423,9 @@ class PropertyEditor(QWidget):
 
             )
 
-            btn_file = QPushButton("Plik…")
+            btn_file = QPushButton(tr("Plik…"))
 
-            btn_file.setToolTip("Wskaż plik czcionki (.ttf, .otf, .ttc)")
+            btn_file.setToolTip(tr("Wskaż plik czcionki (.ttf, .otf, .ttc)"))
 
             btn_file.clicked.connect(
 
@@ -1516,7 +1517,7 @@ class PropertyEditor(QWidget):
 
         initial = QColor(swatch.color_name)
 
-        color = QColorDialog.getColor(initial, self, "Wybierz kolor")
+        color = QColorDialog.getColor(initial, self, tr("Wybierz kolor"))
 
         if color.isValid():  # Anuluj → invalid QColor → nic nie zapisujemy
 
@@ -1570,7 +1571,7 @@ class PropertyEditor(QWidget):
 
         path, _ = QFileDialog.getOpenFileName(
 
-            self, "Wybierz plik fontu", "", "Fonty (*.ttf *.otf *.ttc)"
+            self, tr("Wybierz plik fontu"), "", tr("Fonty (*.ttf *.otf *.ttc)")
 
         )
 
@@ -1590,7 +1591,7 @@ class PropertyEditor(QWidget):
 
             curr_font = QFont(edit.text()) if edit.text() else QFont()
 
-            ok, font = QFontDialog.getFont(curr_font, self, "Wybierz czcionkę")
+            ok, font = QFontDialog.getFont(curr_font, self, tr("Wybierz czcionkę"))
 
             if ok and font.family():
 
@@ -1869,7 +1870,7 @@ class PropertyEditor(QWidget):
         if not raw_v:
             edit.setStyleSheet("")
             if manual_on:
-                status_lbl.setText("Wpisz datę w formacie RRRR/MM/DD (puste pole = data automatyczna)")
+                status_lbl.setText(tr("Wpisz datę w formacie RRRR/MM/DD (puste pole = data automatyczna)"))
                 status_lbl.setStyleSheet("color: #e6a700; font-size: 11px;")
                 status_lbl.setVisible(True)
             else:
@@ -1878,14 +1879,14 @@ class PropertyEditor(QWidget):
         if is_valid_manual_date_input(raw_v):
             edit.setStyleSheet("")
             if manual_on:
-                status_lbl.setText("Poprawna data")
+                status_lbl.setText(tr("Poprawna data"))
                 status_lbl.setStyleSheet("color: #51cf66; font-size: 11px;")
                 status_lbl.setVisible(True)
             else:
                 status_lbl.setVisible(False)
             return True
         edit.setStyleSheet("border: 1px solid #c33;")
-        status_lbl.setText("Nieprawidłowa data — wymagany format RRRR/MM/DD (np. 2026/08/05)")
+        status_lbl.setText(tr("Nieprawidłowa data — wymagany format RRRR/MM/DD (np. 2026/08/05)"))
         status_lbl.setStyleSheet("color: #ff6b6b; font-size: 11px;")
         status_lbl.setVisible(True)
         return False

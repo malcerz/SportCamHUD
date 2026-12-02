@@ -26,13 +26,14 @@ from src.gui.qt.mp4_inspector import (
     QP_PLACEHOLDER,
 )
 from src.gui.qt.hardware_info import HardwareCapabilitiesInfo, get_hardware_info
+from src.gui.qt.i18n import tr, tr_text
 
 
 class HardwareInfoWidget(QGroupBox):
     """Panel informacyjny prezentujący możliwości sprzętowe systemu (tylko do odczytu)."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__("Możliwości sprzętu", parent)
+        super().__init__(tr("Możliwości sprzętu"), parent)
         self.setStyleSheet(
             "QGroupBox { font-size: 13px; font-weight: bold; } "
             "QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }"
@@ -61,7 +62,7 @@ class HardwareInfoWidget(QGroupBox):
             return lbl
 
         def _key_lbl(text: str) -> QLabel:
-            lbl = QLabel(text)
+            lbl = QLabel(tr(text))
             lbl.setStyleSheet("color: #666666; font-size: 11px; font-weight: bold;")
             return lbl
 
@@ -92,7 +93,7 @@ class HardwareInfoWidget(QGroupBox):
         form.addRow(_key_lbl("Dekodowanie:"), _val_lbl(dec_summary))
 
         # Maks. rozdzielczość
-        max_summary = f"Dekoder: {info.max_decode}\nEnkoder: {info.max_encode}"
+        max_summary = tr("Dekoder: {0}\nEnkoder: {1}", info.max_decode, info.max_encode)
         form.addRow(_key_lbl("Maks. rozdz.:"), _val_lbl(max_summary))
 
         layout.addLayout(form)
@@ -153,7 +154,7 @@ class VideoFileCardWidget(QFrame):
         )
         header.addWidget(self.lbl_badges)
 
-        self.btn_card_qp = QPushButton("Analiza QP")
+        self.btn_card_qp = QPushButton(tr("Analiza QP"))
         self.btn_card_qp.setFixedHeight(24)
         self.btn_card_qp.setCursor(Qt.PointingHandCursor)
         self.btn_card_qp.setStyleSheet(
@@ -178,16 +179,16 @@ class VideoFileCardWidget(QFrame):
             lbl.setStyleSheet("font-size: 11px; color: #333333;")
             return lbl
 
-        self.lbl_res = _field_lbl("<b>Rozdzielczość:</b> Odczytywanie...")
+        self.lbl_res = _field_lbl(tr("<b>Rozdzielczość:</b> Odczytywanie..."))
         self.lbl_fps = _field_lbl("<b>FPS:</b> —")
-        self.lbl_codec = _field_lbl("<b>Kodek:</b> —")
+        self.lbl_codec = _field_lbl(f"<b>{tr('Kodek')}:</b> —")
         self.lbl_pixfmt = _field_lbl("<b>Format:</b> —")
         self.lbl_bitrate = _field_lbl("<b>Bitrate:</b> —")
-        self.lbl_color = _field_lbl("<b>Kolor:</b> —")
+        self.lbl_color = _field_lbl(f"<b>{tr('Kolor')}:</b> —")
         self.lbl_audio = _field_lbl("<b>Audio:</b> —")
         self.lbl_gpmf = _field_lbl("<b>GPMF:</b> —")
-        self.lbl_record_date = _field_lbl("<b>Data nagrania:</b> Brak danych")
-        self.lbl_camera = _field_lbl("<b>Kamera:</b> Brak danych")
+        self.lbl_record_date = _field_lbl(f"<b>{tr('Data nagrania')}:</b> {tr('Brak danych')}")
+        self.lbl_camera = _field_lbl(f"<b>{tr('Kamera')}:</b> {tr('Brak danych')}")
 
         # Row 0
         self.grid.addWidget(self.lbl_res, 0, 0)
@@ -210,7 +211,7 @@ class VideoFileCardWidget(QFrame):
 
         # ── Wiersz telemetrii (FIT / GPX) ──
         self.lbl_telem = QLabel("")
-        self._html(self.lbl_telem, "<b>FIT / GPX:</b> <span style='color:#666;'>Brak (auto / manualny)</span>")
+        self._html(self.lbl_telem, f"<b>FIT / GPX:</b> <span style='color:#666;'>{tr('Brak (auto / manualny)')}</span>")
         self.lbl_telem.setTextFormat(Qt.RichText)
         self.lbl_telem.setStyleSheet("font-size: 11px; color: #333333; padding-left: 4px;")
         vbox.addWidget(self.lbl_telem)
@@ -251,13 +252,13 @@ class VideoFileCardWidget(QFrame):
         self._html(self.lbl_badges, f"⏱ {dur}  |  💾 {sz}")
 
         res = v.get("resolution") or "—"
-        self._html(self.lbl_res, f"<b>Rozdzielczość:</b> <span style='color:#0078d4; font-weight:bold;'>{res}</span>")
+        self._html(self.lbl_res, tr("<b>Rozdzielczość:</b> <span style='color:#0078d4; font-weight:bold;'>{0}</span>", f'{res}'))
         self._html(self.lbl_fps, f"<b>FPS:</b> {v.get('fps_text') or '—'}")
 
         codec_lbl = v.get("codec_label") or "—"
         prof = v.get("profile")
         prof_str = f" ({prof})" if prof and prof != "—" else ""
-        self._html(self.lbl_codec, f"<b>Kodek:</b> {codec_lbl}{prof_str}")
+        self._html(self.lbl_codec, f"<b>{tr('Kodek')}:</b> {codec_lbl}{prof_str}")
 
         pix = v.get("pix_fmt") or "—"
         depth = v.get("bit_depth_text") or ""
@@ -269,7 +270,7 @@ class VideoFileCardWidget(QFrame):
         c_sum = c.get("summary") or "—"
         c_rng = c.get("range")
         rng_str = f" [{c_rng}]" if c_rng and c_rng != "—" else ""
-        self._html(self.lbl_color, f"<b>Kolor:</b> {c_sum}{rng_str}")
+        self._html(self.lbl_color, f"<b>{tr('Kolor')}:</b> {c_sum}{rng_str}")
 
         if a:
             a_lbl = a.get("codec_label") or "Audio"
@@ -278,12 +279,12 @@ class VideoFileCardWidget(QFrame):
             a_desc = f"{a_lbl}, {sr}, {ch}".strip(", ")
             self._html(self.lbl_audio, f"<b>Audio:</b> {a_desc}")
         else:
-            self._html(self.lbl_audio, "<b>Audio:</b> <span style='color:#888;'>Brak</span>")
+            self._html(self.lbl_audio, f"<b>Audio:</b> <span style='color:#888;'>{tr('Brak')}</span>")
 
         if info.get("gpmf"):
-            self._html(self.lbl_gpmf, "<b>GPMF:</b> <span style='color:#137333; font-weight:bold;'>TAK</span>")
+            self._html(self.lbl_gpmf, f"<b>GPMF:</b> <span style='color:#137333; font-weight:bold;'>{tr('TAK')}</span>")
         else:
-            self._html(self.lbl_gpmf, "<b>GPMF:</b> <span style='color:#666;'>NIE</span>")
+            self._html(self.lbl_gpmf, f"<b>GPMF:</b> <span style='color:#666;'>{tr('NIE')}</span>")
 
         gpmf_meta = info.get("gpmf_meta") or {}
         date_str = gpmf_meta.get("date")
@@ -294,20 +295,20 @@ class VideoFileCardWidget(QFrame):
 
         if date_str:
             tz_label = f" <span style='color:#666; font-size:10px;'>({date_src}, {tz_str})</span>" if tz_str else ""
-            self._html(self.lbl_record_date, f"<b>Data nagrania:</b> {date_str}{tz_label}")
+            self._html(self.lbl_record_date, f"<b>{tr('Data nagrania')}:</b> {date_str}{tz_label}")
         else:
-            self._html(self.lbl_record_date, "<b>Data nagrania:</b> Brak danych")
+            self._html(self.lbl_record_date, f"<b>{tr('Data nagrania')}:</b> {tr('Brak danych')}")
 
         if camera:
             cam_label = f" <span style='color:#666; font-size:10px;'>({cam_src})</span>" if cam_src and cam_src != "GPMF" else ""
-            self._html(self.lbl_camera, f"<b>Kamera:</b> {camera}{cam_label}")
+            self._html(self.lbl_camera, f"<b>{tr('Kamera')}:</b> {camera}{cam_label}")
         else:
-            self._html(self.lbl_camera, "<b>Kamera:</b> Brak danych")
+            self._html(self.lbl_camera, f"<b>{tr('Kamera')}:</b> {tr('Brak danych')}")
 
         self.update_telemetry(paired_telemetry)
 
     def set_error(self, filename: str, error_msg: str = "") -> None:
-        self._html(self.lbl_res, "<span style='color:#d93025; font-weight:bold;'>Błąd odczytu</span>")
+        self._html(self.lbl_res, tr("<span style='color:#d93025; font-weight:bold;'>Błąd odczytu</span>"))
         self._html(self.lbl_fps, "—")
         self._html(self.lbl_codec, "—")
         self._html(self.lbl_pixfmt, "—")
@@ -323,26 +324,26 @@ class VideoFileCardWidget(QFrame):
             )
         else:
             self._html(self.lbl_telem, 
-                "<b>FIT / GPX:</b> <span style='color:#888;'>Brak (auto / manualny)</span>"
+                f"<b>FIT / GPX:</b> <span style='color:#888;'>{tr('Brak (auto / manualny)')}</span>"
             )
 
     def set_qp_progress(self, pct: int) -> None:
         self._qp_active = True
-        self.btn_card_qp.setText("Anuluj QP")
+        self.btn_card_qp.setText(tr("Anuluj QP"))
         self.lbl_qp_info.setVisible(True)
-        self._html(self.lbl_qp_info, f"<b>Analiza QP:</b> w toku... <b>{pct}%</b>")
+        self._html(self.lbl_qp_info, tr("<b>Analiza QP:</b> w toku... <b>{0}%</b>", pct))
 
     def set_qp_result(self, info: dict[str, Any]) -> None:
         self._qp_active = False
-        self.btn_card_qp.setText("Analiza QP")
+        self.btn_card_qp.setText(tr("Analiza QP"))
         self.lbl_qp_info.setVisible(True)
         if not info.get("ok"):
-            err = info.get("error") or "Nie udało się odczytać QP."
+            err = info.get("error") or tr("Nie udało się odczytać QP.")
             self.lbl_qp_info.setStyleSheet(
                 "QLabel { background-color: #fdf2f2; border: 1px solid #f8b4b4; "
                 "border-radius: 4px; padding: 4px 8px; font-size: 11px; color: #9b1c1c; }"
             )
-            self._html(self.lbl_qp_info, f"<b>Błąd QP:</b> {err}")
+            self._html(self.lbl_qp_info, tr('<b>Błąd QP:</b> {0}', f'{err}'))
             return
 
         avg = f"{info['avg']:.2f}" if info.get("avg") is not None else "—"
@@ -356,23 +357,22 @@ class VideoFileCardWidget(QFrame):
             "border-radius: 4px; padding: 4px 8px; font-size: 11px; color: #0366d6; }"
         )
         self._html(self.lbl_qp_info, 
-            f"<b>Rozkład QP:</b> Średnia <b>{avg}</b> | Mediana <b>{med}</b> | Min <b>{mn}</b> | Max <b>{mx}</b> "
-            f"<span style='color:#555;'>({frames} klatek, {elapsed})</span>"
+            tr("<b>Rozkład QP:</b> Średnia <b>{0}</b> | Mediana <b>{1}</b> | Min <b>{2}</b> | Max <b>{3}</b> <span style='color:#555;'>({4} klatek, {5})</span>", f'{avg}', f'{med}', f'{mn}', f'{mx}', f'{frames}', f'{elapsed}')
         )
 
     def set_qp_error(self, err_msg: str) -> None:
         self._qp_active = False
-        self.btn_card_qp.setText("Analiza QP")
+        self.btn_card_qp.setText(tr("Analiza QP"))
         self.lbl_qp_info.setVisible(True)
         self.lbl_qp_info.setStyleSheet(
             "QLabel { background-color: #fdf2f2; border: 1px solid #f8b4b4; "
             "border-radius: 4px; padding: 4px 8px; font-size: 11px; color: #9b1c1c; }"
         )
-        self._html(self.lbl_qp_info, f"<b>Błąd QP:</b> {err_msg}")
+        self._html(self.lbl_qp_info, tr('<b>Błąd QP:</b> {0}', f'{err_msg}'))
 
     def reset_qp(self) -> None:
         self._qp_active = False
-        self.btn_card_qp.setText("Analiza QP")
+        self.btn_card_qp.setText(tr("Analiza QP"))
         self.lbl_qp_info.setVisible(False)
         self._html(self.lbl_qp_info, "")
 
@@ -492,7 +492,7 @@ class LoadTab(QWidget):
         left_box.setSpacing(10)
 
         # Sekcja Pliki źródłowe
-        group_sources = QGroupBox("Pliki źródłowe")
+        group_sources = QGroupBox(tr("Pliki źródłowe"))
         group_sources.setStyleSheet("QGroupBox { font-size: 13px; font-weight: bold; }")
         form_sources = QFormLayout(group_sources)
         form_sources.setSpacing(10)
@@ -511,17 +511,17 @@ class LoadTab(QWidget):
         self.setAcceptDrops(True)
 
         # MP4 bar
-        self.btn_mp4 = QPushButton("Wybierz plik(i) MP4...")
+        self.btn_mp4 = QPushButton(tr("Wybierz plik(i) MP4..."))
         self.btn_mp4.setMinimumHeight(34)
         self.btn_mp4.setCursor(Qt.PointingHandCursor)
         self.btn_mp4.setStyleSheet(self._placeholder_style)
         self.btn_mp4.clicked.connect(self._select_mp4)
         self.btn_mp4.setContextMenuPolicy(Qt.CustomContextMenu)
         self.btn_mp4.customContextMenuRequested.connect(self._on_mp4_context_menu)
-        form_sources.addRow("MP4 (wymagane):", self.btn_mp4)
+        form_sources.addRow(tr("MP4 (wymagane):"), self.btn_mp4)
 
         # Telemetry bar (FIT / GPX)
-        self.btn_telemetry = QPushButton("Wybierz FIT/GPX (opcjonalnie)...")
+        self.btn_telemetry = QPushButton(tr("Wybierz FIT/GPX (opcjonalnie)..."))
         self.btn_telemetry.setMinimumHeight(34)
         self.btn_telemetry.setCursor(Qt.PointingHandCursor)
         self.btn_telemetry.clicked.connect(self._select_telemetry)
@@ -532,8 +532,8 @@ class LoadTab(QWidget):
         self.btn_telemetry_remove.setFixedSize(26, 26)
         self.btn_telemetry_remove.setCursor(Qt.PointingHandCursor)
         self.btn_telemetry_remove.setFocusPolicy(Qt.TabFocus)
-        self.btn_telemetry_remove.setToolTip("Usuń FIT/GPX z projektu")
-        self.btn_telemetry_remove.setAccessibleName("Usuń FIT/GPX z projektu")
+        self.btn_telemetry_remove.setToolTip(tr("Usuń FIT/GPX z projektu"))
+        self.btn_telemetry_remove.setAccessibleName(tr("Usuń FIT/GPX z projektu"))
         self.btn_telemetry_remove.setStyleSheet(
             "QToolButton { border: none; border-radius: 3px; background: transparent; "
             "color: #666666; font-size: 16px; font-weight: bold; padding: 0px; }"
@@ -546,11 +546,11 @@ class LoadTab(QWidget):
         self.btn_telemetry_remove.setEnabled(False)
         self._set_telemetry_field_style(self._placeholder_style)
         self.lbl_remote_status = QLabel(
-            "Automatyczne wyszukiwanie FIT/GPX rozpoczyna się po wybraniu filmu. Źródło: Ustawienia."
+            tr("Automatyczne wyszukiwanie FIT/GPX rozpoczyna się po wybraniu filmu. Źródło: Ustawienia.")
         )
         self.lbl_remote_status.setTextFormat(Qt.PlainText)
         self.lbl_remote_status.setWordWrap(True)
-        form_sources.addRow("Telemetria:", self.lbl_remote_status)
+        form_sources.addRow(tr("Telemetria:"), self.lbl_remote_status)
 
         left_box.addWidget(group_sources)
 
@@ -558,7 +558,7 @@ class LoadTab(QWidget):
         btn_row = QHBoxLayout()
         btn_row.setSpacing(12)
 
-        self.btn_load = QPushButton("Wczytaj")
+        self.btn_load = QPushButton(tr("Wczytaj"))
         self.btn_load.setMinimumHeight(44)
         self.btn_load.setMinimumWidth(150)
         self.btn_load.setStyleSheet(
@@ -571,7 +571,7 @@ class LoadTab(QWidget):
         self.btn_load.clicked.connect(self._on_load)
         btn_row.addWidget(self.btn_load)
 
-        self.btn_clear = QPushButton("Wyczyść")
+        self.btn_clear = QPushButton(tr("Wyczyść"))
         self.btn_clear.setMinimumHeight(44)
         self.btn_clear.clicked.connect(self._on_clear)
         btn_row.addWidget(self.btn_clear)
@@ -602,9 +602,9 @@ class LoadTab(QWidget):
         accel_row = QHBoxLayout()
         accel_row.setContentsMargins(0, 2, 0, 2)
         accel_row.setSpacing(6)
-        lbl_gpu = QLabel("Podgląd GPU:")
+        lbl_gpu = QLabel(tr("Podgląd GPU:"))
         lbl_gpu.setStyleSheet("color: #666; font-size: 12px; font-weight: bold;")
-        lbl_gpu.setFixedWidth(84)
+        lbl_gpu.setMinimumWidth(lbl_gpu.sizeHint().width())
         accel_row.addWidget(lbl_gpu)
 
         self.cmb_preview_accel = QComboBox()
@@ -617,14 +617,14 @@ class LoadTab(QWidget):
         )
         self.cmb_preview_accel.addItem("Auto", "auto")
         for code in get_available_vendors():
-            self.cmb_preview_accel.addItem(vendor_label(code), code)
+            self.cmb_preview_accel.addItem(tr(vendor_label(code)), code)
         self.cmb_preview_accel.setCurrentIndex(0)
         self.cmb_preview_accel.currentIndexChanged.connect(self._on_accel_changed)
         accel_row.addWidget(self.cmb_preview_accel)
         accel_row.addStretch()
         left_box.addLayout(accel_row)
 
-        self.lbl_info = QLabel("Nie wczytano plików.")
+        self.lbl_info = QLabel(tr("Nie wczytano plików."))
         self.lbl_info.setStyleSheet("color: #888; font-size: 12px;")
         left_box.addWidget(self.lbl_info)
 
@@ -637,7 +637,7 @@ class LoadTab(QWidget):
         vbox.addLayout(top_hsplit)
 
         # ── Dolna sekcja: Informacje o filmie (wieloplikowe karty) ───────────
-        info_group = QGroupBox("Informacje o filmie")
+        info_group = QGroupBox(tr("Informacje o filmie"))
         info_group.setStyleSheet("QGroupBox { font-size: 13px; font-weight: bold; }")
         info_vbox = QVBoxLayout(info_group)
         info_vbox.setContentsMargins(10, 10, 10, 10)
@@ -645,8 +645,8 @@ class LoadTab(QWidget):
 
         # Informacyjny komunikat przy miksie rozdzielczości
         self.lbl_mixed_res_banner = QLabel(
-            "ℹ Wczytano pliki o różnych rozdzielczościach źródłowych. "
-            "Każdy plik zachowuje własne parametry wejściowe."
+            tr("ℹ Wczytano pliki o różnych rozdzielczościach źródłowych. "
+            "Każdy plik zachowuje własne parametry wejściowe.")
         )
         self.lbl_mixed_res_banner.setStyleSheet(
             "QLabel { background-color: #e8f0fe; color: #1967d2; border: 1px solid #aecbfa; "
@@ -671,7 +671,7 @@ class LoadTab(QWidget):
         self.cards_layout.setSpacing(8)
         self.cards_layout.setContentsMargins(6, 6, 6, 6)
 
-        self.lbl_no_files = QLabel("Wybierz plik(i) MP4, aby zobaczyć informacje o filmach.")
+        self.lbl_no_files = QLabel(tr("Wybierz plik(i) MP4, aby zobaczyć informacje o filmach."))
         self.lbl_no_files.setAlignment(Qt.AlignCenter)
         self.lbl_no_files.setStyleSheet("color: #777777; font-size: 13px; padding: 30px;")
         self.cards_layout.addWidget(self.lbl_no_files)
@@ -680,17 +680,17 @@ class LoadTab(QWidget):
         info_vbox.addWidget(self.cards_scroll)
 
         # Widgety kompatybilności wstecznej (dla testów jednostkowych i analizy QP)
-        self.lbl_file_info = QLabel("Wybierz plik MP4, aby zobaczyć informacje o filmie.")
+        self.lbl_file_info = QLabel(tr("Wybierz plik MP4, aby zobaczyć informacje o filmie."))
         self.lbl_file_info.setVisible(False)
         info_vbox.addWidget(self.lbl_file_info)
 
-        self.btn_analyze_qp = QPushButton("Analiza QP")
+        self.btn_analyze_qp = QPushButton(tr("Analiza QP"))
         self.btn_analyze_qp.setVisible(False)
         self.btn_analyze_qp.setEnabled(False)
         self.btn_analyze_qp.clicked.connect(self._on_analyze_qp)
         info_vbox.addWidget(self.btn_analyze_qp)
 
-        self.lbl_qp_result = QLabel(QP_PLACEHOLDER)
+        self.lbl_qp_result = QLabel(tr(QP_PLACEHOLDER))
         self.lbl_qp_result.setVisible(False)
         info_vbox.addWidget(self.lbl_qp_result)
 
@@ -729,9 +729,9 @@ class LoadTab(QWidget):
         from PySide6.QtWidgets import QMenu, QInputDialog
         from PySide6.QtGui import QGuiApplication
         menu = QMenu(self)
-        act_browse = menu.addAction("Przeglądaj pliki...")
-        act_paste = menu.addAction("Wklej ścieżkę ze schowka (Ctrl+V)")
-        act_input = menu.addAction("Wprowadź ścieżkę ręcznie...")
+        act_browse = menu.addAction(tr("Przeglądaj pliki..."))
+        act_paste = menu.addAction(tr("Wklej ścieżkę ze schowka (Ctrl+V)"))
+        act_input = menu.addAction(tr("Wprowadź ścieżkę ręcznie..."))
         action = menu.exec(self.btn_mp4.mapToGlobal(pos))
         if action == act_browse:
             self._select_mp4()
@@ -740,7 +740,7 @@ class LoadTab(QWidget):
             if cb_text:
                 self.set_video_paths(cb_text, start_search=True)
         elif action == act_input:
-            text, ok = QInputDialog.getText(self, "Wprowadź ścieżkę", "Ścieżka do pliku MP4:")
+            text, ok = QInputDialog.getText(self, tr("Wprowadź ścieżkę"), tr("Ścieżka do pliku MP4:"))
             if ok and text.strip():
                 self.set_video_paths(text.strip(), start_search=True)
 
@@ -777,7 +777,7 @@ class LoadTab(QWidget):
             self._user_selected_telemetry = False
             self._activity_detached = False
             self._preflight_done_for_paths = []
-            self.btn_telemetry.setText("Wybierz FIT/GPX (opcjonalnie)...")
+            self.btn_telemetry.setText(tr("Wybierz FIT/GPX (opcjonalnie)..."))
             self._set_telemetry_field_style(self._placeholder_style)
             self.btn_telemetry.setToolTip("")
             self._update_telemetry_remove_state()
@@ -838,14 +838,14 @@ class LoadTab(QWidget):
         self._user_selected_telemetry = False
         self._activity_detached = bool(self._video_paths)
         self._preflight_done_for_paths = []
-        self.btn_telemetry.setText("Wybierz FIT/GPX (opcjonalnie)...")
+        self.btn_telemetry.setText(tr("Wybierz FIT/GPX (opcjonalnie)..."))
         self.btn_telemetry.setToolTip("")
         self._set_telemetry_field_style(self._placeholder_style)
         if self._video_paths:
-            self.lbl_remote_status.setText(ACTIVITY_DETACHED_STATUS)
+            self.lbl_remote_status.setText(tr_text(ACTIVITY_DETACHED_STATUS))
         else:
             self.lbl_remote_status.setText(
-                "Automatyczne wyszukiwanie FIT/GPX rozpoczyna się po wybraniu filmu. Źródło: Ustawienia."
+                tr("Automatyczne wyszukiwanie FIT/GPX rozpoczyna się po wybraniu filmu. Źródło: Ustawienia.")
             )
         self.lbl_remote_status.setToolTip("")
         self._update_telemetry_on_all_cards()
@@ -856,23 +856,23 @@ class LoadTab(QWidget):
 
     def _select_mp4(self) -> None:
         paths, _ = QFileDialog.getOpenFileNames(
-            self, "Wybierz plik(i) MP4", "",
-            "Wideo (*.mp4 *.MP4 *.mov *.MOV)",
+            self, tr("Wybierz plik(i) MP4"), "",
+            tr("Wideo (*.mp4 *.MP4 *.mov *.MOV)"),
         )
         if paths:
             self.set_video_paths(paths, start_search=True)
 
     def _select_telemetry(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
-            self, "Wybierz plik FIT lub GPX", "",
-            "Pliki telemetryczne (*.fit *.FIT *.gpx *.GPX);;FIT (*.fit *.FIT);;GPX (*.gpx *.GPX)",
+            self, tr("Wybierz plik FIT lub GPX"), "",
+            tr("Pliki telemetryczne (*.fit *.FIT *.gpx *.GPX);;FIT (*.fit *.FIT);;GPX (*.gpx *.GPX)"),
         )
         if path:
             if self._autofit_cancel_event is not None:
                 self._autofit_cancel_event.set()
             self._autofit_in_progress = False
             self._autofit_done_event.set()
-            self.lbl_remote_status.setText("Wybrany ręcznie FIT/GPX ma pierwszeństwo przed automatem.")
+            self.lbl_remote_status.setText(tr("Wybrany ręcznie FIT/GPX ma pierwszeństwo przed automatem."))
             self.lbl_remote_status.setToolTip(path)
             self._user_selected_telemetry = True
             self._activity_detached = False
@@ -1013,10 +1013,10 @@ class LoadTab(QWidget):
         self._fit_path = ""
         self._gpx_path = ""
 
-        self.btn_telemetry.setText("Wyszukiwanie lokalnych plików FIT/GPX...")
+        self.btn_telemetry.setText(tr("Wyszukiwanie lokalnych plików FIT/GPX..."))
         self.btn_telemetry.setToolTip("")
         self._set_telemetry_field_style(self._placeholder_style)
-        self.lbl_remote_status.setText("Wyszukiwanie lokalnych plików FIT/GPX...")
+        self.lbl_remote_status.setText(tr("Wyszukiwanie lokalnych plików FIT/GPX..."))
         self.lbl_remote_status.setToolTip("")
         self._update_telemetry_on_all_cards()
         self._update_telemetry_remove_state()
@@ -1031,6 +1031,10 @@ class LoadTab(QWidget):
         def worker() -> None:
             try:
                 from src.integrations.auto_telemetry_preflight import run_auto_telemetry_preflight
+                import inspect
+                translation_options = {}
+                if "translate" in inspect.signature(run_auto_telemetry_preflight).parameters:
+                    translation_options["translate"] = tr
                 res_path = run_auto_telemetry_preflight(
                     video_paths=paths,
                     config=cfg,
@@ -1039,6 +1043,7 @@ class LoadTab(QWidget):
                         ranked, request_gen, cancel_ev,
                     ),
                     cancel_event=cancel_ev,
+                    **translation_options,
                 )
                 if (res_path is not None and not cancel_ev.is_set() and request_gen == self._autofit_gen
                         and not self._user_selected_telemetry and not self._activity_detached):
@@ -1068,8 +1073,8 @@ class LoadTab(QWidget):
             items.append(f"{start_local} | {cand.sport_type} | {cand.duration_s//60} min | ID: {cand.activity_id}")
             
         item, ok = QInputDialog.getItem(
-            self, "Wybierz aktywność",
-            "Wybierz pasującą aktywność lub lokalny plik FIT/GPX:", items, 0, False,
+            self, tr("Wybierz aktywność"),
+            tr("Wybierz pasującą aktywność lub lokalny plik FIT/GPX:"), items, 0, False,
         )
         if ok and item:
             idx = items.index(item)
@@ -1101,14 +1106,14 @@ class LoadTab(QWidget):
         if gen != self._autofit_gen or self._user_selected_telemetry or self._activity_detached:
             return
         if field_st:
-            self.btn_telemetry.setText(field_st)
-            self.btn_telemetry.setToolTip(tooltip)
+            self.btn_telemetry.setText(tr_text(field_st))
+            self.btn_telemetry.setToolTip(tr_text(tooltip))
             if field_st.endswith("✓"):
                 self._set_telemetry_field_style(self._selected_style)
             else:
                 self._set_telemetry_field_style(self._placeholder_style)
         if row_st:
-            self.lbl_remote_status.setText(row_st)
+            self.lbl_remote_status.setText(tr_text(row_st))
             self.lbl_remote_status.setToolTip(tooltip)
         self._update_telemetry_remove_state()
 
@@ -1161,12 +1166,12 @@ class LoadTab(QWidget):
 
     def _on_load(self) -> None:
         if not self._video_paths:
-            QMessageBox.warning(self, "Brak pliku", "Wybierz plik MP4.")
+            QMessageBox.warning(self, tr("Brak pliku"), tr("Wybierz plik MP4."))
             return
 
         self._start_loading()
         if not self._fit_path and not self._gpx_path and not self._autofit_in_progress:
-            self.lbl_remote_status.setText("Wczytywanie filmu...")
+            self.lbl_remote_status.setText(tr("Wczytywanie filmu..."))
         self.signals.sig_files_selected.emit(
             list(self._video_paths), self._gpx_path, self._fit_path,
         )
@@ -1179,8 +1184,8 @@ class LoadTab(QWidget):
         self.load_progress.setVisible(True)
         self.load_progress.setValue(0)
         self.lbl_load_status.setVisible(True)
-        self.lbl_load_status.setText("Wczytywanie...")
-        self.lbl_info.setText("Wczytywanie...")
+        self.lbl_load_status.setText(tr("Wczytywanie..."))
+        self.lbl_info.setText(tr("Wczytywanie..."))
         self._load_timer.start()
 
     def _on_load_progress(self, percent: int, text: str) -> None:
@@ -1190,7 +1195,7 @@ class LoadTab(QWidget):
         if pct > self._load_target:
             self._load_target = pct
         if text:
-            self.lbl_load_status.setText(text)
+            self.lbl_load_status.setText(tr_text(text))
         if percent >= 100 and getattr(self, "_project_load_generation", None) is None:
             self._finish_loading_success()
 
@@ -1207,23 +1212,23 @@ class LoadTab(QWidget):
         elif state == "ready":
             self._finish_loading_success()
         elif state == "failed":
-            self._on_load_error("Nie udało się wczytać projektu.")
+            self._on_load_error(tr("Nie udało się wczytać projektu."))
         elif state == "cleared":
             self._reset_loading_ui()
 
     def _finish_loading_success(self) -> None:
         self._loaded_once = True
         self._loaded_paths = list(self._video_paths)
-        if self.lbl_remote_status.text().startswith("Wczytywanie filmu"):
+        if self.lbl_remote_status.text().startswith(tr("Wczytywanie filmu...")):
             if not self._autofit_in_progress:
                 self.lbl_remote_status.setText(
-                    "Nie uzyskano wyniku automatycznego wyszukiwania. "
-                    "Sprawdź źródło w Ustawieniach lub wybierz FIT/GPX ręcznie."
+                    tr("Nie uzyskano wyniku automatycznego wyszukiwania. "
+                    "Sprawdź źródło w Ustawieniach lub wybierz FIT/GPX ręcznie.")
                 )
         self._loading = False
         self._load_target = 100.0
-        self.lbl_load_status.setText("Gotowe")
-        self.lbl_info.setText("Wczytano pomyślnie.")
+        self.lbl_load_status.setText(tr("Gotowe"))
+        self.lbl_info.setText(tr("Wczytano pomyślnie."))
         self.btn_load.setEnabled(True)
 
         if self._pending_late_fit and not self._activity_detached:
@@ -1242,8 +1247,8 @@ class LoadTab(QWidget):
         self._loaded_paths = []
         self._loaded_once = False
         self._pending_late_fit = ""
-        self.lbl_load_status.setText("Błąd")
-        self.lbl_info.setText(f"Błąd wczytywania: {msg}")
+        self.lbl_load_status.setText(tr("Błąd"))
+        self.lbl_info.setText(tr('Błąd wczytywania: {0}', f'{msg}'))
         self.btn_load.setEnabled(True)
 
     def _load_tick(self) -> None:
@@ -1281,12 +1286,12 @@ class LoadTab(QWidget):
         self._autofit_gen += 1
         self._inspection_gen += 1
 
-        self.lbl_remote_status.setText("Automatyczne wyszukiwanie FIT/GPX rozpoczyna się po wybraniu filmu. Źródło: Ustawienia.")
+        self.lbl_remote_status.setText(tr("Automatyczne wyszukiwanie FIT/GPX rozpoczyna się po wybraniu filmu. Źródło: Ustawienia."))
         self.lbl_remote_status.setToolTip("")
-        self.btn_mp4.setText("Wybierz plik(i) MP4...")
+        self.btn_mp4.setText(tr("Wybierz plik(i) MP4..."))
         self.btn_mp4.setStyleSheet(self._placeholder_style)
         self.btn_mp4.setToolTip("")
-        self.btn_telemetry.setText("Wybierz FIT/GPX (opcjonalnie)...")
+        self.btn_telemetry.setText(tr("Wybierz FIT/GPX (opcjonalnie)..."))
         self._set_telemetry_field_style(self._placeholder_style)
         self.btn_telemetry.setToolTip("")
         self._video_paths = []
@@ -1305,8 +1310,8 @@ class LoadTab(QWidget):
         self._preflight_done_for_paths = []
         self._update_telemetry_remove_state()
         self._files_metadata = []
-        self.lbl_info.setText("Nie wczytano plików.")
-        self.lbl_file_info.setText("Wybierz plik MP4, aby zobaczyć informacje o filmie.")
+        self.lbl_info.setText(tr("Nie wczytano plików."))
+        self.lbl_file_info.setText(tr("Wybierz plik MP4, aby zobaczyć informacje o filmie."))
         self.lbl_mixed_res_banner.setVisible(False)
         self._clear_cards()
         self._reset_qp_state()
@@ -1351,7 +1356,7 @@ class LoadTab(QWidget):
             return
         if self._user_selected_telemetry or self._activity_detached:
             return
-        self.lbl_remote_status.setText(payload.get("message", ""))
+        self.lbl_remote_status.setText(tr_text(payload.get("message", "")))
         self.lbl_remote_status.setToolTip(str(payload.get("path") or ""))
 
     def _start_info_inspection(self) -> None:
@@ -1367,7 +1372,7 @@ class LoadTab(QWidget):
 
         self._inspection_gen += 1
         gen = self._inspection_gen
-        self.lbl_file_info.setText("Odczytywanie informacji o filmie...")
+        self.lbl_file_info.setText(tr("Odczytywanie informacji o filmie..."))
         self.btn_analyze_qp.setEnabled(True)
         self._reset_qp_state()
 
@@ -1403,7 +1408,7 @@ class LoadTab(QWidget):
     def _on_file_info_error(self, _name: str, gen: int) -> None:
         if gen != self._inspection_gen:
             return
-        self.lbl_file_info.setText("Nie udało się odczytać informacji o filmie.")
+        self.lbl_file_info.setText(tr("Nie udało się odczytać informacji o filmie."))
 
     def _on_card_info_ready(self, idx: int, info: dict, gen: int) -> None:
         if gen != self._inspection_gen:
@@ -1419,7 +1424,7 @@ class LoadTab(QWidget):
         if gen != self._inspection_gen:
             return
         if 0 <= idx < len(self._card_widgets):
-            self._card_widgets[idx].set_error(name, "Nie udało się odczytać informacji o filmie.")
+            self._card_widgets[idx].set_error(name, tr("Nie udało się odczytać informacji o filmie."))
 
     # ═════════════════════════════════════════════════════════════════════
     # Analiza QP
@@ -1431,7 +1436,7 @@ class LoadTab(QWidget):
             return
         if not Path(video_path).exists():
             if 0 <= card_idx < len(self._card_widgets):
-                self._card_widgets[card_idx].set_qp_error("Plik nie istnieje.")
+                self._card_widgets[card_idx].set_qp_error(tr("Plik nie istnieje."))
             return
         self.analyze_qp(video_path, card_idx=card_idx)
 
@@ -1443,9 +1448,9 @@ class LoadTab(QWidget):
             self._qp_cancel_event.set()
             return
         if not Path(path).exists():
-            self._show_qp_error("Plik nie istnieje.")
+            self._show_qp_error(tr("Plik nie istnieje."))
             if self._card_widgets:
-                self._card_widgets[0].set_qp_error("Plik nie istnieje.")
+                self._card_widgets[0].set_qp_error(tr("Plik nie istnieje."))
             return
         self.analyze_qp(path, card_idx=0)
 
@@ -1456,8 +1461,8 @@ class LoadTab(QWidget):
         self._qp_path = video_path
         self._qp_card_idx = card_idx
         self._qp_cancel_event = threading.Event()
-        self.btn_analyze_qp.setText("Anuluj analizę QP")
-        self.lbl_qp_result.setText(QP_PLACEHOLDER + "\n\nAnaliza QP: 0%")
+        self.btn_analyze_qp.setText(tr("Anuluj analizę QP"))
+        self.lbl_qp_result.setText(tr(QP_PLACEHOLDER) + tr("\n\nAnaliza QP: {0}%", 0))
         if 0 <= card_idx < len(self._card_widgets):
             self._card_widgets[card_idx].set_qp_progress(0)
 
@@ -1488,7 +1493,7 @@ class LoadTab(QWidget):
     def _on_qp_progress(self, pct: int, gen: int) -> None:
         if gen != self._qp_gen:
             return
-        self.lbl_qp_result.setText(QP_PLACEHOLDER + f"\n\nAnaliza QP: {pct}%")
+        self.lbl_qp_result.setText(tr(QP_PLACEHOLDER) + tr("\n\nAnaliza QP: {0}%", pct))
         if 0 <= self._qp_card_idx < len(self._card_widgets):
             self._card_widgets[self._qp_card_idx].set_qp_progress(pct)
 
@@ -1496,39 +1501,32 @@ class LoadTab(QWidget):
         if gen != self._qp_gen:
             return
         self._qp_cancel_event = None
-        self.btn_analyze_qp.setText("Analiza QP")
+        self.btn_analyze_qp.setText(tr("Analiza QP"))
         if 0 <= self._qp_card_idx < len(self._card_widgets):
             self._card_widgets[self._qp_card_idx].set_qp_result(info)
         if not info.get("ok"):
-            self._show_qp_error(info.get("error") or "Nie udało się odczytać QP.")
+            self._show_qp_error(info.get("error") or tr("Nie udało się odczytać QP."))
             return
         avg = f"{info['avg']:.2f}" if info.get("avg") is not None else "—"
         med = str(info["median"]) if info.get("median") is not None else "—"
         mn = str(info["minimum"]) if info.get("minimum") is not None else "—"
         mx = str(info["maximum"]) if info.get("maximum") is not None else "—"
         self.lbl_qp_result.setText(
-            "Analiza QP\n\n"
-            f"Średni:   {avg}\n"
-            f"Mediana:  {med}\n"
-            f"Min:      {mn}\n"
-            f"Max:      {mx}\n\n"
-            f"Przeanalizowano: {info.get('frames', 0)} klatek\n"
-            f"Czas analizy: {info.get('elapsed_s', 0.0):.1f} s\n"
-            f"Próbki QP: {info.get('samples', 0)}"
+            tr('Analiza QP\n\nŚredni:   {0}\nMediana:  {1}\nMin:      {2}\nMax:      {3}\n\nPrzeanalizowano: {4} klatek\nCzas analizy: {5} s\nPróbki QP: {6}', f'{avg}', f'{med}', f'{mn}', f'{mx}', f"{info.get('frames', 0)}", f"{info.get('elapsed_s', 0.0):.1f}", f"{info.get('samples', 0)}")
         )
 
     def _on_qp_error(self, msg: str, gen: int) -> None:
         if gen != self._qp_gen:
             return
         self._qp_cancel_event = None
-        self.btn_analyze_qp.setText("Analiza QP")
+        self.btn_analyze_qp.setText(tr("Analiza QP"))
         if 0 <= self._qp_card_idx < len(self._card_widgets):
             self._card_widgets[self._qp_card_idx].set_qp_error(msg)
         self._show_qp_error(msg)
 
     def _show_qp_error(self, msg: str) -> None:
         self.lbl_qp_result.setText(
-            QP_PLACEHOLDER + "\n\nNie udało się odczytać QP dla tego strumienia.\n" + msg
+            tr(QP_PLACEHOLDER) + tr("\n\nNie udało się odczytać QP dla tego strumienia.\n") + msg
         )
 
     def _reset_qp_state(self) -> None:
@@ -1538,7 +1536,7 @@ class LoadTab(QWidget):
         self._qp_cancel_event = None
         self._qp_path = ""
         self._qp_card_idx = 0
-        self.btn_analyze_qp.setText("Analiza QP")
-        self.lbl_qp_result.setText(QP_PLACEHOLDER)
+        self.btn_analyze_qp.setText(tr("Analiza QP"))
+        self.lbl_qp_result.setText(tr(QP_PLACEHOLDER))
         for card in self._card_widgets:
             card.reset_qp()

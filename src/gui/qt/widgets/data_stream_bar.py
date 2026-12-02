@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from src.gui.qt.models import DataStream
 from src.gui.qt.signals import get_signals
+from src.gui.qt.i18n import tr
 
 
 # ── FlowLayout ─────────────────────────────────────────────────────────────
@@ -161,17 +162,17 @@ class DataStreamBar(QWidget):
                 f"}}"
             )
 
-        self.save_btn = QPushButton("Zapisz preset")
+        self.save_btn = QPushButton(tr("Zapisz preset"))
         self.save_btn.setStyleSheet(_btn_style("#1a5a1a", "#88ff88", "#2a8a2a"))
         self.save_btn.clicked.connect(lambda: self.signals.sig_save_preset.emit())
         header_layout.addWidget(self.save_btn)
 
-        self.load_btn = QPushButton("Wczytaj preset")
+        self.load_btn = QPushButton(tr("Wczytaj preset"))
         self.load_btn.setStyleSheet(_btn_style("#1a3a5a", "#88bbff", "#2a5a8a"))
         self.load_btn.clicked.connect(lambda: self.signals.sig_load_preset.emit())
         header_layout.addWidget(self.load_btn)
 
-        self.reset_btn = QPushButton("Resetuj układ")
+        self.reset_btn = QPushButton(tr("Resetuj układ"))
         self.reset_btn.setStyleSheet(_btn_style("#5a0000", "#ff8888", "#800000"))
         self.reset_btn.clicked.connect(
             lambda: self.signals.sig_reset_layout.emit()
@@ -204,10 +205,10 @@ class DataStreamBar(QWidget):
 
         # Placeholder (pokazywany gdy brak danych)
         self.placeholder = QLabel(
-            "Po wczytaniu danych w zakładce Wczytywanie\n"
+            tr("Po wczytaniu danych w zakładce Wczytywanie\n"
             "pojawią się tutaj przyciski.\n"
             "Kliknij przycisk, aby dodać wskaźnik\n"
-            "na podglądzie i edytować jego właściwości."
+            "na podglądzie i edytować jego właściwości.")
         )
         self.placeholder.setStyleSheet(
             "color: #888; font-style: italic; padding: 16px;"
@@ -230,23 +231,19 @@ class DataStreamBar(QWidget):
                 item.widget().deleteLater()
 
         if not streams:
-            self.placeholder.setText("Brak dostępnych danych telemetrycznych.")
+            self.placeholder.setText(tr("Brak dostępnych danych telemetrycznych."))
             self.placeholder.setVisible(True)
             return
 
         self.placeholder.setVisible(False)
 
         def _add_button(stream: DataStream) -> None:
-            btn_text = f"{stream.display_name}\n{stream.source.upper()}"
+            btn_text = f"{tr(stream.display_name)}\n{stream.source.upper()}"
             btn = QPushButton(btn_text)
             btn.setMinimumHeight(26)
             btn.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
             btn.setToolTip(
-                f"Źródło: {stream.source.upper()}\n"
-                f"Kategoria: {stream.category}\n"
-                f"Próbek: {stream.sample_count}\n"
-                f"Zakres: {stream.value_range[0]:.1f} – "
-                f"{stream.value_range[1]:.1f} {stream.unit}"
+                tr('Źródło: {0}\nKategoria: {1}\nPróbek: {2}\nZakres: {3} – {4} {5}', f'{stream.source.upper()}', f'{tr(stream.category)}', f'{stream.sample_count}', f'{stream.value_range[0]:.1f}', f'{stream.value_range[1]:.1f}', f'{stream.unit}')
             )
             color = CATEGORY_STYLES.get(stream.category, "#666")
             btn.setStyleSheet(
@@ -289,10 +286,10 @@ class DataStreamBar(QWidget):
         mapa = next((s for s in streams if s.key == "track_map"), None)
         if mapa:
             _line_break()
-            btn = QPushButton("Mapa")
+            btn = QPushButton(tr("Mapa"))
             btn.setMinimumHeight(26)
             btn.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
-            btn.setToolTip("Mapa GPS – kliknij by dodać na podgląd")
+            btn.setToolTip(tr("Mapa GPS – kliknij by dodać na podgląd"))
             color = "#5a5a5a"
             btn.setStyleSheet(
                 f"QPushButton {{"

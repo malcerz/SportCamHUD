@@ -78,32 +78,32 @@ def log_queue_trace(
         print(f"[log_queue_trace] Error writing trace: {exc}", flush=True)
 
 
-def validate_job_snapshot(job: ExportJob) -> tuple[bool, str]:
+def validate_job_snapshot(job: ExportJob, *, translate=str.format) -> tuple[bool, str]:
     """Sprawdź integralność snapshotu zadania przed rozpoczęciem renderingu."""
     if not job.video_paths:
-        return False, "Brak ścieżek plików wideo (input_videos pusty)"
+        return False, translate("Brak ścieżek plików wideo (input_videos pusty)")
     for vp in job.video_paths:
         if not str(vp).strip():
-            return False, "Pusta ścieżka pliku wideo"
+            return False, translate("Pusta ścieżka pliku wideo")
         p = Path(vp)
         if not p.exists():
-            return False, f"Plik wideo źródłowy nie istnieje: {p}"
+            return False, translate("Plik wideo źródłowy nie istnieje: {0}", p)
     for label, src in (("FIT", job.fit_path), ("GPX", job.gpx_path)):
         if src and not Path(src).is_file():
-            return False, f"Plik {label} zadania nie istnieje: {src}"
+            return False, translate("Plik {0} zadania nie istnieje: {1}", label, src)
     if not str(job.output_path).strip():
-        return False, "Pusta ścieżka pliku wyjściowego (output_path)"
+        return False, translate("Pusta ścieżka pliku wyjściowego (output_path)")
     out_p = Path(job.output_path)
     if not out_p.is_absolute():
-        return False, f"Nierozstrzygnięta ścieżka pliku wyjściowego: {out_p}"
+        return False, translate("Nierozstrzygnięta ścieżka pliku wyjściowego: {0}", out_p)
     if out_p.parent and requires_deferred_validation(out_p.parent):
         # Network/removable media are checked by the render worker, never by
         # the GUI dispatch path. This also avoids implicit mkdir on those drives.
         pass
     elif out_p.parent and not out_p.parent.is_dir():
-        return False, f"Katalog wyjściowy nie istnieje: {out_p.parent}"
+        return False, translate("Katalog wyjściowy nie istnieje: {0}", out_p.parent)
     if not isinstance(job.layout, dict) or not job.layout:
-        return False, "Brak lub nieprawidłowy snapshot layoutu (layout pusty)"
+        return False, translate("Brak lub nieprawidłowy snapshot layoutu (layout pusty)")
     return True, ""
 
 
@@ -122,14 +122,14 @@ def queue_summary_counts(jobs) -> dict:
     return c
 
 
-def queue_summary_text(jobs) -> str:
+def queue_summary_text(jobs, *, translate=str.format) -> str:
     c = queue_summary_counts(jobs)
-    parts = ["pusta"] if not c["total"] else [f"{c['total']} zadań"]
-    for key, label in (("running", "renderowanie"), ("queued", "oczekuje"), ("done", "ukończone"),
-                       ("error", "z błędem"), ("cancelled", "anulowane"), ("interrupted", "przerwane")):
+    parts = [translate("pusta")] if not c["total"] else [translate("{0} zadań", c["total"])]
+    for key, label in (("running", "{0} renderowanie"), ("queued", "{0} oczekuje"), ("done", "{0} ukończone"),
+                       ("error", "{0} z błędem"), ("cancelled", "{0} anulowane"), ("interrupted", "{0} przerwane")):
         if c[key]:
-            parts.append(f"{c[key]} {label}")
-    return "Kolejka: " + ", ".join(parts)
+            parts.append(translate(label, c[key]))
+    return translate("Kolejka: {0}", ", ".join(parts))
 
 
 # ─────────────────────────────────────────────────────────────────────────────

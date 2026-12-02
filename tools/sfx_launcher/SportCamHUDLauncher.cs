@@ -21,6 +21,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
@@ -148,6 +149,35 @@ namespace SportCamHUDLauncher
 
         static string _logPath;
         static bool _quiet;
+        static bool _polish;
+
+        static bool UsePolish()
+        {
+            try
+            {
+                string roaming = Environment.GetEnvironmentVariable("APPDATA");
+                if (string.IsNullOrEmpty(roaming)) roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+                string path = Path.Combine(roaming, "SportCamHUD", "app_preferences.json");
+                if (File.Exists(path))
+                {
+                    var prefs = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(path));
+                    object saved;
+                    if (prefs != null && prefs.TryGetValue("ui_language", out saved) && saved is string)
+                    {
+                        string value = ((string)saved).Trim().ToLowerInvariant();
+                        if (value == "polski" || value == "pl") return true;
+                        if (value == "english" || value == "en") return false;
+                    }
+                }
+            }
+            catch { /* Invalid or unreadable preferences use the Windows UI language. */ }
+            return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "pl";
+        }
+
+        internal static string Text(string polish, string english, params object[] args)
+        {
+            return string.Format(CultureInfo.InvariantCulture, _polish ? polish : english, args);
+        }
 
         [STAThread]
         static int Main(string[] argv)
@@ -155,6 +185,7 @@ namespace SportCamHUDLauncher
             // Must run before any System.IO path API: modern path handling (no MAX_PATH block, \\?\ paths).
             AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling", false);
             AppContext.SetSwitch("Switch.System.IO.BlockLongPaths", false);
+            _polish = UsePolish();
             bool extractOnly = false, reinstall = false;
             string verifyReport = null;
             bool verify = false;
@@ -188,7 +219,8 @@ namespace SportCamHUDLauncher
                     bool owned = false;
                     try { owned = mutex.WaitOne(TimeSpan.FromMinutes(15)); }
                     catch (AbandonedMutexException) { owned = true; }
-                    if (!owned) throw new InstallException("Inna instancja SportCamHUD nadal przygotowuje pliki aplikacji.");
+                    if (!owned) throw new InstallException(Text("Inna instancja SportCamHUD nadal przygotowuje pliki aplikacji.",
+                        "Another SportCamHUD instance is still preparing the application files."));
                     try
                     {
                         if (reinstall || !IsInstalled(installDir))
@@ -211,9 +243,9 @@ namespace SportCamHUDLauncher
             catch (Exception ex)
             {
                 Log("ERROR " + ex);
-                ShowError(ex is InstallException || ex is IOException || ex is UnauthorizedAccessException
-                    ? ex.Message
-                    : ex.ToString());
+                ShowError(ex is InstallException ? ex.Message :
+                    Text("Nie można przygotować lub uruchomić SportCamHUD.\n\n{0}",
+                         "Could not prepare or start SportCamHUD.\n\n{0}", ex.Message));
                 return 2;
             }
         }
@@ -267,7 +299,7 @@ namespace SportCamHUDLauncher
             var sw = Stopwatch.StartNew();
             string exePath = Application.ExecutablePath;
             Log("install begin -> " + installDir);
-            Report(report, "Sprawdzanie integralności pakietu…", 0);
+            Report(report, Text("Sprawdzanie integralności pakietu…", "Verifying the application package…"), 0);
 
             using (var fs = new FileStream(exePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20))
             {
@@ -278,17 +310,20 @@ namespace SportCamHUDLauncher
                 // 1. Payload SHA-256 (catches a truncated or corrupted download before anything is written).
                 string payloadSha = HashStream(new SubStream(fs, payloadOffset, payloadLength), payloadLength, delegate (int pct)
                 {
-                    Report(report, "Sprawdzanie integralności pakietu…", pct * 15 / 100);
+                    Report(report, Text("Sprawdzanie integralności pakietu…", "Verifying the application package…"), pct * 15 / 100);
                 });
                 if (!string.Equals(payloadSha, BuildInfo.PayloadSha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InstallException("Plik SportCamHUD EXE jest uszkodzony lub niekompletny (SHA-256 pakietu: " + payloadSha +
-                                               ", oczekiwano " + BuildInfo.PayloadSha256 + "). Pobierz go ponownie.");
+                    throw new InstallException(Text(
+                        "Plik SportCamHUD EXE jest uszkodzony lub niekompletny (SHA-256 pakietu: {0}, oczekiwano {1}). Pobierz go ponownie.",
+                        "The SportCamHUD EXE is corrupt or incomplete (package SHA-256: {0}, expected {1}). Download it again.",
+                        payloadSha, BuildInfo.PayloadSha256));
                 Log("payload sha256 OK " + payloadSha);
 
                 using (var zip = new ZipArchive(new SubStream(fs, payloadOffset, payloadLength), ZipArchiveMode.Read, false, Encoding.UTF8))
                 {
                     ZipArchiveEntry manifestEntry = zip.GetEntry(ZipRoot + "portable_manifest.json");
-                    if (manifestEntry == null) throw new InstallException("Pakiet nie zawiera portable_manifest.json.");
+                    if (manifestEntry == null) throw new InstallException(Text("Pakiet nie zawiera portable_manifest.json.",
+                        "The package is missing portable_manifest.json."));
                     string manifestText;
                     using (var r = new StreamReader(manifestEntry.Open(), Encoding.UTF8)) manifestText = r.ReadToEnd();
                     Dictionary<string, ManifestEntry> newManifest = ParseManifest(manifestText);
@@ -315,15 +350,17 @@ namespace SportCamHUDLauncher
                     {
                         string name = entry.FullName.Replace('\\', '/');
                         if (name.EndsWith("/")) continue;
-                        if (!name.StartsWith(ZipRoot, StringComparison.Ordinal)) throw new InstallException("Nieoczekiwany wpis w pakiecie: " + name);
+                        if (!name.StartsWith(ZipRoot, StringComparison.Ordinal)) throw new InstallException(Text(
+                            "Nieoczekiwany wpis w pakiecie: {0}", "Unexpected package entry: {0}", name));
                         string rel = name.Substring(ZipRoot.Length);
                         string target = Path.GetFullPath(Path.Combine(installDir, rel.Replace('/', '\\')));
-                        if (!target.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)) throw new InstallException("Niedozwolona ścieżka w pakiecie: " + name);
+                        if (!target.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)) throw new InstallException(Text(
+                            "Niedozwolona ścieżka w pakiecie: {0}", "Disallowed package path: {0}", name));
 
                         ManifestEntry expected;
                         bool inManifest = newManifest.TryGetValue(rel, out expected);
                         if (!inManifest && rel != "portable_manifest.json")
-                            throw new InstallException("Plik spoza manifestu w pakiecie: " + rel);
+                            throw new InstallException(Text("Plik spoza manifestu w pakiecie: {0}", "Package file missing from the manifest: {0}", rel));
 
                         string lt = LP(target);
                         if (File.Exists(lt) && (IsAlwaysKept(rel) || rel.StartsWith("presets/", StringComparison.OrdinalIgnoreCase)))
@@ -371,7 +408,8 @@ namespace SportCamHUDLauncher
                                             (expected.Sha256 != null && !string.Equals(sha, expected.Sha256, StringComparison.OrdinalIgnoreCase)))))
                         {
                             File.Delete(tmp);
-                            throw new InstallException("Plik niezgodny z manifestem: " + rel + " (size=" + written + ", sha256=" + sha + ")");
+                            throw new InstallException(Text("Plik niezgodny z manifestem: {0} (rozmiar: {1}, SHA-256: {2})",
+                                "File does not match the manifest: {0} (size: {1}, SHA-256: {2})", rel, written, sha));
                         }
                         newShipped[rel] = sha;
                         try
@@ -387,14 +425,17 @@ namespace SportCamHUDLauncher
                         {
                             try { File.Delete(tmp); } catch { }
                             if (ex is IOException || ex is UnauthorizedAccessException)
-                                throw new InstallException("Nie można zastąpić pliku " + rel + ". Zamknij działający SportCamHUD i uruchom ponownie.\n\n" + ex.Message);
+                                throw new InstallException(Text(
+                                    "Nie można zastąpić pliku {0}. Zamknij działający SportCamHUD i uruchom ponownie.\n\n{1}",
+                                    "Could not replace {0}. Close SportCamHUD and run the launcher again.\n\n{1}", rel, ex.Message));
                             throw;
                         }
                         try { File.SetLastWriteTime(lt, entry.LastWriteTime.DateTime); } catch { }
                         doneBytes += written;
                         fileCount++;
                         if ((fileCount & 31) == 0 && totalBytes > 0)
-                            Report(report, "Rozpakowywanie aplikacji (pierwsze uruchomienie)…", 15 + (int)(doneBytes * 85 / Math.Max(1, totalBytes)));
+                            Report(report, Text("Rozpakowywanie aplikacji (pierwsze uruchomienie)…",
+                                "Extracting the application (first run)…"), 15 + (int)(doneBytes * 85 / Math.Max(1, totalBytes)));
                     }
 
                     // Remove files that belonged to the previous build only (never user-modified ones).
@@ -431,7 +472,7 @@ namespace SportCamHUDLauncher
                     File.WriteAllText(marker, new JavaScriptSerializer().Serialize(markerData), new UTF8Encoding(false));
                     Log("install done files_written=" + fileCount + " kept=" + kept.Count + " stale_removed=" + removed +
                         " seconds=" + sw.Elapsed.TotalSeconds.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
-                    Report(report, "Uruchamianie SportCamHUD…", 100);
+                    Report(report, Text("Uruchamianie SportCamHUD…", "Starting SportCamHUD…"), 100);
                 }
             }
         }
@@ -450,7 +491,7 @@ namespace SportCamHUDLauncher
             using (var h = SHA256.Create())
                 sha = Hex(h.ComputeHash(s));
             if (expected != null && expected.Sha256 != null && !string.Equals(sha, expected.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new InstallException("Plik niezgodny z manifestem: " + rel);
+                throw new InstallException(Text("Plik niezgodny z manifestem: {0}", "File does not match the manifest: {0}", rel));
             return sha;
         }
 
@@ -540,7 +581,8 @@ namespace SportCamHUDLauncher
             sa.bInheritHandle = 1;
             IntPtr nul = Native.CreateFileW("NUL", Native.GENERIC_READ | Native.GENERIC_WRITE, Native.FILE_SHARE_READ | Native.FILE_SHARE_WRITE, ref sa, Native.OPEN_EXISTING, 0, IntPtr.Zero);
             if (nul == new IntPtr(-1))
-                throw new InstallException("Nie można przygotować strumieni aplikacji (błąd Windows " + Marshal.GetLastWin32Error() + ").");
+                throw new InstallException(Text("Nie można przygotować strumieni aplikacji (błąd Windows {0}).",
+                    "Could not prepare application streams (Windows error {0}).", Marshal.GetLastWin32Error()));
 
             var si = new Native.STARTUPINFO();
             si.cb = Marshal.SizeOf(typeof(Native.STARTUPINFO));
@@ -553,7 +595,8 @@ namespace SportCamHUDLauncher
             bool ok = Native.CreateProcessW(python, cmd, IntPtr.Zero, IntPtr.Zero, true, Native.CREATE_NO_WINDOW, IntPtr.Zero, installDir, ref si, out pi);
             int err = Marshal.GetLastWin32Error();
             Native.CloseHandle(nul);
-            if (!ok) throw new InstallException("Nie można uruchomić " + python + " (błąd Windows " + err + ").");
+            if (!ok) throw new InstallException(Text("Nie można uruchomić {0} (błąd Windows {1}).",
+                "Could not start {0} (Windows error {1}).", python, err));
             Native.CloseHandle(pi.hThread);
             Log("app pid=" + pi.dwProcessId);
             Native.WaitForSingleObject(pi.hProcess, Native.INFINITE);
@@ -565,7 +608,8 @@ namespace SportCamHUDLauncher
             bool testRun = false;
             foreach (string a in forward) if (a.StartsWith("--test", StringComparison.Ordinal) || a == "-test") testRun = true;
             if (code != 0 && !testRun)
-                ShowError("SportCamHUD zakończył działanie z kodem " + code + " (0x" + code.ToString("X8") + ").");
+                ShowError(Text("SportCamHUD zakończył działanie z kodem {0} (0x{0:X8}).",
+                    "SportCamHUD exited with code {0} (0x{0:X8}).", code));
             return unchecked((int)code);
         }
 
@@ -591,15 +635,18 @@ namespace SportCamHUDLauncher
         static void LocatePayload(FileStream fs, out long offset, out long length)
         {
             long end = UnsignedImageEnd(fs);
-            if (end < 24) throw new InstallException("Brak pakietu aplikacji w pliku EXE.");
+            if (end < 24) throw new InstallException(Text("Brak pakietu aplikacji w pliku EXE.",
+                "The EXE is missing the application package."));
             var trailer = new byte[24];
             fs.Position = end - 24;
             ReadExact(fs, trailer, 24);
             for (int i = 0; i < 16; i++)
-                if (trailer[8 + i] != Magic[i]) throw new InstallException("Brak pakietu aplikacji w pliku EXE (uszkodzony plik?).");
+                if (trailer[8 + i] != Magic[i]) throw new InstallException(Text("Brak pakietu aplikacji w pliku EXE (uszkodzony plik?).",
+                    "The EXE is missing the application package. The file may be corrupt."));
             length = BitConverter.ToInt64(trailer, 0);
             offset = end - 24 - length;
-            if (length <= 0 || offset <= 0) throw new InstallException("Nieprawidłowy rozmiar pakietu aplikacji w pliku EXE.");
+            if (length <= 0 || offset <= 0) throw new InstallException(Text("Nieprawidłowy rozmiar pakietu aplikacji w pliku EXE.",
+                "The application package in the EXE has an invalid size."));
         }
 
         // End of the file before an Authenticode signature (PE security directory), or the file length.
@@ -641,7 +688,8 @@ namespace SportCamHUDLauncher
             ser.MaxJsonLength = int.MaxValue;
             var root = ser.Deserialize<Dictionary<string, object>>(json);
             var files = root["files"] as System.Collections.ArrayList;
-            if (files == null) throw new InstallException("portable_manifest.json: brak listy plików.");
+            if (files == null) throw new InstallException(Text("portable_manifest.json: brak listy plików.",
+                "portable_manifest.json has no file list."));
             var result = new Dictionary<string, ManifestEntry>(StringComparer.Ordinal);
             foreach (object o in files)
             {
@@ -704,8 +752,9 @@ namespace SportCamHUDLauncher
                 var drive = new DriveInfo(Path.GetPathRoot(dir));
                 long margin = 256L * 1024 * 1024;
                 if (drive.AvailableFreeSpace < needed + margin)
-                    throw new InstallException("Za mało miejsca na dysku " + drive.Name + ": potrzeba ok. " + ((needed + margin) / (1024 * 1024)) +
-                                               " MB, dostępne " + (drive.AvailableFreeSpace / (1024 * 1024)) + " MB.");
+                    throw new InstallException(Text("Za mało miejsca na dysku {0}. Potrzeba ok. {1} MB, dostępne {2} MB.",
+                        "Insufficient space on {0}. About {1} MB required, {2} MB available.",
+                        drive.Name, (needed + margin) / (1024 * 1024), drive.AvailableFreeSpace / (1024 * 1024)));
             }
             catch (InstallException) { throw; }
             catch { }
@@ -752,7 +801,8 @@ namespace SportCamHUDLauncher
             AutoScaleMode = AutoScaleMode.Dpi;
             ClientSize = new Size(460, 96);
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
-            _label = new Label { Left = 16, Top = 16, Width = 428, Height = 22, Text = "Przygotowywanie SportCamHUD…" };
+            _label = new Label { Left = 16, Top = 16, Width = 428, Height = 22,
+                Text = Program.Text("Przygotowywanie SportCamHUD…", "Preparing SportCamHUD…") };
             _bar = new ProgressBar { Left = 16, Top = 48, Width = 428, Height = 22, Minimum = 0, Maximum = 100 };
             Controls.Add(_label);
             Controls.Add(_bar);

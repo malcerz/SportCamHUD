@@ -207,7 +207,10 @@ def git(*args: str) -> bytes:
 
 def export_commit(commit: str, target: Path) -> str:
     full = git("rev-parse", commit).decode().strip()
-    data = git("archive", "--format=tar", full, *COMMIT_PATHS)
+    paths = list(COMMIT_PATHS)
+    if git("ls-tree", "--name-only", full, "--", "README_PL.md"):
+        paths.append("README_PL.md")
+    data = git("archive", "--format=tar", full, *paths)
     with tarfile.open(fileobj=io.BytesIO(data)) as tar:
         for m in tar.getmembers():
             if not m.isfile():
@@ -220,6 +223,12 @@ def export_commit(commit: str, target: Path) -> str:
             dst = target / m.name
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_bytes(tar.extractfile(m).read())
+    gui = target / "src/gui/qt"
+    if (gui / "i18n.py").is_file():
+        for language in ("pl", "en"):
+            catalog = gui / "translations" / f"{language}.json"
+            if not json.loads(catalog.read_text(encoding="utf-8")):
+                raise RuntimeError(f"Empty GUI translation catalog: {catalog.name}")
     return full
 
 
@@ -496,6 +505,10 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
 
     py_info = bundle_python(target) if with_python else {"python_version": None, "packages": {}}
     if with_python:
+        if (target / "src/gui/qt/i18n.py").is_file():
+            qt_catalog = target / "python/Lib/site-packages/PySide6/translations/qtbase_pl.qm"
+            if not qt_catalog.is_file():
+                raise RuntimeError("Bundled PySide6 is missing its Polish Qt catalog")
         py_info["import_scan"] = verify_bundled_imports(target)
 
     violations = []

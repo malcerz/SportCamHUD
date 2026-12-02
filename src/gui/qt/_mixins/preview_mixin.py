@@ -25,6 +25,7 @@ from src.video_helpers import extract_frame
 from src.benchmark import BenchmarkTracker
 from src.telemetry_resolver import distance_max_m, resolve_distance_samples
 from src.telemetry_compass_hybrid import hybrid_enabled, is_compass_active
+from src.gui.qt.i18n import tr
 
 try:
     from PySide6.QtMultimedia import QMediaPlayer
@@ -1011,7 +1012,7 @@ class PreviewMixin:
                     prep = self._hud_prep_current()
                     if prep is not None:
                         prep.finish("hud_frame", error=str(e))
-                    self.signals.sig_progress.emit(100, f"Błąd podglądu HUD: {e}")
+                    self.signals.sig_progress.emit(100, tr('Błąd podglądu HUD: {0}', f'{e}'))
         finally:
             bt.stop_timer("preview_cycle")
             # Periodically print summary during playback

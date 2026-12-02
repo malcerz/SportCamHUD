@@ -17,6 +17,7 @@ from src.integrations.garmin_auth import (
     GarminAuthClient, GarminAuthError, SSO_LOGIN_URL, extract_service_ticket, is_garmin_url,
 )
 from src.integrations.garmin_connect import GarminProvider
+from src.gui.qt.i18n import tr
 
 
 # As in Tanita, listen for SSO postMessage and inspect only for the ST ticket.
@@ -75,7 +76,7 @@ class GarminLoginDialog(QDialog):
 
     def __init__(self, parent=None, timeout_ms=300_000, auth=None):
         super().__init__(parent)
-        self.setWindowTitle("Garmin Connect — logowanie")
+        self.setWindowTitle(tr("Garmin Connect — logowanie"))
         self.resize(620, 760)
         self.setModal(False)
         self._done = False
@@ -85,8 +86,8 @@ class GarminLoginDialog(QDialog):
         self.auth = auth if auth is not None else GarminAuthClient()
         layout = QVBoxLayout(self)
         self.status = QLabel(
-            "Zaloguj się na stronie Garmin. Jeśli Garmin poprosi o MFA, "
-            "potwierdź kod na tej stronie. Hasło pozostaje u Garmina."
+            tr("Zaloguj się na stronie Garmin. Jeśli Garmin poprosi o MFA, "
+            "potwierdź kod na tej stronie. Hasło pozostaje u Garmina.")
         )
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
@@ -104,7 +105,7 @@ class GarminLoginDialog(QDialog):
         script.setSourceCode(_CAPTURE_SCRIPT)
         self.page.scripts().insert(script)
         layout.addWidget(self.view)
-        self.cancel_button = QPushButton("Anuluj")
+        self.cancel_button = QPushButton(tr("Anuluj"))
         self.cancel_button.clicked.connect(self.reject)
         layout.addWidget(self.cancel_button)
         self.page.ticket_seen.connect(self._accept_ticket)
@@ -129,7 +130,7 @@ class GarminLoginDialog(QDialog):
         if self._done or self._ticket_handled:
             return
         if not ok:
-            self.status.setText("Nie udało się wczytać strony Garmin. Sprawdź połączenie z Internetem.")
+            self.status.setText(tr("Nie udało się wczytać strony Garmin. Sprawdź połączenie z Internetem."))
         self._scan()
 
     def _scan(self):
@@ -148,7 +149,7 @@ class GarminLoginDialog(QDialog):
         self._ticket_handled = True
         self.poll_timer.stop()
         self.view.hide()
-        self.status.setText("Logowanie potwierdzone. Pobieranie tokenów i sprawdzanie połączenia…")
+        self.status.setText(tr("Logowanie potwierdzone. Pobieranie tokenów i sprawdzanie połączenia…"))
         # The worker must never own the dialog: its last Python reference could
         # otherwise destroy WebEngine objects on a non-GUI thread after cancel.
         bridge = _ExchangeBridge(QApplication.instance())
@@ -167,7 +168,7 @@ class GarminLoginDialog(QDialog):
         except GarminAuthError as exc:
             ok, message = False, str(exc)
         except Exception:
-            ok, message = False, "Garmin Connect: autoryzacja nie powiodła się. Połącz ponownie."
+            ok, message = False, tr("Garmin Connect: autoryzacja nie powiodła się. Połącz ponownie.")
         finally:
             # This signal only schedules disposal on the GUI thread.
             try:
@@ -194,7 +195,7 @@ class GarminLoginDialog(QDialog):
         self._finish(ok, message)
 
     def _on_cancelled(self):
-        self._finish(False, "Anulowano logowanie Garmin Connect.")
+        self._finish(False, tr("Anulowano logowanie Garmin Connect."))
 
     def _on_timeout(self):
-        self._finish(False, "Garmin Connect: przekroczono czas oczekiwania na potwierdzenie logowania.")
+        self._finish(False, tr("Garmin Connect: przekroczono czas oczekiwania na potwierdzenie logowania."))

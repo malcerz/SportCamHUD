@@ -17,6 +17,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
 from src.gui.qt.controller import AppController
+from src.gui.qt.i18n import install_language, tr
 from src.gui.qt.main_window import MainWindow
 from src.gui.qt.signals import get_signals
 
@@ -35,6 +36,7 @@ def main() -> None:
 
     app = QApplication(sys.argv)
     app.setApplicationName("SportCamHUD")
+    install_language(app)
 
     from PySide6.QtGui import QIcon
     from src.runtime_paths import get_app_root
@@ -1632,8 +1634,8 @@ def main() -> None:
                 if latest_progress["done"] >= 2800 and "dialog" not in tab_actions:
                     tab_actions.add("dialog")
                     dialog=QMessageBox(window)
-                    dialog.setWindowTitle("Acceptance: dialog during export")
-                    dialog.setText("Test izolacji HUD podczas aktywnego eksportu")
+                    dialog.setWindowTitle(tr("Acceptance: dialog during export"))
+                    dialog.setText(tr("Test izolacji HUD podczas aktywnego eksportu"))
                     dialog.setModal(True)
                     dialog.open()
                     def capture_dialog():

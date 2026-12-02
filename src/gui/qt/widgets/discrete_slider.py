@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QLineEdit, QSizePolicy, QStyle, QApplication,
 )
 from PySide6.QtGui import QCursor, QFont
+from src.gui.qt.i18n import tr
 
 
 class ClickableLabel(QLabel):
@@ -98,7 +99,7 @@ class DiscreteSlider(QWidget):
                 text, data = str(it), str(it)
             idx = start_idx + i
             self._items.append((text, data))
-            lbl = ClickableLabel(text, idx)
+            lbl = ClickableLabel(tr(text), idx)
             lbl.setStyleSheet("color: #666; font-size: 11px; font-weight: normal;")
             lbl.clicked.connect(self.setCurrentIndex)
             self._labels.append(lbl)
@@ -269,7 +270,7 @@ class BitrateControl(QWidget):
         self.btn_left.setFixedSize(24, 24)
         if style:
             self.btn_left.setIcon(style.standardIcon(QStyle.SP_ArrowLeft))
-        self.btn_left.setToolTip("Zmniejsz bitrate o 1 Mb/s")
+        self.btn_left.setToolTip(tr("Zmniejsz bitrate o 1 Mb/s"))
         self.btn_left.setStyleSheet(
             "QToolButton { border: 1px solid #ccc; border-radius: 3px; background: #f8f8f8; padding: 0; }"
             "QToolButton:hover { background: #e8e8e8; border-color: #aaa; }"
@@ -301,7 +302,7 @@ class BitrateControl(QWidget):
         self.btn_right.setFixedSize(24, 24)
         if style:
             self.btn_right.setIcon(style.standardIcon(QStyle.SP_ArrowRight))
-        self.btn_right.setToolTip("Zwiększ bitrate o 1 Mb/s")
+        self.btn_right.setToolTip(tr("Zwiększ bitrate o 1 Mb/s"))
         self.btn_right.setStyleSheet(
             "QToolButton { border: 1px solid #ccc; border-radius: 3px; background: #f8f8f8; padding: 0; }"
             "QToolButton:hover { background: #e8e8e8; border-color: #aaa; }"

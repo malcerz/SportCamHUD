@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.indicators.icons import ICON_NAMES, ICON_LABELS, _PNG_DIR, _SVG_DIR
+from src.gui.qt.i18n import tr
 
 # Global in-memory cache for QPixmaps to ensure instant UI rendering
 _PIXMAP_CACHE: dict[str, QPixmap] = {}
@@ -94,7 +95,7 @@ class IconButton(QToolButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setCheckable(True)
 
-        label = ICON_LABELS.get(icon_key, icon_key)
+        label = tr(ICON_LABELS.get(icon_key, icon_key))
         self.setToolTip(f"{label}\n({icon_key})")
 
         pix = _get_icon_pixmap(icon_key, 26)
@@ -173,16 +174,16 @@ class IconPickerWidget(QWidget):
         # Label info
         info_layout = QVBoxLayout()
         info_layout.setSpacing(1)
-        self.lbl_selected_title = QLabel("Wybrana ikona:")
+        self.lbl_selected_title = QLabel(tr("Wybrana ikona:"))
         self.lbl_selected_title.setStyleSheet("color: #94a3b8; font-size: 10px;")
-        self.lbl_selected_name = QLabel("Brak")
+        self.lbl_selected_name = QLabel(tr("Brak"))
         self.lbl_selected_name.setStyleSheet("color: #f8fafc; font-weight: bold; font-size: 11px;")
         info_layout.addWidget(self.lbl_selected_title)
         info_layout.addWidget(self.lbl_selected_name)
         card_layout.addLayout(info_layout, 1)
 
         # None / Clear Button
-        self.btn_none = QPushButton("Brak ikony")
+        self.btn_none = QPushButton(tr("Brak ikony"))
         self.btn_none.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_none.setStyleSheet(
             "QPushButton {"
@@ -199,7 +200,7 @@ class IconPickerWidget(QWidget):
 
         # ── 2. Search / Filter Bar ──
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Szukaj ikony (np. serce, gopro, bateria)...")
+        self.search_input.setPlaceholderText(tr("Szukaj ikony (np. serce, gopro, bateria)..."))
         self.search_input.setStyleSheet(
             "QLineEdit {"
             "  background-color: #1e293b; color: #f8fafc;"
@@ -259,7 +260,7 @@ class IconPickerWidget(QWidget):
             self.preview_icon.setStyleSheet(
                 "background-color: #1e293b; color: #64748b; font-size: 14px; font-weight: bold; border: 1px solid #334155; border-radius: 4px;"
             )
-            self.lbl_selected_name.setText("Brak ikony")
+            self.lbl_selected_name.setText(tr("Brak ikony"))
         else:
             pix = _get_icon_pixmap(self._current_value, 28)
             self.preview_icon.setText("")
@@ -267,7 +268,7 @@ class IconPickerWidget(QWidget):
             self.preview_icon.setStyleSheet(
                 "background-color: #1e293b; border: 1px solid #38bdf8; border-radius: 4px;"
             )
-            label = ICON_LABELS.get(self._current_value, self._current_value)
+            label = tr(ICON_LABELS.get(self._current_value, self._current_value))
             self.lbl_selected_name.setText(f"{label} ({self._current_value})")
 
         # Update grid selection highlights
@@ -289,7 +290,8 @@ class IconPickerWidget(QWidget):
         visible_idx = 0
         for icon_key, btn in self._buttons.items():
             label = ICON_LABELS.get(icon_key, "").lower()
-            match = (not q) or (q in icon_key.lower()) or (q in label)
+            label_tr = tr(ICON_LABELS.get(icon_key, "")).lower()
+            match = (not q) or (q in icon_key.lower()) or (q in label) or (q in label_tr)
             btn.setVisible(match)
             if match:
                 self.grid_layout.removeWidget(btn)

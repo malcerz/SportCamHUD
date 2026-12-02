@@ -25,7 +25,8 @@ except ImportError:
     _HAS_VIDEO_WIDGET = False
 
 from src.gui.qt.signals import get_signals
-from src.gui.qt.widgets.seek_bar import SeekBar
+from src.gui.qt.widgets.seek_bar import SeekBar
+from src.gui.qt.i18n import tr
 
 
 def preview_aspect_size(available_h: int, available_w: int) -> tuple[int, int]:
@@ -64,7 +65,7 @@ def paint_hud_preparing(painter: QPainter, rect: QRect, state: dict, phase: floa
     body_font.setPointSizeF(9.5)
     body_font.setBold(False)
     flags = Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap
-    messages = [f"Niedostępne: {e.get('indicator')} — {e.get('error')}" for e in errors[:3]]
+    messages = [tr('Niedostępne: {0} — {1}', f"{e.get('indicator')}", f"{e.get('error')}") for e in errors[:3]]
     heights = [QFontMetrics(body_font).boundingRect(QRect(0, 0, pw - 36, 10000), flags, text).height()
                for text in messages]
     ph = 112 + sum(h + 4 for h in heights)
@@ -80,7 +81,7 @@ def paint_hud_preparing(painter: QPainter, rect: QRect, state: dict, phase: floa
     painter.setFont(title_font)
     painter.setPen(QColor(235, 238, 242))
     painter.drawText(QRect(x, panel.y() + 12, w, 22), Qt.AlignLeft | Qt.AlignVCenter,
-                     str(state.get("title") or "Przygotowywanie wskaźników..."))
+                     str(state.get("title") or tr("Przygotowywanie wskaźników...")))
 
     painter.setFont(body_font)
     painter.setPen(QColor(180, 190, 202))
@@ -478,7 +479,7 @@ class VideoPreview(QWidget):
         self.stacked_widget = QStackedWidget()
 
         # Obraz podglądu HUD (Label)
-        self.image_label = QLabel("Wybierz plik wideo\nw zakładce Wczytywanie")
+        self.image_label = QLabel(tr("Wybierz plik wideo\nw zakładce Wczytywanie"))
         self.image_label.setAlignment(Qt.AlignCenter)
         self.image_label.setStyleSheet(
             "background-color: #1a1a1a; color: #666;"
@@ -516,7 +517,7 @@ class VideoPreview(QWidget):
 
         self.play_btn = QPushButton("▶")
         self.play_btn.setFixedSize(28, 26)
-        self.play_btn.setToolTip("Odtwarzaj / Pauza")
+        self.play_btn.setToolTip(tr("Odtwarzaj / Pauza"))
         self.play_btn.setStyleSheet(
             "QPushButton { background-color: #2a6a2a; color: #88ff88; "
             "border: 1px solid #4a8a4a; border-radius: 3px; font-weight: bold; font-size: 13px; }"
@@ -528,7 +529,7 @@ class VideoPreview(QWidget):
         # Obok Play: oba przyciski frame-step
         self.btn_prev_frame = QPushButton("|<")
         self.btn_prev_frame.setFixedSize(32, 26)
-        self.btn_prev_frame.setToolTip("Poprzednia klatka")
+        self.btn_prev_frame.setToolTip(tr("Poprzednia klatka"))
         self.btn_prev_frame.setStyleSheet(
             "QPushButton { background-color: #333; color: #ccc; "
             "border: 1px solid #555; border-radius: 3px; font-weight: bold; font-size: 11px; }"
@@ -539,7 +540,7 @@ class VideoPreview(QWidget):
 
         self.btn_next_frame = QPushButton(">|")
         self.btn_next_frame.setFixedSize(32, 26)
-        self.btn_next_frame.setToolTip("Następna klatka")
+        self.btn_next_frame.setToolTip(tr("Następna klatka"))
         self.btn_next_frame.setStyleSheet(
             "QPushButton { background-color: #333; color: #ccc; "
             "border: 1px solid #555; border-radius: 3px; font-weight: bold; font-size: 11px; }"
@@ -566,7 +567,7 @@ class VideoPreview(QWidget):
         # Przycisk pełnoekranowy
         self.btn_fullscreen = QPushButton("\u26F6")
         self.btn_fullscreen.setFixedSize(28, 26)
-        self.btn_fullscreen.setToolTip("Pełny ekran (ESC aby wyjść)")
+        self.btn_fullscreen.setToolTip(tr("Pełny ekran (ESC aby wyjść)"))
         self.btn_fullscreen.setStyleSheet(
             "QPushButton { background-color: #333; color: #ddd; "
             "border: 1px solid #555; border-radius: 3px; font-size: 14px; }"
@@ -601,7 +602,7 @@ class VideoPreview(QWidget):
         if self._is_playing:
             self._is_playing = False
             self.play_btn.setText("▶")
-            self.play_btn.setToolTip("Odtwarzaj")
+            self.play_btn.setToolTip(tr("Odtwarzaj"))
             self.play_btn.setStyleSheet(
                 "QPushButton { background-color: #2a6a2a; color: #88ff88; "
                 "border: 1px solid #4a8a4a; border-radius: 3px; font-weight: bold; font-size: 13px; }"
@@ -611,7 +612,7 @@ class VideoPreview(QWidget):
         else:
             self._is_playing = True
             self.play_btn.setText("❚❚")
-            self.play_btn.setToolTip("Zatrzymaj")
+            self.play_btn.setToolTip(tr("Zatrzymaj"))
             self.play_btn.setStyleSheet(
                 "QPushButton { background-color: #6a2a2a; color: #ff8888; "
                 "border: 1px solid #8a4a4a; border-radius: 3px; font-weight: bold; font-size: 13px; }"

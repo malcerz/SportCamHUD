@@ -57,11 +57,11 @@ def mark_partial(snapshot, partial):
     return replace(snapshot, partial=snapshot.partial or partial)
 
 
-def _value(number, unit, decimals=1):
-    return f'{number:.{decimals}f} {unit}' if number is not None else 'niedostępne'
+def _value(number, unit, decimals, translate):
+    return f'{number:.{decimals}f} {unit}' if number is not None else translate('niedostępne')
 
 
-def _format_cpu_power(snapshot, prefix, compact):
+def _format_cpu_power(snapshot, prefix, compact, translate):
     """CPU package power: an unavailable measurement hides the field entirely
     (diagnostics stay in the technical log); results measured before a sensor
     disconnect are still shown."""
@@ -69,12 +69,12 @@ def _format_cpu_power(snapshot, prefix, compact):
              ('ostatnia ', 'średnia ', 'maksymalna ', 'energia CPU '))
     values = ((snapshot.current_w, 'W', 1), (snapshot.avg_w, 'W', 1),
               (snapshot.max_w, 'W', 1), (snapshot.energy_wh, 'Wh', 3))
-    parts = [f'{name}{value:.{dec}f} {unit}' for name, (value, unit, dec) in zip(names, values)
+    parts = [f'{translate(name)}{value:.{dec}f} {unit}' for name, (value, unit, dec) in zip(names, values)
              if value is not None]
     if not parts:
         return ''
     if compact:
-        head = 'CPU Package Power (częściowa)' if snapshot.partial else 'CPU Package Power'
+        head = translate('CPU Package Power (częściowa)') if snapshot.partial else 'CPU Package Power'
     else:
         head = f'{prefix} ({snapshot.source})'
     return f'{head}: ' + ', '.join(parts)
@@ -86,35 +86,35 @@ def is_cpu_power_snapshot(snapshot):
     return 'CPU Package Power' in str(getattr(snapshot, 'source', '') or '')
 
 
-def format_power(snapshot, compact=False):
+def format_power(snapshot, compact=False, *, translate=str.format):
     if snapshot is None:
         return ''
-    prefix = 'Moc częściowa' if snapshot.partial else 'Moc'
+    prefix = translate('Moc częściowa') if snapshot.partial else translate('Moc')
     if is_cpu_power_snapshot(snapshot):
-        return _format_cpu_power(snapshot, prefix, compact)
+        return _format_cpu_power(snapshot, prefix, compact, translate)
     if snapshot.current_w is None:
-        return f'{prefix}: niedostępne'
-    cur = _value(snapshot.current_w, 'W')
-    avg = _value(snapshot.avg_w, 'W')
-    peak = _value(snapshot.max_w, 'W')
-    energy = _value(snapshot.energy_wh, 'Wh', 3)
+        return translate('{0}: niedostępne', prefix)
+    cur = _value(snapshot.current_w, 'W', 1, translate)
+    avg = _value(snapshot.avg_w, 'W', 1, translate)
+    peak = _value(snapshot.max_w, 'W', 1, translate)
+    energy = _value(snapshot.energy_wh, 'Wh', 3, translate)
     if compact:
         if snapshot.source == 'ADLX GPUPower':
-            head = 'ADLX GPUPower (GPU) częściowa' if snapshot.partial else 'ADLX GPUPower (GPU)'
+            head = translate('ADLX GPUPower (GPU) częściowa') if snapshot.partial else 'ADLX GPUPower (GPU)'
         else:
-            head = 'GPU Board Power (częściowa)' if snapshot.partial else 'GPU Board Power'
-        return f'{head}: {cur}, śr {avg}, max {peak}, {energy}'
+            head = translate('GPU Board Power (częściowa)') if snapshot.partial else 'GPU Board Power'
+        return translate('{0}: {1}, śr {2}, max {3}, {4}', head, cur, avg, peak, energy)
     src_label = f'GPU Board Power — {snapshot.source}' if snapshot.source else 'GPU Board Power'
-    return (f'{prefix} ({src_label}): ostatnia {cur}, średnia {avg}, '
-            f'maksymalna {peak}, energia GPU {energy}')
+    return translate('{0} ({1}): ostatnia {2}, średnia {3}, maksymalna {4}, energia GPU {5}',
+                     prefix, src_label, cur, avg, peak, energy)
 
 
-def format_power_pair(primary_snapshot, cpu_snapshot=None, *, compact=False, separator='\n'):
+def format_power_pair(primary_snapshot, cpu_snapshot=None, *, compact=False, separator='\n', translate=str.format):
     """Format primary (GPU or CPU) and optional separate CPU power without summing."""
-    primary_text = format_power(primary_snapshot, compact=compact)
+    primary_text = format_power(primary_snapshot, compact=compact, translate=translate)
     if cpu_snapshot is None or cpu_snapshot is primary_snapshot or is_cpu_power_snapshot(primary_snapshot):
         return primary_text
-    cpu_text = format_power(cpu_snapshot, compact=compact)
+    cpu_text = format_power(cpu_snapshot, compact=compact, translate=translate)
     if primary_text and cpu_text:
         return f'{primary_text}{separator}{cpu_text}'
     return primary_text or cpu_text

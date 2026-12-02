@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.gui.qt.signals import get_signals
+from src.gui.qt.i18n import tr, tr_text
 from src.gui.qt.tabs.load_tab import LoadTab
 from src.gui.qt.tabs.project_tab import ProjectTab
 from src.gui.qt.tabs.render_tab import RenderTab
@@ -89,16 +90,16 @@ class MainWindow(QMainWindow):
         self._render_tab = RenderTab(preview=self.preview)
         self._settings_tab = SettingsTab()
 
-        self.tabs.addTab(self._load_tab, "Wczytywanie")
-        self.tabs.addTab(self._project_tab, "Projekt")
-        self.tabs.addTab(self._render_tab, "Rendering")
-        self.tabs.addTab(self._settings_tab, "Ustawienia")
+        self.tabs.addTab(self._load_tab, tr("Wczytywanie"))
+        self.tabs.addTab(self._project_tab, tr("Projekt"))
+        self.tabs.addTab(self._render_tab, tr("Rendering"))
+        self.tabs.addTab(self._settings_tab, tr("Ustawienia"))
 
         # ── Status bar ──────────────────────────────────────────────────
         self.status_bar = QStatusBar()
         self.setStatusBar(self.status_bar)
 
-        self.status_label = QLabel("Gotowy")
+        self.status_label = QLabel(tr("Gotowy"))
         self.status_label.setWordWrap(True)
         self.status_label.setMinimumWidth(0)
         self.status_bar.addWidget(self.status_label, 1)
@@ -151,14 +152,15 @@ class MainWindow(QMainWindow):
         QDesktopServices.openUrl(QUrl(BUY_COFFEE_URL))
 
     def _set_status_text(self, text: str) -> None:
-        self.status_label.setText(text)
+        self.status_label.setText(tr_text(text))
         self._refresh_buy_coffee_label()
 
     def _refresh_buy_coffee_label(self) -> None:
         """Dobierz etykietę linku kawy tak, by w wąskim oknie zachować priorytet statusu i Esri."""
         from html import escape
         bar_width = self.status_bar.width()
-        chosen = _BUY_COFFEE_VARIANTS[0]
+        variants = tuple(tr(text) for text in _BUY_COFFEE_VARIANTS)
+        chosen = variants[0]
         if bar_width > 0:
             fm = self.buy_coffee_label.fontMetrics()
             margins = self.buy_coffee_label.contentsMargins()
@@ -175,8 +177,8 @@ class MainWindow(QMainWindow):
                 else 0
             )
             available = bar_width - (status_w + map_w + esri_w + extra_w)
-            chosen = _BUY_COFFEE_VARIANTS[-1]
-            for candidate in _BUY_COFFEE_VARIANTS:
+            chosen = variants[-1]
+            for candidate in variants:
                 if fm.horizontalAdvance(candidate) <= available:
                     chosen = candidate
                     break
@@ -195,7 +197,7 @@ class MainWindow(QMainWindow):
                      for c in layout.get("indicators", {}).values() if isinstance(c, dict))
         self.esri_status_label.setVisible(active)
         if active:
-            self.esri_status_label.setText(f'Esri: {escape(esri_client.status)} · <a href="settings">Ustawienia → Integracje</a>')
+            self.esri_status_label.setText(tr('Esri: {0} · <a href="settings">Ustawienia → Integracje</a>', f'{escape(tr(esri_client.status))}'))
         self._refresh_buy_coffee_label()
 
     def _update_main_tabs_state(self) -> None:
@@ -318,11 +320,11 @@ class MainWindow(QMainWindow):
         if _MPV_AVAILABLE:
             return
         self.signals.sig_error.emit(
-            "Nie wykryto bibliotek libmpv (mpv-2.dll / libmpv-2.dll).\n\n"
+            tr("Nie wykryto bibliotek libmpv (mpv-2.dll / libmpv-2.dll).\n\n"
             "Sprzętowy podgląd GPU (MPV) będzie niedostępny — aplikacja "
             "użyje fallbacku QMediaPlayer.\n\n"
             "Rozwiązanie: pobierz mpv (np. pakiet mpv-dev) i umieść plik DLL "
-            "libmpv w katalogu programu lub w PATH systemowym."
+            "libmpv w katalogu programu lub w PATH systemowym.")
         )
 
     def _connect_preview_signals(self) -> None:
@@ -414,14 +416,14 @@ class MainWindow(QMainWindow):
             return
         errors = [e for e in (state.get("errors") or []) if e.get("error")]
         if errors:
-            self._set_status_text("Błąd przygotowania HUD: " + "; ".join(
+            self._set_status_text(tr("Błąd przygotowania HUD: ") + "; ".join(
                 f"{e.get('indicator')} ({e.get('error')})" for e in errors))
         else:
-            self._set_status_text("HUD gotowy")
+            self._set_status_text(tr("HUD gotowy"))
 
     def _on_map_status(self, text: str) -> None:
         t0 = time.perf_counter()
-        self.map_status_label.setText(text)
+        self.map_status_label.setText(tr_text(text))
         block_ms = (time.perf_counter() - t0) * 1000.0
         self._last_map_status_block_ms = block_ms
         self._refresh_buy_coffee_label()
@@ -455,19 +457,20 @@ class MainWindow(QMainWindow):
         # The canonical render progress bar and text live exclusively in RenderTab.
         # Bottom status bar avoids duplicate render progress bar and status text.
         if snapshot.completed:
-            self._set_status_text("Gotowy")
+            self._set_status_text(tr("Gotowy"))
         elif snapshot.cancelled:
-            self._set_status_text("Anulowano")
+            self._set_status_text(tr("Anulowano"))
         elif snapshot.failed:
-            self._set_status_text("Błąd")
+            self._set_status_text(tr("Błąd"))
         else:
             self._set_status_text("")
 
     def _on_error(self, msg: str) -> None:
         if self._render_state_active:
             return
-        self._set_status_text(f"Błąd: {msg}")
-        QMessageBox.critical(self, "Błąd", msg)
+        msg = tr_text(msg)
+        self._set_status_text(tr('Błąd: {0}', f'{msg}'))
+        QMessageBox.critical(self, tr("Błąd"), msg)
 
     def _on_telemetry_validation_request(self, request: object) -> None:
         """Ask in the GUI thread whether a suspicious FIT/GPX may be forced."""
@@ -476,12 +479,12 @@ class MainWindow(QMainWindow):
         result = request.result
         try:
             box = QMessageBox(self)
-            box.setWindowTitle(f"Weryfikacja pliku {result.file_type}")
-            box.setText(result.message)
+            box.setWindowTitle(tr('Weryfikacja pliku {0}', f'{result.file_type}'))
+            box.setText(tr_text(result.message))
             if result.can_force_load:
                 box.setIcon(QMessageBox.Warning)
-                cancel = box.addButton("Anuluj", QMessageBox.RejectRole)
-                override = box.addButton("Wczytaj mimo to", QMessageBox.AcceptRole)
+                cancel = box.addButton(tr("Anuluj"), QMessageBox.RejectRole)
+                override = box.addButton(tr("Wczytaj mimo to"), QMessageBox.AcceptRole)
                 box.setDefaultButton(cancel)
                 box.exec()
                 request.accepted = box.clickedButton() is override
@@ -504,9 +507,9 @@ class MainWindow(QMainWindow):
                 QDialog, QVBoxLayout, QLabel, QRadioButton, QButtonGroup, QDialogButtonBox,
             )
             dialog = QDialog(self)
-            dialog.setWindowTitle("Dopasowanie aktywności zdalnej")
+            dialog.setWindowTitle(tr("Dopasowanie aktywności zdalnej"))
             vbox = QVBoxLayout(dialog)
-            vbox.addWidget(QLabel("<b>Znaleziono kilka pasujących aktywności:</b>"))
+            vbox.addWidget(QLabel(tr("<b>Znaleziono kilka pasujących aktywności:</b>")))
 
             group = QButtonGroup(dialog)
             for idx, (cand, score) in enumerate(request.candidates):
@@ -517,8 +520,8 @@ class MainWindow(QMainWindow):
                 vbox.addWidget(rb)
 
             btn_box = QDialogButtonBox(dialog)
-            btn_use = btn_box.addButton("Użyj zaznaczonej", QDialogButtonBox.AcceptRole)
-            btn_skip = btn_box.addButton("Pomiń", QDialogButtonBox.RejectRole)
+            btn_use = btn_box.addButton(tr("Użyj zaznaczonej"), QDialogButtonBox.AcceptRole)
+            btn_skip = btn_box.addButton(tr("Pomiń"), QDialogButtonBox.RejectRole)
             btn_box.accepted.connect(dialog.accept)
             btn_box.rejected.connect(dialog.reject)
             vbox.addWidget(btn_box)
@@ -534,7 +537,7 @@ class MainWindow(QMainWindow):
             request.completed.set()
 
     def _on_video_info(self, info: str) -> None:
-        self._set_status_text(f"Wideo: {info}")
+        self._set_status_text(tr('Wideo: {0}', f'{info}'))
 
     @property
     def _is_fullscreen_preview(self) -> bool:

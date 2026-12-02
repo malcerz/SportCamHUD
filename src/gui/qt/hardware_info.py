@@ -19,24 +19,26 @@ import subprocess
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from src.gui.qt.i18n import tr, tr_text
+
 
 @dataclass
 class HardwareCapabilitiesInfo:
-    os_name: str = "Nieznany"
-    cpu_name: str = "Nieznany CPU"
-    cpu_threads: str = "Nieznane"
-    ram_total: str = "Nieznana"
+    os_name: str = tr("Nieznany")
+    cpu_name: str = tr("Nieznany CPU")
+    cpu_threads: str = tr("Nieznane")
+    ram_total: str = tr("Nieznana")
     gpus: list[str] = field(default_factory=list)
     active_preview: str = "Auto"
-    enc_amd: str = "Nieznane"
-    enc_nvidia: str = "Nieznane"
-    enc_intel: str = "Nieznane"
-    enc_cpu: str = "Dostępne (libx264 / libx265)"
-    dec_h264: str = "Dostępne (sprzętowe)"
-    dec_hevc: str = "Dostępne (sprzętowe)"
-    dec_av1: str = "Dostępne (wg runtime)"
-    max_decode: str = "Do 8K (wg runtime)"
-    max_encode: str = "Wg sterownika / runtime"
+    enc_amd: str = tr("Nieznane")
+    enc_nvidia: str = tr("Nieznane")
+    enc_intel: str = tr("Nieznane")
+    enc_cpu: str = tr("Dostępne (libx264 / libx265)")
+    dec_h264: str = tr("Dostępne (sprzętowe)")
+    dec_hevc: str = tr("Dostępne (sprzętowe)")
+    dec_av1: str = tr("Dostępne (wg runtime)")
+    max_decode: str = tr("Do 8K (wg runtime)")
+    max_encode: str = tr("Wg sterownika / runtime")
 
 
 _CACHED_HW_INFO: Optional[HardwareCapabilitiesInfo] = None
@@ -64,7 +66,7 @@ def _get_ram_string() -> str:
             return f"{gb:.1f} GB"
     except Exception:
         pass
-    return "Nieznana"
+    return tr("Nieznana")
 
 
 def _get_cpu_info() -> tuple[str, str]:
@@ -82,10 +84,10 @@ def _get_cpu_info() -> tuple[str, str]:
         pass
 
     if not cpu_name:
-        cpu_name = platform.processor() or "Nieznany procesor"
+        cpu_name = platform.processor() or tr("Nieznany procesor")
 
     threads = os.cpu_count() or 1
-    threads_str = f"{threads} wątków"
+    threads_str = tr("{0} wątków", threads)
     return cpu_name, threads_str
 
 
@@ -101,7 +103,7 @@ def _get_gpus() -> list[str]:
         from src.ffmpeg.amd_capabilities import get_gpu_capabilities
         caps = get_gpu_capabilities()
         if caps and caps.adapter_name and caps.adapter_name != "Unknown":
-            drv = f" (sterownik {caps.driver_version})" if caps.driver_version and caps.driver_version != "Unknown" else ""
+            drv = tr(" (sterownik {0})", caps.driver_version) if caps.driver_version and caps.driver_version != "Unknown" else ""
             item = f"{caps.adapter_name}{drv}"
             seen.append(item)
             normalized_keys.add(_norm(caps.adapter_name))
@@ -134,7 +136,7 @@ def _get_gpus() -> list[str]:
                                     ver, _ = winreg.QueryValueEx(sub, "DriverVersion")
                                     ver_str = str(ver).strip()
                                     if ver_str:
-                                        drv_ver = f" (sterownik {ver_str})"
+                                        drv_ver = tr(" (sterownik {0})", ver_str)
                                 except Exception:
                                     pass
                                 seen.append(f"{desc_str}{drv_ver}")
@@ -148,7 +150,7 @@ def _get_gpus() -> list[str]:
         pass
 
     if not seen:
-        seen.append("Wykrywanie automatyczne (DirectX / Vulkan)")
+        seen.append(tr("Wykrywanie automatyczne (DirectX / Vulkan)"))
     return seen
 
 
@@ -161,7 +163,7 @@ def get_hardware_info(force_refresh: bool = False) -> HardwareCapabilitiesInfo:
     info = HardwareCapabilitiesInfo()
 
     # OS
-    info.os_name = f"{platform.system()} {platform.release()} (kompilacja {platform.version().split('.')[-1]})"
+    info.os_name = tr("{0} {1} (kompilacja {2})", platform.system(), platform.release(), platform.version().split(".")[-1])
 
     # CPU & RAM
     info.cpu_name, info.cpu_threads = _get_cpu_info()
@@ -182,44 +184,44 @@ def get_hardware_info(force_refresh: bool = False) -> HardwareCapabilitiesInfo:
     try:
         from src.ffmpeg.backend_capabilities import query_backend_capabilities
         backend_caps = query_backend_capabilities(force_refresh=force_refresh)
-        info.enc_amd = "Dostępne (AMF HEVC / H.264)" if backend_caps.amd_available else "Niedostępne"
+        info.enc_amd = tr("Dostępne (AMF HEVC / H.264)") if backend_caps.amd_available else tr("Niedostępne")
         if backend_caps.nvidia_available:
-            info.enc_nvidia = f"Dostępne (NVENC: {' / '.join(backend_caps.nvidia_codecs)})"
+            info.enc_nvidia = tr("Dostępne (NVENC: {0})", " / ".join(backend_caps.nvidia_codecs))
         else:
-            info.enc_nvidia = "Niedostępne"
-        info.enc_intel = backend_caps.intel_reason if backend_caps.intel_available else "Niedostępne"
-        info.enc_cpu = backend_caps.cpu_reason if backend_caps.cpu_available else "Dostępne (libx265 / libx264)"
+            info.enc_nvidia = tr("Niedostępne")
+        info.enc_intel = tr_text(backend_caps.intel_reason) if backend_caps.intel_available else tr("Niedostępne")
+        info.enc_cpu = tr_text(backend_caps.cpu_reason) if backend_caps.cpu_available else tr("Dostępne (libx265 / libx264)")
     except Exception:
-        info.enc_amd = "Niedostępne"
-        info.enc_nvidia = "Niedostępne"
-        info.enc_intel = "Niedostępne"
-        info.enc_cpu = "Dostępne (CPU)"
+        info.enc_amd = tr("Niedostępne")
+        info.enc_nvidia = tr("Niedostępne")
+        info.enc_intel = tr("Niedostępne")
+        info.enc_cpu = tr("Dostępne (CPU)")
 
     # Dekodery
     try:
         from src.ffmpeg.amd_capabilities import get_gpu_capabilities
         caps = get_gpu_capabilities()
         if caps.hardware_decode_available:
-            info.dec_h264 = "Dostępne (sprzętowe D3D11VA)"
-            info.dec_hevc = "Dostępne (sprzętowe Main / Main10)"
-            info.dec_av1 = "Dostępne (sprzętowe / dav1d)"
+            info.dec_h264 = tr("Dostępne (sprzętowe D3D11VA)")
+            info.dec_hevc = tr("Dostępne (sprzętowe Main / Main10)")
+            info.dec_av1 = tr("Dostępne (sprzętowe / dav1d)")
         else:
-            info.dec_h264 = "Dostępne (D3D11VA / CPU)"
-            info.dec_hevc = "Dostępne (D3D11VA / CPU)"
-            info.dec_av1 = "Dostępne (dav1d)"
+            info.dec_h264 = tr("Dostępne (D3D11VA / CPU)")
+            info.dec_hevc = tr("Dostępne (D3D11VA / CPU)")
+            info.dec_av1 = tr("Dostępne (dav1d)")
 
         # Maks. rozdzielczość
-        info.max_decode = "Do 8K (7680×4320)"
+        info.max_decode = tr("Do 8K (7680×4320)")
         if caps.max_encode_width and caps.max_encode_height:
-            info.max_encode = f"Do {caps.max_encode_width}×{caps.max_encode_height} (AMF HEVC)"
+            info.max_encode = tr("Do {0}×{1} (AMF HEVC)", caps.max_encode_width, caps.max_encode_height)
         else:
-            info.max_encode = "Do 4K / wg sterownika"
+            info.max_encode = tr("Do 4K / wg sterownika")
     except Exception:
-        info.dec_h264 = "Dostępne (sprzętowe)"
-        info.dec_hevc = "Dostępne (sprzętowe)"
-        info.dec_av1 = "Dostępne (wg runtime)"
-        info.max_decode = "Do 8K (wg runtime)"
-        info.max_encode = "Wg sterownika / runtime"
+        info.dec_h264 = tr("Dostępne (sprzętowe)")
+        info.dec_hevc = tr("Dostępne (sprzętowe)")
+        info.dec_av1 = tr("Dostępne (wg runtime)")
+        info.max_decode = tr("Do 8K (wg runtime)")
+        info.max_encode = tr("Wg sterownika / runtime")
 
     _CACHED_HW_INFO = info
     return info

@@ -20,7 +20,8 @@ from src.gui.qt.models import (
 )
 from src.overlay_renderer import FONT_CACHE
 from src.gui.layout_manager import resolve_font_path
-from src.telemetry_sync import strip_sync_keys
+from src.telemetry_sync import strip_sync_keys
+from src.gui.qt.i18n import tr, tr_text
 try:
     from src.indicators.helpers import _STATIC_CACHE
 except Exception:
@@ -38,8 +39,8 @@ class PresetMixin:
     def _on_save_preset(self) -> None:
         """Zapisuje obecny układ do pliku JSON wybranego przez użytkownika (Save File Dialog)."""
         path, _ = QFileDialog.getSaveFileName(
-            None, "Zapisz preset układu", "",
-            "JSON (*.json);;Wszystkie (*.*)",
+            None, tr("Zapisz preset układu"), "",
+            tr("JSON (*.json);;Wszystkie (*.*)"),
         )
         if not path:
             return
@@ -62,16 +63,16 @@ class PresetMixin:
             warning = startup_preset_conflict(getattr(self, "_startup_preset_path", ""), path)
             if warning:
                 print(f"[Preset] WARNING startup preset conflict: {getattr(self, '_startup_preset_path', '')}", flush=True)
-                QMessageBox.warning(None, "Zapisz preset", warning)
+                QMessageBox.warning(None, tr("Zapisz preset"), tr_text(warning))
         except Exception as e:
-            self.signals.sig_error.emit(f"Błąd zapisu presetu: {e}")
+            self.signals.sig_error.emit(tr('Błąd zapisu presetu: {0}', f'{e}'))
 
     def _on_load_preset(self) -> None:
         """Wczytuje układ z pliku JSON (User Preset z Open File Dialog) i odświeża podgląd."""
         self._clear_caches()
         path, _ = QFileDialog.getOpenFileName(
-            None, "Wczytaj preset układu", "",
-            "JSON (*.json);;Wszystkie (*.*)",
+            None, tr("Wczytaj preset układu"), "",
+            tr("JSON (*.json);;Wszystkie (*.*)"),
         )
         if not path:
             return
@@ -79,7 +80,7 @@ class PresetMixin:
             with open(path, "r", encoding="utf-8") as f:
                 loaded = json.load(f)
             if not isinstance(loaded, dict):
-                raise ValueError("Nieprawidłowy format pliku")
+                raise ValueError(tr("Nieprawidłowy format pliku"))
             normalize_indicator_decimal_defaults(loaded)
             from src.indicators.gauge import migrate_layout_compass_geometry
             migrate_layout_compass_geometry(loaded)
@@ -129,7 +130,7 @@ class PresetMixin:
             self._render_preview()
             print(f"[Preset] Wczytano preset użytkownika z {path} (plik chroniony przed autosave)", flush=True)
         except Exception as e:
-            self.signals.sig_error.emit(f"Błąd wczytania presetu: {e}")
+            self.signals.sig_error.emit(tr('Błąd wczytania presetu: {0}', f'{e}'))
 
     def _on_property_changed(
         self, stream_key: str, field_name: str, value: Any,

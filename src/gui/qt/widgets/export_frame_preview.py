@@ -2,6 +2,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QLabel, QDialog, QVBoxLayout
+from src.gui.qt.i18n import tr
 
 
 class ExportFramePreview(QLabel):
@@ -15,7 +16,7 @@ class ExportFramePreview(QLabel):
 
     def setPreviewFitEnabled(self, enabled):
         self._fit = bool(enabled)
-        self.setToolTip("Dwuklik: pełny ekran. ESC: powrót." if enabled else "")
+        self.setToolTip(tr("Dwuklik: pełny ekran. ESC: powrót.") if enabled else "")
         self.setCursor(Qt.PointingHandCursor if enabled else Qt.ArrowCursor)
         if not enabled:
             self.closeFullscreen()
@@ -58,7 +59,7 @@ class ExportFramePreview(QLabel):
         if not self._fit or self._source.isNull() or self._fullscreen is not None:
             return
         dialog = QDialog(self.window())
-        dialog.setWindowTitle("Podgląd eksportu — ESC: powrót")
+        dialog.setWindowTitle(tr("Podgląd eksportu — ESC: powrót"))
         dialog.setAttribute(Qt.WA_DeleteOnClose)
         view = ExportFramePreview(parent=dialog)
         view.setStyleSheet("background: black;")

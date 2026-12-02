@@ -9,6 +9,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal, QRectF
 from PySide6.QtGui import QPainter, QColor, QPen, QBrush, QFont, QCursor
 from PySide6.QtWidgets import QWidget
+from src.gui.qt.i18n import tr
 
 
 class TrimBar(QWidget):
@@ -31,9 +32,9 @@ class TrimBar(QWidget):
         self.setMaximumHeight(28)
         self.setMouseTracking(True)
         self.setToolTip(
-            "Kliknij na pasek, aby ustawić znacznik A (początek cięcia).\n"
+            tr("Kliknij na pasek, aby ustawić znacznik A (początek cięcia).\n"
             "Kliknij ponownie, aby ustawić znacznik B (koniec cięcia).\n"
-            "Następnie kliknij ✂, aby wyciąć zaznaczony fragment."
+            "Następnie kliknij ✂, aby wyciąć zaznaczony fragment.")
         )
         self.setCursor(QCursor(Qt.PointingHandCursor))
 

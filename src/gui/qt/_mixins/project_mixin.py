@@ -117,6 +117,7 @@ from src.video_helpers import (
 
 from src.telemetry_compass_hybrid import hybrid_enabled, is_compass_active
 from src.local_time import resolve_display_timezone
+from src.gui.qt.i18n import tr, tr_text
 
 
 
@@ -851,7 +852,7 @@ class ProjectMixin:
 
         if not stream or int(stream.get("width", 0)) <= 0 or int(stream.get("height", 0)) <= 0:
 
-            raise ValueError(f"Nie udało się odczytać prawidłowego strumienia wideo: {video_path}")
+            raise ValueError(tr('Nie udało się odczytać prawidłowego strumienia wideo: {0}', f'{video_path}'))
 
         width = int(stream.get("width", 1920) or 1920)
 
@@ -1430,7 +1431,7 @@ class ProjectMixin:
 
         if state["state"] == "error" and self._project_map_signature() == mgr.signature:
 
-            prep.finish("map", error=state.get("error") or "Błąd przygotowania mapy")
+            prep.finish("map", error=state.get("error") or tr("Błąd przygotowania mapy"))
 
             return
 
@@ -1754,7 +1755,7 @@ class ProjectMixin:
 
                 hud_profile.stop(_hp, error=str(exc))
 
-                finished(False, f"nie można wyznaczyć kafelków: {exc}")
+                finished(False, tr('nie można wyznaczyć kafelków: {0}', f'{exc}'))
 
                 return
 
@@ -2107,7 +2108,7 @@ class ProjectMixin:
 
             self._start_export_probe()
 
-            return "preparing", "odczyt parametrów wideo"
+            return "preparing", tr("odczyt parametrów wideo")
 
         try:
 
@@ -2214,7 +2215,7 @@ class ProjectMixin:
 
             prep.start("hud_data")
 
-            prep.add("hud_resources", "Gotowe zasoby procesów eksportu")
+            prep.add("hud_resources", tr("Gotowe zasoby procesów eksportu"))
 
         print(f"[PROJECT HUD DATA PREPARE] start frames={ctx['total_frames']}", flush=True)
 
@@ -2372,7 +2373,7 @@ class ProjectMixin:
 
             if state[0] == "failed":
 
-                self.signals.sig_progress.emit(100, f"Błąd przygotowania HUD: {state[1]}")
+                self.signals.sig_progress.emit(100, tr('Błąd przygotowania HUD: {0}', tr_text(str(state[1]))))
 
 
 
@@ -2639,7 +2640,7 @@ class ProjectMixin:
 
                         return
 
-                    prep.finish("hud_frame", error=f"podgląd HUD nie został złożony w {_HUD_FRAME_WAIT_S:.0f} s")
+                    prep.finish("hud_frame", error=tr('podgląd HUD nie został złożony w {0} s', f'{_HUD_FRAME_WAIT_S:.0f}'))
 
 
 
@@ -2969,7 +2970,7 @@ class ProjectMixin:
 
                     self.signals.sig_error.emit(
 
-                        "Nie znaleziono ffprobe.exe / ffmpeg.exe"
+                        tr("Nie znaleziono ffprobe.exe / ffmpeg.exe")
 
                     )
 
@@ -3322,7 +3323,7 @@ class ProjectMixin:
 
                     elif remote_status_path == Path(effective_gpx_path):
 
-                        on_remote_status("error", "Pobrano GPX, ale nie udało się wczytać telemetrii.", remote_status_path)
+                        on_remote_status("error", tr("Pobrano GPX, ale nie udało się wczytać telemetrii."), remote_status_path)
 
 
 
@@ -3374,7 +3375,7 @@ class ProjectMixin:
 
                     elif remote_status_path == Path(effective_fit_path):
 
-                        on_remote_status("error", "Pobrano FIT, ale nie udało się wczytać telemetrii.", remote_status_path)
+                        on_remote_status("error", tr("Pobrano FIT, ale nie udało się wczytać telemetrii."), remote_status_path)
 
 
 
@@ -3546,7 +3547,7 @@ class ProjectMixin:
 
                 if effective_fit_path:
 
-                    prep.finish("fit_sync", error="" if self.fit_path else "nie udało się wczytać FIT")
+                    prep.finish("fit_sync", error="" if self.fit_path else tr("nie udało się wczytać FIT"))
 
 
 
@@ -3655,7 +3656,7 @@ class ProjectMixin:
 
                 self.signals.sig_data_streams_ready.emit(streams)
 
-                self.signals.sig_progress.emit(85, "Przygotowywanie podglądu...")
+                self.signals.sig_progress.emit(85, tr("Przygotowywanie podglądu..."))
 
 
 
@@ -3731,7 +3732,7 @@ class ProjectMixin:
 
 
 
-                self.signals.sig_progress.emit(95, "Składanie podglądu...")
+                self.signals.sig_progress.emit(95, tr("Składanie podglądu..."))
 
                 if not current():
 
@@ -3872,7 +3873,7 @@ class ProjectMixin:
 
                 self.signals.sig_error.emit(str(e))
 
-                self.signals.sig_progress.emit(100, f"Błąd wczytywania: {e}")
+                self.signals.sig_progress.emit(100, tr('Błąd wczytywania: {0}', f'{e}'))
 
 
 
@@ -3936,7 +3937,7 @@ class ProjectMixin:
 
                 self.signals.sig_progress.emit(
 
-                    32, f"Mapa: {loaded}/{total} kafelków",
+                    32, tr('Mapa: {0}/{1} kafelków', f'{loaded}', f'{total}'),
 
                 )
 
@@ -4316,7 +4317,7 @@ class ProjectMixin:
 
                 p = pct_clip_start + int((0.50 + 0.30 * ratio) * clip_span)
 
-                msg = f"Analiza GPMF ({clip_idx + 1}/{total_clips}) — konwersja rekordów ({int(ratio * 100)}%)..."
+                msg = tr('Analiza GPMF ({0}/{1}) — konwersja rekordów ({2}%)...', f'{clip_idx + 1}', f'{total_clips}', f'{int(ratio * 100)}')
 
             else:
 
@@ -5160,7 +5161,7 @@ class ProjectMixin:
 
             except Exception as e:
 
-                self.signals.sig_error.emit(f"Błąd generowania metadanych: {e}")
+                self.signals.sig_error.emit(tr('Błąd generowania metadanych: {0}', f'{e}'))
 
 
 

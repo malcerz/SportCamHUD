@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from datetime import datetime, timezone, timedelta
 from http.server import HTTPServer, BaseHTTPRequestHandler
+from html import escape
 import json
 from pathlib import Path
 import threading
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 import urllib.parse
 import webbrowser
 
@@ -30,15 +31,16 @@ class _OAuthCallbackHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         params = urllib.parse.parse_qs(parsed.query)
+        translate = getattr(self.server, "translate", str.format)
 
         if "code" in params:
             _OAuthCallbackHandler.auth_code = params["code"][0]
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
-            html = """<html><body style="font-family: sans-serif; text-align: center; padding: 40px;">
-                <h2 style="color: #2e7d32;">Autoryzacja Strava zakończona sukcesem!</h2>
-                <p>Możesz zamknąć to okno przeglądarki i wrócić do SportCamHUD.</p>
+            html = f"""<html><body style="font-family: sans-serif; text-align: center; padding: 40px;">
+                <h2 style="color: #2e7d32;">{translate("Autoryzacja Strava zakończona sukcesem!")}</h2>
+                <p>{translate("Możesz zamknąć to okno przeglądarki i wrócić do SportCamHUD.")}</p>
             </body></html>"""
             self.wfile.write(html.encode("utf-8"))
         elif "error" in params:
@@ -47,8 +49,8 @@ class _OAuthCallbackHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
             html = f"""<html><body style="font-family: sans-serif; text-align: center; padding: 40px;">
-                <h2 style="color: #c62828;">Błąd autoryzacji Strava</h2>
-                <p>{params['error'][0]}</p>
+                <h2 style="color: #c62828;">{translate("Błąd autoryzacji Strava")}</h2>
+                <p>{escape(params['error'][0])}</p>
             </body></html>"""
             self.wfile.write(html.encode("utf-8"))
         else:
@@ -65,10 +67,12 @@ def run_strava_oauth_flow(
     client_secret: str,
     port: int = 8765,
     timeout_seconds: int = 120,
+    *,
+    translate: Callable[..., str] = str.format,
 ) -> tuple[bool, str]:
     """Execute interactive OAuth 2.0 flow via local redirect listener."""
     if not client_id or not client_secret:
-        return False, "Wymagane są Client ID oraz Client Secret."
+        return False, translate("Wymagane są Client ID oraz Client Secret.")
 
     _OAuthCallbackHandler.auth_code = None
     _OAuthCallbackHandler.auth_error = None
@@ -85,9 +89,10 @@ def run_strava_oauth_flow(
 
     try:
         server = HTTPServer(("localhost", port), _OAuthCallbackHandler)
+        server.translate = translate
         server.timeout = 2.0
     except Exception as exc:
-        return False, f"Nie można uruchomić lokalnego serwera na porcie {port}: {exc}"
+        return False, translate('Nie można uruchomić lokalnego serwera na porcie {0}: {1}', f'{port}', f'{exc}')
 
     print(f"[Strava] Otwieranie przeglądarki do autoryzacji: {redirect_uri}", flush=True)
     webbrowser.open(auth_url)
@@ -103,7 +108,7 @@ def run_strava_oauth_flow(
 
     code = _OAuthCallbackHandler.auth_code
     if not code:
-        err = _OAuthCallbackHandler.auth_error or "Przekroczono limit czasu oczekiwania na autoryzację."
+        err = _OAuthCallbackHandler.auth_error or translate("Przekroczono limit czasu oczekiwania na autoryzację.")
         return False, err
 
     # Exchange code for access & refresh tokens
@@ -119,7 +124,7 @@ def run_strava_oauth_flow(
             timeout=DEFAULT_TIMEOUT,
         )
         if resp.status_code != 200:
-            return False, f"Błąd wymiany tokenu (HTTP {resp.status_code}): {resp.text}"
+            return False, translate('Błąd wymiany tokenu (HTTP {0}): {1}', f'{resp.status_code}', f'{resp.text}')
 
         data = resp.json()
         credential_store.save_strava_client_secret(client_secret)
@@ -132,7 +137,7 @@ def run_strava_oauth_flow(
         print(f"[Strava] Autoryzacja udana: {name}", flush=True)
         return True, name
     except Exception as exc:
-        return False, f"Błąd komunikacji z API Strava: {exc}"
+        return False, translate('Błąd komunikacji z API Strava: {0}', f'{exc}')
 
 
 class StravaProvider(ActivityProvider):
@@ -194,10 +199,10 @@ class StravaProvider(ActivityProvider):
         token = self._get_valid_token()
         return token is not None
 
-    def test_connection(self) -> tuple[bool, str]:
+    def test_connection(self, *, translate: Callable[..., str] = str.format) -> tuple[bool, str]:
         token = self._get_valid_token()
         if not token:
-            return False, "Brak ważnego tokenu autoryzacji Strava (wymagane [Połącz ze Strava])."
+            return False, translate("Brak ważnego tokenu autoryzacji Strava (wymagane [Połącz ze Strava]).")
 
         try:
             resp = requests.get(
@@ -209,9 +214,9 @@ class StravaProvider(ActivityProvider):
                 ath = resp.json()
                 name = f"{ath.get('firstname', '')} {ath.get('lastname', '')}".strip() or "Użytkownik Strava"
                 return True, name
-            return False, f"Błąd API Strava (HTTP {resp.status_code})"
+            return False, translate('Błąd API Strava (HTTP {0})', f'{resp.status_code}')
         except Exception as exc:
-            return False, f"Błąd połączenia: {exc}"
+            return False, translate('Błąd połączenia: {0}', f'{exc}')
 
     def list_activities(
         self,

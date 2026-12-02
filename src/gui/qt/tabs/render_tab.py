@@ -124,6 +124,7 @@ from src.render_progress import (
 
 from src.gui.export_queue import ExportJob, ExportQueue, ENABLE_YOUTUBE_UPLOAD_UI
 from src.local_time import resolve_display_timezone
+from src.gui.qt.i18n import tr, tr_text
 
 
 
@@ -447,7 +448,7 @@ class RenderTab(QWidget):
 
         # HUD Preview widget (czarne tło, bez filmu) — domyślnie ukryty
 
-        self.hud_preview_label = ExportFramePreview("Renderowanie...")
+        self.hud_preview_label = ExportFramePreview(tr("Renderowanie..."))
 
         self.hud_preview_label.setAlignment(Qt.AlignCenter)
 
@@ -511,7 +512,7 @@ class RenderTab(QWidget):
 
 
 
-        group = QGroupBox("Ustawienia eksportu")
+        group = QGroupBox(tr("Ustawienia eksportu"))
 
         group.setStyleSheet("QGroupBox { font-size: 13px; font-weight: bold; }")
 
@@ -525,17 +526,17 @@ class RenderTab(QWidget):
 
         self.cmb_render_mode.addItem("GPU", "gpu")
 
-        self.cmb_render_mode.addItem("GPU + CPU (eksperymentalny)", "hybrid")
+        self.cmb_render_mode.addItem(tr("GPU + CPU (eksperymentalny)"), "hybrid")
 
         self.cmb_render_mode.addItem("CPU", "cpu")
 
         self.cmb_render_mode.setToolTip(
 
-            "GPU: sprawdzona ścieżka produkcyjna. CPU: software renderer. "
+            tr("GPU: sprawdzona ścieżka produkcyjna. CPU: software renderer. "
 
             "GPU + CPU jest eksperymentalny; bez bezpiecznego wspólnego "
 
-            "handoffu do jednego enkodera końcowego automatycznie pozostaje GPU-only."
+            "handoffu do jednego enkodera końcowego automatycznie pozostaje GPU-only.")
 
         )
 
@@ -549,7 +550,7 @@ class RenderTab(QWidget):
 
         )
 
-        form.addRow("Tryb renderowania:", self.cmb_render_mode)
+        form.addRow(tr("Tryb renderowania:"), self.cmb_render_mode)
 
 
 
@@ -557,27 +558,27 @@ class RenderTab(QWidget):
 
         self.cmb_encoder.setToolTip(
 
-            "auto = wykryty najlepszy backend, amd = AMD AMF (GPU), "
+            tr("auto = wykryty najlepszy backend, amd = AMD AMF (GPU), "
 
-            "nv = NVIDIA NVENC, intel = Intel QuickSync, cpu = software"
+            "nv = NVIDIA NVENC, intel = Intel QuickSync, cpu = software")
 
         )
 
         self._populate_encoders(preserve_selection=False)
 
-        form.addRow("Encoder:", self.cmb_encoder)
+        form.addRow(tr("Encoder:"), self.cmb_encoder)
 
-        self.lbl_generic_adapter = QLabel("Karta graficzna:")
+        self.lbl_generic_adapter = QLabel(tr("Karta graficzna:"))
 
         self.cmb_generic_adapter = QComboBox()
 
         self.cmb_generic_adapter.setToolTip(
 
-            "Wybór sprzętowego adaptera GPU dla backendu Generic (D3D11).\n"
+            tr("Wybór sprzętowego adaptera GPU dla backendu Generic (D3D11).\n"
 
             "Auto: zachowuje domyślną kolejność i przechodzi do kolejnego obsługiwanego GPU, jeśli pierwszy nie przejdzie sondy.\n"
 
-            "Ręczny wybór: dekodowanie, kompozycja HUD i kodowanie działają wyłącznie na wskazanej karcie (bez cichego przełączania)."
+            "Ręczny wybór: dekodowanie, kompozycja HUD i kodowanie działają wyłącznie na wskazanej karcie (bez cichego przełączania).")
 
         )
 
@@ -615,21 +616,21 @@ class RenderTab(QWidget):
 
         self.cmb_amd_decode = QComboBox()
 
-        self.cmb_amd_decode.addItem("GPU — sprzętowe (zalecane)", "gpu")
+        self.cmb_amd_decode.addItem(tr("GPU — sprzętowe (zalecane)"), "gpu")
 
-        self.cmb_amd_decode.addItem("CPU — programowe", "cpu")
+        self.cmb_amd_decode.addItem(tr("CPU — programowe"), "cpu")
 
         self.cmb_amd_decode.setToolTip(
 
-            "Wybór metody dekodowania materiału wideo w backendzie AMD.\n"
+            tr("Wybór metody dekodowania materiału wideo w backendzie AMD.\n"
 
-            "Tryb CPU może być znacznie wolniejszy od GPU i mocno obciążać procesor."
+            "Tryb CPU może być znacznie wolniejszy od GPU i mocno obciążać procesor.")
 
         )
 
 
 
-        self.lbl_cpu_warning = QLabel("Tryb CPU może być znacznie wolniejszy od GPU i mocno obciążać procesor.")
+        self.lbl_cpu_warning = QLabel(tr("Tryb CPU może być znacznie wolniejszy od GPU i mocno obciążać procesor."))
 
         self.lbl_cpu_warning.setStyleSheet("color: #e6a700; font-size: 11px; font-weight: normal;")
 
@@ -659,7 +660,7 @@ class RenderTab(QWidget):
 
         row_decode.addWidget(self.lbl_cpu_warning)
 
-        layout_amd.addRow("Dekodowanie AMD:", row_decode)
+        layout_amd.addRow(tr("Dekodowanie AMD:"), row_decode)
 
 
 
@@ -697,13 +698,13 @@ class RenderTab(QWidget):
 
             self.cmb_amd_codec.setToolTip(
 
-                "Wybór kodeka wideo w backendzie AMD AMF.\n"
+                tr("Wybór kodeka wideo w backendzie AMD AMF.\n"
 
                 "HEVC / H.265: domyślny, wysoka kompresja.\n"
 
                 "H.264 / AVC: natywny AMD AMF, wysoka kompatybilność (8-bit SDR).\n"
 
-                "AV1: sprzętowy AMD AMF AV1 nowej generacji."
+                "AV1: sprzętowy AMD AMF AV1 nowej generacji.")
 
             )
 
@@ -711,11 +712,11 @@ class RenderTab(QWidget):
 
             self.cmb_amd_codec.setToolTip(
 
-                "Wybór kodeka wideo w backendzie AMD AMF.\n"
+                tr("Wybór kodeka wideo w backendzie AMD AMF.\n"
 
                 "HEVC / H.265: domyślny, wysoka kompresja.\n"
 
-                "H.264 / AVC: natywny AMD AMF, wysoka kompatybilność (8-bit SDR)."
+                "H.264 / AVC: natywny AMD AMF, wysoka kompatybilność (8-bit SDR).")
 
             )
 
@@ -731,7 +732,7 @@ class RenderTab(QWidget):
 
         self.cmb_amd_codec.currentIndexChanged.connect(_on_amd_codec_changed)
 
-        layout_amd.addRow("Koder wideo:", self.cmb_amd_codec)
+        layout_amd.addRow(tr("Koder wideo:"), self.cmb_amd_codec)
 
 
 
@@ -749,13 +750,13 @@ class RenderTab(QWidget):
 
         self.cmb_amd_quality.setToolTip(
 
-            "Wybór profilu jakości kodowania w backendzie AMD AMF:\n"
+            tr("Wybór profilu jakości kodowania w backendzie AMD AMF:\n"
 
             "Szybki: AMF SPEED (maksymalna wydajność).\n"
 
             "Zbalansowany: AMF BALANCED (rekomendowany zbalansowany).\n"
 
-            "Jakość: AMF QUALITY (wysoka jakość)."
+            "Jakość: AMF QUALITY (wysoka jakość).")
 
         )
 
@@ -771,7 +772,7 @@ class RenderTab(QWidget):
 
         self.cmb_amd_quality.currentIndexChanged.connect(_on_quality_changed)
 
-        layout_amd.addRow("Profil encodera:", self.cmb_amd_quality)
+        layout_amd.addRow(tr("Profil encodera:"), self.cmb_amd_quality)
 
 
 
@@ -795,17 +796,17 @@ class RenderTab(QWidget):
 
         hdr_row.setContentsMargins(0, 0, 0, 0)
 
-        hdr_row.addWidget(QLabel("Tryb HDR:"))
+        hdr_row.addWidget(QLabel(tr("Tryb HDR:")))
 
         self.cmb_hdr_mode = QComboBox()
 
         for _mode in HDR_MODES:
 
-            self.cmb_hdr_mode.addItem(HDR_MODE_LABELS[_mode], _mode)
+            self.cmb_hdr_mode.addItem(tr(HDR_MODE_LABELS[_mode]), _mode)
 
             self.cmb_hdr_mode.setItemData(
 
-                self.cmb_hdr_mode.count() - 1, HDR_MODE_DESCRIPTIONS[_mode], Qt.ItemDataRole.ToolTipRole)
+                self.cmb_hdr_mode.count() - 1, tr(HDR_MODE_DESCRIPTIONS[_mode]), Qt.ItemDataRole.ToolTipRole)
 
         self.cmb_hdr_mode.setCurrentIndex(self.cmb_hdr_mode.findData(DEFAULT_HDR_MODE))
 
@@ -813,7 +814,7 @@ class RenderTab(QWidget):
 
         hdr_box.addLayout(hdr_row)
 
-        self.lbl_hdr_mode_desc = QLabel(HDR_MODE_DESCRIPTIONS[DEFAULT_HDR_MODE])
+        self.lbl_hdr_mode_desc = QLabel(tr(HDR_MODE_DESCRIPTIONS[DEFAULT_HDR_MODE]))
 
         self.lbl_hdr_mode_desc.setWordWrap(True)
 
@@ -839,7 +840,7 @@ class RenderTab(QWidget):
 
             val = self.cmb_hdr_mode.itemData(idx) or DEFAULT_HDR_MODE
 
-            self.lbl_hdr_mode_desc.setText(HDR_MODE_DESCRIPTIONS.get(val, ""))
+            self.lbl_hdr_mode_desc.setText(tr(HDR_MODE_DESCRIPTIONS.get(val, "")))
 
             self.signals.sig_settings_changed.emit("amd_hdr_mode", val)
 
@@ -871,25 +872,25 @@ class RenderTab(QWidget):
 
         self.cmb_nvidia_backend.setToolTip(
 
-            "NVIDIA CUDA: hybrydowy pipeline z workerami CPU i FFmpeg NVENC (Domyślny/Produkcyjny).\n"
+            tr("NVIDIA CUDA: hybrydowy pipeline z workerami CPU i FFmpeg NVENC (Domyślny/Produkcyjny).\n"
 
-            "NVIDIA Native D3D11 (Experimental): akcelerowany sprzętowo pipeline D3D11VA + Direct2D HUD + GPU map + NVENC."
+            "NVIDIA Native D3D11 (Experimental): akcelerowany sprzętowo pipeline D3D11VA + Direct2D HUD + GPU map + NVENC.")
 
         )
 
         self._populate_nvidia_backends()
 
-        layout_nvidia.addRow("Backend NVIDIA:", self.cmb_nvidia_backend)
+        layout_nvidia.addRow(tr("Backend NVIDIA:"), self.cmb_nvidia_backend)
 
 
 
         self.cmb_nvidia_codec = QComboBox()
 
-        self.cmb_nvidia_codec.setToolTip("Wybór sprzętowego kodeka wideo NVIDIA NVENC.")
+        self.cmb_nvidia_codec.setToolTip(tr("Wybór sprzętowego kodeka wideo NVIDIA NVENC."))
 
         self.lbl_nvidia_cuda_10bit_info = QLabel(
-            "Kompozycja CUDA wykorzystuje 8-bitową precyzję. "
-            "Aby zachować pełną głębię 10-bit, wybierz Native D3D11 lub Generic (HEVC)."
+            tr("Kompozycja CUDA wykorzystuje 8-bitową precyzję. "
+            "Aby zachować pełną głębię 10-bit, wybierz Native D3D11 lub Generic (HEVC).")
         )
         self.lbl_nvidia_cuda_10bit_info.setWordWrap(True)
         self.lbl_nvidia_cuda_10bit_info.setStyleSheet("color: #d08000; font-size: 11px; font-weight: normal;")
@@ -901,7 +902,7 @@ class RenderTab(QWidget):
         row_nvidia_codec.setSpacing(2)
         row_nvidia_codec.addWidget(self.cmb_nvidia_codec)
         row_nvidia_codec.addWidget(self.lbl_nvidia_cuda_10bit_info)
-        layout_nvidia.addRow("Koder wideo:", row_nvidia_codec)
+        layout_nvidia.addRow(tr("Koder wideo:"), row_nvidia_codec)
 
 
 
@@ -919,17 +920,17 @@ class RenderTab(QWidget):
 
         self.cmb_nvidia_quality.setToolTip(
 
-            "Profil jakości/szybkości kodowania NVIDIA NVENC:\n"
+            tr("Profil jakości/szybkości kodowania NVIDIA NVENC:\n"
 
             "Szybki: preset P1 (Real-Time, maksymalna wydajność).\n"
 
             "Zbalansowany: preset P3 (rekomendowany zbalansowany).\n"
 
-            "Jakość: preset P5 (wysoka jakość; developerski override przez TELEM_NVIDIA_QUALITY_PRESET)."
+            "Jakość: preset P5 (wysoka jakość; developerski override przez TELEM_NVIDIA_QUALITY_PRESET).")
 
         )
 
-        layout_nvidia.addRow("Profil encodera:", self.cmb_nvidia_quality)
+        layout_nvidia.addRow(tr("Profil encodera:"), self.cmb_nvidia_quality)
 
 
 
@@ -961,41 +962,41 @@ class RenderTab(QWidget):
 
         self.cmb_cpu_profile.setToolTip(
 
-            "Profil kodowania CPU libx265 (Main10):\n"
+            tr("Profil kodowania CPU libx265 (Main10):\n"
 
             "Szybki: preset ultrafast (najszybszy, najniższa efektywność kompresji).\n"
 
             "Zbalansowany: preset faster.\n"
 
-            "Jakość: preset medium (najwolniejszy)."
+            "Jakość: preset medium (najwolniejszy).")
 
         )
 
         self.cmb_x265_preset = self.cmb_cpu_profile  # legacy alias
 
-        layout_cpu.addRow("Profil enkodera:", self.cmb_cpu_profile)
+        layout_cpu.addRow(tr("Profil enkodera:"), self.cmb_cpu_profile)
 
 
 
         self.cmb_cpu_rate_mode = QComboBox()
 
-        self.cmb_cpu_rate_mode.addItem("Bitrate (średni, ABR)", "abr")
+        self.cmb_cpu_rate_mode.addItem(tr("Bitrate (średni, ABR)"), "abr")
 
-        self.cmb_cpu_rate_mode.addItem("Stała jakość (CRF 24)", "crf")
+        self.cmb_cpu_rate_mode.addItem(tr("Stała jakość (CRF 24)"), "crf")
 
         self.cmb_cpu_rate_mode.setToolTip(
 
-            "Bitrate (ABR): enkoder dąży do średniego bitrate z suwaka; to nie jest CBR\n"
+            tr("Bitrate (ABR): enkoder dąży do średniego bitrate z suwaka; to nie jest CBR\n"
 
             "i nie ma twardego limitu, krótkie filmy mogą odbiegać od wartości.\n"
 
             "Stała jakość (CRF 24): rozmiar zależy od treści, suwak bitrate jest ignorowany.\n"
 
-            "Projekty zapisane przed P0.3 zachowują dotychczasowe kodowanie: Jakość (medium) + CRF 24."
+            "Projekty zapisane przed P0.3 zachowują dotychczasowe kodowanie: Jakość (medium) + CRF 24.")
 
         )
 
-        layout_cpu.addRow("Kontrola bitrate:", self.cmb_cpu_rate_mode)
+        layout_cpu.addRow(tr("Kontrola bitrate:"), self.cmb_cpu_rate_mode)
 
 
 
@@ -1015,20 +1016,20 @@ class RenderTab(QWidget):
 
         self.cmb_intel_codec.setToolTip(
 
-            "Wybór sprzętowego enkodera Intel Quick Sync Video (oneVPL).\n"
+            tr("Wybór sprzętowego enkodera Intel Quick Sync Video (oneVPL).\n"
 
             "AV1: 10-bit na obsługiwanych GPU.\n"
 
             "H.264: 8-bit SDR (BT.709 tone-mapped z zachowaniem świateł).\n"
 
             "H.265: Main10 (10-bit) lub 8-bit SDR.\n"
-            "SDR lub HDR/HLG zależy od konfiguracji kolorów eksportu."
+            "SDR lub HDR/HLG zależy od konfiguracji kolorów eksportu.")
 
         )
 
 
 
-        self.lbl_intel_codec_info = QLabel("Format: HDR 10-bit (HLG / BT.2020)")
+        self.lbl_intel_codec_info = QLabel(tr("Format: HDR 10-bit (HLG / BT.2020)"))
 
         self.lbl_intel_codec_info.setStyleSheet("color: #72b0ff; font-size: 11px; font-weight: normal;")
 
@@ -1048,7 +1049,7 @@ class RenderTab(QWidget):
 
         row_intel_codec.addWidget(self.lbl_intel_codec_info)
 
-        layout_intel.addRow("Koder wideo:", row_intel_codec)
+        layout_intel.addRow(tr("Koder wideo:"), row_intel_codec)
 
 
 
@@ -1074,17 +1075,17 @@ class RenderTab(QWidget):
 
         self.cmb_intel_profile.setToolTip(
 
-            "Profil jakości/szybkości enkodera Intel Quick Sync (oneVPL):\n"
+            tr("Profil jakości/szybkości enkodera Intel Quick Sync (oneVPL):\n"
 
             "Szybki: maksymalna wydajność kodowania.\n"
 
             "Zbalansowany: domyślny profil produkcyjny.\n"
 
-            "Jakość: wyższa złożoność i jakość kodowania."
+            "Jakość: wyższa złożoność i jakość kodowania.")
 
         )
 
-        layout_intel.addRow("Profil enkodera:", self.cmb_intel_profile)
+        layout_intel.addRow(tr("Profil enkodera:"), self.cmb_intel_profile)
 
         self.cmb_encoder_profile = self.cmb_intel_profile
 
@@ -1234,9 +1235,7 @@ class RenderTab(QWidget):
 
                             tip = (
 
-                                f"Sprzętowy enkoder tego GPU obsługuje maksymalnie "
-
-                                f"{max_w}×{max_h}."
+                                tr('Sprzętowy enkoder tego GPU obsługuje maksymalnie {0}×{1}.', f'{max_w}', f'{max_h}')
 
                             )
 
@@ -1248,7 +1247,7 @@ class RenderTab(QWidget):
 
                                 i, True,
 
-                                "Capabilities GPU UNKNOWN — rozdzielczość zostanie sprawdzona przed renderem.",
+                                tr("Capabilities GPU UNKNOWN — rozdzielczość zostanie sprawdzona przed renderem."),
 
                             )
 
@@ -1342,13 +1341,13 @@ class RenderTab(QWidget):
 
             if rm == "cpu":
 
-                self.lbl_cpu_mode_warning.setText("Tryb CPU (programowy libx265): znacznie wolniejszy niż GPU, wysokie obciążenie CPU.")
+                self.lbl_cpu_mode_warning.setText(tr("Tryb CPU (programowy libx265): znacznie wolniejszy niż GPU, wysokie obciążenie CPU."))
 
                 self.lbl_cpu_mode_warning.setVisible(True)
 
             elif enc == "cpu":
 
-                self.lbl_cpu_mode_warning.setText("Wybrano jawnie Encoder=cpu (kodowanie programowe CPU libx265 zamiast GPU).")
+                self.lbl_cpu_mode_warning.setText(tr("Wybrano jawnie Encoder=cpu (kodowanie programowe CPU libx265 zamiast GPU)."))
 
                 self.lbl_cpu_mode_warning.setVisible(True)
 
@@ -1414,17 +1413,17 @@ class RenderTab(QWidget):
 
         self.cmb_generic_profile.setToolTip(
 
-            "Profil jakości/szybkości enkodera Generic (D3D11 / fallback CPU):\n"
+            tr("Profil jakości/szybkości enkodera Generic (D3D11 / fallback CPU):\n"
 
             "Szybki: maksymalna wydajność kodowania.\n"
 
             "Zbalansowany: domyślny profil produkcyjny.\n"
 
-            "Jakość: wyższa złożoność i jakość kodowania."
+            "Jakość: wyższa złożoność i jakość kodowania.")
 
         )
 
-        layout_generic.addRow("Profil enkodera:", self.cmb_generic_profile)
+        layout_generic.addRow(tr("Profil enkodera:"), self.cmb_generic_profile)
 
 
 
@@ -1444,7 +1443,7 @@ class RenderTab(QWidget):
 
         self.cmb_resolution.setCurrentText("source")
 
-        form.addRow("Rozdzielczość:", self.cmb_resolution)
+        form.addRow(tr("Rozdzielczość:"), self.cmb_resolution)
 
         self.cmb_resolution.currentIndexChanged.connect(lambda _: self._on_export_target_changed())
 
@@ -1456,7 +1455,7 @@ class RenderTab(QWidget):
 
         self.cmb_rotation.addItems(["auto", "0", "90", "180", "270"])
 
-        form.addRow("Rotacja:", self.cmb_rotation)
+        form.addRow(tr("Rotacja:"), self.cmb_rotation)
 
 
 
@@ -1464,7 +1463,7 @@ class RenderTab(QWidget):
 
         self.cmb_update_rate.setCurrentText("Full")
 
-        form.addRow("Częstotliwość HUD:", self.cmb_update_rate)
+        form.addRow(tr("Częstotliwość HUD:"), self.cmb_update_rate)
 
 
 
@@ -1474,15 +1473,15 @@ class RenderTab(QWidget):
 
         self.cmb_hud_resolution.setToolTip(
 
-            "Rozmiar rastra HUD względem rozdzielczości eksportu; "
+            tr("Rozmiar rastra HUD względem rozdzielczości eksportu; "
 
             "Auto wybiera zwalidowany 75% dla Intel 4K (2560x1440), "
 
-            "dla pozostałych 100%."
+            "dla pozostałych 100%.")
 
         )
 
-        form.addRow("Rozdzielczość HUD:", self.cmb_hud_resolution)
+        form.addRow(tr("Rozdzielczość HUD:"), self.cmb_hud_resolution)
 
         self.cmb_hud_resolution.currentIndexChanged.connect(lambda _: self._on_export_target_changed())
 
@@ -1490,7 +1489,7 @@ class RenderTab(QWidget):
 
         self.edit_bitrate = BitrateControl(min_mbps=5, max_mbps=120, default_mbps=40)
 
-        form.addRow("Bitrate:", self.edit_bitrate)
+        form.addRow(tr("Bitrate:"), self.edit_bitrate)
 
         self.cmb_cpu_rate_mode.currentIndexChanged.connect(lambda _: self._update_backend_visibility())
 
@@ -1506,7 +1505,7 @@ class RenderTab(QWidget):
 
         row_out.addWidget(self.edit_output)
 
-        btn_out = QPushButton("Wybierz")
+        btn_out = QPushButton(tr("Wybierz"))
 
         btn_out.setMinimumHeight(28)
 
@@ -1514,17 +1513,17 @@ class RenderTab(QWidget):
 
         row_out.addWidget(btn_out)
 
-        form.addRow("Plik wyjściowy:", row_out)
+        form.addRow(tr("Plik wyjściowy:"), row_out)
 
 
 
-        self.chk_original_gpmf = QCheckBox("Dołącz oryginalny GPMF")
+        self.chk_original_gpmf = QCheckBox(tr("Dołącz oryginalny GPMF"))
 
         self.chk_original_gpmf.setChecked(False)
 
         self.chk_original_gpmf.setToolTip(
 
-            "Zachowuje oryginalny strumień telemetrii GPMF z pliku GoPro w wyeksportowanym MP4."
+            tr("Zachowuje oryginalny strumień telemetrii GPMF z pliku GoPro w wyeksportowanym MP4.")
 
         )
 
@@ -1534,24 +1533,24 @@ class RenderTab(QWidget):
 
         # HUD Preview podczas renderowania (default ON; odświeżanie 1 Hz)
 
-        self.chk_hud_preview = QCheckBox("Podgląd HUD podczas renderowania")
+        self.chk_hud_preview = QCheckBox(tr("Podgląd HUD podczas renderowania"))
 
         self.chk_hud_preview.setChecked(True)
 
         self.chk_hud_preview.setToolTip(
 
-            "Bez filmu, czarne tło, aktualizacja maksymalnie 1×/s. "
+            tr("Bez filmu, czarne tło, aktualizacja maksymalnie 1×/s. "
 
-            "Nie ma wpływu na finalny rendering.")
+            "Nie ma wpływu na finalny rendering."))
 
         # Analiza QP po eksporcie (default OFF; zapamiętywana w app_preferences.json).
         # Ustawienie jest kopiowane do opcji zadania w chwili eksportu/dodania do kolejki.
-        self.chk_qp_analysis = QCheckBox("Analiza QP po eksporcie")
+        self.chk_qp_analysis = QCheckBox(tr("Analiza QP po eksporcie"))
         self.chk_qp_analysis.setChecked(self._load_qp_analysis_preference())
         self.chk_qp_analysis.setToolTip(
-            "Po zakończeniu eksportu, finalizacji MP4 i zamknięciu pliku analizuje\n"
+            tr("Po zakończeniu eksportu, finalizacji MP4 i zamknięciu pliku analizuje\n"
             "rzeczywiste QP zakodowanego HEVC (bez wpływu na FPS eksportu).\n"
-            "Dotyczy tylko zadań dodanych po zmianie ustawienia.")
+            "Dotyczy tylko zadań dodanych po zmianie ustawienia."))
         self.chk_qp_analysis.toggled.connect(self._on_qp_analysis_toggled)
 
         row_preview = QHBoxLayout()
@@ -1585,7 +1584,7 @@ class RenderTab(QWidget):
 
         # Przycisk eksportu pod ustawieniami (prawa strona)
 
-        self.btn_render = QPushButton("EKSPORTUJ")
+        self.btn_render = QPushButton(tr("EKSPORTUJ"))
 
         self.btn_render.setMinimumHeight(48)
 
@@ -1609,7 +1608,7 @@ class RenderTab(QWidget):
 
 
 
-        self.btn_cancel = QPushButton("Anuluj")
+        self.btn_cancel = QPushButton(tr("Anuluj"))
 
         self.btn_cancel.setMinimumHeight(32)
 
@@ -1671,7 +1670,7 @@ class RenderTab(QWidget):
 
         # Pozwól zawinąć statystyki przy wąskim oknie, również po eksporcie.
 
-        self.lbl_stats = QLabel("Gotowy")
+        self.lbl_stats = QLabel(tr("Gotowy"))
 
         self.lbl_stats.setStyleSheet("QLabel { font-size: 12px; }")  # colour comes from the palette (_apply_theme_colors)
 
@@ -1718,7 +1717,7 @@ class RenderTab(QWidget):
 
         """Zbuduj panel kolejki eksportu z listą jobów."""
 
-        group = QGroupBox("Kolejka eksportu")
+        group = QGroupBox(tr("Kolejka eksportu"))
 
         group.setStyleSheet(
 
@@ -1764,7 +1763,7 @@ class RenderTab(QWidget):
 
         self.queue_list.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
 
-        self.queue_list.setToolTip("Lista zaplanowanych zadań renderowania")
+        self.queue_list.setToolTip(tr("Lista zaplanowanych zadań renderowania"))
 
         self.queue_list.itemClicked.connect(self._on_queue_item_clicked)
 
@@ -1806,15 +1805,15 @@ class RenderTab(QWidget):
 
 
 
-            self.chk_yt_enabled = QCheckBox("Upload YouTube po renderze")
+            self.chk_yt_enabled = QCheckBox(tr("Upload YouTube po renderze"))
 
             self.chk_yt_enabled.setChecked(False)
 
             self.chk_yt_enabled.setToolTip(
 
-                "Wymaga: pip install google-api-python-client google-auth-oauthlib\n"
+                tr("Wymaga: pip install google-api-python-client google-auth-oauthlib\n"
 
-                "Credentiale: %APPDATA%\\SportCamHUD\\youtube_client_secret.json"
+                "Credentiale: %APPDATA%\\SportCamHUD\\youtube_client_secret.json")
 
             )
 
@@ -1824,35 +1823,35 @@ class RenderTab(QWidget):
 
             self.edit_yt_title = QLineEdit()
 
-            self.edit_yt_title.setPlaceholderText("(domyślnie: nazwa pliku)")
+            self.edit_yt_title.setPlaceholderText(tr("(domyślnie: nazwa pliku)"))
 
             self.edit_yt_title.setEnabled(False)
 
-            yt_layout.addRow("Tytuł YT:", self.edit_yt_title)
+            yt_layout.addRow(tr("Tytuł YT:"), self.edit_yt_title)
 
 
 
             self.cmb_yt_privacy = QComboBox()
 
-            self.cmb_yt_privacy.addItem("Prywatny (private)", "private")
+            self.cmb_yt_privacy.addItem(tr("Prywatny (private)"), "private")
 
-            self.cmb_yt_privacy.addItem("Niewidoczny (unlisted)", "unlisted")
+            self.cmb_yt_privacy.addItem(tr("Niewidoczny (unlisted)"), "unlisted")
 
-            self.cmb_yt_privacy.addItem("Publiczny (public)", "public")
+            self.cmb_yt_privacy.addItem(tr("Publiczny (public)"), "public")
 
             self.cmb_yt_privacy.setEnabled(False)
 
-            yt_layout.addRow("Prywatność:", self.cmb_yt_privacy)
+            yt_layout.addRow(tr("Prywatność:"), self.cmb_yt_privacy)
 
 
 
             self.edit_yt_desc = QLineEdit()
 
-            self.edit_yt_desc.setPlaceholderText("(opcjonalny opis)")
+            self.edit_yt_desc.setPlaceholderText(tr("(opcjonalny opis)"))
 
             self.edit_yt_desc.setEnabled(False)
 
-            yt_layout.addRow("Opis:", self.edit_yt_desc)
+            yt_layout.addRow(tr("Opis:"), self.edit_yt_desc)
 
 
 
@@ -1892,15 +1891,15 @@ class RenderTab(QWidget):
 
 
 
-        self.btn_queue_add = QPushButton("+ Dodaj")
+        self.btn_queue_add = QPushButton(tr("+ Dodaj"))
 
         self.btn_queue_add.setMinimumHeight(26)
 
         self.btn_queue_add.setToolTip(
 
-            "Dodaj bieżące ustawienia eksportu jako nowe zadanie w kolejce.\n"
+            tr("Dodaj bieżące ustawienia eksportu jako nowe zadanie w kolejce.\n"
 
-            "Zadanie jest zamrożonym snapshotem — późniejsze zmiany go nie dotyczą."
+            "Zadanie jest zamrożonym snapshotem — późniejsze zmiany go nie dotyczą.")
 
         )
 
@@ -1910,11 +1909,11 @@ class RenderTab(QWidget):
 
 
 
-        self.btn_queue_remove = QPushButton("Usuń")
+        self.btn_queue_remove = QPushButton(tr("Usuń"))
 
         self.btn_queue_remove.setMinimumHeight(26)
 
-        self.btn_queue_remove.setToolTip("Usuń zaznaczony job (nie działa gdy trwa rendering)")
+        self.btn_queue_remove.setToolTip(tr("Usuń zaznaczony job (nie działa gdy trwa rendering)"))
 
         self.btn_queue_remove.clicked.connect(self._on_queue_remove)
 
@@ -1926,7 +1925,7 @@ class RenderTab(QWidget):
 
         self.btn_queue_import.setMinimumHeight(26)
 
-        self.btn_queue_import.setToolTip("Importuj kolejkę z pliku *.telemqueue.json")
+        self.btn_queue_import.setToolTip(tr("Importuj kolejkę z pliku *.telemqueue.json"))
 
         self.btn_queue_import.clicked.connect(self._on_queue_import)
 
@@ -1934,19 +1933,19 @@ class RenderTab(QWidget):
 
 
 
-        self.btn_queue_export = QPushButton("Eksport")
+        self.btn_queue_export = QPushButton(tr("Eksport"))
 
         self.btn_queue_export.setMinimumHeight(26)
 
-        self.btn_queue_export.setToolTip("Eksportuj kolejkę do pliku *.telemqueue.json")
+        self.btn_queue_export.setToolTip(tr("Eksportuj kolejkę do pliku *.telemqueue.json"))
 
         self.btn_queue_export.clicked.connect(self._on_queue_export)
 
         btn_row.addWidget(self.btn_queue_export)
-
-
-
         btn_row.addStretch()
+        vbox.addLayout(btn_row)
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(4)
 
 
 
@@ -1954,7 +1953,7 @@ class RenderTab(QWidget):
 
         self.btn_queue_start.setMinimumHeight(26)
 
-        self.btn_queue_start.setToolTip("Uruchom / wznów przetwarzanie kolejki")
+        self.btn_queue_start.setToolTip(tr("Uruchom / wznów przetwarzanie kolejki"))
 
         self.btn_queue_start.setStyleSheet(
 
@@ -1974,11 +1973,11 @@ class RenderTab(QWidget):
 
 
 
-        self.btn_queue_pause = QPushButton("⏸ Pauza")
+        self.btn_queue_pause = QPushButton(tr("⏸ Pauza"))
 
         self.btn_queue_pause.setMinimumHeight(26)
 
-        self.btn_queue_pause.setToolTip("Wstrzymaj kolejkę (aktywny render dobiegnie końca)")
+        self.btn_queue_pause.setToolTip(tr("Wstrzymaj kolejkę (aktywny render dobiegnie końca)"))
 
         self.btn_queue_pause.setEnabled(False)
 
@@ -1988,11 +1987,11 @@ class RenderTab(QWidget):
 
 
 
-        self.btn_queue_stop = QPushButton("⏹ STOP")
+        self.btn_queue_stop = QPushButton(tr("⏹ STOP"))
 
         self.btn_queue_stop.setMinimumHeight(26)
 
-        self.btn_queue_stop.setToolTip("Zatrzymaj kolejkę i natychmiast anuluj bieżący render")
+        self.btn_queue_stop.setToolTip(tr("Zatrzymaj kolejkę i natychmiast anuluj bieżący render"))
 
         self.btn_queue_stop.setStyleSheet(
 
@@ -2009,16 +2008,14 @@ class RenderTab(QWidget):
         self.btn_queue_stop.clicked.connect(self._on_queue_stop)
 
         btn_row.addWidget(self.btn_queue_stop)
-
-
-
+        btn_row.addStretch()
         vbox.addLayout(btn_row)
 
 
 
         # Status kolejki
 
-        self.lbl_queue_status = QLabel("Kolejka: pusta")
+        self.lbl_queue_status = QLabel(tr("Kolejka: pusta"))
 
         self.lbl_queue_status.setStyleSheet("QLabel { color: #666; font-size: 11px; }")
 
@@ -2098,7 +2095,7 @@ class RenderTab(QWidget):
 
         # Section 4: Snapshot validation
 
-        is_valid, error_reason = validate_job_snapshot(job)
+        is_valid, error_reason = validate_job_snapshot(job, translate=tr)
 
         print(
 
@@ -2360,7 +2357,7 @@ class RenderTab(QWidget):
 
             if self._export_queue:
 
-                self._export_queue.notify_render_waiting(job.job_id, "Wczytywanie źródeł zadania (MP4/FIT/GPX)")
+                self._export_queue.notify_render_waiting(job.job_id, tr("Wczytywanie źródeł zadania (MP4/FIT/GPX)"))
 
             log_queue_trace("QUEUE PROJECT LOAD", job_id=job.job_id, output_path=job.output_path,
 
@@ -2378,7 +2375,7 @@ class RenderTab(QWidget):
 
         except Exception as exc:
 
-            msg = f"Nie udało się wczytać źródeł zadania: {exc}"
+            msg = tr('Nie udało się wczytać źródeł zadania: {0}', f'{exc}')
 
             print(f"[QUEUE PROJECT LOAD] FAILED {msg}", flush=True)
 
@@ -2570,9 +2567,7 @@ class RenderTab(QWidget):
 
                 self._queue_wait = None
 
-                msg = ("Nie udało się wczytać źródeł zadania (MP4/FIT/GPX); szczegóły w logu "
-
-                       f"(wideo: {', '.join(job.video_paths)}; FIT: {job.fit_path or '-'})")
+                msg = (tr('Nie udało się wczytać źródeł zadania (MP4/FIT/GPX); szczegóły w logu (wideo: {0}; FIT: {1})', f"{', '.join(job.video_paths)}", f"{job.fit_path or '-'}"))
 
                 log_queue_trace("QUEUE PROJECT LOAD FAILED", job_id=job.job_id, output_path=job.output_path,
 
@@ -2955,7 +2950,7 @@ class RenderTab(QWidget):
             if job is None:
                 from PySide6.QtCore import QTimer, Qt
                 from PySide6.QtWidgets import QMessageBox
-                box = QMessageBox(QMessageBox.Information, "Backend eksportu", decision.notice, QMessageBox.Ok, self)
+                box = QMessageBox(QMessageBox.Information, tr("Backend eksportu"), tr_text(decision.notice), QMessageBox.Ok, self)
                 box.setAttribute(Qt.WA_DeleteOnClose, True)
                 box.setModal(False)
                 box.setWindowModality(Qt.NonModal)
@@ -3121,7 +3116,7 @@ class RenderTab(QWidget):
 
         self._render_timer.start()
 
-        prep_msg = "Przygotowanie renderingu (kolejka)..." if job else "Przygotowanie renderingu..."
+        prep_msg = tr("Przygotowanie renderingu (kolejka)...") if job else tr("Przygotowanie renderingu...")
 
         self._set_stats(0, 0, 0.0, 0.0, prep_msg, item_label="Prep")
 
@@ -3458,7 +3453,7 @@ class RenderTab(QWidget):
 
             self.hud_preview_label.setVisible(hud_on)
 
-            self.hud_preview_label.setText("Renderowanie...")
+            self.hud_preview_label.setText(tr("Renderowanie..."))
 
         options["_amd_export_preview_session"] = (
 
@@ -3828,7 +3823,7 @@ class RenderTab(QWidget):
 
             from src.gui.export_queue import queue_summary_text
 
-            self.lbl_queue_status.setText(queue_summary_text(jobs))
+            self.lbl_queue_status.setText(queue_summary_text(jobs, translate=tr))
 
 
 
@@ -3857,7 +3852,7 @@ class RenderTab(QWidget):
             self.progress.setRange(0, 100)
             self.progress.setValue(100)
             self.progress.setVisible(True)
-            self._set_stats_status_suffix("Analiza QP")
+            self._set_stats_status_suffix(tr("Analiza QP"))
             self.btn_cancel.setEnabled(True)
         elapsed = max(0.0, time.time() - started_at) if started_at else 0.0
         if total > 0:
@@ -3865,10 +3860,10 @@ class RenderTab(QWidget):
             self.qp_progress.setValue(int(min(100.0, 100.0 * done / total)))
             rate = done / elapsed if elapsed > 0 and done > 0 else 0.0
             eta = self._fmt_time((total - done) / rate) if rate > 0 and total > done else "--:--"
-            text = f"Analiza QP: {done} / {total} klatek   |   Czas: {self._fmt_time(elapsed)}   |   ETA: {eta}"
+            text = tr("Analiza QP: {0} / {1} klatek   |   Czas: {2}   |   ETA: {3}", done, total, self._fmt_time(elapsed), eta)
         else:
             self.qp_progress.setRange(0, 0)  # aktywność bez sztucznego procentu
-            text = f"Analiza QP: {done} klatek   |   Czas: {self._fmt_time(elapsed)}"
+            text = tr("Analiza QP: {0} klatek   |   Czas: {1}", done, self._fmt_time(elapsed))
         self.qp_progress.setVisible(True)
         self.lbl_qp_analysis.setText(text)
         self.lbl_qp_analysis.setVisible(True)
@@ -3876,13 +3871,13 @@ class RenderTab(QWidget):
     def _show_qp_finished(self, status: str, result: dict, error: str) -> None:
         from src.qp_post_export import format_qp_summary_lines
         self.qp_progress.setVisible(False)
-        lines = format_qp_summary_lines(status, result or {}, error)
+        lines = format_qp_summary_lines(status, result or {}, tr_text(error or ""), translate=tr)
         self.lbl_qp_analysis.setText("   |   ".join(lines))
         self.lbl_qp_analysis.setVisible(bool(lines))
         if not self._rendering:
             self.progress.setRange(0, 100)
             self.progress.setValue(100)
-            self._set_stats_status_suffix("Zakończono")
+            self._set_stats_status_suffix(tr("Zakończono"))
             self.btn_cancel.setEnabled(False)
 
     def _update_qp_widgets_from_job(self, job: ExportJob) -> None:
@@ -4061,7 +4056,7 @@ class RenderTab(QWidget):
 
 
 
-        act_requeue = menu.addAction("Ustaw jako oczekujące")
+        act_requeue = menu.addAction(tr("Ustaw jako oczekujące"))
 
         if requeueable_ids:
 
@@ -4090,10 +4085,10 @@ class RenderTab(QWidget):
                     "pending", "unavailable", "error", "cancelled", "interrupted"):
                 qp_retry_ids.append(jid)
         if qp_running_ids:
-            act_qp_cancel = menu.addAction("Anuluj analizę QP")
+            act_qp_cancel = menu.addAction(tr("Anuluj analizę QP"))
             act_qp_cancel.triggered.connect(lambda: self._export_queue.cancel_qp_analysis(qp_running_ids[0]))
         if qp_retry_ids and active_id is None:
-            act_qp_retry = menu.addAction("Ponów analizę QP")
+            act_qp_retry = menu.addAction(tr("Ponów analizę QP"))
             act_qp_retry.triggered.connect(lambda: self._export_queue.retry_qp_analysis(qp_retry_ids[0]))
 
 
@@ -4118,11 +4113,11 @@ class RenderTab(QWidget):
 
             label_remove = (
 
-                f"Usuń z kolejki ({len(removable_ids)})"
+                tr('Usuń z kolejki ({0})', f'{len(removable_ids)}')
 
                 if len(removable_ids) > 1
 
-                else "Usuń z kolejki"
+                else tr("Usuń z kolejki")
 
             )
 
@@ -4154,7 +4149,7 @@ class RenderTab(QWidget):
 
         if q is None:
 
-            self.lbl_queue_status.setText("Kolejka: niezainicjowana")
+            self.lbl_queue_status.setText(tr("Kolejka: niezainicjowana"))
 
             return
 
@@ -4206,7 +4201,7 @@ class RenderTab(QWidget):
 
         from src.gui.export_queue import queue_summary_text
 
-        self.lbl_queue_status.setText(queue_summary_text(jobs))
+        self.lbl_queue_status.setText(queue_summary_text(jobs, translate=tr))
 
 
 
@@ -4228,31 +4223,31 @@ class RenderTab(QWidget):
 
         qp_done = int(getattr(job, "qp_analysis_frames_done", 0) or 0)
         qp_total = int(getattr(job, "qp_analysis_frames_total", 0) or 0)
-        qp_prog = f" {qp_done} / {qp_total} klatek" if qp_total > 0 else (f" {qp_done} klatek" if qp_done else "")
+        qp_prog = tr(' {0} / {1} klatek', f'{qp_done}', f'{qp_total}') if qp_total > 0 else (tr(' {0} klatek', f'{qp_done}') if qp_done else "")
 
 
 
         status_map = {
 
-            "queued": "OCZEKUJE",
+            "queued": tr("OCZEKUJE"),
 
-            "preparing": "PRZYGOTOWANIE",
+            "preparing": tr("PRZYGOTOWANIE"),
 
-            "waiting_ready": "CZEKA NA GOTOWOŚĆ",
+            "waiting_ready": tr("CZEKA NA GOTOWOŚĆ"),
 
-            "running": f"EKSPORTOWANIE {pct_r}",
+            "running": tr("EKSPORTOWANIE {0}", pct_r),
 
-            "finalizing": "FINALIZACJA 100%",
+            "finalizing": tr("FINALIZACJA 100%"),
 
-            "qp_analysis": f"ANALIZA QP{qp_prog}",
+            "qp_analysis": tr('ANALIZA QP{0}', f'{qp_prog}'),
 
-            "done": "ZAKOŃCZONO",
+            "done": tr("ZAKOŃCZONO"),
 
-            "error": "BŁĄD",
+            "error": tr("BŁĄD"),
 
-            "cancelled": "ANULOWANO",
+            "cancelled": tr("ANULOWANO"),
 
-            "interrupted": "PRZERWANO",
+            "interrupted": tr("PRZERWANO"),
 
         }
 
@@ -4268,15 +4263,15 @@ class RenderTab(QWidget):
 
                 "idle": "",
 
-                "waiting": " | YT: czeka",
+                "waiting": tr(" | YT: czeka"),
 
                 "running": f" | YT: {pct_u}",
 
                 "done": " | YT: ✓",
 
-                "error": " | YT: błąd",
+                "error": tr(" | YT: błąd"),
 
-                "interrupted": " | YT: przerwano",
+                "interrupted": tr(" | YT: przerwano"),
 
             }
 
@@ -4298,14 +4293,14 @@ class RenderTab(QWidget):
 
             avg_fps = getattr(job, "average_fps", 0.0)
 
-            fps_str = f"{avg_fps:.1f} FPS" if (avg_fps and avg_fps > 0) else "brak danych"
+            fps_str = f"{avg_fps:.1f} FPS" if (avg_fps and avg_fps > 0) else tr("brak danych")
 
 
 
             raw_avg_qp = getattr(job, "average_qp", None)
             is_av1_job = "av1" in str(getattr(job, "codec", "") or "").lower()
             quality_details = (
-                f"\n   |_ Średnie QP: {float(raw_avg_qp):.1f}"
+                tr('\n   |_ Średnie QP: {0}', f'{float(raw_avg_qp):.1f}')
                 if (raw_avg_qp is not None and float(raw_avg_qp) > 0.0 and not is_av1_job)
                 else ""
             )
@@ -4314,7 +4309,7 @@ class RenderTab(QWidget):
             for _qp_line in format_qp_summary_lines(
                     getattr(job, "qp_analysis_status", "off"),
                     getattr(job, "qp_analysis_result", {}) or {},
-                    getattr(job, "qp_analysis_error", "")):
+                    tr_text(getattr(job, "qp_analysis_error", "") or ""), translate=tr):
                 quality_details += f"\n   |_ {_qp_line}"
 
 
@@ -4333,9 +4328,9 @@ class RenderTab(QWidget):
 
                 if frame_s > 0 and fin_s > 0:
 
-                    timing_extra += f"\n   |_ Czas renderu: {self._fmt_time(frame_s)}"
+                    timing_extra += tr('\n   |_ Czas renderu: {0}', f'{self._fmt_time(frame_s)}')
 
-                    timing_extra += f"\n   |_ Czas finalizacji: {self._fmt_time(fin_s)}"
+                    timing_extra += tr('\n   |_ Czas finalizacji: {0}', f'{self._fmt_time(fin_s)}')
 
                 if eff_fps > 0 and abs(eff_fps - avg_fps) > 0.1:
 
@@ -4349,7 +4344,7 @@ class RenderTab(QWidget):
 
                 if any(getattr(job, k, None) is not None for k in ("power_avg_w", "power_max_w", "power_energy_wh")):
 
-                    tag = " (częściowa)" if getattr(job, "power_partial", False) else ""
+                    tag = tr(" (częściowa)") if getattr(job, "power_partial", False) else ""
 
                     psrc = str(getattr(job, "power_source", "") or "")
 
@@ -4361,19 +4356,15 @@ class RenderTab(QWidget):
 
                     src = f" [{psrc}]" if psrc else ""
 
-                    power_extra += (f"\n   |_ {lbl}{tag}{src}: śr {_pv(job.power_avg_w, 'W')}, max {_pv(job.power_max_w, 'W')}, "
-
-                                    f"{en_lbl} {_pv(job.power_energy_wh, 'Wh', 3)}")
+                    power_extra += (tr('\n   |_ {0}{1}{2}: śr {3}, max {4}, {5} {6}', f'{lbl}', f'{tag}', f'{src}', f"{_pv(job.power_avg_w, 'W')}", f"{_pv(job.power_max_w, 'W')}", f'{en_lbl}', f"{_pv(job.power_energy_wh, 'Wh', 3)}"))
 
                 if any(getattr(job, k, None) is not None for k in ("cpu_power_avg_w", "cpu_power_max_w", "cpu_power_energy_wh")):
 
-                    ctag = " (częściowa)" if getattr(job, "cpu_power_partial", False) else ""
+                    ctag = tr(" (częściowa)") if getattr(job, "cpu_power_partial", False) else ""
 
                     csrc = f" [{job.cpu_power_source}]" if getattr(job, "cpu_power_source", "") else ""
 
-                    power_extra += (f"\n   |_ CPU Package Power{ctag}{csrc}: śr {_pv(job.cpu_power_avg_w, 'W')}, max {_pv(job.cpu_power_max_w, 'W')}, "
-
-                                    f"energia CPU {_pv(job.cpu_power_energy_wh, 'Wh', 3)}")
+                    power_extra += (tr('\n   |_ CPU Package Power{0}{1}: śr {2}, max {3}, energia CPU {4}', f'{ctag}', f'{csrc}', f"{_pv(job.cpu_power_avg_w, 'W')}", f"{_pv(job.cpu_power_max_w, 'W')}", f"{_pv(job.cpu_power_energy_wh, 'Wh', 3)}"))
 
 
 
@@ -4387,27 +4378,15 @@ class RenderTab(QWidget):
                     except Exception:
                         gpu_disp = act_adapter
                     if gpu_disp and act_encoder:
-                        hw_extra = f"\n   |_ GPU / Enkoder: {gpu_disp} ({act_encoder})"
+                        hw_extra = "\n   |_ " + tr("GPU / Enkoder: {0} ({1})", gpu_disp, act_encoder)
                     elif gpu_disp:
-                        hw_extra = f"\n   |_ GPU: {gpu_disp}"
+                        hw_extra = "\n   |_ " + tr("GPU: {0}", gpu_disp)
                     else:
-                        hw_extra = f"\n   |_ Enkoder: {act_encoder}"
+                        hw_extra = "\n   |_ " + tr("Enkoder: {0}", act_encoder)
 
                 details = (
 
-                    f"\n   |_ Lokalizacja: {job.output_path}"
-
-                    f"{hw_extra}"
-
-                    f"\n   |_ Czas: {time_str}"
-
-                    f"{timing_extra}"
-
-                    f"\n   |_ Średnia wydajność: {fps_str}"
-
-                    f"{quality_details}"
-
-                    f"{power_extra}"
+                    tr('\n   |_ Lokalizacja: {0}{1}\n   |_ Czas: {2}{3}\n   |_ Średnia wydajność: {4}{5}{6}', f'{job.output_path}', f'{hw_extra}', f'{time_str}', f'{timing_extra}', f'{fps_str}', f'{quality_details}', f'{power_extra}')
 
                 )
 
@@ -4476,7 +4455,7 @@ class RenderTab(QWidget):
 
             from PySide6.QtWidgets import QMessageBox
 
-            QMessageBox.warning(self, "Wycięcia", message)
+            QMessageBox.warning(self, tr("Wycięcia"), tr_text(message))
 
         except Exception:
 
@@ -4586,7 +4565,7 @@ class RenderTab(QWidget):
 
             from PySide6.QtWidgets import QMessageBox
 
-            QMessageBox.warning(self, "Kolejka", "Nie wybrano pliku wideo.")
+            QMessageBox.warning(self, tr("Kolejka"), tr("Nie wybrano pliku wideo."))
 
             return
 
@@ -4634,7 +4613,7 @@ class RenderTab(QWidget):
 
         except RuntimeError as exc:
 
-            QMessageBox.warning(self, "Kolejka", str(exc))
+            QMessageBox.warning(self, tr("Kolejka"), tr_text(str(exc)))
 
             return
 
@@ -4804,9 +4783,9 @@ class RenderTab(QWidget):
 
             QMessageBox.information(
 
-                self, "Kolejka",
+                self, tr("Kolejka"),
 
-                "Nie można usunąć zadania, które jest aktualnie renderowane."
+                tr("Nie można usunąć zadania, które jest aktualnie renderowane.")
 
             )
 
@@ -4848,9 +4827,9 @@ class RenderTab(QWidget):
 
         path, _ = QFileDialog.getSaveFileName(
 
-            self, "Eksportuj kolejkę", "export_queue.telemqueue.json",
+            self, tr("Eksportuj kolejkę"), "export_queue.telemqueue.json",
 
-            "TeleM Queue (*.telemqueue.json);;JSON (*.json);;Wszystkie pliki (*.*)"
+            tr("TeleM Queue (*.telemqueue.json);;JSON (*.json);;Wszystkie pliki (*.*)")
 
         )
 
@@ -4862,11 +4841,11 @@ class RenderTab(QWidget):
 
             self._export_queue.export_to_file(Path(path))
 
-            QMessageBox.information(self, "Eksport kolejki", f"Pomyślnie wyeksportowano kolejkę do:\n{path}")
+            QMessageBox.information(self, tr("Eksport kolejki"), tr('Pomyślnie wyeksportowano kolejkę do:\n{0}', f'{path}'))
 
         except Exception as exc:
 
-            QMessageBox.critical(self, "Błąd eksportu kolejki", f"Nie udało się zapisać kolejki:\n{exc}")
+            QMessageBox.critical(self, tr("Błąd eksportu kolejki"), tr('Nie udało się zapisać kolejki:\n{0}', f'{exc}'))
 
 
 
@@ -4884,9 +4863,9 @@ class RenderTab(QWidget):
 
         path, _ = QFileDialog.getOpenFileName(
 
-            self, "Importuj kolejkę", "",
+            self, tr("Importuj kolejkę"), "",
 
-            "TeleM Queue (*.telemqueue.json);;JSON (*.json);;Wszystkie pliki (*.*)"
+            tr("TeleM Queue (*.telemqueue.json);;JSON (*.json);;Wszystkie pliki (*.*)")
 
         )
 
@@ -4900,11 +4879,11 @@ class RenderTab(QWidget):
 
             self._refresh_queue_ui()
 
-            QMessageBox.information(self, "Import kolejki", f"Pomyślnie zaimportowano {count} zadań.")
+            QMessageBox.information(self, tr("Import kolejki"), tr('Pomyślnie zaimportowano {0} zadań.', f'{count}'))
 
         except Exception as exc:
 
-            QMessageBox.critical(self, "Błąd importu kolejki", f"Nie udało się zaimportować kolejki:\n{exc}")
+            QMessageBox.critical(self, tr("Błąd importu kolejki"), tr('Nie udało się zaimportować kolejki:\n{0}', f'{exc}'))
 
 
 
@@ -4931,7 +4910,7 @@ class RenderTab(QWidget):
         def _step_btn(text: str, tip: str, slot) -> QPushButton:
             btn = QPushButton(text)
             btn.setFixedHeight(26)
-            btn.setFixedWidth(38)
+            btn.setMinimumWidth(max(38, btn.sizeHint().width()))
             btn.setToolTip(tip)
             btn.clicked.connect(slot)
             return btn
@@ -4940,11 +4919,11 @@ class RenderTab(QWidget):
         self.btn_in = QPushButton("A")
         self.btn_in.setFixedHeight(26)
         self.btn_in.setFixedWidth(34)
-        self.btn_in.setToolTip("Ustaw początek zaznaczenia (A) na aktualnej klatce.\n"
-                               "Samo zaznaczenie niczego nie usuwa z filmu.")
+        self.btn_in.setToolTip(tr("Ustaw początek zaznaczenia (A) na aktualnej klatce.\n"
+                               "Samo zaznaczenie niczego nie usuwa z filmu."))
         self.btn_in.clicked.connect(self._on_set_in)
-        self.btn_in_prev = _step_btn("[-1f]", "Cofnij znacznik A o dokładnie 1 klatkę", lambda: self._on_step_in(-1))
-        self.btn_in_next = _step_btn("[+1f]", "Przesuń znacznik A naprzód o dokładnie 1 klatkę", lambda: self._on_step_in(1))
+        self.btn_in_prev = _step_btn("[-1f]", tr("Cofnij znacznik A o dokładnie 1 klatkę"), lambda: self._on_step_in(-1))
+        self.btn_in_next = _step_btn("[+1f]", tr("Przesuń znacznik A naprzód o dokładnie 1 klatkę"), lambda: self._on_step_in(1))
         self.lbl_in = QLabel("A: --:--")
         self.lbl_in.setStyleSheet("color: #ffd75e; font-weight: bold;")
 
@@ -4952,34 +4931,34 @@ class RenderTab(QWidget):
         self.btn_out = QPushButton("B")
         self.btn_out.setFixedHeight(26)
         self.btn_out.setFixedWidth(34)
-        self.btn_out.setToolTip("Ustaw koniec zaznaczenia (B) na aktualnej klatce.\n"
-                                "Klatka B zostaje w filmie — będzie pierwszą klatką po wycięciu.")
+        self.btn_out.setToolTip(tr("Ustaw koniec zaznaczenia (B) na aktualnej klatce.\n"
+                                "Klatka B zostaje w filmie — będzie pierwszą klatką po wycięciu."))
         self.btn_out.clicked.connect(self._on_set_out)
-        self.btn_out_prev = _step_btn("[-1f]", "Cofnij znacznik B o dokładnie 1 klatkę", lambda: self._on_step_out(-1))
-        self.btn_out_next = _step_btn("[+1f]", "Przesuń znacznik B naprzód o dokładnie 1 klatkę", lambda: self._on_step_out(1))
+        self.btn_out_prev = _step_btn("[-1f]", tr("Cofnij znacznik B o dokładnie 1 klatkę"), lambda: self._on_step_out(-1))
+        self.btn_out_next = _step_btn("[+1f]", tr("Przesuń znacznik B naprzód o dokładnie 1 klatkę"), lambda: self._on_step_out(1))
         self.lbl_out = QLabel("B: --:--")
         self.lbl_out.setStyleSheet("color: #ff8a8a; font-weight: bold;")
 
-        self.lbl_range_len = QLabel("Zaznaczenie: --:--")
+        self.lbl_range_len = QLabel(tr("Zaznaczenie: --:--"))
         self.lbl_range_len.setStyleSheet("color: #aaa;")
 
-        self.btn_cut_range = QPushButton("✂ Wytnij")
+        self.btn_cut_range = QPushButton(tr("✂ Wytnij"))
         self.btn_cut_range.setFixedHeight(26)
         self.btn_cut_range.setToolTip(
-            "Usuń z filmu fragment między znacznikami A i B.\n"
-            "Pasek od razu się skraca; kolejne A/B zaznacza się już na skróconym filmie.")
+            tr("Usuń z filmu fragment między znacznikami A i B.\n"
+            "Pasek od razu się skraca; kolejne A/B zaznacza się już na skróconym filmie."))
         self.btn_cut_range.clicked.connect(self._on_cut_range)
         self.btn_cut_range.setEnabled(False)
 
-        self.btn_undo_cut = QPushButton("↶ Cofnij")
+        self.btn_undo_cut = QPushButton(tr("↶ Cofnij"))
         self.btn_undo_cut.setFixedHeight(26)
-        self.btn_undo_cut.setToolTip("Cofnij ostatnie wycięcie (wcześniejsze pozostają)")
+        self.btn_undo_cut.setToolTip(tr("Cofnij ostatnie wycięcie (wcześniejsze pozostają)"))
         self.btn_undo_cut.clicked.connect(self._on_undo_cut)
         self.btn_undo_cut.setEnabled(False)
 
-        self.btn_redo_cut = QPushButton("↷ Ponów")
+        self.btn_redo_cut = QPushButton(tr("↷ Ponów"))
         self.btn_redo_cut.setFixedHeight(26)
-        self.btn_redo_cut.setToolTip("Ponów cofnięte wycięcie")
+        self.btn_redo_cut.setToolTip(tr("Ponów cofnięte wycięcie"))
         self.btn_redo_cut.clicked.connect(self._on_redo_cut)
         self.btn_redo_cut.setEnabled(False)
 
@@ -4995,13 +4974,13 @@ class RenderTab(QWidget):
 
         self.btn_clear_selection = QPushButton("✕ A–B")
         self.btn_clear_selection.setFixedHeight(26)
-        self.btn_clear_selection.setToolTip("Usuń zaznaczenie A–B (nie zmienia wykonanych wycięć)")
+        self.btn_clear_selection.setToolTip(tr("Usuń zaznaczenie A–B (nie zmienia wykonanych wycięć)"))
         self.btn_clear_selection.clicked.connect(self._on_clear_selection)
         self.btn_clear_selection.setEnabled(False)
 
-        self.btn_clear_cuts = QPushButton("Wyczyść wycięcia")
+        self.btn_clear_cuts = QPushButton(tr("Wyczyść wycięcia"))
         self.btn_clear_cuts.setFixedHeight(26)
-        self.btn_clear_cuts.setToolTip("Przywróć wszystkie wycięte fragmenty (cała oryginalna oś czasu)")
+        self.btn_clear_cuts.setToolTip(tr("Przywróć wszystkie wycięte fragmenty (cała oryginalna oś czasu)"))
         self.btn_clear_cuts.clicked.connect(self._on_clear_cuts)
         self.btn_clear_cuts.setEnabled(False)
 
@@ -5094,7 +5073,7 @@ class RenderTab(QWidget):
 
     def _on_export_path_warning(self, message: str) -> None:
 
-        QMessageBox.warning(self, "Domyślny folder eksportu", str(message))
+        QMessageBox.warning(self, tr("Domyślny folder eksportu"), tr_text(str(message)))
 
 
 
@@ -5331,7 +5310,7 @@ class RenderTab(QWidget):
         if ctrl is None or not hasattr(ctrl, "add_cut_region"):
             return
         if not self._has_valid_selection():
-            self.lbl_cuts.setText("Ustaw najpierw A i B")
+            self.lbl_cuts.setText(tr("Ustaw najpierw A i B"))
             return
         # Zakres w czasie oryginalnym obejmuje ewentualne wcześniejsze wycięcia
         # leżące między A i B; normalizacja scala je bez podwójnego odejmowania.
@@ -5422,12 +5401,11 @@ class RenderTab(QWidget):
             dur = self._duration_s()
             if not ranges.is_empty and dur > 0:
                 self.lbl_cuts.setText(
-                    f"Długość: {self._fmt_time(ranges.effective_duration_s())}"
-                    f" · wycięto {self._fmt_time(ranges.removed_duration_s)} ({len(ranges.removed)})")
-                self.lbl_cuts.setToolTip("Wycięte fragmenty (czas oryginalny):\n" + "\n".join(
+                    tr('Długość: {0} · wycięto {1} ({2})', f'{self._fmt_time(ranges.effective_duration_s())}', f'{self._fmt_time(ranges.removed_duration_s)}', f'{len(ranges.removed)}'))
+                self.lbl_cuts.setToolTip(tr("Wycięte fragmenty (czas oryginalny):\n") + "\n".join(
                     f"{self._fmt_time(a)} – {self._fmt_time(b)}" for a, b in ranges.removed))
             else:
-                self.lbl_cuts.setText(f"Długość: {self._fmt_time(dur)}" if dur > 0 else "")
+                self.lbl_cuts.setText(tr('Długość: {0}', f'{self._fmt_time(dur)}') if dur > 0 else "")
                 self.lbl_cuts.setToolTip("")
             self.btn_undo_cut.setEnabled(bool(ctrl is not None and hasattr(ctrl, "can_undo_cut") and ctrl.can_undo_cut()))
             self.btn_redo_cut.setEnabled(bool(ctrl is not None and hasattr(ctrl, "can_redo_cut") and ctrl.can_redo_cut()))
@@ -5439,8 +5417,7 @@ class RenderTab(QWidget):
         if self._in_frame is not None:
             self.lbl_in.setText(f"A: {self._fmt_time(self._in_frame / fps)}")
             self.lbl_in.setToolTip(
-                f"Znacznik A: {self._fmt_time(self._in_frame / fps)} (klatka: {self._in_frame}; "
-                f"czas źródłowy: {self._fmt_time(self._in_orig)})")
+                tr('Znacznik A: {0} (klatka: {1}; czas źródłowy: {2})', f'{self._fmt_time(self._in_frame / fps)}', f'{self._in_frame}', f'{self._fmt_time(self._in_orig)}'))
         else:
             self.lbl_in.setText("A: --:--")
             self.lbl_in.setToolTip("")
@@ -5448,17 +5425,16 @@ class RenderTab(QWidget):
         if self._out_frame is not None:
             self.lbl_out.setText(f"B: {self._fmt_time(self._out_frame / fps)}")
             self.lbl_out.setToolTip(
-                f"Znacznik B: {self._fmt_time(self._out_frame / fps)} (klatka: {self._out_frame}; "
-                f"czas źródłowy: {self._fmt_time(self._out_orig)})")
+                tr('Znacznik B: {0} (klatka: {1}; czas źródłowy: {2})', f'{self._fmt_time(self._out_frame / fps)}', f'{self._out_frame}', f'{self._fmt_time(self._out_orig)}'))
         else:
             self.lbl_out.setText("B: --:--")
             self.lbl_out.setToolTip("")
 
         if self._in_frame is not None and self._out_frame is not None:
             self.lbl_range_len.setText(
-                f"Zaznaczenie: {self._fmt_time((self._out_frame - self._in_frame) / fps)}")
+                tr('Zaznaczenie: {0}', f'{self._fmt_time((self._out_frame - self._in_frame) / fps)}'))
         else:
-            self.lbl_range_len.setText("Zaznaczenie: --:--")
+            self.lbl_range_len.setText(tr("Zaznaczenie: --:--"))
 
     def _on_video_duration_ready(self, _duration: float) -> None:
         """Nowy film — nowa oś czasu: usuń zaznaczenie A–B."""
@@ -5515,7 +5491,7 @@ class RenderTab(QWidget):
 
         path, _ = QFileDialog.getSaveFileName(
 
-            self, "Plik wyjściowy", initial_path, "MP4 (*.mp4);;Wszystkie pliki (*.*)",
+            self, tr("Plik wyjściowy"), initial_path, tr("MP4 (*.mp4);;Wszystkie pliki (*.*)"),
 
         )
 
@@ -5609,11 +5585,11 @@ class RenderTab(QWidget):
 
                 self,
 
-                "Domyślny folder eksportu",
+                tr("Domyślny folder eksportu"),
 
-                "Skonfigurowany folder jest niedostępny lub niezapisywalny. "
+                tr("Skonfigurowany folder jest niedostępny lub niezapisywalny. "
 
-                "Eksport użyje katalogu pierwszego filmu źródłowego.",
+                "Eksport użyje katalogu pierwszego filmu źródłowego."),
 
             )
 
@@ -6043,7 +6019,7 @@ class RenderTab(QWidget):
 
         if not sources:
 
-            QMessageBox.warning(self, "Eksport", "Brak wczytanego pliku wideo. Wczytaj wideo przed rozpoczęciem eksportu.")
+            QMessageBox.warning(self, tr("Eksport"), tr("Brak wczytanego pliku wideo. Wczytaj wideo przed rozpoczęciem eksportu."))
 
             return
 
@@ -6051,13 +6027,13 @@ class RenderTab(QWidget):
 
             missing = [p for p in sources if not Path(p).is_file()]
 
-            QMessageBox.warning(self, "Eksport", f"Wskazany plik wideo nie istnieje:\n{missing[0]}")
+            QMessageBox.warning(self, tr("Eksport"), tr('Wskazany plik wideo nie istnieje:\n{0}', f'{missing[0]}'))
 
             return
 
         if ctrl is not None and getattr(ctrl, "_preview_telemetry_loading", False):
 
-            QMessageBox.information(self, "Eksport", "Trwa wczytywanie telemetrii w tle. Poczekaj na zakończenie analizy.")
+            QMessageBox.information(self, tr("Eksport"), tr("Trwa wczytywanie telemetrii w tle. Poczekaj na zakończenie analizy."))
 
             return
 
@@ -6065,7 +6041,7 @@ class RenderTab(QWidget):
 
         if getattr(self, "_queue_wait", None):
 
-            QMessageBox.information(self, "Eksport", "Kolejka czeka na przygotowanie projektu. Poczekaj na jej start.")
+            QMessageBox.information(self, tr("Eksport"), tr("Kolejka czeka na przygotowanie projektu. Poczekaj na jej start."))
 
             return
 
@@ -6079,7 +6055,7 @@ class RenderTab(QWidget):
 
             QMessageBox.information(
 
-                self, "Eksport", f"Projekt nie jest gotowy do eksportu: {reason}. Eksport wymaga poprawnie przygotowanych danych.")
+                self, tr("Eksport"), tr('Projekt nie jest gotowy do eksportu: {0}. Eksport wymaga poprawnie przygotowanych danych.', f'{tr_text(str(reason))}'))
 
             return
 
@@ -6097,7 +6073,7 @@ class RenderTab(QWidget):
 
         except RuntimeError as exc:
 
-            QMessageBox.warning(self, "Eksport", str(exc))
+            QMessageBox.warning(self, tr("Eksport"), tr_text(str(exc)))
 
             return
 
@@ -6109,11 +6085,11 @@ class RenderTab(QWidget):
 
                 self,
 
-                "Eksport do dysku zewnętrznego lub sieciowego",
+                tr("Eksport do dysku zewnętrznego lub sieciowego"),
 
-                "Czy potwierdzasz zapis pod wskazaną ścieżką? Jeśli plik już istnieje, "
+                tr("Czy potwierdzasz zapis pod wskazaną ścieżką? Jeśli plik już istnieje, "
 
-                "render może go zastąpić.",
+                "render może go zastąpić."),
 
                 QMessageBox.Yes | QMessageBox.No,
 
@@ -6131,9 +6107,9 @@ class RenderTab(QWidget):
 
                 self,
 
-                "Plik już istnieje",
+                tr("Plik już istnieje"),
 
-                f"Plik już istnieje:\n{output_path}\n\nCzy chcesz go nadpisać?",
+                tr('Plik już istnieje:\n{0}\n\nCzy chcesz go nadpisać?', f'{output_path}'),
 
                 QMessageBox.Yes | QMessageBox.No,
 
@@ -6630,7 +6606,7 @@ class RenderTab(QWidget):
 
         if snapshot.completed:
 
-            status = "Zakończono"
+            status = tr("Zakończono")
 
         elif snapshot.cancelled:
 
@@ -6638,7 +6614,7 @@ class RenderTab(QWidget):
 
         elif snapshot.failed:
 
-            status = "Błąd"
+            status = tr("Błąd")
 
         elif snapshot.cancel_requested:
 
@@ -6658,11 +6634,11 @@ class RenderTab(QWidget):
 
         else:
 
-            status = "Eksportowanie..."
+            status = tr("Eksportowanie...")
 
         if snapshot.state == "finalizing" or snapshot.phase == "finalize":
 
-            text = format_render_progress_status(snapshot)
+            text = format_render_progress_status(snapshot, tr)
 
             monitor = getattr(self, "_power_monitor", None)
 
@@ -6843,7 +6819,7 @@ class RenderTab(QWidget):
 
             phase = hud_state.get("phase")
 
-            status = str(hud_state.get("label", "Renderowanie..."))
+            status = tr_text(str(hud_state.get("label", "Renderowanie...")))
 
             if phase == "render":
 
@@ -6913,7 +6889,7 @@ class RenderTab(QWidget):
 
         else:
 
-            status = "Renderowanie..."
+            status = tr("Renderowanie...")
 
         # Nigdy nie cofaj paska
 
@@ -6989,9 +6965,7 @@ class RenderTab(QWidget):
 
             text = (
 
-                f"Finalizacja trwa — brak postępu zapisu od {self._finalize_stall_seconds} s"
-
-                f"   |   {time_txt}   |   {size_txt}   |   {speed_txt}"
+                tr('Finalizacja trwa — brak postępu zapisu od {0} s   |   {1}   |   {2}   |   {3}', f'{self._finalize_stall_seconds}', f'{time_txt}', f'{size_txt}', f'{speed_txt}')
 
             )
 
@@ -6999,11 +6973,11 @@ class RenderTab(QWidget):
 
             drain_txt = f"{self._finalize_drain_pct:.0f}%" if self._finalize_drain_pct is not None else "--"
 
-            text = f"Finalizacja: klatki {drain_txt}   |   {time_txt}   |   {size_txt}"
+            text = tr('Finalizacja: klatki {0}   |   {1}   |   {2}', f'{drain_txt}', f'{time_txt}', f'{size_txt}')
 
         else:
 
-            stage_name = self._finalize_stage or "Finalizacja: zapis MP4"
+            stage_name = self._finalize_stage or tr("Finalizacja: zapis MP4")
 
             text = f"{stage_name}   |   {time_txt}   |   {size_txt}   |   {speed_txt}"
 
@@ -7031,7 +7005,7 @@ class RenderTab(QWidget):
 
         pct = max(0.0, min(1.0, float(hud_state.get("pct", 0.0) or 0.0)))
 
-        label = str(hud_state.get("label", "") or "Renderowanie...")
+        label = tr_text(str(hud_state.get("label", "") or "Renderowanie..."))
 
         if phase == "prep":
 
@@ -7217,9 +7191,9 @@ class RenderTab(QWidget):
 
         if saved_power is not None:
 
-            p_txt = format_power_pair(saved_power, saved_cpu_power, compact=True, separator="   |   ")
+            p_txt = format_power_pair(saved_power, saved_cpu_power, compact=True, separator="   |   ", translate=tr)
 
-            tip_txt = format_power_pair(saved_power, saved_cpu_power, compact=False, separator="\n")
+            tip_txt = format_power_pair(saved_power, saved_cpu_power, compact=False, separator="\n", translate=tr)
 
         else:
 
@@ -7242,11 +7216,7 @@ class RenderTab(QWidget):
 
         self.lbl_stats.setText(
 
-            f"{item_label}: {frame_txt}   |   {pct_txt}   |   FPS: {fps_txt}"
-
-            f"{qp_part}{hw_part}{power_part}   |   Czas: {elapsed_txt}   |   ETA: {eta_txt}"
-
-            f"   |   {status}"
+            tr('{0}: {1}   |   {2}   |   FPS: {3}{4}{5}{6}   |   Czas: {7}   |   ETA: {8}   |   {9}', f'{item_label}', f'{frame_txt}', f'{pct_txt}', f'{fps_txt}', f'{qp_part}', f'{hw_part}', f'{power_part}', f'{elapsed_txt}', f'{eta_txt}', f'{status}')
 
         )
 
@@ -7452,7 +7422,7 @@ class RenderTab(QWidget):
 
         self._set_stats(self._render_total, self._render_total, elapsed, avg_fps,
 
-                        "Zakończono", final_eta="00:00", qp=qp_fin_val)
+                        tr("Zakończono"), final_eta="00:00", qp=qp_fin_val)
 
         self._end_render()
 
@@ -7481,18 +7451,18 @@ class RenderTab(QWidget):
         if not avg_fps and elapsed > 0 and self._render_total:
             avg_fps = self._render_total / elapsed
             used_wall_fallback = True
-        fps_str = f"{avg_fps:.1f} FPS" if (avg_fps and avg_fps > 0) else "brak danych"
+        fps_str = f"{avg_fps:.1f} FPS" if (avg_fps and avg_fps > 0) else tr("brak danych")
 
         self._last_export_fps = avg_fps or 0.0
 
-        fps_label = "Średnia wydajność (całkowita)" if used_wall_fallback else "Średnia wydajność (potok)"
+        fps_label = tr("Średnia wydajność (całkowita)") if used_wall_fallback else tr("Średnia wydajność (potok)")
         extra_fps_lines = ""
         pipe_fps = stats.get("pipeline_fps") if stats else None
         if pipe_fps and pipe_fps > 0 and (not avg_fps or abs(float(pipe_fps) - float(avg_fps)) >= 0.5):
-            extra_fps_lines += f"\nAktywny potok klatek: {float(pipe_fps):.1f} FPS"
+            extra_fps_lines += tr('\nAktywny potok klatek: {0} FPS', f'{float(pipe_fps):.1f}')
         eff_fps = stats.get("user_effective_fps") if stats else None
         if eff_fps and eff_fps > 0 and not used_wall_fallback and (not avg_fps or abs(float(eff_fps) - float(avg_fps)) >= 0.5):
-            extra_fps_lines += f"\nEfektywna sesji (całkowita): {float(eff_fps):.1f} FPS"
+            extra_fps_lines += tr('\nEfektywna sesji (całkowita): {0} FPS', f'{float(eff_fps):.1f}')
 
         from src.ffmpeg.export_stats import is_av1_quality_metric
         raw_popup_qp = stats.get("avg_qp") if stats else None
@@ -7501,7 +7471,7 @@ class RenderTab(QWidget):
             and float(raw_popup_qp) > 0.0
             and not is_av1_quality_metric(stats)
         )
-        quality_line = f"\nŚrednie QP: {float(raw_popup_qp):.1f}" if show_popup_qp else ""
+        quality_line = tr('\nŚrednie QP: {0}', f'{float(raw_popup_qp):.1f}') if show_popup_qp else ""
 
         from src.monitoring.power_stats import PowerSnapshot, format_power_pair
 
@@ -7509,7 +7479,7 @@ class RenderTab(QWidget):
 
         cpu_power = getattr(self, "_last_cpu_power_snapshot", None)
 
-        power_text = format_power_pair(power, cpu_power, compact=False, separator="\n")
+        power_text = format_power_pair(power, cpu_power, compact=False, separator="\n", translate=tr)
 
         power_line = f"\n{power_text}" if power_text else ""
 
@@ -7523,31 +7493,19 @@ class RenderTab(QWidget):
             except Exception:
                 hw_adapter_disp = hw_adapter
             if hw_adapter_disp and hw_encoder:
-                hw_line = f"\nGPU / Enkoder: {hw_adapter_disp} ({hw_encoder})"
+                hw_line = "\n" + tr("GPU / Enkoder: {0} ({1})", hw_adapter_disp, hw_encoder)
             elif hw_adapter_disp:
-                hw_line = f"\nGPU: {hw_adapter_disp}"
+                hw_line = "\n" + tr("GPU: {0}", hw_adapter_disp)
             else:
-                hw_line = f"\nEnkoder: {hw_encoder}"
+                hw_line = "\n" + tr("Enkoder: {0}", hw_encoder)
 
         msg = (
 
-            f"Plik zapisany:\n{output}\n\n"
-
-            f"Czas eksportu: {time_str}\n"
-
-            f"{fps_label}: {fps_str}"
-
-            f"{extra_fps_lines}"
-
-            f"{hw_line}"
-
-            f"{quality_line}\n"
-
-            f"{power_line}\n"
+            tr('Plik zapisany:\n{0}\n\nCzas eksportu: {1}\n{2}: {3}{4}{5}{6}\n{7}\n', f'{output}', f'{time_str}', f'{fps_label}', f'{fps_str}', f'{extra_fps_lines}', f'{hw_line}', f'{quality_line}', f'{power_line}')
 
         )
 
-        QMessageBox.information(self, "Eksport zakończony", msg)
+        QMessageBox.information(self, tr("Eksport zakończony"), msg)
 
 
 
@@ -7573,7 +7531,7 @@ class RenderTab(QWidget):
 
             time.monotonic() - self._render_start if self._render_start else 0.0,
 
-            0.0, f"Błąd: {msg}",
+            0.0, tr("Błąd: {0}", msg),
 
         )
 
@@ -8186,7 +8144,7 @@ class RenderTab(QWidget):
 
             if worker_generation == self._preview_generation_id and self._rendering:
 
-                self.hud_preview_label.setText("Preview unavailable")
+                self.hud_preview_label.setText(tr("Preview unavailable"))
 
             return
 
@@ -9672,7 +9630,7 @@ class RenderTab(QWidget):
 
         self.cmb_hdr_mode.blockSignals(False)
 
-        self.lbl_hdr_mode_desc.setText(HDR_MODE_DESCRIPTIONS.get(clean, ""))
+        self.lbl_hdr_mode_desc.setText(tr(HDR_MODE_DESCRIPTIONS.get(clean, "")))
 
 
 
@@ -9957,7 +9915,7 @@ class RenderTab(QWidget):
 
                 if idx_nb < 0:
 
-                    idx_nb = self.cmb_nvidia_backend.findText(str(req_nv_backend))
+                    idx_nb = self.cmb_nvidia_backend.findText(tr(str(req_nv_backend)))
 
                 if idx_nb >= 0:
 
@@ -10043,7 +10001,7 @@ class RenderTab(QWidget):
 
                 label += " (Zalecany)"
 
-            self.cmb_intel_codec.addItem(label if available else label + " — niedostępny", codec)
+            self.cmb_intel_codec.addItem(tr(label) if available else tr("{0} — niedostępny", tr(label)), codec)
 
             item = self.cmb_intel_codec.model().item(self.cmb_intel_codec.count() - 1)
 
@@ -10051,7 +10009,7 @@ class RenderTab(QWidget):
 
             if not available:
 
-                item.setToolTip("Brak potwierdzonego kodowania na aktualnym sprzęcie/sterowniku/runtime Intel")
+                item.setToolTip(tr("Brak potwierdzonego kodowania na aktualnym sprzęcie/sterowniku/runtime Intel"))
 
         self.cmb_intel_codec.setCurrentIndex(self.cmb_intel_codec.findData(target) if target else -1)
 
@@ -10071,19 +10029,19 @@ class RenderTab(QWidget):
 
         if c in ("h264", "hevc_sdr"):
 
-            self.lbl_intel_codec_info.setText("Format: SDR 8-bit (BT.709 tone-mapped)")
+            self.lbl_intel_codec_info.setText(tr("Format: SDR 8-bit (BT.709 tone-mapped)"))
 
             self.lbl_intel_codec_info.setStyleSheet("color: #aaffaa; font-size: 11px; font-weight: normal;")
 
         elif c in ("hevc", "av1"):
 
-            self.lbl_intel_codec_info.setText("Format: HDR 10-bit (HLG / BT.2020)")
+            self.lbl_intel_codec_info.setText(tr("Format: HDR 10-bit (HLG / BT.2020)"))
 
             self.lbl_intel_codec_info.setStyleSheet("color: #72b0ff; font-size: 11px; font-weight: normal;")
 
         else:
 
-            self.lbl_intel_codec_info.setText("Brak dostępnego kodera sprzętowego Intel")
+            self.lbl_intel_codec_info.setText(tr("Brak dostępnego kodera sprzętowego Intel"))
 
             self.lbl_intel_codec_info.setStyleSheet("color: #ff7777; font-size: 11px; font-weight: normal;")
 
@@ -10272,7 +10230,7 @@ class RenderTab(QWidget):
 
         if not items:
 
-            items = [("Brak NVENC", "none")]
+            items = [(tr("Brak NVENC"), "none")]
 
 
 
@@ -10282,7 +10240,7 @@ class RenderTab(QWidget):
 
         for label, data in items:
 
-            self.cmb_nvidia_codec.addItem(label, data)
+            self.cmb_nvidia_codec.addItem(tr(label), data)
 
 
 
@@ -10374,7 +10332,7 @@ class RenderTab(QWidget):
 
         if not items:
 
-            items = [("NVIDIA (niedostępny)", "none")]
+            items = [(tr("NVIDIA (niedostępny)"), "none")]
 
 
 
@@ -10384,7 +10342,7 @@ class RenderTab(QWidget):
 
         for label, data in items:
 
-            self.cmb_nvidia_backend.addItem(label, data)
+            self.cmb_nvidia_backend.addItem(tr(label), data)
 
         self.cmb_nvidia_backend.setCurrentIndex(0)
 
@@ -10493,10 +10451,10 @@ class RenderTab(QWidget):
             except Exception:
                 pass
         if ad and enc:
-            return f"GPU: {ad} ({enc})"
+            return tr("GPU: {0} ({1})", ad, enc)
         if ad:
-            return f"GPU: {ad}"
-        return f"Enkoder: {enc}"
+            return tr("GPU: {0}", ad)
+        return tr("Enkoder: {0}", enc)
 
     def _current_export_hw_label(self) -> str:
         """Return active/finished GPU+encoder label when Generic/native routing provides one."""

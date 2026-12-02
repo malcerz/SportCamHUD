@@ -41,6 +41,7 @@ from src.ffmpeg.hybrid_render import GpuTopology, RenderMode, choose_hybrid_mode
 from src.export_paths import legacy_default_export_dir, load_default_export_dir, resolve_export_path
 from src.telemetry_compass_hybrid import hybrid_enabled, is_compass_active
 from src.local_time import resolve_display_timezone
+from src.gui.qt.i18n import tr, tr_text
 
 
 
@@ -237,7 +238,7 @@ class RenderMixin:
         ffmpeg_exe = self.ffmpeg_exe or (str(common_ffmpeg) if common_ffmpeg.exists() else find_executable("ffmpeg"))
         ffprobe_exe = self.ffprobe_exe or (str(common_ffprobe) if common_ffprobe.exists() else find_executable("ffprobe"))
         if not ffmpeg_exe or not ffprobe_exe:
-            raise RuntimeError("ffmpeg/ffprobe nie znalezione do dołączenia GPMF")
+            raise RuntimeError(tr("ffmpeg/ffprobe nie znalezione do dołączenia GPMF"))
         input_paths = options.get("video_paths") or getattr(self, "video_paths", [])
         raw_output = options.get("_render_output_raw", options.get("output", "output.mp4"))
         output_path = Path(options.get("_resolved_output_path") or self._resolve_render_output_path(raw_output))
@@ -385,8 +386,8 @@ class RenderMixin:
                             if "-test" not in sys.argv:
                                 QMessageBox.information(
                                     self,
-                                    "Eksport SDR H.264",
-                                    "H.264 zostanie wyeksportowany jako SDR 8-bit.\nAby zachować HLG, wybierz obsługiwany tryb H.265 Main10 lub AV1."
+                                    tr("Eksport SDR H.264"),
+                                    tr("H.264 zostanie wyeksportowany jako SDR 8-bit.\nAby zachować HLG, wybierz obsługiwany tryb H.265 Main10 lub AV1.")
                                 )
                     except Exception:
                         pass
@@ -417,7 +418,7 @@ class RenderMixin:
             emit_initial_state()
         except Exception as setup_exc:
             traceback.print_exc()
-            msg = f"Błąd przygotowania renderingu: {setup_exc}"
+            msg = tr('Błąd przygotowania renderingu: {0}', f'{setup_exc}')
             fail_state = RenderProgressState(
                 generation_id=generation_id,
                 state="failed",
@@ -832,7 +833,7 @@ class RenderMixin:
                     if not valid:
                         raise MuxError(
                             code="OUTPUT_VALIDATION_FAILED",
-                            user_message="Nie udało się potwierdzić poprawnego pliku MP4 po eksporcie.",
+                            user_message=tr("Nie udało się potwierdzić poprawnego pliku MP4 po eksporcie."),
                             technical_message=f"Final output validation failed: {probe}",
                             job_id=str(job_id or ""),
                             stage="final_output_validation",
@@ -1053,7 +1054,7 @@ class RenderMixin:
             self.render_worker_thread.start()
         except Exception as thread_exc:
             traceback.print_exc()
-            msg = f"Nie można uruchomić wątku renderingu: {thread_exc}"
+            msg = tr('Nie można uruchomić wątku renderingu: {0}', f'{thread_exc}')
             fail_state = RenderProgressState(
                 generation_id=generation_id,
                 state="failed",
@@ -1282,13 +1283,13 @@ class RenderMixin:
             except ExportRangeError as exc:
                 raise PreflightError(
                     code="CUTS_REMOVE_ALL", stage="preflight_cuts", user_message=str(exc),
-                    recommended_action="Usuń część wycięć („Cofnij” lub „Wyczyść wycięcia”).",
+                    recommended_action=tr("Usuń część wycięć („Cofnij” lub „Wyczyść wycięcia”)."),
                 )
             _cut_ok, _cut_msg = cut_support(encoder)
             if not _cut_ok:
                 raise PreflightError(
                     code="CUTS_UNSUPPORTED_BACKEND", stage="preflight_cuts", user_message=_cut_msg,
-                    recommended_action="Wybierz backend obsługujący wycięcia lub wyczyść wycięcia.",
+                    recommended_action=tr("Wybierz backend obsługujący wycięcia lub wyczyść wycięcia."),
                 )
             if _cut_msg:
                 print(f"[CUT PREFLIGHT] {_cut_msg}", flush=True)
@@ -1314,8 +1315,8 @@ class RenderMixin:
                 flush=True,
             )
             self.signals.sig_export_path_warning.emit(
-                "Katalog eksportu na dysku zewnętrznym lub sieciowym jest niedostępny. "
-                "Zadanie zostanie zapisane w folderze źródłowego filmu."
+                tr("Katalog eksportu na dysku zewnętrznym lub sieciowym jest niedostępny. "
+                "Zadanie zostanie zapisane w folderze źródłowego filmu.")
             )
         options["_render_output_raw"] = str(raw_output)
         options["_resolved_output_path"] = str(output_path)
@@ -1509,7 +1510,7 @@ class RenderMixin:
                 code="UNSUPPORTED_RESOLUTION",
                 stage="preflight_resolution",
                 user_message=err_msg,
-                recommended_action="Wybierz rozdzielczość 4K (3840x2160) lub niższą w zakładce Eksport.",
+                recommended_action=tr("Wybierz rozdzielczość 4K (3840x2160) lub niższą w zakładce Eksport."),
             )
         if encoder in ("nv", "nvidia") and options.get("nvidia_backend") in ("native_d3d11", "NVIDIA Native D3D11"):
             # P10.54L2: same colour rule as the exporter (e.g. HLG -> H.265 8-bit SDR needs tone mapping, which
@@ -1532,8 +1533,8 @@ class RenderMixin:
                     code="UNSUPPORTED_COLOR",
                     stage="preflight_color",
                     user_message=str(_nv_exc),
-                    recommended_action="Dla materiału HLG wybierz H.265 Main10 lub AV1; konwersja HDR→SDR "
-                                       "(tone mapping) nie jest dostępna w NVIDIA Native.",
+                    recommended_action=tr("Dla materiału HLG wybierz H.265 Main10 lub AV1; konwersja HDR→SDR "
+                                       "(tone mapping) nie jest dostępna w NVIDIA Native."),
                 )
 
         _start_mark("resolution_check_end")
@@ -1668,8 +1669,8 @@ class RenderMixin:
                 if snap["state"] == "ready":
                     break
                 if snap["state"] == "error":
-                    err_detail = snap.get("error") or "Błąd pobierania kafelków mapy"
-                    _err = RuntimeError(f"Projekt nie jest gotowy do eksportu: {err_detail}. Sprawdź połączenie z internetem i ponów próbę.")
+                    err_detail = snap.get("error") or tr("Błąd pobierania kafelków mapy")
+                    _err = RuntimeError(tr('Projekt nie jest gotowy do eksportu: {0}. Sprawdź połączenie z internetem i ponów próbę.', f'{err_detail}'))
                     _err.stage = "preflight_prepare"
                     raise _err
 
@@ -1680,7 +1681,7 @@ class RenderMixin:
                     {
                         "phase": "prep",
                         "pct": (prep_cur / prep_tot) if prep_tot > 0 else 0.0,
-                        "label": f"Pobieranie kafelków mapy ({prep_cur}/{prep_tot})...",
+                        "label": tr('Pobieranie kafelków mapy ({0}/{1})...', f'{prep_cur}', f'{prep_tot}'),
                         "work_done": prep_cur,
                         "work_total": prep_tot,
                     }
@@ -1741,8 +1742,8 @@ class RenderMixin:
                 raise PreflightError(
                     code="HUD_NOT_READY",
                     stage="preflight_hud_data",
-                    user_message=f"Nie udało się przygotować danych HUD do eksportu: {hud_reason}",
-                    recommended_action="Sprawdź poprawność plików telemetrii (FIT/GPX) lub wczytaj projekt ponownie.",
+                    user_message=tr('Nie udało się przygotować danych HUD do eksportu: {0}', f'{hud_reason}'),
+                    recommended_action=tr("Sprawdź poprawność plików telemetrii (FIT/GPX) lub wczytaj projekt ponownie."),
                 )
             # Ensure export_provider matches current cut_regions and has valid native_states.bin
             _base_prov = getattr(self, "_prepared_hud_provider", None)
@@ -2210,7 +2211,7 @@ active_process_holder=getattr(self, "render_process_holder", {}),
                     preview_counters=options.get("_nvidia_preview_counters"),
                     )
             if not success and not self.render_cancel_event.is_set():
-                raise RuntimeError("NVIDIA Native D3D11 export nie powiódł się.")
+                raise RuntimeError(tr("NVIDIA Native D3D11 export nie powiódł się."))
             _comp = (self.render_process_holder or {}).get("compression_stats")
             _raw_avg_qp = (
                 float(getattr(_comp, "avg_qp", getattr(_comp, "mean_qp", 0.0)) or 0.0)

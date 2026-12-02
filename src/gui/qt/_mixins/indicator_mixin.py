@@ -38,7 +38,8 @@ from src.gui.qt.models import (
 
 from src.telemetry_extract import interpolate_value
 
-from src.telemetry_resolver import distance_m_to_km
+from src.telemetry_resolver import distance_m_to_km
+from src.gui.qt.i18n import tr
 
 
 
@@ -163,7 +164,7 @@ class IndicatorMixin:
 
             self.signals.sig_error.emit(
 
-                f"Błąd renderowania podglądu: {e}"
+                tr('Błąd renderowania podglądu: {0}', f'{e}')
 
             )
 
@@ -261,11 +262,11 @@ class IndicatorMixin:
 
                 if field_name in ("enhanced_speed", "speed"):
 
-                    defaults["label"] = "Speed"
+                    defaults["label"] = tr("Speed")
 
                 elif field_name in ("enhanced_altitude", "altitude"):
 
-                    defaults["label"] = "Altitude"
+                    defaults["label"] = tr("Altitude")
 
                 else:
 
@@ -310,9 +311,22 @@ class IndicatorMixin:
         # Ustal domyślną etykietę dla znanych kluczy
 
         _label_map = {
-
-            "time_display": "Czas",
-
+            "time_display": tr("Czas"),
+            "dist_visual": tr("Dystans"),
+            "dist_text": tr("Dystans"),
+            "dist_text_gpx": tr("Dystans"),
+            "alt_visual": tr("Wysokość"),
+            "alt_text": tr("Wysokość"),
+            "alt_text_gpx": tr("Wysokość"),
+            "hr_text": tr("Tętno"),
+            "cad_text": tr("Kadencja"),
+            "power_text": tr("Moc"),
+            "atemp_text": tr("Temp. otoczenia"),
+            "battery_text": tr("Bateria"),
+            "iso_text": "ISO",
+            "exposure_text": tr("Czas naświetlania"),
+            "temp_text": tr("Temperatura"),
+            "track_map": tr("Mapa"),
         }
 
         if key in _label_map:
@@ -349,19 +363,19 @@ class IndicatorMixin:
 
             defaults["show_date_label"] = True
 
-            defaults["date_label"] = "Data"
+            defaults["date_label"] = tr("Data")
 
             defaults["show_time_label"] = True
 
-            defaults["time_label"] = "Godzina"
+            defaults["time_label"] = tr("Godzina")
 
             defaults["show_elapsed_label"] = True
 
-            defaults["elapsed_label"] = "Czas"
+            defaults["elapsed_label"] = tr("Czas")
 
             defaults["show_avg_speed_label"] = True
 
-            defaults["avg_speed_label"] = "Średnia prędkość"
+            defaults["avg_speed_label"] = tr("Średnia prędkość")
 
             defaults["font_size"] = 1.8
 
@@ -518,7 +532,7 @@ class IndicatorMixin:
 
         if key == "compass":
 
-            defaults["label"] = "COMPASS"
+            defaults["label"] = tr("COMPASS")
 
             defaults["form"] = "gauge"
 
@@ -568,7 +582,7 @@ class IndicatorMixin:
 
         if key == "slope_text":
 
-            defaults["label"] = "SLOPE"
+            defaults["label"] = tr("SLOPE")
 
             defaults["field"] = "slope"
 
@@ -648,7 +662,7 @@ class IndicatorMixin:
 
             # Domyślna oś: Roll (canonical Y).
 
-            defaults["label"] = "PRZECHYŁ"
+            defaults["label"] = tr("PRZECHYŁ")
 
             defaults["field"] = "lean_roll_y"
 
@@ -808,8 +822,31 @@ class IndicatorMixin:
 
 
 
-            # Zastosuj wszystkie właściwości wyglądu ze wzorca
-
+            # Localize shipped captions only when creating an indicator. Retain
+            # custom captions from the user's template, as well as all style values.
+            stock_caption = {
+                "alt_text": "Wys", "exposure_text": "Exp", "temp_text": "GP",
+                "track_map": "track_map", "lean_indicator": "PRZECHYŁ",
+                "compass": "COMPASS", "time_display": "Czas",
+                "fit_gopro_battery_text": "Bat", "fit_temperature_text": "T",
+            }.get(template_key)
+            template_caption = template_cfg.get("label")
+            if stock_caption is not None and template_caption == stock_caption:
+                template_cfg.pop("label")
+            elif template_key.startswith("fit_") and template_caption in {
+                "Battery Pct", "Cadence", "Power", "Discharge", "Distance",
+                "Altitude (FIT)", "Speed (FIT)", "Fractional Cadence", "Garmin Battery",
+                "Garmin Battery Voltage", "Garmin Temperature", "Heart Rate",
+                "Passing Speed", "Passing Speedabs", "Radar Current", "Solar Pct",
+            }:
+                template_cfg["label"] = tr(template_caption)
+            if template_key == "time_display":
+                for field, caption in (
+                    ("date_label", "Data"), ("time_label", "Godzina"),
+                    ("elapsed_label", "Czas"), ("avg_speed_label", "Srednia predkosc"),
+                ):
+                    if template_cfg.get(field) == caption:
+                        template_cfg.pop(field)
             defaults.update(template_cfg)
 
 
@@ -852,7 +889,7 @@ class IndicatorMixin:
 
         if is_speed_indicator:
 
-            defaults["label"] = "Speed"
+            defaults["label"] = tr("Speed")
 
             defaults["unit"] = "km/h"
 

@@ -18,11 +18,12 @@ from typing import Any, Mapping
 
 
 
+from src.gui.qt.i18n import tr
 from src.indicators.icons import ICON_NAMES, ICON_LABELS
 
 
 
-_ICON_CHOICES = [(name, f"{ICON_LABELS.get(name, name)} ({name})" if name != "none" else "Brak") for name in ICON_NAMES]
+_ICON_CHOICES = [(name, f"{tr(ICON_LABELS.get(name, name))} ({name})" if name != "none" else tr("Brak")) for name in ICON_NAMES]
 
 
 

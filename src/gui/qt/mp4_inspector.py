@@ -20,6 +20,7 @@ from typing import Any
 from src.video_helpers import find_executable, find_local_tool, parse_fps
 from src.telemetry_gpmf_new import find_gpmf_stream_index, parse_gpmf
 from src.camera_identity import identify_camera, read_gpmd_first_samples
+from src.gui.qt.i18n import tr
 
 
 # ── Ścieżka ffprobe (ta sama logika co kontroler) ─────────────────────────
@@ -593,7 +594,7 @@ def _channel_label(channels: int | None, layout: str) -> str:
         return {
             1: "Mono", 2: "Stereo", 3: "2.1", 4: "4.0",
             5: "5.0", 6: "5.1", 7: "6.1", 8: "7.1",
-        }.get(channels, f"{channels} kanałów")
+        }.get(channels, tr('{0} kanałów', f'{channels}'))
     return "—"
 
 
@@ -639,23 +640,23 @@ def format_file_info_text(info: dict[str, Any]) -> str:
     a = info.get("audio")
 
     lines: list[str] = [
-        f"Nazwa pliku: {info.get('filename') or '—'}",
-        f"Rozmiar: {info.get('size_text') or '—'}",
-        f"Czas: {info.get('duration_text') or '—'}",
-        f"Rozdzielczość: {v.get('resolution') or '—'}",
+        tr("Nazwa pliku: {0}", info.get("filename") or "—"),
+        tr("Rozmiar: {0}", info.get("size_text") or "—"),
+        tr("Czas: {0}", info.get("duration_text") or "—"),
+        tr("Rozdzielczość: {0}", v.get("resolution") or "—"),
         f"FPS: {v.get('fps_text') or '—'}",
-        f"Kodek: {v.get('codec_label') or '—'}",
-        f"Profil: {v.get('profile') or '—'}",
-        f"Pixel format: {v.get('pix_fmt') or '—'}",
-        f"Bit depth: {v.get('bit_depth_text') or '—'}",
-        f"Bitrate: {v.get('bitrate_text') or '—'}",
+        tr("Kodek: {0}", v.get("codec_label") or "—"),
+        tr("Profil: {0}", v.get("profile") or "—"),
+        tr("Pixel format: {0}", v.get("pix_fmt") or "—"),
+        tr("Bit depth: {0}", v.get("bit_depth_text") or "—"),
+        tr("Bitrate: {0}", v.get("bitrate_text") or "—"),
         "",
-        "Kolor:",
+        tr("Kolor:"),
         f"{c.get('summary') or '—'}",
-        f"Range: {c.get('range') or '—'}",
+        tr("Range: {0}", c.get("range") or "—"),
     ]
     if c.get("space") and c["space"] != "—":
-        lines.append(f"Space: {c['space']}")
+        lines.append(tr("Space: {0}", c["space"]))
     lines.append("")
 
     if a:
@@ -665,10 +666,10 @@ def format_file_info_text(info: dict[str, Any]) -> str:
         lines.append(a.get("channels_text") or "—")
         lines.append(a.get("bitrate_text") or "—")
     else:
-        lines.append("Audio: BRAK")
+        lines.append(tr("Audio: BRAK"))
 
     lines.append("")
-    lines.append(f"GPMF: {'TAK' if info.get('gpmf') else 'NIE'}")
+    lines.append(f"GPMF: {tr('TAK') if info.get('gpmf') else tr('NIE')}")
 
     meta = info.get('gpmf_meta') or {}
     if info.get('gpmf') or meta.get('camera') or meta.get('date'):
@@ -678,12 +679,12 @@ def format_file_info_text(info: dict[str, Any]) -> str:
         date_info = meta.get('date') or '-'
         if meta.get('timezone'):
             date_info += f" ({meta.get('date_source') or 'GPMF'}, {meta.get('timezone')})"
-        header = "Kamera (GPMF):" if info.get('gpmf') else "Kamera:"
+        header = tr("Kamera (GPMF):") if info.get('gpmf') else tr("Kamera:")
         lines.extend([
             "",
             header,
             f"Model: {cam_info}",
-            f"Data nagrania: {date_info}",
+            tr("Data nagrania: {0}", date_info),
         ])
 
     return "\n".join(lines)

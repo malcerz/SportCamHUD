@@ -214,28 +214,28 @@ def _finish(summary: dict, started: float, report_dir: Optional[Path]) -> dict:
     return summary
 
 
-def format_qp_summary_lines(status: str, result: dict, error: str = "") -> list[str]:
-    """Human-readable lines for the queue job details (Polish UI)."""
+def format_qp_summary_lines(status: str, result: dict, error: str = "", *, translate=str.format) -> list[str]:
+    """Human-readable lines for the queue job details."""
     result = result or {}
     if status in (QP_OFF, "", None):
         return []
     if status == QP_PENDING:
-        return ["Analiza QP: oczekuje"]
+        return [translate("Analiza QP: oczekuje")]
     if status == QP_RUNNING:
-        return ["Analiza QP: w toku"]
+        return [translate("Analiza QP: w toku")]
     if status == QP_DONE:
         lines = [
-            f"Analiza QP: śr {result.get('avg'):.2f}, min {result.get('min')}, max {result.get('max')}",
-            f"Analiza QP: {result.get('frames', 0)} klatek, czas {float(result.get('elapsed_s') or 0):.1f} s",
+            translate("Analiza QP: śr {0:.2f}, min {1}, max {2}", result.get("avg"), result.get("min"), result.get("max")),
+            translate("Analiza QP: {0} klatek, czas {1:.1f} s", result.get("frames", 0), float(result.get("elapsed_s") or 0)),
         ]
     elif status == QP_UNAVAILABLE:
-        lines = [f"Analiza QP: niedostępna — {error or result.get('error', '')}"]
+        lines = [translate("Analiza QP: niedostępna — {0}", error or result.get("error", ""))]
     elif status == QP_CANCELLED:
-        lines = ["Analiza QP: anulowana (plik MP4 bez zmian)"]
+        lines = [translate("Analiza QP: anulowana (plik MP4 bez zmian)")]
     elif status == QP_INTERRUPTED:
-        lines = ["Analiza QP: przerwana (restart aplikacji)"]
+        lines = [translate("Analiza QP: przerwana (restart aplikacji)")]
     else:
-        lines = [f"Analiza QP: błąd — {error or result.get('error', '')}"]
+        lines = [translate("Analiza QP: błąd — {0}", error or result.get("error", ""))]
     if result.get("report_path"):
-        lines.append(f"Raport QP: {result['report_path']}")
+        lines.append(translate("Raport QP: {0}", result["report_path"]))
     return lines

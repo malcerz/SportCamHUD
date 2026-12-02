@@ -462,6 +462,8 @@ def run_auto_telemetry_preflight(
     cancel_event: Optional[threading.Event] = None,
     provider_override: Optional[ActivityProvider] = None,
     video_gps_point: Optional[tuple[float, float]] = None,
+    *,
+    translate: Callable[..., str] = str.format,
 ) -> Optional[Path]:
     """Execute complete auto telemetry preflight:
     1. Probe video timeline
@@ -478,7 +480,7 @@ def run_auto_telemetry_preflight(
     if is_cancelled():
         return None
 
-    on_status("Wyszukiwanie lokalnych plików FIT/GPX...", "Wyszukiwanie lokalnych plików FIT/GPX...", None)
+    on_status(translate("Wyszukiwanie lokalnych plików FIT/GPX..."), translate("Wyszukiwanie lokalnych plików FIT/GPX..."), None)
 
     # 1. Lightweight video intervals probing
     from src.multifile import probe_clip_time_interval
@@ -541,7 +543,7 @@ def run_auto_telemetry_preflight(
         if is_cancelled():
             return None
             
-        on_status(f"Wyszukiwanie lokalnych plików FIT/GPX...", f"Przeszukiwanie: {search_dir}...", None)
+        on_status(translate(f"Wyszukiwanie lokalnych plików FIT/GPX..."), translate('Przeszukiwanie: {0}...', f'{search_dir}'), None)
         
         local_result = resolve_local_fit(
             video_paths=video_paths,
@@ -599,8 +601,8 @@ def run_auto_telemetry_preflight(
                 )
                 if selected_pair is None:
                     on_status(
-                        "Wymaga wyboru aktywności",
-                        "Dopasowanie jest niejednoznaczne lub czas filmu ma niską wiarygodność. Wybierz aktywność ręcznie.",
+                        translate("Wymaga wyboru aktywności"),
+                        translate("Dopasowanie jest niejednoznaczne lub czas filmu ma niską wiarygodność. Wybierz aktywność ręcznie."),
                         None,
                     )
                     return None
@@ -610,7 +612,7 @@ def run_auto_telemetry_preflight(
             matched_local = Path(selected_pair[0].raw_data["path"])
             diag = {"status": "selected" if force_selection else "matched",
                     "score": selected_pair[1], "ranked": all_local_ranked}
-            on_status(f"Znaleziono dopasowaną aktywność: {matched_local.name}", f"Znaleziono dopasowaną aktywność: {matched_local.name}", str(matched_local))
+            on_status(translate('Znaleziono dopasowaną aktywność: {0}', f'{matched_local.name}'), translate('Znaleziono dopasowaną aktywność: {0}', f'{matched_local.name}'), str(matched_local))
             print(f"[AutoPreflight] Local telemetry matched: {matched_local.name} (score: {diag.get('score', 0)})", flush=True)
             return matched_local
 
@@ -618,8 +620,8 @@ def run_auto_telemetry_preflight(
     # Do not search an arbitrary current/recent window or associate by filename.
     if not intervals:
         on_status(
-            "Brak wiarygodnego czasu filmu",
-            "Nie można bezpiecznie dopasować aktywności bez czasu nagrania. Wybierz FIT/GPX ręcznie.",
+            translate("Brak wiarygodnego czasu filmu"),
+            translate("Nie można bezpiecznie dopasować aktywności bez czasu nagrania. Wybierz FIT/GPX ręcznie."),
             None,
         )
         return None
@@ -630,7 +632,7 @@ def run_auto_telemetry_preflight(
     source = str(config.get("auto_activity_source", "none") or "none").lower()
 
     if source in ("none", "", "nic"):
-        on_status("Nie znaleziono lokalnego FIT/GPX", "Nie znaleziono lokalnych plików, a wyszukiwanie online jest wyłączone.", None)
+        on_status(translate("Nie znaleziono lokalnego FIT/GPX"), translate("Nie znaleziono lokalnych plików, a wyszukiwanie online jest wyłączone."), None)
         print("[AutoPreflight] Source=none -> No remote search performed.", flush=True)
         return None
 
@@ -641,7 +643,7 @@ def run_auto_telemetry_preflight(
         provider_label = {"garmin": "Garmin Connect", "strava": "Strava"}.get(
             str(provider_name).lower(), "aktywność online",
         )
-        message = f"Znaleziono dopasowaną aktywność {provider_label}: {cached_path.name}"
+        message = translate('Znaleziono dopasowaną aktywność {0}: {1}', f'{provider_label}', f'{cached_path.name}')
         on_status(f"{message} ✓", message, str(cached_path))
         print(f"[AutoPreflight] Remote cache hit: {cached_path.name}", flush=True)
         return cached_path
@@ -651,7 +653,7 @@ def run_auto_telemetry_preflight(
 
     # Remote provider flow
     if source == "garmin":
-        on_status("Wyszukiwanie aktywności w Garmin Connect...", "Wyszukiwanie aktywności w Garmin Connect...", None)
+        on_status(translate("Wyszukiwanie aktywności w Garmin Connect..."), translate("Wyszukiwanie aktywności w Garmin Connect..."), None)
         provider: ActivityProvider
         if provider_override is not None:
             provider = provider_override
@@ -665,22 +667,22 @@ def run_auto_telemetry_preflight(
             connected = False
 
         if not connected:
-            on_status("Brak autoryzacji (Garmin Connect)", "Brak autoryzacji. Zaloguj się w ustawieniach Garmin Connect.", None)
+            on_status(translate("Brak autoryzacji (Garmin Connect)"), translate("Brak autoryzacji. Zaloguj się w ustawieniach Garmin Connect."), None)
             return None
 
         if is_cancelled():
             return None
 
-        on_status("Wyszukiwanie aktywności w Garmin Connect...", "Wyszukiwanie aktywności w Garmin Connect...", None)
+        on_status(translate("Wyszukiwanie aktywności w Garmin Connect..."), translate("Wyszukiwanie aktywności w Garmin Connect..."), None)
 
         if not intervals:
-            on_status("Nie znaleziono pasującego pliku FIT/GPX.", "Nie znaleziono pasującego pliku FIT/GPX.", None)
+            on_status(translate("Nie znaleziono pasującego pliku FIT/GPX."), translate("Nie znaleziono pasującego pliku FIT/GPX."), None)
             return None
 
         v_start = min(s for s, _, _, _ in intervals)
         v_end = max(e for _, e, _, _ in intervals)
         try:
-            on_status("Wyszukiwanie aktywności w Garmin Connect...", "Wyszukiwanie aktywności w Garmin Connect...", None)
+            on_status(translate("Wyszukiwanie aktywności w Garmin Connect..."), translate("Wyszukiwanie aktywności w Garmin Connect..."), None)
             window_start = v_start - timedelta(hours=2)
             window_end = v_end + timedelta(hours=2)
             candidates = provider.list_activities(window_start, window_end)
@@ -689,7 +691,7 @@ def run_auto_telemetry_preflight(
             
             if not candidates and video_gps_point is not None:
                 # Fallback: maybe GoPro clock is completely wrong. Let's search recent 45 days.
-                on_status("Wyszukiwanie aktywności w Garmin Connect...", "Garmin Connect: szukanie awaryjne (nieprawidłowy zegar kamery)...", None)
+                on_status(translate("Wyszukiwanie aktywności w Garmin Connect..."), translate("Garmin Connect: szukanie awaryjne (nieprawidłowy zegar kamery)..."), None)
                 now = datetime.now(timezone.utc)
                 fallback_start = now - timedelta(days=45)
                 fallback_end = now + timedelta(days=1)
@@ -700,7 +702,7 @@ def run_auto_telemetry_preflight(
                 return None
 
             if not candidates:
-                on_status("Nie znaleziono pasującego pliku FIT/GPX.", "Nie znaleziono pasującego pliku FIT/GPX.", None)
+                on_status(translate("Nie znaleziono pasującego pliku FIT/GPX."), translate("Nie znaleziono pasującego pliku FIT/GPX."), None)
                 return None
 
             print(f"[AutoFIT] Znaleziono {len(candidates)} aktywności.", flush=True)
@@ -716,7 +718,7 @@ def run_auto_telemetry_preflight(
                 print(f"[AutoFIT]  - Kandydat {cand.activity_id} ({cand.sport_type}): score={score:.2f}", flush=True)
 
             if not ranked or decision == "NO_MATCH":
-                on_status("Nie znaleziono pasujacego pliku FIT/GPX.", "Znaleziono aktywnosci, ale zadna nie pasuje do nagrania.", None)
+                on_status(translate("Nie znaleziono pasujacego pliku FIT/GPX."), translate("Znaleziono aktywnosci, ale zadna nie pasuje do nagrania."), None)
                 return None
                 
             best_cand = None
@@ -725,10 +727,10 @@ def run_auto_telemetry_preflight(
                 if on_needs_selection:
                     best_cand = on_needs_selection(ranked)
                 if not best_cand:
-                    on_status("Nie znaleziono pasującego pliku FIT/GPX.", "Znaleziono kilka aktywności (dopasowanie niejednoznaczne). Wybierz ręcznie.", None)
+                    on_status(translate("Nie znaleziono pasującego pliku FIT/GPX."), translate("Znaleziono kilka aktywności (dopasowanie niejednoznaczne). Wybierz ręcznie."), None)
                     return None
                 if not any(c.activity_id == best_cand.activity_id for c, _ in ranked):
-                    on_status("Wymaga wyboru aktywności", "Wybrana aktywność nie należy do aktualnych wyników.", None)
+                    on_status(translate("Wymaga wyboru aktywności"), translate("Wybrana aktywność nie należy do aktualnych wyników."), None)
                     return None
                 for c, s in ranked:
                     if c.activity_id == getattr(best_cand, "activity_id", None):
@@ -740,7 +742,7 @@ def run_auto_telemetry_preflight(
             if is_cancelled():
                 return None
 
-            on_status("Pobieranie aktywności z Garmin Connect...", "Pobieranie aktywności z Garmin Connect...", None)
+            on_status(translate("Pobieranie aktywności z Garmin Connect..."), translate("Pobieranie aktywności z Garmin Connect..."), None)
             dest_dir = remote_cache.get_provider_cache_dir("garmin")
             downloaded_file = provider.download_telemetry(best_cand.activity_id, dest_dir)
 
@@ -762,26 +764,26 @@ def run_auto_telemetry_preflight(
                     "start_dt": best_cand.start_dt.isoformat(),
                 },
             )
-            on_status(f"Znaleziono dopasowaną aktywność: {persisted_file.name}", f"Znaleziono dopasowaną aktywność: {persisted_file.name}", str(persisted_file))
+            on_status(translate('Znaleziono dopasowaną aktywność: {0}', f'{persisted_file.name}'), translate('Znaleziono dopasowaną aktywność: {0}', f'{persisted_file.name}'), str(persisted_file))
             print(f"[AutoPreflight] Garmin FIT downloaded successfully: {persisted_file.name}", flush=True)
             return persisted_file
 
         except Exception as exc:
             err_str = str(exc).lower()
             if "połączen" in err_str or "connection" in err_str or "timeout" in err_str or "offline" in err_str:
-                on_status("Błąd sieci (Garmin Connect)", "Błąd sieci. Sprawdź połączenie z internetem.", None)
+                on_status(translate("Błąd sieci (Garmin Connect)"), translate("Błąd sieci. Sprawdź połączenie z internetem."), None)
             elif "sesj" in err_str or "auth" in err_str or "zaloguj" in err_str:
-                on_status("Brak autoryzacji (Garmin Connect)", "Brak autoryzacji. Zaloguj się w ustawieniach Garmin Connect.", None)
+                on_status(translate("Brak autoryzacji (Garmin Connect)"), translate("Brak autoryzacji. Zaloguj się w ustawieniach Garmin Connect."), None)
             else:
-                on_status("Błąd pobierania (Garmin Connect)", "Garmin Connect: Błąd dostępu do usługi lub pobierania telemetrii.", None)
+                on_status(translate("Błąd pobierania (Garmin Connect)"), translate("Garmin Connect: Błąd dostępu do usługi lub pobierania telemetrii."), None)
             print(f"[AutoPreflight] Garmin fetch failed: {exc}", flush=True)
             return None
 
     elif source == "strava":
-        on_status("Brak lokalnej telemetrii — sprawdzam Strava...", "Brak lokalnego FIT/GPX — sprawdzanie Strava...", None)
+        on_status(translate("Brak lokalnej telemetrii — sprawdzam Strava..."), translate("Brak lokalnego FIT/GPX — sprawdzanie Strava..."), None)
         client_id = config.get("strava_client_id", "")
         if not client_id and provider_override is None:
-            on_status("Strava: autoryzacja wygasła", "Strava: brak Client ID w Ustawieniach.", None)
+            on_status(translate("Strava: autoryzacja wygasła"), translate("Strava: brak Client ID w Ustawieniach."), None)
             return None
 
         if provider_override is not None:
@@ -795,21 +797,21 @@ def run_auto_telemetry_preflight(
             connected = False
 
         if not connected:
-            on_status("Strava: autoryzacja wygasła", "Strava: brak autoryzacji lub wygasły token (zaloguj się w Ustawieniach).", None)
+            on_status(translate("Strava: autoryzacja wygasła"), translate("Strava: brak autoryzacji lub wygasły token (zaloguj się w Ustawieniach)."), None)
             return None
 
         if is_cancelled():
             return None
 
         if not intervals:
-            on_status("Strava: brak pasującej aktywności", "Strava: nie udało się ustalić czasu filmu.", None)
+            on_status(translate("Strava: brak pasującej aktywności"), translate("Strava: nie udało się ustalić czasu filmu."), None)
             return None
 
         v_start = min(s for s, _, _, _ in intervals)
         v_end = max(e for _, e, _, _ in intervals)
 
         try:
-            on_status("Szukam aktywności Strava...", "Strava: szukanie aktywności w oknie czasowym filmu…", None)
+            on_status(translate("Szukam aktywności Strava..."), translate("Strava: szukanie aktywności w oknie czasowym filmu…"), None)
             window_start = v_start - timedelta(hours=2)
             window_end = v_end + timedelta(hours=2)
             candidates = provider.list_activities(window_start, window_end)
@@ -818,7 +820,7 @@ def run_auto_telemetry_preflight(
                 return None
 
             if not candidates:
-                on_status("Strava: brak pasującej aktywności", "Strava: nie znaleziono aktywności w oknie ±2h.", None)
+                on_status(translate("Strava: brak pasującej aktywności"), translate("Strava: nie znaleziono aktywności w oknie ±2h."), None)
                 return None
 
             decision, ranked = rank_and_evaluate_candidates(
@@ -829,18 +831,18 @@ def run_auto_telemetry_preflight(
             )
 
             if not ranked or decision == "NO_MATCH":
-                on_status("Strava: brak pasującej aktywności", "Strava: brak pasującej aktywności.", None)
+                on_status(translate("Strava: brak pasującej aktywności"), translate("Strava: brak pasującej aktywności."), None)
                 return None
 
             if decision == "NEEDS_SELECTION" or low_confidence_time:
                 best_cand = on_needs_selection(ranked) if on_needs_selection else None
                 if best_cand is None:
-                    on_status("Wymaga wyboru aktywności", "Dopasowanie Strava jest niejednoznaczne; niczego nie pobrano.", None)
+                    on_status(translate("Wymaga wyboru aktywności"), translate("Dopasowanie Strava jest niejednoznaczne; niczego nie pobrano."), None)
                     return None
                 pair = next(((candidate, score) for candidate, score in ranked
                              if candidate.activity_id == best_cand.activity_id), None)
                 if pair is None:
-                    on_status("Wymaga wyboru aktywności", "Wybrana aktywność nie należy do aktualnych wyników.", None)
+                    on_status(translate("Wymaga wyboru aktywności"), translate("Wybrana aktywność nie należy do aktualnych wyników."), None)
                     return None
                 best_cand, best_score = pair
             else:
@@ -848,8 +850,8 @@ def run_auto_telemetry_preflight(
             if is_cancelled():
                 return None
 
-            on_status("Znaleziono aktywność — pobieram dane...", f"Pobieranie aktywności Strava {best_cand.activity_id}...", None)
-            on_status("Przetwarzam dane Strava...", "Przetwarzanie strumieni danych Strava do GPX…", None)
+            on_status(translate("Znaleziono aktywność — pobieram dane..."), translate('Pobieranie aktywności Strava {0}...', f'{best_cand.activity_id}'), None)
+            on_status(translate("Przetwarzam dane Strava..."), translate("Przetwarzanie strumieni danych Strava do GPX…"), None)
 
             dest_dir = remote_cache.get_provider_cache_dir("strava")
             downloaded_file = provider.download_telemetry(best_cand.activity_id, dest_dir)
@@ -873,23 +875,23 @@ def run_auto_telemetry_preflight(
                 },
             )
 
-            on_status("Strava GPX gotowy ✓", f"Gotowe — {persisted_file.name}", str(persisted_file))
+            on_status(translate("Strava GPX gotowy ✓"), translate('Gotowe — {0}', f'{persisted_file.name}'), str(persisted_file))
             print(f"[AutoPreflight] Strava GPX created successfully: {persisted_file.name}", flush=True)
             return persisted_file
 
         except Exception as exc:
             err_str = str(exc).lower()
             if "połączen" in err_str or "connection" in err_str or "timeout" in err_str:
-                on_status("Strava: brak połączenia", "Strava: brak połączenia z siecią.", None)
+                on_status(translate("Strava: brak połączenia"), translate("Strava: brak połączenia z siecią."), None)
             elif "auth" in err_str or "token" in err_str:
-                on_status("Strava: autoryzacja wygasła", "Strava: autoryzacja wygasła.", None)
+                on_status(translate("Strava: autoryzacja wygasła"), translate("Strava: autoryzacja wygasła."), None)
             else:
-                on_status("Nie znaleziono telemetrii", "Strava: błąd pobierania telemetrii.", None)
+                on_status(translate("Nie znaleziono telemetrii"), translate("Strava: błąd pobierania telemetrii."), None)
             print(f"[AutoPreflight] Strava fetch failed: {exc}", flush=True)
             return None
 
     elif source == "none" or not source:
-        on_status("Nie znaleziono pasującego pliku FIT/GPX.", "Nie znaleziono lokalnych plików, a wyszukiwanie online jest wyłączone.", None)
+        on_status(translate("Nie znaleziono pasującego pliku FIT/GPX."), translate("Nie znaleziono lokalnych plików, a wyszukiwanie online jest wyłączone."), None)
         return None
         
     return None

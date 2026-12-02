@@ -107,8 +107,12 @@ class RenderProgressState:
     quant_samples: int | None = None
 
 
-def format_render_progress_status(snapshot: RenderProgressState) -> str:
+def format_render_progress_status(snapshot: RenderProgressState, translate=None) -> str:
     """Format the canonical snapshot for the application status bar."""
+    if translate is None:
+        def translate(message, *values):
+            return message.format(*values) if values else message
+
     if snapshot.elapsed_s is None or not (0 <= snapshot.elapsed_s <= 3600000):
         elapsed_txt = "--:--"
     else:
@@ -118,18 +122,18 @@ def format_render_progress_status(snapshot: RenderProgressState) -> str:
         elapsed_txt = f"{hours}:{mins:02d}:{secs:02d}" if hours else f"{mins:02d}:{secs:02d}"
 
     if snapshot.completed or snapshot.phase == "complete":
-        return "Gotowe"
+        return translate("Gotowe")
     if snapshot.cancelled:
-        return "Anulowano"
+        return translate("Anulowano")
     if snapshot.failed:
-        return "Błąd"
+        return translate("Błąd")
 
     # Faza finalizacji (opróżnianie pipeline'u, zamykanie enkodera, zapis/remux MP4, weryfikacja)
     if snapshot.state == "finalizing" or snapshot.phase == "finalize":
-        stage_title = snapshot.finalize_stage or snapshot.finalization_stage or "Finalizacja..."
+        stage_title = translate(snapshot.finalize_stage or snapshot.finalization_stage or "Finalizacja...")
         if getattr(snapshot, "stall_warning", False) and getattr(snapshot, "stall_seconds", None) is not None:
             stall_s = int(snapshot.stall_seconds)
-            stage_title = f"{stage_title} — brak zapisu na dysk od {stall_s} s"
+            stage_title = translate("{0} — brak zapisu na dysk od {1} s", stage_title, stall_s)
 
         parts = [stage_title]
 
@@ -143,16 +147,16 @@ def format_render_progress_status(snapshot: RenderProgressState) -> str:
         if file_sz is not None and file_sz > 0:
             sz_mb = file_sz / (1024.0 * 1024.0)
             if sz_mb >= 2048.0:
-                parts.append(f"Rozmiar: {sz_mb / 1024.0:.1f} GB")
+                parts.append(translate("Rozmiar: {0:.1f} GB", sz_mb / 1024.0))
             else:
-                parts.append(f"Rozmiar: {sz_mb:.1f} MB")
+                parts.append(translate("Rozmiar: {0:.1f} MB", sz_mb))
 
         # Prędkość zapisu
         speed_mbps = getattr(snapshot, "write_speed_mbps", None)
         if speed_mbps is not None and speed_mbps > 0:
-            parts.append(f"Zapis: {speed_mbps:.1f} MB/s")
+            parts.append(translate("Zapis: {0:.1f} MB/s", speed_mbps))
 
-        parts.append(f"Czas: {elapsed_txt}")
+        parts.append(translate("Czas: {0}", elapsed_txt))
         return "   |   ".join(parts)
     if snapshot.state == "preparing":
         frame = f"{snapshot.prep_done} / {snapshot.prep_total}" if snapshot.prep_total else "--"
@@ -176,13 +180,13 @@ def format_render_progress_status(snapshot: RenderProgressState) -> str:
         eta_txt = f"{eta_h}:{eta_m:02d}:{eta_s:02d}" if eta_h else f"{eta_m:02d}:{eta_s:02d}"
 
     if snapshot.cancel_requested:
-        status = "Anulowanie..."
+        status = translate("Anulowanie...")
     elif snapshot.state == "preparing":
-        status = snapshot.prep_label or snapshot.finalization_stage or "Przygotowywanie HUD..."
+        status = translate(snapshot.prep_label or snapshot.finalization_stage or "Przygotowywanie HUD...")
     elif snapshot.frame >= snapshot.total_frames and snapshot.total_frames > 0:
-        status = snapshot.finalization_stage or "Finalizacja..."
+        status = translate(snapshot.finalization_stage or "Finalizacja...")
     else:
-        status = "Renderowanie..."
+        status = translate("Renderowanie...")
     cur_qp = getattr(snapshot, "qp", None)
     avg_qp = getattr(snapshot, "avg_qp", None)
     is_cqp = getattr(snapshot, "is_cqp", False)
@@ -217,9 +221,10 @@ def format_render_progress_status(snapshot: RenderProgressState) -> str:
     power_txt = getattr(snapshot, "power_text", "") or ""
     power_part = f"   |   {power_txt}" if power_txt else ""
 
-    item_label = "HUD" if snapshot.state == "preparing" else "Frame"
+    item_label = "HUD" if snapshot.state == "preparing" else translate("Frame")
+    elapsed_label = translate("Czas: {0}", elapsed_txt)
     return (
-        f"{item_label}: {frame}   |   {pct}   |   FPS: {fps}{qp_part}{power_part}   |   Czas: {elapsed_txt} "
+        f"{item_label}: {frame}   |   {pct}   |   FPS: {fps}{qp_part}{power_part}   |   {elapsed_label} "
         f"  |   ETA: {eta_txt}   |   {status}"
     )
 
