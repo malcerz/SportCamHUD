@@ -1,6 +1,82 @@
-# Dokumentacja modułów projektu SportCamHUD
+# SportCamHUD
 
-Projekt SportCamHUD to aplikacja do nakładania telemetrii (prędkość, wysokość, mapa GPS, dane FIT/GPX) na wideo, z GUI w PySide6.
+## [⬇ Download — najnowsze wydanie (GitHub Releases)](https://github.com/malcerz/SportCamHUD/releases/latest)
+
+**Windows 11 x64 · sprzętowe kodowanie wideo · GoPro / DJI / Garmin · FIT / GPX**
+
+SportCamHUD to aplikacja do nakładania spersonalizowanych wskaźników telemetrycznych (HUD) na filmy z kamer sportowych. Jest przeznaczona przede wszystkim do nagrań z jazdy na rowerze, motocyklem i innych aktywności rejestrowanych kamerą oraz urządzeniem GPS.
+
+### Pobieranie i uruchamianie
+
+Na stronie Releases wybierz:
+- **EXE Windows x64** — samodzielny pakiet, który rozpakowuje aplikację i uruchamia ją bez okna konsoli. Kolejne uruchomienia nie wymagają ponownego rozpakowania tej samej wersji.
+- **ZIP portable** — rozpakuj do wybranego katalogu i uruchom aplikację.
+
+Pakiety zawierają wymagany runtime. Nie trzeba instalować osobno Pythona ani FFmpeg. Aktualizacja EXE zachowuje ustawienia, własne układy HUD, presety i kolejkę. Pobranie wymaga dostępu do repozytorium, jeżeli jest prywatne.
+
+## Najważniejsze funkcje
+
+- Odczyt telemetrii z plików FIT (np. Garmin), GPX oraz metadanych kamer GoPro (GPMF) i obsługiwanych metadanych DJI. Dostępność poszczególnych danych zależy od modelu kamery i nagrania.
+- Automatyczna i ręczna synchronizacja telemetrii z filmem; obsługa nagrań złożonych z kolejnych plików MP4.
+- Edytor HUD z podglądem filmu: swobodne rozmieszczanie wskaźników, regulacja rozmiaru, kolorów, czcionek, przezroczystości, zakresów i stylów; zapisywanie własnych układów i presetów.
+- Mapy z trasą GPS i aktualną pozycją, orientacją na północ lub zgodnie z kierunkiem jazdy, z możliwością wyboru stylu mapy (CARTO/OSM oraz zdjęcia satelitarne Esri). Pobrane kafelki są przechowywane w cache.
+- Wykresy obejmujące całą aktywność, film lub ruchome okno czasowe, z opcją pomijania pauz.
+- Przycinanie filmu, kolejka eksportu i podgląd HUD podczas renderowania.
+- Sprzętowe dekodowanie, kompozycja HUD i kodowanie GPU na obsługiwanych backendach. Eksport MP4 w H.265/HEVC 8-bit i Main10, a na wybranych backendach również H.264 i AV1. Zachowanie SDR lub HLG zależnie od materiału i możliwości backendu.
+- LIVE MUX — obsługa dźwięku bez wydzielania go wcześniej do osobnego pliku.
+- Statystyki eksportu: FPS, postęp, przewidywany czas zakończenia, rzeczywisty backend i GPU, QP/QIndex oraz pobór mocy i energia, gdy sprzęt i backend udostępniają odpowiednie dane.
+- Opcjonalna analiza QP po eksporcie i zapis logów eksportu (Ustawienia → Diagnostyka).
+
+## Dostępne wskaźniki HUD
+
+| Kategoria | Wskaźniki |
+| --- | --- |
+| Jazda i GPS | Prędkość chwilowa i średnia, dystans, wysokość, nachylenie, kompas/kierunek jazdy, kąt przechyłu (Lean) |
+| Dane sportowe | Tętno (bpm), kadencja (rpm), moc (W), temperatura otoczenia |
+| Mapa | Trasa GPS, aktualna pozycja, mapa statyczna lub podążająca za pozycją |
+| Czas | Data, godzina, czas od rozpoczęcia aktywności/nagrania |
+| Kamera | ISO, czas ekspozycji, temperatura kamery, poziom baterii (gdy dostępny) |
+| Urządzenia i czujniki | Bateria Garmina, napięcie baterii, temperatura urządzenia, Solar, dodatkowe pola FIT, np. dane kompatybilnego radaru rowerowego |
+| Własne elementy | Dowolny tekst, etykiety, jednostki i dodatkowe obsługiwane pola telemetryczne |
+
+Wartości liczbowe można przedstawiać jako tekst, zegary wskazówkowe, paski liniowe i segmentowe lub wykresy. Dostępność wskaźników zależy od danych zapisanych w materiale źródłowym — program nie wymaga pliku FIT, jeśli kamera zapisała użyteczną telemetrię GPS. Przy dostępności prawidłowych danych z kilku źródeł domyślny priorytet GPS to FIT → GPX → GPMF.
+
+## Akceleracja sprzętowa — jaki enkoder wybrać?
+
+SportCamHUD ma dedykowane potoki Native oraz uniwersalny potok **Generic D3D11**. Generic również korzysta ze sprzętowego dekodowania i kodowania GPU (AMD AMF, NVIDIA NVENC lub Intel QSV); nie jest trybem renderowania programowego CPU.
+
+Program był rozwijany, optymalizowany i testowany bezpośrednio na następujących konfiguracjach:
+
+| Sprzęt | Zalecany wybór dla typowego eksportu 4K | Kiedy wybrać Generic |
+| --- | --- | --- |
+| NVIDIA GeForce RTX 5070 Ti (Blackwell, 16 GB) | NVIDIA Native D3D11 — HEVC lub AV1 | Inna rozdzielczość niż 3840×2160 na wejściu lub wyjściu, albo problem z Native |
+| NVIDIA Quadro P400 (Pascal, 2 GB) | NVIDIA Native D3D11 — HEVC, dedykowana biblioteka Pascal | Eksport inny niż 4K→4K; w razie potrzeby wybór konkretnej karty |
+| AMD Ryzen 7 7730U z Radeon Graphics (Vega) | AMD Native (AMF) | Problemy ze ścieżką Native, inny układ AMD lub potrzeba wyboru adaptera |
+| Intel Core i7-1265U z Iris Xe Graphics (Surface Laptop 5) | Intel Native (QSV/oneVPL) | Materiał źródłowy inny niż 3840×2160 — dla HEVC; także gdy Native jest niedostępny |
+| Intel UHD Graphics 730 (Core i5-12400) | Generic D3D11 / Intel QSV — sprawdzony sprzętowy potok | Wybierz Generic i Intel UHD 730, gdy chcesz użyć iGPU zamiast osobnej karty |
+| Inne karty NVIDIA, AMD i Intel | Generic D3D11 jako pierwszy wybór | Zwłaszcza modele i generacje nieobjęte bezpośrednią optymalizacją/testami Native |
+
+Wydanie **1.16.1** zweryfikowano funkcjonalnie na czterech stanowiskach: Ryzen 7 7730U, RTX 5070 Ti, Quadro P400 z i5-12400 oraz Surface i7-1265U. UHD 730 przeszło wcześniejsze testy Generic. Nie oznacza to gwarancji zgodności ze wszystkimi kartami graficznymi.
+
+### Kiedy należy użyć Generic D3D11?
+
+W zakładce eksportu w polu **Encoder** wybierz **generic**, jeżeli:
+- używasz innego, niezweryfikowanego modelu GPU albo dedykowany backend Native nie jest dostępny lub nie działa prawidłowo;
+- na NVIDIA eksportujesz film w rozdzielczości innej niż 3840×2160 lub źródło ma inną rozdzielczość (np. 1080p, 720p, materiał pionowy). NVIDIA Native D3D11 jest przeznaczony do 4K UHD → 4K UHD;
+- na Intel kodujesz HEVC ze źródła innego niż 4K UHD. Intel Native obsługuje źródło 3840×2160 i skalowanie do obsługiwanych niższych rozdzielczości; przy nieobsługiwanej kombinacji HEVC program może skierować eksport do Generic;
+- komputer ma kilka GPU i chcesz jawnie wskazać kartę wykonującą dekodowanie, kompozycję i kodowanie. W trybie Generic dostępny jest wybór adaptera (gdy wykryto co najmniej dwa sprzętowe GPU) lub Auto.
+
+Generic jest zalecanym uniwersalnym backendem dla HEVC. Obsługa rozdzielczości, głębi bitowej i formatów zależy od możliwości sprzętu, sterownika oraz potoku. Program sprawdza dostępność backendów i nie należy zakładać obsługi wszystkich formatów przez każdą kartę. AV1 wymaga odpowiedniego enkodera sprzętowego — Quadro P400 nie obsługuje kodowania AV1.
+
+**Ważne:** 10-bit nie oznacza automatycznie HDR. Materiał SDR10 może pozostać SDR BT.709, a HLG10 — HLG BT.2020. NVIDIA Native blokuje HLG→SDR8 bez prawidłowego tone mappingu. Dla pełnej precyzji 10-bit na NVIDIA wybierz Native D3D11 lub Generic (HEVC), zamiast starszego potoku CUDA z 8-bitową kompozycją.
+
+## Wsparcie projektu
+
+[Postaw mi kawę ☕](https://buycoffee.to/malcerz)
+
+---
+
+## Dokumentacja techniczna dla deweloperów
 
 ## NVIDIA Native AV1 w dystrybucji Windows x64
 
