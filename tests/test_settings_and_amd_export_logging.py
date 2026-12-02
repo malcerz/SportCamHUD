@@ -371,7 +371,7 @@ def test_global_flag_controls_log_creation_before_mp4(monkeypatch, tmp_path, ena
     assert not output.exists()
     if enabled:
         text = log.read_text(encoding="utf-8")
-        assert "[AMD EXPORT LOG] session_start=" in text
+        assert "[EXPORT LOG] session_start=" in text
         assert f"output={output}" in text
 
 
@@ -461,7 +461,7 @@ def test_child_log_beside_mp4_error_kept_and_appended(tmp_path):
         pids.append(error.technical_message)
     assert log.is_file()
     text = log.read_text(encoding="utf-8")
-    assert text.count("[AMD EXPORT LOG] session_start=") == 2
+    assert text.count("[EXPORT LOG] session_start=") == 2
     assert "job_id=job-911" in text and "job_id=job-912" in text
     assert "previous sessions kept above" in text
     assert text.count("[AMD CHILD START]") == 2

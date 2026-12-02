@@ -1329,6 +1329,8 @@ def stream_overlay_to_ffmpeg(
         intel_resolution.selected_encoder = "h264_qsv" if codec == "h264" else ("av1_qsv" if codec == "av1" else "hevc_qsv")
         intel_resolution.encode_path = f"QSV-{codec.upper()}"
         intel_selection = intel_device_selection(intel_resolution)
+        if active_process_holder is not None and intel_selection.adapter_name:
+            active_process_holder["actual_adapter"] = intel_selection.adapter_name
 
     # HUD diagnostics: one-time section for the final layout of this export (no per-indicator
     # submission is reported by these backends, so statuses are CONFIGURED/SKIPPED only).
@@ -1693,6 +1695,10 @@ def stream_overlay_to_ffmpeg(
                 raise
 
         print(f"[INTEL_FFMPEG_FALLBACK_ENTERED] entered=YES reason={fallback_reason}", flush=True)
+        if active_process_holder is not None:
+            active_process_holder["actual_encoder"] = intel_resolution.selected_encoder
+            if fallback_reason:
+                active_process_holder["fallback_reason"] = fallback_reason
 
 
     # ── ETAP 4B: AMD_NATIVE_D3D11 multi-file guard ────────────────────────

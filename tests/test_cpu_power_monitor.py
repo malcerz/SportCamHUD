@@ -102,7 +102,8 @@ def test_cpu_power_default_enabled_without_admin():
 def test_cpu_power_monitor_unavailable_diagnostics():
     """When neither HWiNFO nor LibreHardwareMonitor is running, monitor reports 'niedostępne' with reasons."""
     with patch("src.monitoring.cpu_power_monitor.hwinfo_package_power", side_effect=RuntimeError("brak HWiNFO")), \
-         patch("src.monitoring.cpu_power_monitor.lhm_package_power", side_effect=RuntimeError("brak LHM")):
+         patch("src.monitoring.cpu_power_monitor.lhm_package_power", side_effect=RuntimeError("brak LHM")), \
+         patch("src.monitoring.cpu_power_monitor.ohm_package_power", side_effect=RuntimeError("brak OHM")):
         mon = CpuPowerMonitor(interval=0.01, enabled=True)
         mon.start()
         time.sleep(0.05)
@@ -431,3 +432,26 @@ def test_coretemp_missing_exit_and_recovery_lifecycle(monkeypatch):
     prov.step(); clock[0] += 1.0
     w4 = _REAL_CORETEMP_PACKAGE_POWER(); mon._submit_sample(_REAL_CORETEMP_PACKAGE_POWER, 'Core Temp CPU Package Power', w4, clock[0])
     assert mon.samples == 4 and mon.current_w == pytest.approx(162.0) and mon.max_w == pytest.approx(162.0)
+
+
+def test_wmi_package_power_summarizes_multiline_powershell_errors(monkeypatch):
+    """Missing LHM/OHM WMI namespace yields a concise single-line unavailability reason."""
+    multiline_stderr = (
+        "Get-CimInstance : Invalid namespace \n"
+        "At line:1 char:32\n"
+        "+ ... nce='Stop'; Get-CimInstance -Namespace root/LibreHardwareMonitor -Cla ...\n"
+        "+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n"
+        "    + CategoryInfo          : MetadataError: (:) [Get-CimInstance], CimException\n"
+        "    + FullyQualifiedErrorId : HRESULT 0x8004100e,Microsoft.Management.Infrastructure.CimCmdlets.GetCimInstanceCommand\n"
+    )
+    fake_res = MagicMock(returncode=1, stdout="", stderr=multiline_stderr)
+    monkeypatch.setattr(cpm.subprocess, "run", lambda *a, **k: fake_res)
+
+    for fn, label in ((cpm.lhm_package_power, "LibreHardwareMonitor"), (cpm.ohm_package_power, "OpenHardwareMonitor")):
+        with pytest.raises(RuntimeError) as exc_info:
+            fn()
+        msg = str(exc_info.value)
+        assert label in msg
+        assert "niedostępny" in msg
+        assert "\n" not in msg
+        assert "CategoryInfo" not in msg

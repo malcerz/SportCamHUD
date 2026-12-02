@@ -10507,7 +10507,7 @@ class RenderTab(QWidget):
             return ""
         ctrl = getattr(self, "_controller", None)
         holder = getattr(ctrl, "render_process_holder", None) if ctrl is not None else None
-        if isinstance(holder, dict) and holder.get("actual_backend") == "generic_d3d11":
+        if isinstance(holder, dict) and (holder.get("actual_backend") == "generic_d3d11" or holder.get("actual_adapter")):
             return self._format_hw_summary_label(holder.get("actual_adapter"), holder.get("actual_encoder"))
         return ""
 

@@ -129,7 +129,15 @@ def _get_gpus() -> list[str]:
                             nk = _norm(desc_str)
                             if nk not in normalized_keys:
                                 normalized_keys.add(nk)
-                                seen.append(desc_str)
+                                drv_ver = ""
+                                try:
+                                    ver, _ = winreg.QueryValueEx(sub, "DriverVersion")
+                                    ver_str = str(ver).strip()
+                                    if ver_str:
+                                        drv_ver = f" (sterownik {ver_str})"
+                                except Exception:
+                                    pass
+                                seen.append(f"{desc_str}{drv_ver}")
                     except Exception:
                         pass
                     winreg.CloseKey(sub)

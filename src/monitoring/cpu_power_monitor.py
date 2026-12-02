@@ -317,42 +317,52 @@ def hwinfo_package_power():
         k.CloseHandle(handle)
 
 
-def lhm_package_power():
-    command = ("$ErrorActionPreference='Stop'; Get-CimInstance -Namespace root/LibreHardwareMonitor "
-               "-ClassName Sensor -Filter \"SensorType='Power'\" | "
-               "Select-Object Name,Identifier,Value | ConvertTo-Json -Compress")
-    result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', command],
-                            capture_output=True, text=True, timeout=3,
-                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+def _wmi_package_power(namespace, label):
+    """Query CPU Package Power from an already-running WMI hardware monitor."""
+    command = (
+        f"$ErrorActionPreference='Stop'; Get-CimInstance -Namespace {namespace} "
+        "-ClassName Sensor -Filter \"SensorType='Power'\" | "
+        "Select-Object Name,Identifier,Value | ConvertTo-Json -Compress"
+    )
+    try:
+        result = subprocess.run(
+            ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', command],
+            capture_output=True, text=True, timeout=3,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f'{label}: przekroczono czas zapytania WMI')
     if result.returncode:
-        raise RuntimeError('LibreHardwareMonitor: ' + (result.stderr.strip() or 'WMI niedostępne')[-400:])
+        stderr = (result.stderr or '').strip()
+        low = stderr.lower()
+        if 'invalid namespace' in low or '0x8004100e' in low:
+            reason = 'pomiar niedostępny (brak przestrzeni WMI — program nie działa)'
+        elif 'access' in low and 'denied' in low:
+            reason = 'pomiar niedostępny (brak uprawnień WMI)'
+        else:
+            first_line = next((ln.strip() for ln in stderr.splitlines() if ln.strip()), '')
+            reason = first_line[:120] if first_line else 'pomiar niedostępny (WMI)'
+        raise RuntimeError(f'{label}: {reason}')
     rows = json.loads(result.stdout or '[]')
     if isinstance(rows, dict):
         rows = [rows]
-    selected = [r for r in rows if str(r.get('Name', '')).lower() in PACKAGE_NAMES and
-                'cpu' in str(r.get('Identifier', '')).lower() and 'gpu' not in str(r.get('Identifier', '')).lower()]
+    selected = [
+        r for r in rows
+        if str(r.get('Name', '')).lower() in PACKAGE_NAMES
+        and 'cpu' in str(r.get('Identifier', '')).lower()
+        and 'gpu' not in str(r.get('Identifier', '')).lower()
+    ]
     if len(selected) != 1:
-        raise RuntimeError('LibreHardwareMonitor: brak jednoznacznego sensora CPU Package')
+        raise RuntimeError(f'{label}: brak jednoznacznego sensora CPU Package')
     return float(selected[0]['Value'])
+
+
+def lhm_package_power():
+    return _wmi_package_power('root/LibreHardwareMonitor', 'LibreHardwareMonitor')
 
 
 def ohm_package_power():
-    command = ("$ErrorActionPreference='Stop'; Get-CimInstance -Namespace root/OpenHardwareMonitor "
-               "-ClassName Sensor -Filter \"SensorType='Power'\" | "
-               "Select-Object Name,Identifier,Value | ConvertTo-Json -Compress")
-    result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', command],
-                            capture_output=True, text=True, timeout=3,
-                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-    if result.returncode:
-        raise RuntimeError('OpenHardwareMonitor: ' + (result.stderr.strip() or 'WMI niedostępne')[-400:])
-    rows = json.loads(result.stdout or '[]')
-    if isinstance(rows, dict):
-        rows = [rows]
-    selected = [r for r in rows if str(r.get('Name', '')).lower() in PACKAGE_NAMES and
-                'cpu' in str(r.get('Identifier', '')).lower() and 'gpu' not in str(r.get('Identifier', '')).lower()]
-    if len(selected) != 1:
-        raise RuntimeError('OpenHardwareMonitor: brak jednoznacznego sensora CPU Package')
-    return float(selected[0]['Value'])
+    return _wmi_package_power('root/OpenHardwareMonitor', 'OpenHardwareMonitor')
 
 
 class CpuPowerMonitor:

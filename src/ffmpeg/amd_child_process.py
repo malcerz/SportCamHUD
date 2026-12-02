@@ -707,7 +707,7 @@ def _child_entry(
         generation_id = int(render_kwargs.get("generation_id", 0) or 0)
         job_id = str(render_kwargs.get("job_id") or "")
         print(f"[AMD CHILD START] child_pid={os.getpid()}", flush=True)
-        print(f"[AMD EXPORT LOG] child_pid={os.getpid()} log={log_path}", flush=True)
+        print(f"[EXPORT LOG] child_pid={os.getpid()} log={log_path}", flush=True)
         print(
             f"[AMD CHILD JOB RESTORED] generation={generation_id} job_id={job_id} worker_pid={os.getpid()} parent_pid={parent_pid}",
             flush=True,

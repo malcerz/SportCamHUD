@@ -878,13 +878,13 @@ class RenderMixin:
                     stats["power_monitoring"] = asdict(options["_final_power_snapshot"])
                     if options.get("_final_cpu_power_snapshot") is not None:
                         stats["cpu_power_monitoring"] = asdict(options["_final_cpu_power_snapshot"])
-                    _holder = getattr(self, "render_process_holder", None) or {}
+                    _holder = getattr(self, "render_process_holder", None)
                     _routing = options.get("_routing_info")
-                    if isinstance(_routing, dict):
-                        _routing.update({k: v for k, v in _holder.items() if k in ("requested_encoder", "requested_render_mode", "actual_backend", "actual_encoder", "actual_adapter", "fallback_reason")})
-                    for _rk in ("requested_encoder", "requested_render_mode", "actual_backend", "actual_encoder", "actual_adapter", "fallback_reason"):
-                        if _rk in _holder and _rk not in stats:
-                            stats[_rk] = _holder[_rk]
+                    self._resolve_routing_stats(
+                        stats,
+                        holder=_holder if isinstance(_holder, dict) else None,
+                        routing=_routing if isinstance(_routing, dict) else None,
+                    )
 
                     session_wall_s = (
                         max(0.0, time.monotonic() - float(self._render_session_start))
@@ -1068,6 +1068,52 @@ class RenderMixin:
             return
 
     @staticmethod
+    def _resolve_routing_stats(
+        stats: dict,
+        *,
+        holder: Optional[dict] = None,
+        routing: Optional[dict] = None,
+    ) -> None:
+        """Merge routing metadata and resolve actual_adapter when a single matching GPU exists."""
+        keys = (
+            "requested_encoder",
+            "requested_render_mode",
+            "actual_backend",
+            "actual_encoder",
+            "actual_adapter",
+            "fallback_reason",
+        )
+        if isinstance(routing, dict) and isinstance(holder, dict):
+            routing.update({k: v for k, v in holder.items() if k in keys and v})
+        for src in (holder, routing):
+            if isinstance(src, dict):
+                for rk in keys:
+                    if src.get(rk) and not stats.get(rk):
+                        stats[rk] = src[rk]
+        if not stats.get("actual_adapter"):
+            vendor = {
+                "amd": 0x1002,
+                "amd_native": 0x1002,
+                "intel": 0x8086,
+                "intel_native": 0x8086,
+                "nv": 0x10DE,
+                "nvidia": 0x10DE,
+            }.get(stats.get("actual_backend"))
+            if vendor:
+                try:
+                    from src.ffmpeg.generic_d3d11 import list_hardware_adapters
+                    adapters = [a for a in list_hardware_adapters() if a.vendor_id == vendor]
+                    if len(adapters) == 1:
+                        stats["actual_adapter"] = adapters[0].name
+                except Exception:
+                    pass
+        if stats.get("actual_adapter"):
+            if isinstance(holder, dict) and not holder.get("actual_adapter"):
+                holder["actual_adapter"] = stats["actual_adapter"]
+            if isinstance(routing, dict) and not routing.get("actual_adapter"):
+                routing["actual_adapter"] = stats["actual_adapter"]
+
+    @staticmethod
     def _finish_export_log(options: dict, status: str, detail: str = "", stats: Optional[dict] = None) -> None:
         """Close the export log session for any backend (no-op when logging is disabled)."""
         log_path = options.get("_export_log_path") or options.get("_amd_export_log_path") or ""
@@ -1082,21 +1128,11 @@ class RenderMixin:
         cpu_snapshot = options.get("_final_cpu_power_snapshot")
         if cpu_snapshot is not None:
             summary["cpu_power_monitoring"] = asdict(mark_partial(cpu_snapshot, status != "completed"))
-        _routing = options.get("_routing_info") or {}
-        for _rk in ("requested_encoder", "requested_render_mode", "actual_backend", "actual_encoder", "actual_adapter", "fallback_reason"):
-            if _rk in _routing and _rk not in summary:
-                summary[_rk] = _routing[_rk]
-        if not summary.get("actual_adapter"):
-            vendor = {"amd": 0x1002, "amd_native": 0x1002, "intel": 0x8086,
-                      "intel_native": 0x8086, "nv": 0x10DE, "nvidia": 0x10DE}.get(summary.get("actual_backend"))
-            if vendor:
-                try:
-                    from src.ffmpeg.generic_d3d11 import list_hardware_adapters
-                    adapters = [a for a in list_hardware_adapters() if a.vendor_id == vendor]
-                    if len(adapters) == 1:
-                        summary["actual_adapter"] = adapters[0].name
-                except Exception:
-                    pass
+        _routing = options.get("_routing_info")
+        RenderMixin._resolve_routing_stats(
+            summary,
+            routing=_routing if isinstance(_routing, dict) else None,
+        )
         if status == "completed" and options.get("output"):
             try:
                 from src.ffmpeg.hdr_color import probe_video_color

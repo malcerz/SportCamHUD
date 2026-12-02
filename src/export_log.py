@@ -195,10 +195,11 @@ def _probe_environment_info() -> Dict[str, str]:
         pass
 
     try:
-        from src.gui.qt.hardware_info import _get_cpu_name_and_threads, _get_ram_string, _get_gpus
-        cpu_name, threads = _get_cpu_name_and_threads()
+        from src.gui.qt.hardware_info import _get_cpu_info, _get_ram_string, _get_gpus
+        cpu_name, threads = _get_cpu_info()
         env_info["cpu"] = f"{cpu_name} ({threads})"
-        env_info["ram"] = _get_ram_string()
+        ram = _get_ram_string()
+        env_info["ram"] = ram if ram and ram != "Nieznana" else "N/A"
         gpus = _get_gpus()
         env_info["gpus"] = "; ".join(gpus) if gpus else "N/A"
     except Exception:
@@ -335,13 +336,12 @@ def begin_export_log_session(
     lines = ["", SESSION_SEPARATOR]
     ts = time.strftime('%Y-%m-%d %H:%M:%S')
     lines.append(f"[SPORTCAMHUD EXPORT LOG SESSION START] {ts}")
-    # Compatibility marker for existing tests and tooling
     lines.append(
-        f"[AMD EXPORT LOG] session_start={ts} pid={os.getpid()} "
+        f"[EXPORT LOG] session_start={ts} pid={os.getpid()} "
         f"job_id={job_id or '-'} generation={int(generation_id or 0)} mode={mode}"
     )
-    lines.append(f"[AMD EXPORT LOG] output={output}")
-    lines.append(f"[AMD EXPORT LOG] log={target}")
+    lines.append(f"[EXPORT LOG] output={output}")
+    lines.append(f"[EXPORT LOG] log={target}")
     lines.append(SESSION_SEPARATOR)
     lines.append("[APPLICATION]")
     lines.append("  Application:    SportCamHUD")
@@ -396,7 +396,7 @@ def begin_export_log_session(
         lines.append(f"  Compass diagnostics: {exc}")
 
     if previous:
-        lines.append("\n[AMD EXPORT LOG] previous sessions kept above (append mode)")
+        lines.append("\n[EXPORT LOG] previous sessions kept above (append mode)")
         lines.append("[NOTE] Previous sessions are kept above (append mode).")
     lines.append(SUB_SEPARATOR)
     lines.append("[PIPELINE PROGRESS & DIAGNOSTICS]")
@@ -435,15 +435,14 @@ def end_export_log_session(
     lines = ["", SUB_SEPARATOR]
     ts = time.strftime('%Y-%m-%d %H:%M:%S')
     lines.append(f"[SPORTCAMHUD EXPORT LOG SESSION END] {ts}")
-    # Compatibility marker for existing tests and tooling
-    lines.append(f"[AMD EXPORT LOG] session_end={ts} pid={os.getpid()} status={status}")
+    lines.append(f"[EXPORT LOG] session_end={ts} pid={os.getpid()} status={status}")
     lines.append(f"  status={status}")
     lines.append(f"  Process PID:        {os.getpid()}")
     lines.append(f"  Final Status:       {status.upper()}")
     if detail:
         lines.append(f"  Detail / Error:     {str(detail).strip()}")
         lines.append(f"  detail={str(detail).strip()}")
-        lines.append(f"[AMD EXPORT LOG] detail={str(detail).strip()}")
+        lines.append(f"[EXPORT LOG] detail={str(detail).strip()}")
 
     if stats and isinstance(stats, dict):
         lines.append("\n[PERFORMANCE METRICS & SUMMARY]")

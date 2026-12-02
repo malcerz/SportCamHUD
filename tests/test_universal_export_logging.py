@@ -351,3 +351,111 @@ def test_pipeline_creates_log_for_intel_and_cpu(monkeypatch, tmp_path):
         assert log.is_file(), f"Log file must be created for backend {backend}"
         text = log.read_text(encoding="utf-8")
         assert f"Target Backend:   {backend.upper()}" in text
+
+
+def test_export_log_uses_neutral_prefix_and_host_env(tmp_path, monkeypatch):
+    import src.gui.qt.hardware_info as hw_info
+
+    monkeypatch.setattr(hw_info, "_get_cpu_info", lambda: ("Intel Core i7-1265U", "12 wątków"))
+    monkeypatch.setattr(hw_info, "_get_ram_string", lambda: "15.8 GB")
+    monkeypatch.setattr(hw_info, "_get_gpus", lambda: ["Intel(R) Iris(R) Xe Graphics (sterownik 32.0.101.7085)"])
+
+    log_p = tmp_path / "neutral.log"
+    begin_export_log_session(log_p, output=tmp_path / "neutral.mp4", backend="intel", encoder="intel")
+    end_export_log_session(log_p, "completed", detail="ok")
+    text = log_p.read_text(encoding="utf-8")
+
+    assert "[AMD EXPORT LOG]" not in text
+    assert "[EXPORT LOG] session_start=" in text
+    assert "[EXPORT LOG] session_end=" in text
+    assert "[EXPORT LOG] detail=ok" in text
+    assert "RAM Total:        15.8 GB" in text
+    assert "GPU(s) / Driver:  Intel(R) Iris(R) Xe Graphics (sterownik 32.0.101.7085)" in text
+
+
+def test_resolve_routing_stats_populates_actual_adapter_without_guessing(monkeypatch):
+    import src.ffmpeg.generic_d3d11 as gd
+
+    one_intel = [SimpleNamespace(vendor_id=0x8086, name="Intel(R) Iris(R) Xe Graphics")]
+    monkeypatch.setattr(gd, "list_hardware_adapters", lambda: one_intel)
+
+    stats = {"actual_backend": "intel", "actual_encoder": "intel", "actual_adapter": ""}
+    holder = {"actual_backend": "intel", "actual_encoder": "intel", "actual_adapter": ""}
+    routing = dict(holder)
+    RenderMixin._resolve_routing_stats(stats, holder=holder, routing=routing)
+
+    assert stats["actual_adapter"] == "Intel(R) Iris(R) Xe Graphics"
+    assert holder["actual_adapter"] == "Intel(R) Iris(R) Xe Graphics"
+    assert routing["actual_adapter"] == "Intel(R) Iris(R) Xe Graphics"
+
+    # Multiple adapters of the same vendor must NOT be guessed.
+    two_intel = [
+        SimpleNamespace(vendor_id=0x8086, name="Intel GPU A"),
+        SimpleNamespace(vendor_id=0x8086, name="Intel GPU B"),
+    ]
+    monkeypatch.setattr(gd, "list_hardware_adapters", lambda: two_intel)
+    ambiguous = {"actual_backend": "intel", "actual_encoder": "intel", "actual_adapter": ""}
+    RenderMixin._resolve_routing_stats(ambiguous)
+    assert ambiguous["actual_adapter"] == ""
+
+
+def test_render_worker_populates_actual_adapter_when_logging_disabled(tmp_path, monkeypatch):
+    import src.gui.qt._mixins.render_mixin as render_module
+    import src.ffmpeg.generic_d3d11 as gd
+
+    one_intel = [SimpleNamespace(vendor_id=0x8086, name="Intel(R) Iris(R) Xe Graphics")]
+    monkeypatch.setattr(gd, "list_hardware_adapters", lambda: one_intel)
+
+    finished_payloads = []
+    owner = _PipelineOwner(tmp_path, export_logging_enabled=False)
+    owner.render_process_holder = {}
+    owner.render_cancel_event = SimpleNamespace(is_set=lambda: False, clear=lambda: None)
+    owner.signals = SimpleNamespace(
+        sig_export_path_warning=SimpleNamespace(emit=lambda *a: None),
+        sig_render_finished=SimpleNamespace(emit=lambda stats, out: finished_payloads.append((dict(stats), out))),
+        sig_render_stopped=SimpleNamespace(emit=lambda *a: None),
+        sig_error=SimpleNamespace(emit=lambda *a: None),
+        sig_progress=SimpleNamespace(emit=lambda *a: None),
+        sig_render_state=SimpleNamespace(emit=lambda *a: None),
+    )
+
+    in_mp4 = tmp_path / "in.mp4"
+    in_mp4.write_bytes(b"mp4")
+    out_mp4 = tmp_path / "intel_nolog.mp4"
+    owner.ffmpeg_exe = None
+
+    def fake_pipeline(opts):
+        out_mp4.write_bytes(b"mp4")
+        opts["_export_log_path"] = ""
+        opts["_amd_export_log_path"] = ""
+        opts["_routing_info"] = {
+            "requested_encoder": "intel",
+            "requested_render_mode": "gpu",
+            "actual_backend": "intel",
+            "actual_encoder": "intel",
+            "actual_adapter": "",
+            "fallback_reason": "none",
+        }
+        owner.render_process_holder.update(opts["_routing_info"])
+        return {"frames_rendered": 60, "render_fps": 10.0}
+
+    monkeypatch.setattr(owner, "_render_pipeline", fake_pipeline)
+    monkeypatch.setattr("src.ffmpeg.render_errors.validate_partial_output", lambda *a, **k: (True, 2.0, {"ok": True}))
+    from src.monitoring.power_stats import PowerSnapshot
+    options = {
+        "encoder": "intel",
+        "video_paths": [str(in_mp4)],
+        "output": str(out_mp4),
+        "export_logging_enabled": False,
+        "_final_power_snapshot": PowerSnapshot(),
+        "_final_cpu_power_snapshot": PowerSnapshot(),
+    }
+    monkeypatch.setattr(render_module.threading, "Thread", lambda target, **kw: SimpleNamespace(start=target))
+    owner._on_render_requested(options)
+
+    assert len(finished_payloads) == 1
+    stats, emitted_out = finished_payloads[0]
+    assert emitted_out == str(out_mp4)
+    assert stats["actual_adapter"] == "Intel(R) Iris(R) Xe Graphics"
+    assert stats["actual_encoder"] == "intel"
+    assert not list(tmp_path.glob("*.log"))
