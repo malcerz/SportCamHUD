@@ -118,5 +118,5 @@ Harness `tools/generic_d3d11_real_export.py`, MP4/FIT/layout kanoniczne `GX02007
 
 ## 12. Artefakty
 
-- Pakiety: `F:\_DEV\p10_56a3_pkg\` (ZIP + `.sha256`, EXE + `.sha256`, `sfx_build_info.json`, profil testowy `run\`, `run_zip\`, `zip_extract\`).
+- Pakiety: `F:\_DEV\p10_56a3_pkg\` (ZIP + `.sha256`, EXE + `.sha256`, `sfx_build_info.json`, profil testowy `run\`, `run_zip\`; tymczasowe `stage\` i `zip_extract\` usunięto po testach).
 - Eksporty kanoniczne: `C:\_DEV\scratch\p10_56a_mt\runs_a3\{pl,en}\result\` (MP4, `ffprobe.json`, `video.framehash`, `export.log`).
