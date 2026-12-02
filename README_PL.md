@@ -58,7 +58,7 @@ Program był rozwijany, optymalizowany i testowany bezpośrednio na następując
 | Intel UHD Graphics 730 (Core i5-12400) | Generic D3D11 / Intel QSV — sprawdzony sprzętowy potok | Wybierz Generic i Intel UHD 730, gdy chcesz użyć iGPU zamiast osobnej karty |
 | Inne karty NVIDIA, AMD i Intel | Generic D3D11 jako pierwszy wybór | Zwłaszcza modele i generacje nieobjęte bezpośrednią optymalizacją/testami Native |
 
-Wydanie **1.16.1** zweryfikowano funkcjonalnie na czterech stanowiskach: Ryzen 7 7730U, RTX 5070 Ti, Quadro P400 z i5-12400 oraz Surface i7-1265U. UHD 730 przeszło wcześniejsze testy Generic. Nie oznacza to gwarancji zgodności ze wszystkimi kartami graficznymi.
+Wydanie **1.16.1** zweryfikowano funkcjonalnie na czterech stanowiskach: Ryzen 7 7730U, RTX 5070 Ti, Quadro P400 z i5-12400 oraz Surface i7-1265U. Wydanie **1.17** (pełny interfejs polski i angielski) zweryfikowano na Ryzen 7 7730U. UHD 730 przeszło wcześniejsze testy Generic. Nie oznacza to gwarancji zgodności ze wszystkimi kartami graficznymi.
 
 ### Kiedy należy użyć Generic D3D11?
 
@@ -99,7 +99,7 @@ Pełna procedura oraz przełączniki diagnostyczne opisane są w [docs/PORTABLE_
 ```powershell
 python tools/build_portable_release.py --commit HEAD --target dist\portable\SportCamHUD
 # Spakuj dist\portable\SportCamHUD (korzeń SportCamHUD/) do <nazwa>.zip i wygeneruj <nazwa>.zip.sha256, następnie:
-python tools/build_sfx_exe.py --zip <nazwa>.zip --sha256-file <nazwa>.zip.sha256 --out-dir dist\portable\exe --name SportCamHUD-1.16.1-win64.exe
+python tools/build_sfx_exe.py --zip <nazwa>.zip --sha256-file <nazwa>.zip.sha256 --out-dir dist\portable\exe --name SportCamHUD-1.17-win64.exe
 ```
 
 ## Struktura ogólna

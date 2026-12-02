@@ -53,7 +53,7 @@ SportCamHUD supports dedicated Native pipelines and a general-purpose **Generic 
 | Intel UHD Graphics 730 (Core i5-12400) | Generic D3D11 with Intel QSV | Select Generic and Intel UHD 730 to route processing to the integrated GPU |
 | Other NVIDIA, AMD, and Intel GPUs | Start with Generic D3D11 | Especially for models and generations outside Native optimization and testing |
 
-Version **1.16.1** was tested on four systems using the Ryzen 7 7730U, RTX 5070 Ti, Quadro P400 with i5-12400, and Surface i7-1265U. The UHD 730 passed earlier Generic tests. Compatibility varies by GPU and driver.
+Version **1.16.1** was tested on four systems using the Ryzen 7 7730U, RTX 5070 Ti, Quadro P400 with i5-12400, and Surface i7-1265U. Version **1.17** (full Polish and English interface) was validated on the Ryzen 7 7730U. The UHD 730 passed earlier Generic tests. Compatibility varies by GPU and driver.
 
 ### When to use Generic D3D11
 
@@ -91,7 +91,7 @@ See the [portable release guide](docs/PORTABLE_ZIP_AND_EXE_RELEASE.md) for the f
 ```powershell
 python tools/build_portable_release.py --commit HEAD --target dist\portable\SportCamHUD
 # Zip the SportCamHUD folder, with SportCamHUD/ as the root, and generate the ZIP's .sha256 file.
-python tools/build_sfx_exe.py --zip <name>.zip --sha256-file <name>.zip.sha256 --out-dir dist\portable\exe --name SportCamHUD-1.16.1-win64.exe
+python tools/build_sfx_exe.py --zip <name>.zip --sha256-file <name>.zip.sha256 --out-dir dist\portable\exe --name SportCamHUD-1.17-win64.exe
 ```
 
 ### Repository structure
