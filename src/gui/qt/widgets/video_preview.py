@@ -26,7 +26,7 @@ except ImportError:
 
 from src.gui.qt.signals import get_signals
 from src.gui.qt.widgets.seek_bar import SeekBar
-from src.gui.qt.i18n import tr
+from src.gui.qt.i18n import tr, tr_text
 
 
 def preview_aspect_size(available_h: int, available_w: int) -> tuple[int, int]:
@@ -81,14 +81,14 @@ def paint_hud_preparing(painter: QPainter, rect: QRect, state: dict, phase: floa
     painter.setFont(title_font)
     painter.setPen(QColor(235, 238, 242))
     painter.drawText(QRect(x, panel.y() + 12, w, 22), Qt.AlignLeft | Qt.AlignVCenter,
-                     str(state.get("title") or tr("Przygotowywanie wskaźników...")))
+                     tr_text(str(state.get("title") or "Przygotowywanie wskaźników...")))
 
     painter.setFont(body_font)
     painter.setPen(QColor(180, 190, 202))
     idx, cnt = state.get("stage_index"), state.get("stage_count")
-    stage = str(state.get("stage_label") or "")
+    stage = tr_text(str(state.get("stage_label") or ""))
     if idx and cnt:
-        stage = f"{stage}   (etap {idx} z {cnt})"
+        stage = tr("{0}   (etap {1} z {2})", stage, idx, cnt)
     painter.drawText(QRect(x, panel.y() + 38, w, 20), Qt.AlignLeft | Qt.AlignVCenter, stage)
 
     bar = QRect(x, panel.y() + 66, w, 10)

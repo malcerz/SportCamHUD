@@ -108,6 +108,11 @@ def render_map_placeholder(
 
     cx = w // 2
     main = error or label
+    try:
+        from src.gui.qt.i18n import tr_text
+        main = tr_text(main)
+    except Exception:
+        pass
     text_fill = _ERR if error else _FG
     if font is not None:
         bb = d.textbbox((0, 0), main, font=font)
@@ -120,6 +125,11 @@ def render_map_placeholder(
     status = ""
     if loaded is not None and required is not None:
         status = f"{loaded}/{required} kafelków"
+        try:
+            from src.gui.qt.i18n import tr_text
+            status = tr_text(status)
+        except Exception:
+            pass
     elif error:
         status = ""
     if status and font is not None:

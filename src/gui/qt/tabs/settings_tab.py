@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QFontDatabase
 
-from src.gui.qt.i18n import LANGUAGES, active_language, preferred_language, tr, tr_text
+from src.gui.qt.i18n import LANGUAGES, active_language, preferred_language, tr, tr_text, tr_text
 from src.gui.qt.signals import get_signals
 
 
@@ -320,7 +320,7 @@ class SettingsTab(QWidget):
             esri_buttons.addWidget(button)
         esri_form.addRow(esri_buttons)
         from src.integrations.esri import esri_client, INSTRUCTIONS
-        self.lbl_esri_status = QLabel(tr(esri_client.status))
+        self.lbl_esri_status = QLabel(tr_text(esri_client.status))
         self.lbl_esri_status.setWordWrap(True)
         esri_form.addRow("Status:", self.lbl_esri_status)
         info = QLabel(tr('<a href="{0}">Jak uzyskać klucz Esri</a><br>Wymagane uprawnienie: premium:user:basemaps.<br>Klucz należy do Ciebie. Odpowiadasz za koszty swojego konta Esri.', f'{INSTRUCTIONS}'))
@@ -347,7 +347,7 @@ class SettingsTab(QWidget):
         self._esri_generation += 1
         esri_client.credentials_changed()
         self.edit_esri_key.clear()
-        self.lbl_esri_status.setText(tr(esri_client.status))
+        self.lbl_esri_status.setText(tr_text(esri_client.status))
         self.btn_esri_test.setEnabled(True)
         self.signals.sig_map_credentials_changed.emit()
 
@@ -386,7 +386,7 @@ class SettingsTab(QWidget):
         if generation != self._esri_generation:
             return
         self.btn_esri_test.setEnabled(True)
-        self.lbl_esri_status.setText(tr(message))
+        self.lbl_esri_status.setText(tr_text(message))
         self.lbl_esri_status.setStyleSheet("color: #88cc88" if ok else "color: #eeaa77")
         if ok:
             self.signals.sig_map_credentials_changed.emit()

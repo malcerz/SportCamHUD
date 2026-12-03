@@ -66,7 +66,7 @@ class MainWindow(QMainWindow):
         _qapp = QApplication.instance()
         if _qapp and not _qapp.windowIcon().isNull():
             self.setWindowIcon(_qapp.windowIcon())
-        self.setMinimumSize(1200, 800)
+        self.setMinimumSize(1160, 720)
         self.resize(1600, 1000)
 
         self.signals = get_signals()
@@ -197,7 +197,7 @@ class MainWindow(QMainWindow):
                      for c in layout.get("indicators", {}).values() if isinstance(c, dict))
         self.esri_status_label.setVisible(active)
         if active:
-            self.esri_status_label.setText(tr('Esri: {0} · <a href="settings">Ustawienia → Integracje</a>', f'{escape(tr(esri_client.status))}'))
+            self.esri_status_label.setText(tr('Esri: {0} · <a href="settings">Ustawienia → Integracje</a>', f'{escape(tr_text(esri_client.status))}'))
         self._refresh_buy_coffee_label()
 
     def _update_main_tabs_state(self) -> None:

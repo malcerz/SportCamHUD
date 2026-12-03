@@ -501,6 +501,11 @@ def render_map_overlay(
 
 def _placeholder(width: int, height: int, text: str = "Mapa") -> Image.Image:
     """Return a placeholder image when no GPS data or tiles are available."""
+    try:
+        from src.gui.qt.i18n import tr_text
+        text = tr_text(text)
+    except Exception:
+        pass
     if Image is None:
         img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     else:

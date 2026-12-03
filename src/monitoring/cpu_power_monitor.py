@@ -523,11 +523,16 @@ class CpuPowerMonitor:
                         samples=self.samples, reason=self.reason, active=self.active,
                         measured_duration_s=self.duration_s)
 
-    def format_status(self):
+    def format_status(self, translate=None):
         from src.monitoring.power_stats import PowerSnapshot, format_power
         s = self.get_stats()
-        return format_power(PowerSnapshot(source=self.source, current_w=s['current_w'], avg_w=s['avg_w'],
-                            max_w=s['max_w'], energy_wh=s['energy_wh'], samples=s['samples']))
+        return format_power(
+            PowerSnapshot(
+                source=self.source, current_w=s['current_w'], avg_w=s['avg_w'],
+                max_w=s['max_w'], energy_wh=s['energy_wh'], samples=s['samples'],
+            ),
+            translate=translate or str.format,
+        )
 
     def stop(self):
         self._stop.set()

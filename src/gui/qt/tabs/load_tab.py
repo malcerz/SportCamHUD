@@ -660,7 +660,7 @@ class LoadTab(QWidget):
         self.cards_scroll.setWidgetResizable(True)
         self.cards_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.cards_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.cards_scroll.setMinimumHeight(320)
+        self.cards_scroll.setMinimumHeight(200)
         self.cards_scroll.setStyleSheet(
             "QScrollArea { border: 1px solid #dcdcdc; border-radius: 4px; background-color: #f8f9fa; }"
         )

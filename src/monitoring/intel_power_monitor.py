@@ -744,12 +744,13 @@ class IntelPowerMonitor:
                 "latest_valid": self._latest_valid and not is_stale,
             }
 
-    def format_status(self) -> str:
+    def format_status(self, translate=None) -> str:
         """Formatted string for live status bar during rendering."""
         stats = self.get_stats()
         if not stats["active"]:
             if stats.get("admin_required") and not stats.get("admin_rights"):
-                return "Moc: wymaga uprawnień administratora"
+                msg = "Moc: wymaga uprawnień administratora"
+                return translate(msg) if translate is not None else msg
             return ""
         if stats["samples"] == 0:
             return ""
@@ -760,7 +761,12 @@ class IntelPowerMonitor:
         cur_str = f"{cur:.0f}W" if cur is not None else "--W"
         avg_str = f"{avg:.0f}W" if avg is not None else "--W"
         mx_str = f"{mx:.0f}W" if mx is not None else "--W"
-        return f"Moc: {cur_str} (śr {avg_str}, max {mx_str}, {wh:.2f}Wh)"
+        if translate is None:
+            return f"Moc: {cur_str} (śr {avg_str}, max {mx_str}, {wh:.2f}Wh)"
+        return translate(
+            "Moc: {0} (śr {1}, max {2}, {3}Wh)",
+            cur_str, avg_str, mx_str, f"{wh:.2f}",
+        )
 
     def stop(self) -> Dict[str, Any]:
         """Stop background sampling thread and release resources."""

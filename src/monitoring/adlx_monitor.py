@@ -191,13 +191,20 @@ class AdlxPowerMonitor:
                         latest_valid=self._latest_valid,
                         elapsed_s=round(time.monotonic()-self.start_mono, 2) if self.start_mono else 0)
 
-    def format_status(self):
+    def format_status(self, translate=None):
         s = self.get_stats()
         if s["error"] and not s["latest_valid"]:
-            return "ADLX: pomiar niedostępny"
+            msg = "ADLX: pomiar niedostępny"
+            return translate(msg) if translate is not None else msg
         if not s["active"] or not s["samples"] or not s["latest_valid"]:
             return ""
-        return f"{s['measurement']}: {s['current_w']:.0f}W (śr {s['avg_w']:.0f}W, max {s['max_w']:.0f}W, {s['energy_wh']:.2f}Wh)"
+        if translate is None:
+            return f"{s['measurement']}: {s['current_w']:.0f}W (śr {s['avg_w']:.0f}W, max {s['max_w']:.0f}W, {s['energy_wh']:.2f}Wh)"
+        return translate(
+            "{0}: {1}W (śr {2}W, max {3}W, {4}Wh)",
+            s["measurement"], f"{s['current_w']:.0f}", f"{s['avg_w']:.0f}",
+            f"{s['max_w']:.0f}", f"{s['energy_wh']:.2f}",
+        )
 
     def stop(self):
         self._stop.set()

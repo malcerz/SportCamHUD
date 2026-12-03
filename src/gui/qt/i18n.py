@@ -64,10 +64,12 @@ def _load_messages(language: str) -> dict[str, str]:
 
 
 def _select_runtime_language(language: str) -> None:
-    global _runtime_language, _runtime_messages
+    global _runtime_language, _runtime_messages, _templates
     if language != _runtime_language:
         _runtime_language = language
         _runtime_messages = _load_messages(language)
+        _templates = None
+        _translate_fragment.cache_clear()
 
 
 def install_language(app: QCoreApplication) -> str:
@@ -167,12 +169,16 @@ def _translate_fragment(text: str) -> str:
 
 
 def _translate_group(value: str) -> str:
-    """Translate a value captured by a template (nested message or a ", " list)."""
+    """Translate a value captured by a template (nested message or delimited list)."""
     if not value or len(value) > 600:
         return value
     translated = _translate_fragment(value)
-    if translated == value and ", " in value:
-        translated = ", ".join(_translate_fragment(part) for part in value.split(", "))
+    if translated == value:
+        for sep in (", ", "; ", " — "):
+            if sep in value:
+                parts = [_translate_fragment(part) for part in value.split(sep)]
+                if any(new != old for new, old in zip(parts, value.split(sep))):
+                    return sep.join(parts)
     return translated
 
 

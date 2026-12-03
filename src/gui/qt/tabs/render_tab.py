@@ -524,6 +524,10 @@ class RenderTab(QWidget):
 
         self.cmb_render_mode = QComboBox()
 
+        self.cmb_render_mode.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+
+        self.cmb_render_mode.setMinimumContentsLength(10)
+
         self.cmb_render_mode.addItem("GPU", "gpu")
 
         self.cmb_render_mode.addItem(tr("GPU + CPU (eksperymentalny)"), "hybrid")
@@ -572,6 +576,10 @@ class RenderTab(QWidget):
 
         self.cmb_generic_adapter = QComboBox()
 
+        self.cmb_generic_adapter.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+
+        self.cmb_generic_adapter.setMinimumContentsLength(14)
+
         self.cmb_generic_adapter.setToolTip(
 
             tr("Wybór sprzętowego adaptera GPU dla backendu Generic (D3D11).\n"
@@ -616,6 +624,10 @@ class RenderTab(QWidget):
 
         self.cmb_amd_decode = QComboBox()
 
+        self.cmb_amd_decode.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+
+        self.cmb_amd_decode.setMinimumContentsLength(10)
+
         self.cmb_amd_decode.addItem(tr("GPU — sprzętowe (zalecane)"), "gpu")
 
         self.cmb_amd_decode.addItem(tr("CPU — programowe"), "cpu")
@@ -631,6 +643,8 @@ class RenderTab(QWidget):
 
 
         self.lbl_cpu_warning = QLabel(tr("Tryb CPU może być znacznie wolniejszy od GPU i mocno obciążać procesor."))
+
+        self.lbl_cpu_warning.setWordWrap(True)
 
         self.lbl_cpu_warning.setStyleSheet("color: #e6a700; font-size: 11px; font-weight: normal;")
 
@@ -870,6 +884,10 @@ class RenderTab(QWidget):
 
         self.cmb_nvidia_backend = QComboBox()
 
+        self.cmb_nvidia_backend.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+
+        self.cmb_nvidia_backend.setMinimumContentsLength(14)
+
         self.cmb_nvidia_backend.setToolTip(
 
             tr("NVIDIA CUDA: hybrydowy pipeline z workerami CPU i FFmpeg NVENC (Domyślny/Produkcyjny).\n"
@@ -885,6 +903,10 @@ class RenderTab(QWidget):
 
 
         self.cmb_nvidia_codec = QComboBox()
+
+        self.cmb_nvidia_codec.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+
+        self.cmb_nvidia_codec.setMinimumContentsLength(14)
 
         self.cmb_nvidia_codec.setToolTip(tr("Wybór sprzętowego kodeka wideo NVIDIA NVENC."))
 
@@ -980,6 +1002,10 @@ class RenderTab(QWidget):
 
         self.cmb_cpu_rate_mode = QComboBox()
 
+        self.cmb_cpu_rate_mode.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+
+        self.cmb_cpu_rate_mode.setMinimumContentsLength(10)
+
         self.cmb_cpu_rate_mode.addItem(tr("Bitrate (średni, ABR)"), "abr")
 
         self.cmb_cpu_rate_mode.addItem(tr("Stała jakość (CRF 24)"), "crf")
@@ -1014,6 +1040,10 @@ class RenderTab(QWidget):
 
         self.cmb_intel_codec = QComboBox()
 
+        self.cmb_intel_codec.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+
+        self.cmb_intel_codec.setMinimumContentsLength(14)
+
         self.cmb_intel_codec.setToolTip(
 
             tr("Wybór sprzętowego enkodera Intel Quick Sync Video (oneVPL).\n"
@@ -1030,6 +1060,8 @@ class RenderTab(QWidget):
 
 
         self.lbl_intel_codec_info = QLabel(tr("Format: HDR 10-bit (HLG / BT.2020)"))
+
+        self.lbl_intel_codec_info.setWordWrap(True)
 
         self.lbl_intel_codec_info.setStyleSheet("color: #72b0ff; font-size: 11px; font-weight: normal;")
 
@@ -1553,12 +1585,8 @@ class RenderTab(QWidget):
             "Dotyczy tylko zadań dodanych po zmianie ustawienia."))
         self.chk_qp_analysis.toggled.connect(self._on_qp_analysis_toggled)
 
-        row_preview = QHBoxLayout()
-        row_preview.setContentsMargins(0, 0, 0, 0)
-        row_preview.addWidget(self.chk_hud_preview)
-        row_preview.addWidget(self.chk_qp_analysis)
-        row_preview.addStretch(1)
-        form.addRow(row_preview)
+        form.addRow(self.chk_hud_preview)
+        form.addRow(self.chk_qp_analysis)
 
 
 
@@ -1568,9 +1596,13 @@ class RenderTab(QWidget):
 
         scroll.setWidgetResizable(True)
 
+        scroll.setMinimumHeight(140)
+
         scroll.setFrameShape(QFrame.Shape.NoFrame)
 
         scroll.setWidget(group)
+
+        self._settings_scroll = scroll
 
         right_layout.addWidget(scroll, 1)
 
@@ -4340,7 +4372,7 @@ class RenderTab(QWidget):
 
                 def _pv(v, unit, d=1):
 
-                    return f"{v:.{d}f} {unit}" if v is not None else "niedostępne"
+                    return f"{v:.{d}f} {unit}" if v is not None else tr("niedostępne")
 
                 if any(getattr(job, k, None) is not None for k in ("power_avg_w", "power_max_w", "power_energy_wh")):
 
@@ -4352,7 +4384,7 @@ class RenderTab(QWidget):
 
                     lbl = "CPU Package Power" if is_cpu_src else "GPU Board Power"
 
-                    en_lbl = "energia CPU" if is_cpu_src else "energia GPU"
+                    en_lbl = tr("energia CPU") if is_cpu_src else tr("energia GPU")
 
                     src = f" [{psrc}]" if psrc else ""
 
@@ -6610,7 +6642,7 @@ class RenderTab(QWidget):
 
         elif snapshot.cancelled:
 
-            status = "Anulowano"
+            status = tr("Anulowano")
 
         elif snapshot.failed:
 
@@ -6618,19 +6650,19 @@ class RenderTab(QWidget):
 
         elif snapshot.cancel_requested:
 
-            status = "Anulowanie..."
+            status = tr("Anulowanie...")
 
         elif snapshot.state == "finalizing" or snapshot.phase == "finalize":
 
-            status = snapshot.finalization_stage or "Finalizacja..."
+            status = tr_text(snapshot.finalization_stage or "Finalizacja...")
 
         elif snapshot.state == "preparing" or snapshot.phase == "prep":
 
-            status = snapshot.prep_label or "Przygotowywanie HUD..."
+            status = tr_text(snapshot.prep_label or "Przygotowywanie HUD...")
 
         elif snapshot.total_frames > 0 and snapshot.frame >= snapshot.total_frames:
 
-            status = snapshot.finalization_stage or "Finalizacja..."
+            status = tr_text(snapshot.finalization_stage or "Finalizacja...")
 
         else:
 
@@ -6644,9 +6676,9 @@ class RenderTab(QWidget):
 
             c_mon = getattr(self, "_cpu_power_monitor", None)
 
-            p1 = monitor.format_status() if monitor is not None else ""
+            p1 = self._format_monitor_power(monitor)
 
-            p2 = c_mon.format_status() if (c_mon is not None and c_mon is not monitor) else ""
+            p2 = self._format_monitor_power(c_mon) if c_mon is not monitor else ""
 
             power = "   |   ".join(p for p in (p1, p2) if p)
 
@@ -6656,7 +6688,7 @@ class RenderTab(QWidget):
 
             eta = None if snapshot.eta_s is None else self._fmt_time(snapshot.eta_s)
 
-            item_label = "HUD" if snapshot.state == "preparing" else "Frame"
+            item_label = "HUD" if snapshot.state == "preparing" else tr("Frame")
 
             completed_val = snapshot.prep_done if snapshot.state == "preparing" and snapshot.prep_total > 0 else snapshot.frame
 
@@ -6825,7 +6857,7 @@ class RenderTab(QWidget):
 
                 self._render_total = total or self._render_total
 
-                item_label = "Frame"
+                item_label = tr("Frame")
 
             else:
 
@@ -6885,7 +6917,7 @@ class RenderTab(QWidget):
 
             overall = min(overall, self._RENDER_END)
 
-            status = "Finalizacja..."
+            status = tr("Finalizacja...")
 
         else:
 
@@ -6977,7 +7009,7 @@ class RenderTab(QWidget):
 
         else:
 
-            stage_name = self._finalize_stage or tr("Finalizacja: zapis MP4")
+            stage_name = tr_text(self._finalize_stage or "Finalizacja: zapis MP4")
 
             text = f"{stage_name}   |   {time_txt}   |   {size_txt}   |   {speed_txt}"
 
@@ -6987,9 +7019,9 @@ class RenderTab(QWidget):
 
         c_mon = getattr(self, "_cpu_power_monitor", None)
 
-        p1 = monitor.format_status() if monitor is not None else ""
+        p1 = self._format_monitor_power(monitor)
 
-        p2 = c_mon.format_status() if (c_mon is not None and c_mon is not monitor) else ""
+        p2 = self._format_monitor_power(c_mon) if c_mon is not monitor else ""
 
         power = "   |   ".join(p for p in (p1, p2) if p)
 
@@ -7037,7 +7069,7 @@ class RenderTab(QWidget):
 
                 overall = self._FINALIZE_START + pct * (self._FINALIZE_END - self._FINALIZE_START)
 
-            item_label = "Frame"
+            item_label = tr("Frame")
 
             completed = 0
 
@@ -7099,11 +7131,21 @@ class RenderTab(QWidget):
 
 
 
+    @staticmethod
+    def _format_monitor_power(monitor) -> str:
+        """Format live monitor status with GUI localization, tolerant of 0-arg test mocks."""
+        if monitor is None:
+            return ""
+        try:
+            return tr_text(monitor.format_status(translate=tr))
+        except TypeError:
+            return tr_text(monitor.format_status())
+
     def _set_stats(self, completed: int, total: int, elapsed: float, fps: float,
 
                    status: str, final_eta: str | None = None,
 
-                   item_label: str = "Frame", is_indeterminate: bool = False,
+                   item_label: str | None = None, is_indeterminate: bool = False,
 
                    qp: float | None = None, avg_qp: float | None = None,
 
@@ -7114,6 +7156,10 @@ class RenderTab(QWidget):
                    rate_text: str = "") -> None:
 
         """Render timing/progress; deprecated quantizer kwargs are ignored."""
+
+        if item_label is None:
+
+            item_label = tr("Frame")
 
         total = max(total, 0)
 
@@ -7197,9 +7243,9 @@ class RenderTab(QWidget):
 
         else:
 
-            p1 = p_mon.format_status() if p_mon is not None else ""
+            p1 = self._format_monitor_power(p_mon)
 
-            p2 = c_mon.format_status() if (c_mon is not None and c_mon is not p_mon) else ""
+            p2 = self._format_monitor_power(c_mon) if c_mon is not p_mon else ""
 
             p_txt = "   |   ".join(p for p in (p1, p2) if p)
 
@@ -7766,9 +7812,31 @@ class RenderTab(QWidget):
 
             return
 
+        right_hint_w = self.right_panel.minimumSizeHint().width() if hasattr(self, "right_panel") else 360
 
+        scroll_widget = self._settings_scroll.widget() if hasattr(self, "_settings_scroll") else None
 
-        preview_w, preview_h = preview_aspect_size(total_h - 36, total_w)
+        group_min_w = (scroll_widget.minimumSizeHint().width() + 28) if scroll_widget is not None else 360
+
+        min_right_w = min(max(376, right_hint_w, group_min_w), max(376, int(total_w * 0.44)))
+
+        avail_preview_w = max(320, total_w - min_right_w - 16)
+
+        avail_preview_h = max(160, total_h - 116)
+
+        preview_w, preview_h = preview_aspect_size(avail_preview_h, total_w)
+
+        if preview_w > avail_preview_w:
+
+            preview_w = avail_preview_w
+
+            preview_h = int(preview_w * 9.0 / 16.0)
+
+        if preview_h > avail_preview_h:
+
+            preview_h = avail_preview_h
+
+            preview_w = int(preview_h * 16.0 / 9.0)
 
         self.left_panel.setFixedWidth(preview_w + 4)
 
@@ -9997,11 +10065,17 @@ class RenderTab(QWidget):
 
             available = bool(caps.get(key, False))
 
+            display = tr(label)
+
             if available and codec == ("av1" if caps.get("AV1_10BIT") else "hevc" if caps.get("HEVC_10BIT") else None):
 
-                label += " (Zalecany)"
+                display = tr("{0} (Zalecany)", display)
 
-            self.cmb_intel_codec.addItem(tr(label) if available else tr("{0} — niedostępny", tr(label)), codec)
+            elif not available:
+
+                display = tr("{0} — niedostępny", display)
+
+            self.cmb_intel_codec.addItem(display, codec)
 
             item = self.cmb_intel_codec.model().item(self.cmb_intel_codec.count() - 1)
 

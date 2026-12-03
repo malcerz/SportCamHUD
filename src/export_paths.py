@@ -21,7 +21,7 @@ def load_default_export_dir() -> str | None:
     """Return the saved global directory, or None if no preference exists."""
     path = preferences_path()
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
         value = data.get("default_export_dir")
         return str(value or "") if isinstance(value, (str, Path)) else None
     except (OSError, ValueError, TypeError, AttributeError):
@@ -31,7 +31,7 @@ def load_default_export_dir() -> str | None:
 def load_app_preferences() -> dict:
     """Return all saved user-level preferences (empty dict when none)."""
     try:
-        data = json.loads(preferences_path().read_text(encoding="utf-8"))
+        data = json.loads(preferences_path().read_text(encoding="utf-8-sig"))
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError, TypeError):
         return {}
@@ -136,7 +136,7 @@ def update_app_preferences(values: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     data: dict = {}
     try:
-        loaded = json.loads(path.read_text(encoding="utf-8"))
+        loaded = json.loads(path.read_text(encoding="utf-8-sig"))
         if isinstance(loaded, dict):
             data = loaded
     except (OSError, ValueError, TypeError):

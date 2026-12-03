@@ -1605,5 +1605,15 @@
   "⏹ STOP": "⏹ Stop",
   "✂ Wytnij": "✂ Cut",
   "Licencje komponentów zewnętrznych": "Third-party component licenses",
-  "Otwiera okno z dokumentami licencyjnymi i informacjami THIRD_PARTY_NOTICES dołączonymi do aplikacji.": "Opens a window with the license documents and THIRD_PARTY_NOTICES included with the application."
+  "Otwiera okno z dokumentami licencyjnymi i informacjami THIRD_PARTY_NOTICES dołączonymi do aplikacji.": "Opens a window with the license documents and THIRD_PARTY_NOTICES included with the application.",
+  "Esri: brak wymaganej atrybucji; sprawdź połączenie w Ustawienia → Integracje.": "Esri: missing required attribution; check the connection in Settings → Integrations.",
+  "Moc: {0} (śr {1}, max {2}, {3}Wh)": "Power: {0} (avg {1}, max {2}, {3}Wh)",
+  "Moc: {0}W (śr {1}W, max {2}W, {3}Wh)": "Power: {0}W (avg {1}W, max {2}W, {3}Wh)",
+  "Połączono — {0}": "Connected — {0}",
+  "Telemetria klatek": "Frame telemetry",
+  "Wskaźniki i layout": "Indicators and layout",
+  "Zasoby GPU i mapa": "GPU resources and map",
+  "{0}   (etap {1} z {2})": "{0}   (stage {1} of {2})",
+  "{0} (Zalecany)": "{0} (Recommended)",
+  "{0}: {1}W (śr {2}W, max {3}W, {4}Wh)": "{0}: {1}W (avg {2}W, max {3}W, {4}Wh)"
 }

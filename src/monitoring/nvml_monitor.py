@@ -189,7 +189,7 @@ class NvmlPowerMonitor:
                 "elapsed_s": round(elapsed, 2),
             }
 
-    def format_status(self) -> str:
+    def format_status(self, translate=None) -> str:
         """Formatted string for status bar: e.g. 'Moc: 45W (śr 42W, max 68W, 0.12Wh)'."""
         stats = self.get_stats()
         if not stats["active"] or stats["samples"] == 0:
@@ -198,7 +198,12 @@ class NvmlPowerMonitor:
         avg = stats["avg_w"]
         mx = stats["max_w"]
         wh = stats["energy_wh"]
-        return f"Moc: {cur:.0f}W (śr {avg:.0f}W, max {mx:.0f}W, {wh:.2f}Wh)"
+        if translate is None:
+            return f"Moc: {cur:.0f}W (śr {avg:.0f}W, max {mx:.0f}W, {wh:.2f}Wh)"
+        return translate(
+            "Moc: {0}W (śr {1}W, max {2}W, {3}Wh)",
+            f"{cur:.0f}", f"{avg:.0f}", f"{mx:.0f}", f"{wh:.2f}",
+        )
 
     def stop(self) -> dict[str, Any]:
         self._stop_event.set()
