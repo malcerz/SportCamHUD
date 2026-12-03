@@ -139,6 +139,9 @@ public:
     bool DebugCompositeFrame(const void* video_planes, uint32_t video_bytes, const void* hud_bgra, uint32_t hud_bytes,
                              int32_t hud_premultiplied, void* out_planes, uint32_t out_bytes);
 
+    // P10.56G: timestamped streaming output (NUT container with NVENC outputTimeStamp PTS).
+    bool SetStreamConfig(const TelemNvStreamConfig& config);
+
 private:
     // P10.54L2 colour helpers
     bool ValidateColorSetup();
@@ -196,6 +199,8 @@ struct TelemEncodeDiagInfo {
     bool ProcessBitstreamQueue(HANDLE hOutputFile, bool blocking, TelemEncodeDiagInfo* pDiag = nullptr);
     bool EncodeFrame(int ring_slot, uint32_t session_frame_idx, uint32_t global_frame_idx, HANDLE hOutputFile, double& out_submit_time, double& out_bs_time, TelemEncodeDiagInfo* pDiag = nullptr);
     bool DrainNvenc(HANDLE hOutputFile);
+    bool WriteNutHeaders(HANDLE hOutputFile);
+    bool WriteNutFrame(HANDLE hOutputFile, uint64_t pts, NV_ENC_PIC_TYPE picType, const uint8_t* data, uint32_t size);
 
     // Worker thread loop
     void FrameLoopThread(std::wstring output_path, uint32_t start_frame, uint32_t frame_count, bool include_hud);
@@ -304,6 +309,13 @@ private:
     void*                         m_hEncoder;
     NV_ENC_PRESET_CONFIG          m_preset_cfg;
     std::vector<void*>            m_ring_registered_handles;
+    TelemNvStreamConfig           m_stream_config{};
+    uint32_t                      m_nut_decode_delay{0};
+    bool                          m_nut_header_written{false};
+    bool                          m_nut_sync_written{false};
+    uint64_t                      m_nut_bytes_written{0};
+    uint64_t                      m_nut_last_sync_bytes{0};
+    int64_t                       m_nut_max_seen_pts{0};
     std::vector<void*>            m_all_bitstream_buffers;
     std::queue<void*>             m_free_bitstream_buffers;
     std::queue<void*>             m_in_flight_bitstream_buffers;

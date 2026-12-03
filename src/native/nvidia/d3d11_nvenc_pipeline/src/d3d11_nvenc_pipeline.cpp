@@ -229,6 +229,11 @@ D3D11NvencPipeline::D3D11NvencPipeline()
     memset(&m_preset_cfg, 0, sizeof(m_preset_cfg));
     memset(&m_progress, 0, sizeof(m_progress));
     memset(&m_stats, 0, sizeof(m_stats));
+    memset(&m_stream_config, 0, sizeof(m_stream_config));
+    m_stream_config.struct_size = sizeof(m_stream_config);
+    m_stream_config.mode = TELEM_NV_STREAM_RAW;
+    m_stream_config.write_header = 1;
+    m_stream_config.pts_offset = 0;
 
 
     m_preview_tap_enabled = false;
@@ -2061,8 +2066,17 @@ bool D3D11NvencPipeline::StartNvencSession(TelemProgressInfo& failure) {
     StringFromGUID2(initParams.presetGUID, guid, 39);
     const auto& rc = initParams.encodeConfig->rcParams;
     const bool isAv1 = IsEqualGUID(initParams.encodeGUID, NV_ENC_CODEC_AV1_GUID);
+    if (isAv1) {
+        m_nut_decode_delay = 0;
+    } else if (encConfig.frameIntervalP <= 1) {
+        m_nut_decode_delay = 0;
+    } else if (encConfig.encodeCodecConfig.hevcConfig.useBFramesAsRef == NV_ENC_BFRAME_REF_MODE_DISABLED) {
+        m_nut_decode_delay = 1;
+    } else {
+        m_nut_decode_delay = 2;
+    }
     printf("[NVENC CONFIG] codec=%s preset_guid=%ls tuning=%u rc=%u target_bps=%u max_bps=%u vbv_bits=%u "
-           "multipass=%u lookahead=%u b_frames=%d aq=%u temporal_aq=%u b_ref=%u temporal_filter=%u ring=%u\n",
+           "multipass=%u lookahead=%u b_frames=%d aq=%u temporal_aq=%u b_ref=%u temporal_filter=%u ring=%u decode_delay=%u\n",
            isAv1 ? "av1" : "hevc", guid, static_cast<unsigned>(initParams.tuningInfo),
            static_cast<unsigned>(rc.rateControlMode), rc.averageBitRate, rc.maxBitRate, rc.vbvBufferSize,
            static_cast<unsigned>(rc.multiPass), rc.enableLookahead ? rc.lookaheadDepth : 0u,
@@ -2071,7 +2085,7 @@ bool D3D11NvencPipeline::StartNvencSession(TelemProgressInfo& failure) {
                                        : encConfig.encodeCodecConfig.hevcConfig.useBFramesAsRef),
            static_cast<unsigned>(isAv1 ? encConfig.encodeCodecConfig.av1Config.tfLevel
                                        : encConfig.encodeCodecConfig.hevcConfig.tfLevel),
-           m_config.ring_size);
+           m_config.ring_size, m_nut_decode_delay);
     fflush(stdout);
 
     // Register persistent ring textures
@@ -2189,7 +2203,7 @@ bool D3D11NvencPipeline::EncodeFrame(int ring_slot, uint32_t session_frame_idx, 
     picParams.bufferFmt = mapRes.mappedBufferFmt;
     picParams.pictureStruct = NV_ENC_PIC_STRUCT_FRAME;
     picParams.frameIdx = global_frame_idx;
-    picParams.inputTimeStamp = (uint64_t)global_frame_idx;
+    picParams.inputTimeStamp = (uint64_t)m_stream_config.pts_offset + (uint64_t)session_frame_idx;
     picParams.encodePicFlags = 0;
 
     status = m_nvenc.nvEncEncodePicture(m_hEncoder, &picParams);
@@ -2391,8 +2405,15 @@ bool D3D11NvencPipeline::ProcessBitstreamQueue(HANDLE hOutputFile, bool blocking
         m_in_flight_bitstream_buffers.pop();
         m_in_flight_bitstream_ownership.pop();
         if (hOutputFile != INVALID_HANDLE_VALUE && lockBs.bitstreamSizeInBytes > 0) {
-            DWORD written = 0;
-            WriteFile(hOutputFile, lockBs.bitstreamBufferPtr, lockBs.bitstreamSizeInBytes, &written, NULL);
+            if (m_stream_config.mode == TELEM_NV_STREAM_NUT) {
+                if (!WriteNutFrame(hOutputFile, (uint64_t)lockBs.outputTimeStamp, lockBs.pictureType,
+                                   static_cast<const uint8_t*>(lockBs.bitstreamBufferPtr), lockBs.bitstreamSizeInBytes)) {
+                    m_cancel_requested = true;
+                }
+            } else {
+                DWORD written = 0;
+                WriteFile(hOutputFile, lockBs.bitstreamBufferPtr, lockBs.bitstreamSizeInBytes, &written, NULL);
+            }
         }
         m_stats.total_bitstream_bytes += lockBs.bitstreamSizeInBytes;
         m_nvenc.nvEncUnlockBitstream(m_hEncoder, readyBs);
@@ -4167,5 +4188,204 @@ bool D3D11NvencPipeline::DebugCompositeFrame(const void* video_planes, uint32_t 
            inFmt == DXGI_FORMAT_P010 ? "P010" : "NV12", outFmt == DXGI_FORMAT_P010 ? "P010" : "NV12",
            include_hud ? 1 : 0, (int)hud_premultiplied, m_color_explicit ? 1 : 0);
     fflush(stdout);
+    return true;
+}
+
+namespace {
+
+static uint32_t NutCrc32(const uint8_t* data, size_t len) {
+    uint32_t crc = 0;
+    for (size_t i = 0; i < len; ++i) {
+        crc ^= (static_cast<uint32_t>(data[i]) << 24);
+        for (int b = 0; b < 8; ++b) {
+            crc = (crc & 0x80000000u) ? ((crc << 1) ^ 0x04C11DB7u) : (crc << 1);
+        }
+    }
+    return crc;
+}
+
+static void NutPutV(std::vector<uint8_t>& dst, uint64_t val) {
+    uint8_t tmp[10];
+    int n = 0;
+    do {
+        tmp[n++] = static_cast<uint8_t>(val & 0x7Fu);
+        val >>= 7;
+    } while (val != 0);
+    for (int i = n - 1; i >= 0; --i) {
+        dst.push_back(i > 0 ? static_cast<uint8_t>(tmp[i] | 0x80u) : tmp[i]);
+    }
+}
+
+static void NutPutU32BE(std::vector<uint8_t>& dst, uint32_t v) {
+    dst.push_back(static_cast<uint8_t>((v >> 24) & 0xFFu));
+    dst.push_back(static_cast<uint8_t>((v >> 16) & 0xFFu));
+    dst.push_back(static_cast<uint8_t>((v >> 8) & 0xFFu));
+    dst.push_back(static_cast<uint8_t>(v & 0xFFu));
+}
+
+static void NutPutU64BE(std::vector<uint8_t>& dst, uint64_t v) {
+    for (int shift = 56; shift >= 0; shift -= 8) {
+        dst.push_back(static_cast<uint8_t>((v >> shift) & 0xFFu));
+    }
+}
+
+static void NutPutVB(std::vector<uint8_t>& dst, const uint8_t* data, size_t len) {
+    NutPutV(dst, static_cast<uint64_t>(len));
+    if (len > 0 && data) {
+        dst.insert(dst.end(), data, data + len);
+    }
+}
+
+static void NutAppendPacket(std::vector<uint8_t>& dst, uint64_t startcode, const std::vector<uint8_t>& body) {
+    const size_t pkt_start = dst.size();
+    NutPutU64BE(dst, startcode);
+    NutPutV(dst, static_cast<uint64_t>(body.size()) + 4u);
+    if (body.size() + 4u > 4096u) {
+        const uint32_t hcrc = NutCrc32(dst.data() + pkt_start, dst.size() - pkt_start);
+        NutPutU32BE(dst, hcrc);
+    }
+    dst.insert(dst.end(), body.begin(), body.end());
+    NutPutU32BE(dst, NutCrc32(body.data(), body.size()));
+}
+
+static bool WriteAllHandle(HANDLE hFile, const uint8_t* data, size_t size) {
+    size_t offset = 0;
+    while (offset < size) {
+        const size_t rem = size - offset;
+        const DWORD chunk = (rem > 0x40000000u) ? 0x40000000u : static_cast<DWORD>(rem);
+        DWORD written = 0;
+        if (!WriteFile(hFile, data + offset, chunk, &written, NULL) || written == 0) {
+            return false;
+        }
+        offset += written;
+    }
+    return true;
+}
+
+} // namespace
+
+bool D3D11NvencPipeline::SetStreamConfig(const TelemNvStreamConfig& config) {
+    if (m_is_active) return false;
+    if (config.struct_size != sizeof(TelemNvStreamConfig)) return false;
+    if (config.mode > TELEM_NV_STREAM_NUT) return false;
+    for (int i = 0; i < 4; ++i) {
+        if (config.reserved[i] != 0) return false;
+    }
+    m_stream_config = config;
+    if (config.write_header != 0) {
+        m_nut_header_written = false;
+        m_nut_sync_written = false;
+        m_nut_bytes_written = 0;
+        m_nut_last_sync_bytes = 0;
+        m_nut_max_seen_pts = 0;
+    }
+    return true;
+}
+
+bool D3D11NvencPipeline::WriteNutHeaders(HANDLE hOutputFile) {
+    if (m_nut_header_written) return true;
+    const uint32_t fps_num = (m_config.fps_num > 0) ? m_config.fps_num : 30000u;
+    const uint32_t fps_den = (m_config.fps_den > 0) ? m_config.fps_den : 1001u;
+    const uint8_t* fourcc = reinterpret_cast<const uint8_t*>("HEVC");
+    if (m_config.encoder_config.codec == TELEM_CODEC_AV1) {
+        fourcc = reinterpret_cast<const uint8_t*>("AV01");
+    } else if (m_config.encoder_config.codec == 2u) {
+        fourcc = reinterpret_cast<const uint8_t*>("H264");
+    }
+
+    static const char kNutFileId[] = "nut/multimedia container";
+    std::vector<uint8_t> out;
+    out.reserve(256);
+    out.insert(out.end(), reinterpret_cast<const uint8_t*>(kNutFileId),
+               reinterpret_cast<const uint8_t*>(kNutFileId) + sizeof(kNutFileId)); // includes '\0' (25 bytes)
+
+    std::vector<uint8_t> main_body;
+    main_body.reserve(64);
+    NutPutV(main_body, 3);      // version
+    NutPutV(main_body, 1);      // stream_count
+    NutPutV(main_body, 65536);  // max_distance
+    NutPutV(main_body, 1);      // time_base_count
+    NutPutV(main_body, fps_den);
+    NutPutV(main_body, fps_num);
+    // frame_code[0]: FLAG_CODED (4096), fields=2 (pts=0, mul=1); 1..77: FLAG_INVALID; 78('N') skipped; 79..255: FLAG_INVALID
+    for (uint64_t v : { 4096u, 2u, 0u, 1u,
+                        8192u, 6u, 0u, 1u, 0u, 0u, 0u, 77u,
+                        8192u, 6u, 0u, 1u, 0u, 0u, 0u, 177u,
+                        0u, 0u }) { // header_count_minus1 = 0, main_flags = 0
+        NutPutV(main_body, v);
+    }
+    NutAppendPacket(out, 0x4E4D7A561F5F04ADULL, main_body);
+
+    std::vector<uint8_t> stream_body;
+    stream_body.reserve(64);
+    NutPutV(stream_body, 0);    // stream_id
+    NutPutV(stream_body, 0);    // stream_class = video
+    NutPutVB(stream_body, fourcc, 4);
+    NutPutV(stream_body, 0);    // time_base_id
+    NutPutV(stream_body, 7);    // msb_pts_shift
+    NutPutV(stream_body, 1u << 20); // max_pts_distance
+    NutPutV(stream_body, m_nut_decode_delay);
+    NutPutV(stream_body, 0);    // stream_flags
+    NutPutVB(stream_body, nullptr, 0); // codec_specific_data (repeatSPSPPS/repeatSeqHdr carry in-band headers)
+    NutPutV(stream_body, m_config.width);
+    NutPutV(stream_body, m_config.height);
+    NutPutV(stream_body, 1);    // sample_width
+    NutPutV(stream_body, 1);    // sample_height
+    NutPutV(stream_body, 0);    // colorspace_type
+    NutAppendPacket(out, 0x4E5311405BF2F9DBULL, stream_body);
+
+    if (!WriteAllHandle(hOutputFile, out.data(), out.size())) {
+        return false;
+    }
+    m_nut_bytes_written += out.size();
+    m_nut_header_written = true;
+    return true;
+}
+
+bool D3D11NvencPipeline::WriteNutFrame(HANDLE hOutputFile, uint64_t pts, NV_ENC_PIC_TYPE picType, const uint8_t* data, uint32_t size) {
+    if (m_stream_config.write_header != 0 && !m_nut_header_written) {
+        if (!WriteNutHeaders(hOutputFile)) return false;
+    }
+    const bool is_key = (picType == NV_ENC_PIC_TYPE_I ||
+                         picType == NV_ENC_PIC_TYPE_IDR ||
+                         picType == NV_ENC_PIC_TYPE_INTRA_REFRESH);
+    const bool need_csum = (size > 32768u);
+    const bool need_sync = !m_nut_sync_written || is_key ||
+                           ((m_nut_bytes_written - m_nut_last_sync_bytes + 64u + size) > 65536u);
+
+    std::vector<uint8_t> prefix;
+    prefix.reserve(64);
+    if (need_sync) {
+        const uint64_t sync_offset = m_nut_bytes_written;
+        const uint64_t back_ptr_div16 = m_nut_sync_written
+            ? std::max<uint64_t>(1u, (sync_offset - m_nut_last_sync_bytes) / 16u)
+            : 0u;
+        const uint64_t key_pts = static_cast<uint64_t>(std::max<int64_t>(m_nut_max_seen_pts, static_cast<int64_t>(pts)));
+        std::vector<uint8_t> sync_body;
+        sync_body.reserve(20);
+        NutPutV(sync_body, key_pts);
+        NutPutV(sync_body, back_ptr_div16);
+        NutAppendPacket(prefix, 0x4E4BE4ADEECA4569ULL, sync_body);
+        m_nut_last_sync_bytes = sync_offset;
+        m_nut_sync_written = true;
+    }
+
+    const size_t fhdr_start = prefix.size();
+    const uint64_t flags = (is_key ? 1u : 0u) | 8u | 32u | (need_csum ? 64u : 0u);
+    prefix.push_back(0x00u); // frame_code = 0 (FLAG_CODED, size_mul = 1, size_lsb = 0)
+    NutPutV(prefix, flags);
+    NutPutV(prefix, pts + (1ULL << 7));
+    NutPutV(prefix, static_cast<uint64_t>(size));
+    if (need_csum) {
+        const uint32_t fcrc = NutCrc32(prefix.data() + fhdr_start, prefix.size() - fhdr_start);
+        NutPutU32BE(prefix, fcrc);
+    }
+
+    if (!WriteAllHandle(hOutputFile, prefix.data(), prefix.size())) return false;
+    if (!WriteAllHandle(hOutputFile, data, size)) return false;
+    m_nut_bytes_written += prefix.size() + size;
+    if (static_cast<int64_t>(pts) > m_nut_max_seen_pts) {
+        m_nut_max_seen_pts = static_cast<int64_t>(pts);
+    }
     return true;
 }

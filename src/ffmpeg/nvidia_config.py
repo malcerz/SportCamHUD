@@ -1372,6 +1372,62 @@ def query_native_color_info(dll: Any, handle: Any) -> Optional[dict]:
     return {name: int(getattr(info, name)) for name, _ in TelemColorInfo._fields_ if name != "reserved"}
 
 
+# P10.56G (additive): timestamped NUT stream capability and configuration.
+NV_STREAM_CAP_NUT_TIMESTAMPS = 0x01
+NV_STREAM_MODE_RAW = 0
+NV_STREAM_MODE_NUT = 1
+
+
+class TelemNvStreamConfig(ctypes.Structure):
+    _pack_ = 1
+    _fields_ = [
+        ("struct_size", ctypes.c_uint32),
+        ("mode", ctypes.c_uint32),
+        ("write_header", ctypes.c_uint32),
+        ("pts_offset", ctypes.c_uint32),
+        ("reserved", ctypes.c_uint32 * 4),
+    ]
+
+
+class NvidiaStreamTimestampUnsupported(RuntimeError):
+    """Raised when a non-Pascal NVIDIA Native DLL lacks timestamped stream support."""
+
+
+def native_stream_caps(dll: Any) -> int:
+    """TELEM_NV_STREAM_CAP_* bits of a loaded NVIDIA Native DLL; 0 for legacy builds."""
+    fn = getattr(dll, "telem_nvenc_get_stream_caps", None)
+    if fn is None:
+        return 0
+    try:
+        return int(fn())
+    except Exception:
+        return 0
+
+
+def resolve_native_stream_transport(dll: Any, dll_path: Path | str, spec: Optional[dict] = None) -> tuple[bool, int]:
+    """Decide whether NVIDIA Native exports use NUT timestamped framing or legacy raw+setts.
+
+    Returns ``(use_nut, stream_caps)``.  Any non-Pascal DLL without
+    ``TELEM_NV_STREAM_CAP_NUT_TIMESTAMPS`` raises loudly instead of silently
+    corrupting B-frame PTS/DTS in the MP4 container.  The un-rebuilt Pascal DLL
+    (``telem_nvenc_p400*.dll``) is hardware-limited to ``NUM_MAX_BFRAMES == 0``
+    and keeps the legacy path until Pascal is rebuilt.
+    """
+    caps = native_stream_caps(dll)
+    if caps & NV_STREAM_CAP_NUT_TIMESTAMPS:
+        return True, caps
+    name = Path(dll_path).name.lower() if dll_path else ""
+    if name.startswith("telem_nvenc_p400"):
+        return False, caps
+    codec_id = int((spec or {}).get("codec", 0))
+    preset = int((spec or {}).get("preset_p1_to_p7", 0))
+    raise NvidiaStreamTimestampUnsupported(
+        f"Załadowana biblioteka NVIDIA Native ({Path(dll_path).name or 'unknown'}) nie obsługuje strumienia z prawidłowymi "
+        f"znacznikami czasu PTS/DTS (brak telem_nvenc_get_stream_caps; codec={codec_id}, preset=P{preset}). "
+        f"Zaktualizuj runtime NVIDIA Native przed eksportem."
+    )
+
+
 class TelemProgressInfo(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
@@ -1547,6 +1603,12 @@ def load_native_pipeline(dll_path: Optional[Path] = None) -> ctypes.CDLL:
         dll.telem_nvenc_debug_composite_frame.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32,
                                                           ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int32,
                                                           ctypes.c_void_p, ctypes.c_uint32]
+    if hasattr(dll, "telem_nvenc_get_stream_caps"):   # P10.56G (additive exports)
+        dll.telem_nvenc_get_stream_caps.restype = ctypes.c_uint32
+        dll.telem_nvenc_get_stream_caps.argtypes = []
+    if hasattr(dll, "telem_nvenc_set_stream_config"):
+        dll.telem_nvenc_set_stream_config.restype = ctypes.c_int
+        dll.telem_nvenc_set_stream_config.argtypes = [ctypes.c_void_p, ctypes.POINTER(TelemNvStreamConfig)]
     if hasattr(dll, "telem_nvenc_set_chart_static"):
         dll.telem_nvenc_set_chart_static.restype = ctypes.c_int
         dll.telem_nvenc_set_chart_static.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p,

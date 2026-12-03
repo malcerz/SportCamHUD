@@ -2576,8 +2576,16 @@ def export_nvidia_native_d3d11(
         NvidiaColorUnsupported, describe_info, dll_display_name, plan_nvidia_native_color, probe_clips,
         verify_applied,
     )
-    from src.ffmpeg.nvidia_config import TelemColorConfig, native_color_caps, query_native_color_info
+    from src.ffmpeg.nvidia_config import (
+        NV_STREAM_MODE_NUT,
+        TelemColorConfig,
+        TelemNvStreamConfig,
+        native_color_caps,
+        query_native_color_info,
+        resolve_native_stream_transport,
+    )
     _color_dll = load_native_pipeline()
+    use_nut_stream, stream_caps = resolve_native_stream_transport(_color_dll, active_dll_path, spec)
     color_caps = native_color_caps(_color_dll)
     color_plan = plan_nvidia_native_color(
         codec, probe_clips([c["path"] for c in probed_clips_info], ffprobe_exe), color_caps,
@@ -2585,6 +2593,7 @@ def export_nvidia_native_d3d11(
     _color_msg = (
         f"[NVIDIA COLOR] plan={color_plan.label} explicit={int(color_plan.explicit)} source={color_plan.source_kind} "
         f"tags={'/'.join(color_plan.tags)} vui={'/'.join(map(str, color_plan.vui))} dll_color_caps=0x{color_caps:02X} "
+        f"stream={'nut' if use_nut_stream else 'raw_setts'} stream_caps=0x{stream_caps:02X} "
         f"dll={dll_display_name(_color_dll)}"
     )
     print(_color_msg, flush=True)
@@ -2874,7 +2883,7 @@ def export_nvidia_native_d3d11(
     kernel32.SetHandleInformation(h_write_v, 0x00000001, 0)
     fd_read_v = msvcrt.open_osfhandle(h_read_v.value, os.O_RDONLY)
 
-    v_fmt = spec["ffmpeg_fmt"]
+    v_fmt = "nut" if use_nut_stream else spec["ffmpeg_fmt"]
     v_tag = spec["vtag"]
     duration_s = export_frames * target_fps_den / float(target_fps_num)
 
@@ -2886,17 +2895,20 @@ def export_nvidia_native_d3d11(
     # without FFmpeg installed the live mux could not start (ENOENT, P10.48 isolated package smoke test).
     mux_ffmpeg = str(get_nvidia_ffmpeg_exe())
     video_ts_args = raw_video_timestamp_args(mux_ffmpeg, v_fmt, target_fps_num, target_fps_den)
+    video_input_args = ["-f", "nut"] if use_nut_stream else [
+        "-f", v_fmt, "-r", f"{target_fps_num}/{target_fps_den}",
+        *video_ts_args,
+    ]
     print(
         f"[NVIDIA LIVE MUX] audio={live_audio.mode} segments={len(audio_segments)} "
-        f"video_ts={'setts' if video_ts_args else 'none'}",
+        f"video_ts={'nut' if use_nut_stream else ('setts' if video_ts_args else 'none')}",
         flush=True,
     )
     if has_audio:
         gpmf_inputs, gpmf_maps = inline_gpmf_mux_args(inline_gpmf_plan, 1 + live_audio.input_count)
         cmd_mux = [
             mux_ffmpeg, "-hide_banner", "-loglevel", "warning", "-y",
-            "-f", v_fmt, "-r", f"{target_fps_num}/{target_fps_den}",
-            *video_ts_args,
+            *video_input_args,
             "-i", "-",
             *live_audio.input_args,
             *gpmf_inputs,
@@ -2916,8 +2928,7 @@ def export_nvidia_native_d3d11(
         gpmf_inputs, gpmf_maps = inline_gpmf_mux_args(inline_gpmf_plan, 1)
         cmd_mux = [
             mux_ffmpeg, "-hide_banner", "-loglevel", "warning", "-y",
-            "-f", v_fmt, "-r", f"{target_fps_num}/{target_fps_den}",
-            *video_ts_args,
+            *video_input_args,
             "-i", "-",
             *gpmf_inputs,
             "-map", "0:v",
@@ -3290,6 +3301,17 @@ def export_nvidia_native_d3d11(
                                             wintypes.DWORD(0), wintypes.BOOL(False), wintypes.DWORD(2)):
                 return False
             out_arg = f"HANDLE:{int(dup.value)}"
+        if use_nut_stream:
+            _scfg = TelemNvStreamConfig(
+                struct_size=ctypes.sizeof(TelemNvStreamConfig),
+                mode=NV_STREAM_MODE_NUT,
+                write_header=1 if seg_no == 0 else 0,
+                pts_offset=int(frames_before[0]),
+            )
+            if not dll.telem_nvenc_set_stream_config(handle, ctypes.byref(_scfg)):
+                if dup is not None:
+                    kernel32.CloseHandle(dup)
+                return False
         started = bool(dll.telem_nvenc_start_export(handle, out_arg, seg.src_start, seg.count, native_include_hud))
         if not started and dup is not None:
             kernel32.CloseHandle(dup)

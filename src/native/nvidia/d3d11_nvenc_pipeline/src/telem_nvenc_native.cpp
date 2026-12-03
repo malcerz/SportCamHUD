@@ -199,4 +199,14 @@ TELEM_NVENC_API int telem_nvenc_debug_composite_frame(HTelemNvenc handle, const 
     return pipeline->DebugCompositeFrame(video_planes, video_bytes, hud_bgra, hud_bytes, hud_premultiplied, out_planes, out_bytes) ? 1 : 0;
 }
 
+TELEM_NVENC_API uint32_t telem_nvenc_get_stream_caps(void) {
+    return TELEM_NV_STREAM_CAP_NUT_TIMESTAMPS;
+}
+
+TELEM_NVENC_API int telem_nvenc_set_stream_config(HTelemNvenc handle, const TelemNvStreamConfig* config) {
+    if (!handle || !config) return 0;
+    D3D11NvencPipeline* pipeline = static_cast<D3D11NvencPipeline*>(handle);
+    return pipeline->SetStreamConfig(*config) ? 1 : 0;
+}
+
 } // extern "C"

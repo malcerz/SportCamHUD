@@ -782,6 +782,27 @@ TELEM_NVENC_API int         telem_nvenc_get_color_info(HTelemNvenc handle, Telem
 // layout of the OUTPUT format (NV12 / P010). Requires telem_nvenc_configure() and no running export.
 TELEM_NVENC_API int         telem_nvenc_debug_composite_frame(HTelemNvenc handle, const void* video_planes, uint32_t video_bytes, const void* hud_bgra, uint32_t hud_bytes, int32_t hud_premultiplied, void* out_planes, uint32_t out_bytes);
 
+// P10.56G (additive): timestamped streaming output capabilities and mode.
+#define TELEM_NV_STREAM_CAP_NUT_TIMESTAMPS 0x01u
+
+typedef enum TelemNvStreamMode {
+    TELEM_NV_STREAM_RAW = 0, // Legacy raw Annex-B / OBU stream (no per-packet timestamps)
+    TELEM_NV_STREAM_NUT = 1  // Self-contained NUT container stream carrying exact NVENC outputTimeStamp PTS
+} TelemNvStreamMode;
+
+#pragma pack(push, 1)
+typedef struct TelemNvStreamConfig {
+    uint32_t struct_size;    // sizeof(TelemNvStreamConfig)
+    uint32_t mode;           // TelemNvStreamMode
+    uint32_t write_header;   // 1 = emit container headers before packet 0; 0 = continuation segment
+    uint32_t pts_offset;     // Base output frame index added to session frame index for inputTimeStamp
+    uint32_t reserved[4];    // Must be zero
+} TelemNvStreamConfig;
+#pragma pack(pop)
+
+TELEM_NVENC_API uint32_t    telem_nvenc_get_stream_caps(void);
+TELEM_NVENC_API int         telem_nvenc_set_stream_config(HTelemNvenc handle, const TelemNvStreamConfig* config);
+
 #ifdef __cplusplus
 }
 #endif
