@@ -8,10 +8,18 @@ SportCamHUD overlays customizable telemetry gauges, maps, and charts on action-c
 
 ## Download and run
 
-- **Windows x64 EXE** — A self-extracting package that starts SportCamHUD without a console window. It extracts the app once per version.
+- **Windows x64 EXE** — A self-extracting package that installs SportCamHUD into `%LOCALAPPDATA%\Programs\SportCamHUD`, creates a **SportCamHUD** Start Menu shortcut, and starts the app without a console window. It extracts once per version.
 - **Portable ZIP** — Extract the archive to a folder of your choice and start the app there.
 
-Both packages include Python, FFmpeg, and the required runtime. Updating the EXE preserves preferences, custom HUD layouts, presets, and the export queue. The app comes with English and Polish UI catalogs that work offline. Select the language under **Settings → General**, save, and restart.
+Both packages include Python, FFmpeg, and the required runtime. Updating preserves preferences, custom HUD layouts (`def_layout.json`), presets, custom indicators/labels, the export queue, telemetry sync, map cache, and integration settings. The app comes with English and Polish UI catalogs that work offline. Select the language under **Settings → General**, save, and restart.
+
+### Automatic updates
+
+SportCamHUD checks GitHub Releases (`malcerz/SportCamHUD`) automatically in the background at most once every 24 hours without delaying startup (controlled in **Settings → Updates**, enabled by default, or manually via **Check for updates**). Only stable application releases are considered; prereleases, drafts, and DLL/runtime releases are ignored.
+
+When an update is available, a non-blocking banner shows the current and available versions, file size, and release notes. Downloads write to a `.part` file, verify size, published SHA-256 checksum, SFX/PE structure, and manifest version, check free disk space, never interrupt an active export or queue, prompt to save unsaved layout changes before restarting, and restore the previous working installation automatically on failure.
+
+After installing **1.17.2** or newer, always launch the app via the **SportCamHUD** Start Menu shortcut (pointing to `%LOCALAPPDATA%\Programs\SportCamHUD\SportCamHUD.exe`), which always starts the latest installed version regardless of the original downloaded installer EXE. Launchers built prior to AutoUpdate (1.17.1 and earlier) do not check version ordering and would reinstall their older build if executed directly, so older installer EXEs can be deleted after upgrading.
 
 ## Features
 
@@ -53,7 +61,7 @@ SportCamHUD supports dedicated Native pipelines and a general-purpose **Generic 
 | Intel UHD Graphics 730 (Core i5-12400) | Generic D3D11 with Intel QSV | Select Generic and Intel UHD 730 to route processing to the integrated GPU |
 | Other NVIDIA, AMD, and Intel GPUs | Start with Generic D3D11 | Especially for models and generations outside Native optimization and testing |
 
-Version **1.16.1** was tested on four systems using the Ryzen 7 7730U, RTX 5070 Ti, Quadro P400 with i5-12400, and Surface i7-1265U. Version **1.17** (full Polish and English interface) was validated on the Ryzen 7 7730U. The UHD 730 passed earlier Generic tests. Version **1.17.1** only reorganizes the Settings tab and moves the licenses to a separate window; it does not change the rendering or encoding engines, or LIVE MUX. Compatibility varies by GPU and driver.
+Version **1.16.1** was tested on four systems using the Ryzen 7 7730U, RTX 5070 Ti, Quadro P400 with i5-12400, and Surface i7-1265U. Version **1.17** (full Polish and English interface) was validated on the Ryzen 7 7730U. The UHD 730 passed earlier Generic tests. Version **1.17.1** reorganized the Settings tab and moved licenses to a separate window. Version **1.17.2** adds AutoUpdate (with rollback and Start Menu shortcut), P10.56F localization and GUI fixes, and the P10.56G NVIDIA Modern timestamp fix (`037a9ded`). Compatibility varies by GPU and driver.
 
 ### When to use Generic D3D11
 
@@ -91,7 +99,7 @@ See the [portable release guide](docs/PORTABLE_ZIP_AND_EXE_RELEASE.md) for the f
 ```powershell
 python tools/build_portable_release.py --commit HEAD --target dist\portable\SportCamHUD
 # Zip the SportCamHUD folder, with SportCamHUD/ as the root, and generate the ZIP's .sha256 file.
-python tools/build_sfx_exe.py --zip <name>.zip --sha256-file <name>.zip.sha256 --out-dir dist\portable\exe --name SportCamHUD-1.17.1-win64.exe
+python tools/build_sfx_exe.py --zip <name>.zip --sha256-file <name>.zip.sha256 --out-dir dist\portable\exe --name SportCamHUD-1.17.2-win64.exe
 ```
 
 ### Repository structure

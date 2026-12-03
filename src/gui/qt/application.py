@@ -77,6 +77,12 @@ def main() -> None:
     # Zgłoś błąd, jeśli brak bibliotek libmpv (podgląd GPU MPV niedostępny)
     window.check_mpv_availability()
 
+    from src.auto_update import handle_post_update_startup_tasks
+    handle_post_update_startup_tasks()
+    is_test_cli = any(a.startswith("--test") or a == "-test" for a in sys.argv[1:])
+    if not is_test_cli:
+        QTimer.singleShot(800, window.start_startup_update_check)
+
     # ── Tryb testowy: python TeleMGP.py -test / --test / --test-b / --test-c ──────────
     if "--test-first-preview" in sys.argv:
         from tools.first_preview_harness import install

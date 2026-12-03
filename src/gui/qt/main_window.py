@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QMainWindow, QTabWidget, QStatusBar, QLabel, QMessageBox,
-    QSizePolicy, QWidget,
+    QSizePolicy, QToolBar, QWidget,
 )
 
 from src.gui.qt.signals import get_signals
@@ -17,6 +17,7 @@ from src.gui.qt.tabs.load_tab import LoadTab
 from src.gui.qt.tabs.project_tab import ProjectTab
 from src.gui.qt.tabs.render_tab import RenderTab
 from src.gui.qt.tabs.settings_tab import SettingsTab
+from src.gui.qt.widgets.update_banner import UpdateBanner
 from src.gui.qt.widgets.video_preview import VideoPreview
 from src.render_progress import RenderProgressState, format_render_progress_status
 from src.telemetry_file_validation import TelemetryValidationRequest
@@ -59,6 +60,10 @@ class MainWindow(QMainWindow):
     konfliktujące instancje podczas przełączania zakładek.
     """
 
+    sig_update_check_done = Signal(object)
+    sig_update_download_progress = Signal(int, int, float, str)
+    sig_update_download_done = Signal(object, object)
+
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle(get_window_title())
@@ -83,6 +88,19 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self.tabs)
         self._preview_fullscreen: bool = False
         self._fullscreen_saved_central = None
+
+        # ── Nieinwazyjny pasek aktualizacji (nad zakładkami, nie zmienia centralWidget) ──
+        self.update_banner = UpdateBanner()
+        self._update_toolbar = QToolBar(tr("Aktualizacje"), self)
+        self._update_toolbar.setMovable(False)
+        self._update_toolbar.setFloatable(False)
+        self._update_toolbar.setContextMenuPolicy(Qt.PreventContextMenu)
+        self._update_toolbar.setStyleSheet("QToolBar { border: none; padding: 0px; margin: 0px; }")
+        self._update_banner_action = self._update_toolbar.addWidget(self.update_banner)
+        self._update_banner_action.setVisible(False)
+        self._update_toolbar.hide()
+        self.addToolBar(Qt.TopToolBarArea, self._update_toolbar)
+        self._fullscreen_saved_update_toolbar_visible = False
 
         # ── Zakładki ────────────────────────────────────────────────────
         self._load_tab = LoadTab()
@@ -142,6 +160,7 @@ class MainWindow(QMainWindow):
         self.signals.sig_project_load_state.connect(self._on_project_load_state)
         self.signals.sig_project_cleared.connect(self._on_project_cleared)
         self._update_main_tabs_state()
+        self._init_auto_update()
 
     def _open_esri_settings(self):
         self.tabs.setCurrentWidget(self._settings_tab)
@@ -464,6 +483,8 @@ class MainWindow(QMainWindow):
             self._set_status_text(tr("Błąd"))
         else:
             self._set_status_text("")
+        if not self._render_state_active:
+            QTimer.singleShot(250, self._try_resume_deferred_update)
 
     def _on_error(self, msg: str) -> None:
         if self._render_state_active:
@@ -562,6 +583,8 @@ class MainWindow(QMainWindow):
             self._saved_preview_slot.layout().removeWidget(self.preview)
 
         self.status_bar.hide()
+        self._fullscreen_saved_update_toolbar_visible = self._update_toolbar.isVisible()
+        self._update_toolbar.hide()
         if self.menuBar() is not None:
             self.menuBar().hide()
 
@@ -600,6 +623,8 @@ class MainWindow(QMainWindow):
 
         if self.menuBar() is not None:
             self.menuBar().show()
+        if getattr(self, "_fullscreen_saved_update_toolbar_visible", False):
+            self._update_toolbar.show()
         self.status_bar.show()
 
         if getattr(self, "_was_maximized", False):
@@ -758,3 +783,274 @@ class MainWindow(QMainWindow):
             set_map_network_allowed(True)
         except Exception:
             pass
+
+    # ── AutoUpdate orchestration (P10.57A) ────────────────────────────────
+
+    def _init_auto_update(self) -> None:
+        from src.auto_update import AutoUpdateManager
+        self._update_manager = AutoUpdateManager()
+        self._deferred_update_path = None
+        self._deferred_update_info = None
+        self._deferred_poll_timer = QTimer(self)
+        self._deferred_poll_timer.setInterval(2000)
+        self._deferred_poll_timer.timeout.connect(self._try_resume_deferred_update)
+
+        self.sig_update_check_done.connect(self._on_update_check_done)
+        self.sig_update_download_progress.connect(self._on_update_download_progress)
+        self.sig_update_download_done.connect(self._on_update_download_done)
+
+        self.update_banner.sig_update_clicked.connect(self.start_update_flow)
+        self.update_banner.sig_later_clicked.connect(self._on_update_banner_later)
+        self.update_banner.sig_cancel_clicked.connect(self._on_update_cancel_clicked)
+        self._settings_tab.sig_check_updates_requested.connect(self.check_updates_manual)
+        self._settings_tab.sig_install_update_requested.connect(self.start_update_flow)
+
+    def _show_update_banner_toolbar(self) -> None:
+        self._update_banner_action.setVisible(True)
+        self.update_banner.show()
+        self._update_toolbar.show()
+
+    def _hide_update_banner_toolbar(self) -> None:
+        self.update_banner.hide()
+        self._update_banner_action.setVisible(False)
+        self._update_toolbar.hide()
+
+    def _on_update_banner_later(self) -> None:
+        self._hide_update_banner_toolbar()
+
+    def start_startup_update_check(self) -> None:
+        """Automatyczne sprawdzenie w tle (max raz na 24h), bez opóźniania startu GUI."""
+        if os.environ.get("SPORTCAMHUD_DISABLE_AUTO_UPDATE") == "1":
+            return
+        from src.auto_update import should_auto_check
+        if not should_auto_check():
+            return
+        self._update_manager.check_async(
+            manual=False,
+            on_done=lambda res: self.sig_update_check_done.emit(res),
+        )
+
+    def check_updates_manual(self) -> None:
+        """Ręczne sprawdzenie aktualizacji z zakładki Ustawienia (pomija limit 24h)."""
+        if self._update_manager.is_busy:
+            return
+        self._settings_tab.set_update_checking(True)
+        started = self._update_manager.check_async(
+            manual=True,
+            on_done=lambda res: self.sig_update_check_done.emit(res),
+        )
+        if not started:
+            self._settings_tab.set_update_checking(False)
+
+    def _on_update_check_done(self, result: object) -> None:
+        from src.auto_update import UpdateCheckResult
+        if not isinstance(result, UpdateCheckResult):
+            return
+        self._settings_tab.set_update_checking(False)
+        if result.status == "update_available" and result.update is not None:
+            self._settings_tab.set_available_update(result.update.available_version, result.update.asset_size)
+            self.update_banner.show_update_available(result.update)
+            self._show_update_banner_toolbar()
+        else:
+            self._settings_tab.set_available_update("")
+            if result.manual:
+                if result.status == "error":
+                    QMessageBox.information(
+                        self,
+                        tr("Aktualizacje"),
+                        tr_text(result.error or "Nie udało się sprawdzić aktualizacji."),
+                    )
+                else:
+                    QMessageBox.information(
+                        self,
+                        tr("Aktualizacje"),
+                        tr("Zainstalowana jest najnowsza dostępna wersja SportCamHUD ({0}).", APP_VERSION),
+                    )
+
+    def _is_export_or_queue_active(self) -> bool:
+        if getattr(self, "_render_state_active", False):
+            return True
+        controller = getattr(self, "_controller", None)
+        if controller is not None:
+            worker = getattr(controller, "render_worker_thread", None)
+            if worker is not None and worker.is_alive():
+                return True
+        render_tab = getattr(self, "_render_tab", None)
+        if render_tab is not None:
+            if getattr(render_tab, "_render_job_active", False):
+                return True
+            q = getattr(render_tab, "_export_queue", None)
+            if q is not None:
+                try:
+                    if q.is_running():
+                        return True
+                    if any(j.is_active() for j in q.get_jobs()):
+                        return True
+                except Exception:
+                    pass
+        return False
+
+    def start_update_flow(self) -> None:
+        info = self._update_manager.latest_update
+        if info is None:
+            return
+        if self._update_manager.is_busy:
+            return
+
+        # Jeśli pakiet został już pobrany i zweryfikowany, sprawdź tylko kolejkę/eksport i uruchom instalację.
+        verified = self._update_manager.verified_installer_path
+        if verified is not None and verified.is_file():
+            self._proceed_with_verified_installer(verified, info)
+            return
+
+        self._settings_tab.set_update_busy(True)
+        self.update_banner.show_downloading(0, info.asset_size, 0.0, "downloading")
+        self._show_update_banner_toolbar()
+        started = self._update_manager.download_async(
+            info,
+            on_progress=lambda dl, tot, spd, st: self.sig_update_download_progress.emit(dl, tot, spd, st),
+            on_done=lambda path, exc: self.sig_update_download_done.emit(path, exc),
+        )
+        if not started:
+            self._settings_tab.set_update_busy(False)
+
+    def _on_update_cancel_clicked(self) -> None:
+        self._update_manager.cancel_download()
+
+    def _on_update_download_progress(self, downloaded: int, total: int, speed_bps: float, stage: str) -> None:
+        self.update_banner.show_downloading(downloaded, total, speed_bps, stage)
+        self._show_update_banner_toolbar()
+
+    def _on_update_download_done(self, path: object, exc: object) -> None:
+        from pathlib import Path
+        from src.auto_update import UpdateCancelled
+
+        self._settings_tab.set_update_busy(False)
+        info = self._update_manager.latest_update
+        if exc is not None:
+            if isinstance(exc, UpdateCancelled):
+                if info is not None:
+                    self.update_banner.show_update_available(info)
+                    self._show_update_banner_toolbar()
+                else:
+                    self._hide_update_banner_toolbar()
+                return
+            msg = tr_text(str(exc))
+            self.update_banner.show_error(msg)
+            self._show_update_banner_toolbar()
+            QMessageBox.warning(self, tr("Aktualizacje"), msg)
+            return
+
+        if isinstance(path, Path) and path.is_file() and info is not None:
+            self._proceed_with_verified_installer(path, info)
+
+    def _proceed_with_verified_installer(self, installer_path: object, info: object) -> None:
+        if self._is_export_or_queue_active():
+            self._deferred_update_path = installer_path
+            self._deferred_update_info = info
+            self._update_manager.set_install_deferred(True)
+            self.update_banner.show_deferred_for_export(info)
+            self._show_update_banner_toolbar()
+            if not self._deferred_poll_timer.isActive():
+                self._deferred_poll_timer.start()
+            return
+
+        self._deferred_update_path = None
+        self._deferred_update_info = None
+        self._update_manager.set_install_deferred(False)
+        self._deferred_poll_timer.stop()
+        self._apply_verified_update(installer_path, info)
+
+    def _try_resume_deferred_update(self) -> None:
+        if self._deferred_update_path is None or self._deferred_update_info is None:
+            self._deferred_poll_timer.stop()
+            return
+        if self._is_export_or_queue_active():
+            return
+        self._deferred_poll_timer.stop()
+        path = self._deferred_update_path
+        info = self._deferred_update_info
+        self._deferred_update_path = None
+        self._deferred_update_info = None
+        self._update_manager.set_install_deferred(False)
+        ans = QMessageBox.question(
+            self,
+            tr("Aktualizacje"),
+            tr(
+                "Eksport i kolejka zostały zakończone. Czy zainstalować teraz aktualizację SportCamHUD {0}?",
+                info.available_version,
+            ),
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.Yes,
+        )
+        if ans == QMessageBox.Yes:
+            self._apply_verified_update(path, info)
+        else:
+            self.update_banner.show_update_available(info)
+            self._show_update_banner_toolbar()
+
+    def _confirm_unsaved_project_changes_for_update(self) -> bool:
+        """Zabezpiecz niezapisane zmiany projektu przed zamknięciem aplikacji do aktualizacji."""
+        controller = getattr(self, "_controller", None)
+        if controller is None:
+            return True
+        if getattr(controller, "project_ready", False) and hasattr(controller, "_save_session_layout"):
+            try:
+                controller._save_session_layout()
+            except Exception:
+                pass
+        if not getattr(controller, "_layout_dirty", False):
+            return True
+
+        box = QMessageBox(self)
+        box.setWindowTitle(tr("Niezapisane zmiany projektu"))
+        box.setIcon(QMessageBox.Question)
+        box.setText(
+            tr(
+                "Masz niezapisane zmiany układu HUD w bieżącym projekcie. "
+                "Czy zapisać układ przed ponownym uruchomieniem w celu aktualizacji?"
+            )
+        )
+        btn_save_def = box.addButton(tr("Zapisz jako domyślny i aktualizuj"), QMessageBox.AcceptRole)
+        btn_save_preset = box.addButton(tr("Zapisz jako preset…"), QMessageBox.ActionRole)
+        btn_skip = box.addButton(tr("Kontynuuj bez zapisywania"), QMessageBox.DestructiveRole)
+        btn_cancel = box.addButton(tr("Anuluj"), QMessageBox.RejectRole)
+        box.setDefaultButton(btn_save_def)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is btn_cancel or clicked is None:
+            return False
+        if clicked is btn_save_def:
+            if hasattr(controller, "_save_current_layout_to_default"):
+                controller._save_current_layout_to_default()
+            return True
+        if clicked is btn_save_preset:
+            if hasattr(controller, "_on_save_preset"):
+                controller._on_save_preset()
+            return not getattr(controller, "_layout_dirty", False)
+        return clicked is btn_skip
+
+    def _apply_verified_update(self, installer_path: object, info: object) -> None:
+        from pathlib import Path
+        from PySide6.QtWidgets import QApplication
+
+        if self._is_export_or_queue_active():
+            self._proceed_with_verified_installer(installer_path, info)
+            return
+        if not self._confirm_unsaved_project_changes_for_update():
+            self.update_banner.show_update_available(info)
+            self._show_update_banner_toolbar()
+            return
+        try:
+            self._update_manager.launch_verified_installer(
+                Path(installer_path),
+                expected_version=info.available_version,
+                expected_size=info.asset_size,
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, tr("Aktualizacje"), tr_text(str(exc)))
+            return
+        self.close()
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()

@@ -11,10 +11,18 @@ SportCamHUD to aplikacja do nakładania spersonalizowanych wskaźników telemetr
 ### Pobieranie i uruchamianie
 
 Na stronie Releases wybierz:
-- **EXE Windows x64** — samodzielny pakiet, który rozpakowuje aplikację i uruchamia ją bez okna konsoli. Kolejne uruchomienia nie wymagają ponownego rozpakowania tej samej wersji.
+- **EXE Windows x64** — samodzielny pakiet, który instaluje aplikację w `%LOCALAPPDATA%\Programs\SportCamHUD`, tworzy skrót **SportCamHUD** w menu Start i uruchamia ją bez okna konsoli. Kolejne uruchomienia nie wymagają ponownego rozpakowania tej samej wersji.
 - **ZIP portable** — rozpakuj do wybranego katalogu i uruchom aplikację.
 
-Pakiety zawierają wymagany runtime. Nie trzeba instalować osobno Pythona ani FFmpeg. Aktualizacja EXE zachowuje ustawienia, własne układy HUD, presety i kolejkę. Interfejs działa po polsku i angielsku (katalogi językowe są w pakiecie, bez dostępu do sieci): język wybierzesz w **Ustawienia → Ogólne**, zapiszesz ustawienia i uruchomisz aplikację ponownie. Pobranie wymaga dostępu do repozytorium, jeżeli jest prywatne.
+Pakiety zawierają wymagany runtime. Nie trzeba instalować osobno Pythona ani FFmpeg. Aktualizacja i ewentualny rollback zachowują ustawienia, własne układy HUD (`def_layout.json`), presety, własne wskaźniki i etykiety, kolejkę eksportu, synchronizację telemetrii, cache map oraz dane integracji. Interfejs działa po polsku i angielsku (katalogi językowe są w pakiecie, bez dostępu do sieci): język wybierzesz w **Ustawienia → Ogólne**, zapiszesz ustawienia i uruchomisz aplikację ponownie.
+
+### Automatyczne aktualizacje (AutoUpdate)
+
+SportCamHUD automatycznie sprawdza wydania w GitHub Releases (`malcerz/SportCamHUD`) w tle po uruchomieniu — nie częściej niż raz na 24 godziny i bez opóźniania startu GUI (opcję można włączyć/wyłączyć w **Ustawienia → Aktualizacje**, domyślnie włączona; przycisk **Sprawdź aktualizacje** pomija limit 24 godzin). Uwzględniane są wyłącznie stabilne wydania aplikacji; prerelease, draft oraz wydania bibliotek DLL i runtime są ignorowane.
+
+Gdy aktualizacja jest dostępna, pojawia się nieinwazyjne powiadomienie z aktualną i dostępną wersją, rozmiarem pliku oraz opisem zmian. Pobieranie zapisuje plik tymczasowy `.part`, weryfikuje rozmiar, sumę kontrolną SHA-256 z wydania, strukturę SFX oraz zgodność manifestu z wersją, sprawdza wolne miejsce na dysku, nie przerywa aktywnego eksportu ani kolejki, zabezpiecza niezapisane zmiany projektu przed restartem oraz przywraca poprzednią działającą instalację w razie błędu instalacji lub uruchomienia nowej wersji.
+
+Po instalacji wersji **1.17.2** lub nowszej uruchamiaj program ze skrótu **SportCamHUD** w menu Start (wskazującego na `%LOCALAPPDATA%\Programs\SportCamHUD\SportCamHUD.exe`), który zawsze uruchamia aktualnie zainstalowaną wersję niezależnie od pobranego wcześniej pliku instalatora EXE. Starsze launchery wydane przed wdrożeniem AutoUpdate (1.17.1 i wcześniejsze) nie sprawdzają numeru wersji i przy bezpośrednim uruchomieniu nadpisałyby nowszą instalację swoją starszą wersją — po aktualizacji warto usunąć stare pobrane pliki instalacyjne EXE.
 
 ## Najważniejsze funkcje
 
@@ -58,7 +66,7 @@ Program był rozwijany, optymalizowany i testowany bezpośrednio na następując
 | Intel UHD Graphics 730 (Core i5-12400) | Generic D3D11 / Intel QSV — sprawdzony sprzętowy potok | Wybierz Generic i Intel UHD 730, gdy chcesz użyć iGPU zamiast osobnej karty |
 | Inne karty NVIDIA, AMD i Intel | Generic D3D11 jako pierwszy wybór | Zwłaszcza modele i generacje nieobjęte bezpośrednią optymalizacją/testami Native |
 
-Wydanie **1.16.1** zweryfikowano funkcjonalnie na czterech stanowiskach: Ryzen 7 7730U, RTX 5070 Ti, Quadro P400 z i5-12400 oraz Surface i7-1265U. Wydanie **1.17** (pełny interfejs polski i angielski) zweryfikowano na Ryzen 7 7730U. UHD 730 przeszło wcześniejsze testy Generic. Wydanie **1.17.1** jedynie porządkuje zakładkę Ustawienia i przenosi licencje do osobnego okna; nie zmienia silników renderowania ani kodowania, ani LIVE MUX. Nie oznacza to gwarancji zgodności ze wszystkimi kartami graficznymi.
+Wydanie **1.16.1** zweryfikowano funkcjonalnie na czterech stanowiskach: Ryzen 7 7730U, RTX 5070 Ti, Quadro P400 z i5-12400 oraz Surface i7-1265U. Wydanie **1.17** (pełny interfejs polski i angielski) zweryfikowano na Ryzen 7 7730U. UHD 730 przeszło wcześniejsze testy Generic. Wydanie **1.17.1** uporządkowało zakładkę Ustawienia i przeniosło licencje do osobnego okna. Wydanie **1.17.2** dodaje mechanizm AutoUpdate (z rollbackiem i skrótem w menu Start), poprawki lokalizacji i GUI P10.56F oraz naprawę timestampów NVIDIA Modern P10.56G (`037a9ded`). Nie oznacza to gwarancji zgodności ze wszystkimi kartami graficznymi.
 
 ### Kiedy należy użyć Generic D3D11?
 
@@ -99,7 +107,7 @@ Pełna procedura oraz przełączniki diagnostyczne opisane są w [docs/PORTABLE_
 ```powershell
 python tools/build_portable_release.py --commit HEAD --target dist\portable\SportCamHUD
 # Spakuj dist\portable\SportCamHUD (korzeń SportCamHUD/) do <nazwa>.zip i wygeneruj <nazwa>.zip.sha256, następnie:
-python tools/build_sfx_exe.py --zip <nazwa>.zip --sha256-file <nazwa>.zip.sha256 --out-dir dist\portable\exe --name SportCamHUD-1.17.1-win64.exe
+python tools/build_sfx_exe.py --zip <nazwa>.zip --sha256-file <nazwa>.zip.sha256 --out-dir dist\portable\exe --name SportCamHUD-1.17.2-win64.exe
 ```
 
 ## Struktura ogólna

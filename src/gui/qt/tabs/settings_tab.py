@@ -24,6 +24,8 @@ class SettingsTab(QWidget):
     sig_garmin_status = Signal(str, str)
     sig_strava_status = Signal(str, str)
     sig_esri_status = Signal(int, bool, str)
+    sig_check_updates_requested = Signal()
+    sig_install_update_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -329,6 +331,7 @@ class SettingsTab(QWidget):
         esri_form.addRow(info)
         vbox.addWidget(self.esri_group)
         self._build_map_cache_section(vbox)
+        self._build_updates_section(vbox)
 
         vbox.addStretch()
 
@@ -633,6 +636,7 @@ class SettingsTab(QWidget):
         blocker = QSignalBlocker(self.cmb_theme)
         self.cmb_theme.setCurrentIndex(self.cmb_theme.findData(normalize_theme_name(prefs.get("ui_theme"))))
         del blocker
+        self._load_auto_update_settings()
 
     def _on_theme_selected(self, index: int) -> None:
         """Natychmiastowa zmiana motywu (bez restartu). Dotyczy tylko GUI - nie renderera, HUD ani eksportu."""
@@ -659,6 +663,7 @@ class SettingsTab(QWidget):
                 "ui_language": LANGUAGES[language],
                 "ui_theme": normalize_theme_name(self.cmb_theme.currentData()),
                 "map_tile_cache_max_gb": float(self.spin_map_cache_max_gb.value()),
+                "auto_update_enabled": bool(self.chk_auto_update.isChecked()),
             })
         except OSError as exc:
             QMessageBox.warning(self, tr("Zapisz ustawienia"), tr('Nie można zapisać ustawień:\n{0}', f'{exc}'))
@@ -1019,7 +1024,118 @@ class SettingsTab(QWidget):
             tr('Cache map został wyczyszczony (usunięto {0} kafelków).', f'{deleted}'),
         )
 
+    def _build_updates_section(self, vbox: QVBoxLayout) -> None:
+        """Sekcja „Aktualizacje” w ustawieniach (przed przyciskiem licencji)."""
+        from src.version import APP_VERSION
+
+        self.updates_group = QGroupBox(tr("Aktualizacje"))
+        self.updates_group.setStyleSheet("QGroupBox { font-size: 13px; font-weight: bold; }")
+        upd_form = QFormLayout(self.updates_group)
+        upd_form.setSpacing(10)
+
+        self.lbl_app_version = QLabel(APP_VERSION)
+        self.lbl_app_version.setStyleSheet("font-weight: normal;")
+        upd_form.addRow(tr("Aktualna wersja programu:"), self.lbl_app_version)
+
+        self.chk_auto_update = QCheckBox(tr("Automatycznie sprawdzaj aktualizacje"))
+        self.chk_auto_update.setChecked(True)
+        self.chk_auto_update.setToolTip(
+            tr("Automatycznie sprawdza raz na 24 godziny w tle, czy dostępna jest nowa stabilna wersja SportCamHUD.")
+        )
+        self.chk_auto_update.toggled.connect(self._on_auto_update_toggled)
+        upd_form.addRow(self.chk_auto_update)
+
+        self.lbl_last_update_check = QLabel(tr("Nigdy"))
+        self.lbl_last_update_check.setWordWrap(True)
+        self.lbl_last_update_check.setStyleSheet("font-weight: normal;")
+        upd_form.addRow(tr("Ostatnie sprawdzenie:"), self.lbl_last_update_check)
+
+        row_upd_actions = QHBoxLayout()
+        self.btn_check_updates = QPushButton(tr("Sprawdź aktualizacje"))
+        self.btn_check_updates.setMinimumHeight(28)
+        self.btn_check_updates.clicked.connect(self.sig_check_updates_requested.emit)
+        row_upd_actions.addWidget(self.btn_check_updates)
+
+        self.btn_install_update = QPushButton(tr("Aktualizuj"))
+        self.btn_install_update.setMinimumHeight(28)
+        self.btn_install_update.setStyleSheet(
+            "QPushButton { background-color: #2563eb; color: #ffffff; font-weight: bold; "
+            "border-radius: 4px; padding: 4px 12px; }"
+            "QPushButton:hover { background-color: #1d4ed8; }"
+            "QPushButton:disabled { background-color: #6b7280; color: #e5e7eb; }"
+        )
+        self.btn_install_update.clicked.connect(self.sig_install_update_requested.emit)
+        self.btn_install_update.hide()
+        row_upd_actions.addWidget(self.btn_install_update)
+        row_upd_actions.addStretch()
+        upd_form.addRow("", row_upd_actions)
+
+        self._available_update_version = ""
+        vbox.addWidget(self.updates_group)
+
+    def _load_auto_update_settings(self) -> None:
+        from src.auto_update import format_last_check_local, load_auto_update_settings
+
+        settings = load_auto_update_settings()
+        blocker = QSignalBlocker(self.chk_auto_update)
+        self.chk_auto_update.setChecked(bool(settings["enabled"]))
+        del blocker
+
+        self._refresh_last_update_check_label(settings)
+
+    def _refresh_last_update_check_label(self, settings: dict | None = None) -> None:
+        from src.auto_update import format_last_check_local, load_auto_update_settings
+
+        if settings is None:
+            settings = load_auto_update_settings()
+        ts = format_last_check_local(settings.get("last_check_utc", ""))
+        status = settings.get("last_status", "")
+        err = settings.get("last_error", "")
+        avail = self._available_update_version or settings.get("last_available_version", "")
+
+        if not ts:
+            self.lbl_last_update_check.setText(tr("Nigdy"))
+            return
+
+        if status == "update_available" and avail:
+            self.lbl_last_update_check.setText(tr("{0} — dostępna nowa wersja: {1}", ts, avail))
+        elif status == "up_to_date":
+            self.lbl_last_update_check.setText(tr("{0} — zainstalowana jest najnowsza wersja", ts))
+        elif status == "ignored_non_app":
+            self.lbl_last_update_check.setText(tr("{0} — brak nowszej stabilnej wersji aplikacji", ts))
+        elif status == "error":
+            detail = tr_text(err) if err else tr("błąd połączenia")
+            self.lbl_last_update_check.setText(f"{ts} — {detail}")
+        else:
+            self.lbl_last_update_check.setText(ts)
+
+    def _on_auto_update_toggled(self, checked: bool) -> None:
+        from src.auto_update import save_auto_update_enabled
+        try:
+            save_auto_update_enabled(bool(checked))
+        except OSError:
+            pass
+
+    def set_update_checking(self, checking: bool) -> None:
+        self.btn_check_updates.setEnabled(not checking)
+        if checking:
+            self.lbl_last_update_check.setText(tr("Sprawdzanie aktualizacji…"))
+
+    def set_available_update(self, available_version: str, asset_size: int = 0) -> None:
+        self._available_update_version = str(available_version or "")
+        if self._available_update_version:
+            self.btn_install_update.setText(tr("Aktualizuj do {0}", self._available_update_version))
+            self.btn_install_update.show()
+        else:
+            self.btn_install_update.hide()
+        self._refresh_last_update_check_label()
+
+    def set_update_busy(self, busy: bool) -> None:
+        self.btn_check_updates.setEnabled(not busy)
+        self.btn_install_update.setEnabled(not busy)
+
     def showEvent(self, event) -> None:
-        """Odśwież statystyki cache po przełączeniu na zakładkę Ustawień."""
+        """Odśwież statystyki cache i informacji o aktualizacjach po przełączeniu na zakładkę Ustawień."""
         super().showEvent(event)
         self._refresh_map_cache_stats()
+        self._refresh_last_update_check_label()
