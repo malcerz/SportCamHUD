@@ -104,6 +104,7 @@ public:
     void DumpPreEncP010(int slot, const char* out_path);
     bool SetChartSamples(const char* indicator_key, const float* samples, uint32_t sample_count);
     bool SetChartStatic(const char* indicator_key, const uint8_t* rgba, uint32_t width, uint32_t height, float x, float y);
+    bool SetGaugeNeedleStyle(const char* indicator_key, float tip_width_px, float marker_radius_px, uint32_t marker_argb);
     bool SetMapRoute(const double* lats, const double* lons, uint32_t count);
     bool PreloadMapTile(int32_t z, int32_t x, int32_t y, const void* data, uint32_t size_bytes);
     void GetMapCacheStats(TelemMapCacheStats& out_stats);
@@ -401,6 +402,8 @@ private:
     std::map<std::string, std::vector<float>>    m_chart_samples;
     struct ChartStatic { std::vector<uint8_t> rgba; uint32_t w = 0, h = 0; float x = 0, y = 0; };
     std::map<std::string, ChartStatic>           m_chart_statics;
+    struct GaugeNeedleStyle { float tip_w = 0, marker_r = 0; uint32_t marker_argb = 0; };
+    std::map<std::string, GaugeNeedleStyle>      m_gauge_needle_styles;   // P10.57D
     std::vector<std::pair<double, double>>       m_map_route;
     std::map<std::tuple<int, int, int>, std::vector<uint8_t>> m_preloaded_tiles;
 

@@ -1291,9 +1291,15 @@ bool D3D11NvencPipeline::SetIndicators(const TelemIndicatorDesc* indicators, uin
             case TELEM_IND_BAR_SEGMENTS:
                 pInd = std::make_unique<SegmentBarIndicator>(desc, &m_font_cache);
                 break;
-            case TELEM_IND_GAUGE:
-                pInd = std::make_unique<GaugeIndicator>(desc, &m_font_cache);
+            case TELEM_IND_GAUGE: {
+                auto gaugeInd = std::make_unique<GaugeIndicator>(desc, &m_font_cache);
+                // P10.57D: Pillow needle (tip width, AA grow, centre marker) as in the Generic DLL.
+                auto ns = m_gauge_needle_styles.find(desc.key);
+                if (ns != m_gauge_needle_styles.end())
+                    gaugeInd->SetPilNeedleStyle(ns->second.tip_w, ns->second.marker_r, ns->second.marker_argb);
+                pInd = std::move(gaugeInd);
                 break;
+            }
             case TELEM_IND_CHART: {
                 auto chartInd = std::make_unique<ChartIndicator>(desc, &m_font_cache);
                 auto it = m_chart_samples.find(desc.key);
@@ -3650,6 +3656,17 @@ void D3D11NvencPipeline::RenderIndicatorWithFx(IndicatorBase* ind, const TelemFr
     for (ID2D1Effect* e : fx.effects) {
         if (e) e->SetInput(0, nullptr);
     }
+}
+
+
+bool D3D11NvencPipeline::SetGaugeNeedleStyle(const char* indicator_key, float tip_width_px, float marker_radius_px, uint32_t marker_argb) {
+    // Stored per key and applied when SetIndicators creates the gauge (same contract as the Generic DLL).
+    GaugeNeedleStyle ns;
+    ns.tip_w = tip_width_px > 0.0f ? tip_width_px : 0.0f;
+    ns.marker_r = marker_radius_px > 0.0f ? marker_radius_px : 0.0f;
+    ns.marker_argb = marker_argb;
+    m_gauge_needle_styles[indicator_key] = ns;
+    return true;
 }
 
 

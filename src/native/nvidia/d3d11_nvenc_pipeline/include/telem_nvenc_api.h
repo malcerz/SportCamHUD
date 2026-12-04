@@ -732,6 +732,10 @@ TELEM_NVENC_API int         telem_nvenc_set_chart_samples(HTelemNvenc handle, co
 // Static widget layer (straight RGBA, w*h*4 bytes) drawn 1:1 with its top-left at (x, y):
 // the reference chart layer for chart widgets, the reference icon for text widgets.
 TELEM_NVENC_API int         telem_nvenc_set_chart_static(HTelemNvenc handle, const char* indicator_key, const void* rgba, uint32_t width, uint32_t height, float x, float y);
+// P10.57D (additive): Pillow needle of a reference speed gauge (gauge.py needle_tip_width / show_marker),
+// the same style the Generic DLL takes through tg_hud_set_gauge_needle_style. Output px; tip 0 = sharp
+// triangle, marker radius 0 = no centre marker. Call before telem_nvenc_set_indicators.
+TELEM_NVENC_API int         telem_nvenc_set_gauge_needle_style(HTelemNvenc handle, const char* indicator_key, float tip_width_px, float marker_radius_px, uint32_t marker_argb);
 TELEM_NVENC_API int         telem_nvenc_set_map_route(HTelemNvenc handle, const double* lats, const double* lons, uint32_t count);
 TELEM_NVENC_API int         telem_nvenc_preload_map_tile(HTelemNvenc handle, int32_t z, int32_t x, int32_t y, const void* data, uint32_t size_bytes);
 

@@ -62,6 +62,12 @@ TELEM_NVENC_API int telem_nvenc_set_chart_static(HTelemNvenc handle, const char*
     return pipeline->SetChartStatic(indicator_key, (const uint8_t*)rgba, width, height, x, y) ? 1 : 0;
 }
 
+TELEM_NVENC_API int telem_nvenc_set_gauge_needle_style(HTelemNvenc handle, const char* indicator_key, float tip_width_px, float marker_radius_px, uint32_t marker_argb) {
+    if (!handle || !indicator_key || !indicator_key[0]) return 0;
+    D3D11NvencPipeline* pipeline = static_cast<D3D11NvencPipeline*>(handle);
+    return pipeline->SetGaugeNeedleStyle(indicator_key, tip_width_px, marker_radius_px, marker_argb) ? 1 : 0;
+}
+
 TELEM_NVENC_API int telem_nvenc_set_map_route(HTelemNvenc handle, const double* lats, const double* lons, uint32_t count) {
     if (!handle) return 0;
     D3D11NvencPipeline* pipeline = static_cast<D3D11NvencPipeline*>(handle);
