@@ -148,11 +148,11 @@
   "nvidia": [
     {
       "path": "nvidia/bin/telem_nvenc_native.dll",
-      "sha256": "037a9dede0fc12cd16eb2a1655c0410f3660fb5e73cab1767afb964a12534e52",
-      "size": 4015109,
-      "source_commit": "75a66166ba247079b023e8a9bf5cc4f186d834c7",
-      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/nvidia-native-ts-75a6616/telem-nvenc-native-win-x64.zip",
-      "purpose": "NVIDIA Native D3D11 + NVENC pipeline for GPUs newer than Pascal (Turing/Ampere/Ada/Blackwell); selected by GPU compute capability. Source: src/native/nvidia/d3d11_nvenc_pipeline (656-byte TelemFrameState, built by tools/build_nvidia_native.py; P10.54J straight-alpha HUD composite; P10.54L2 explicit SDR8/SDR10/HLG10 colour ABI, telem_nvenc_get_color_caps; P10.56G NUT timestamped streaming output via NVENC outputTimeStamp, telem_nvenc_get_stream_caps)",
+      "sha256": "050b3d3d282b42e8c8192d85a0faae2aa93aafa75e2489092fcec3c6159d4bb1",
+      "size": 4018638,
+      "source_commit": "7b71c5c82cafc5e778bb0d9141f6bced801876eb",
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/nvidia-native-p7ring-7b71c5c/telem-nvenc-native-win-x64.zip",
+      "purpose": "NVIDIA Native D3D11 + NVENC pipeline for GPUs newer than Pascal (Turing/Ampere/Ada/Blackwell); selected by GPU compute capability. Source: src/native/nvidia/d3d11_nvenc_pipeline (656-byte TelemFrameState, built by tools/build_nvidia_native.py; P10.54J straight-alpha HUD composite; P10.54L2 explicit SDR8/SDR10/HLG10 colour ABI, telem_nvenc_get_color_caps; P10.56G NUT timestamped streaming output via NVENC outputTimeStamp, telem_nvenc_get_stream_caps; P10.56J HEVC P7 UHQ ring sized from lookahead/B-frames with caps and VRAM preflight)",
       "required": true,
       "origin": "src/native/nvidia/d3d11_nvenc_pipeline (tools/build_nvidia_native.py / GitHub Actions)",
       "vendor": "nvidia"
