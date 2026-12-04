@@ -82,6 +82,7 @@ def install_language(app: QCoreApplication) -> str:
     language = preferred_language(load_app_preferences().get("ui_language"))
     _select_runtime_language(language)
     app.setProperty("sportcamhud_ui_language", language)
+    # File dialogs stay native Windows dialogs (they follow the Windows language, by design).
     qt_translator = QTranslator(app)
     qt_path = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
     if qt_translator.load(f"qtbase_{language}", qt_path):
