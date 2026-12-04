@@ -1,6 +1,8 @@
 # Wideo (duże pliki binarne)
 *.mp4
 *.png
+!packaging/microsoft_store/Assets/*.png
+!packaging/microsoft_store/Screenshots/*.png
 *.MP4
 *.h265
 *.mov
