@@ -1174,6 +1174,35 @@ def _apply_ref_text_geometry(desc, key: str, cfg: dict, def_label: str, canvas_w
         _REF_TEXT_ICONS.pop(key, None)
 
 
+def upload_gauge_needle_styles_to_native(dll: ctypes.CDLL, handle: Any, layout: dict,
+                                         indicators: List[TelemIndicatorDesc]) -> int:
+    """P10.57D: Pillow needle style (tip width, centre marker) of every reference speed gauge.
+
+    Same values as the Generic DLL (generic_gpu_hud.gauge_needle_style on the 2160 px canonical
+    canvas). Without it NVIDIA Native drew a sharp, thinner needle and no centre marker while the
+    preview (gauge.py) showed both. Call before telem_nvenc_set_indicators.
+    """
+    if not hasattr(dll, "telem_nvenc_set_gauge_needle_style"):
+        print("[NVIDIA GAUGE] DLL lacks telem_nvenc_set_gauge_needle_style: speed gauge needle "
+              "tip/centre marker differ from the preview", flush=True)
+        return 0
+    from src.ffmpeg.generic_gpu_hud import gauge_needle_style
+    sent = 0
+    for d in indicators:
+        key = bytes(d.key).split(b"\0", 1)[0].decode("utf-8", errors="replace")
+        if d.type != 5 or key == "compass" or not int(getattr(d.style.gauge, "ref_speed", 0)):
+            continue
+        cfg = (layout.get("indicators", {}) or {}).get(key)
+        if not isinstance(cfg, dict) or str(cfg.get("form", "")).lower() != "gauge":
+            continue
+        tip_px, marker_r, argb = gauge_needle_style(cfg)
+        if dll.telem_nvenc_set_gauge_needle_style(handle, key.encode("utf-8"), tip_px, marker_r, argb):
+            sent += 1
+        else:
+            print(f"[NVIDIA GAUGE] telem_nvenc_set_gauge_needle_style failed for {key}", flush=True)
+    return sent
+
+
 def upload_ref_text_icons(dll: ctypes.CDLL, handle: Any, indicators: List[TelemIndicatorDesc]) -> int:
     """Reference icons (text.py render_icon) for text widgets; call before set_indicators."""
     if not hasattr(dll, "telem_nvenc_set_chart_static"):
@@ -3256,6 +3285,7 @@ def export_nvidia_native_d3d11(
         except Exception as exc:  # reference chart layer is optional: legacy native chart stays
             print(f"[NVIDIA REF CHARTS] unavailable: {exc}", flush=True)
         upload_ref_text_icons(dll, handle, indicators_list)
+        upload_gauge_needle_styles_to_native(dll, handle, layout, indicators_list)
         c_inds = (TelemIndicatorDesc * len(indicators_list))(*indicators_list)
         indicators_accepted = bool(dll.telem_nvenc_set_indicators(handle, c_inds, len(indicators_list)))
 

@@ -32,6 +32,7 @@ from src.ffmpeg.nvidia_native_exporter import (
     preload_map_overlay_to_native,
     apply_ref_charts_to_native,
     upload_ref_text_icons,
+    upload_gauge_needle_styles_to_native,
     parse_rational_fps,
 )
 
@@ -139,6 +140,7 @@ class NvidiaNativePreviewRenderer:
             except Exception as exc:  # reference chart layer is optional: legacy native chart stays
                 print(f"[NVIDIA REF CHARTS] unavailable: {exc}", flush=True)
             upload_ref_text_icons(self.dll, self.handle, inds)
+            upload_gauge_needle_styles_to_native(self.dll, self.handle, self.layout, inds)
             c_inds = (TelemIndicatorDesc * len(inds))(*inds)
             self.dll.telem_nvenc_set_indicators(self.handle, c_inds, len(inds))
 

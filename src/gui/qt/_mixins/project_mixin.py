@@ -3830,6 +3830,12 @@ class ProjectMixin:
                     prep.finish("hud_frame")
                     if getattr(self, "_hud_prep", None) is prep:
                         self._hud_prep = None
+                    # P10.57D: the detached tracker must not be restarted
+                    # below: its map stage could only be finished through
+                    # _hud_prep_current(), which no longer returns it, so the
+                    # Preview kept "Przygotowanie mapy (etap 6 z 6)" forever
+                    # after a queue background load.
+                    prep.close()
                     self._publish_project_load_state("ready", generation)
                     self.signals.sig_progress.emit(100, "Przygotowywanie HUD...")
 
@@ -3841,7 +3847,8 @@ class ProjectMixin:
 
                     pass
 
-                self._hud_prep_watch_map(prep)
+                if getattr(self, "_hud_prep", None) is prep:
+                    self._hud_prep_watch_map(prep)
 
 
 
@@ -5286,7 +5293,16 @@ class ProjectMixin:
                 compass_active = is_compass_active(self.layout)
                 compass_cfg = (self.layout or {}).get("indicators", {}).get("compass", {})
 
-                prep = self._hud_prep_begin(getattr(self, "_project_load_generation", 0), ("fit_sync",))
+                if (getattr(self, "project_ready", False) and not getattr(self, "_project_loading", False)
+                        and not getattr(self, "_hud_load_pending", False)):
+                    # P10.57D: the project is already ready, so no callback
+                    # reaches this tracker through _hud_prep_current(); a
+                    # published active snapshot would never be finished.
+                    from src.gui.hud_preparation import HudPreparation
+                    prep = HudPreparation(getattr(self, "_project_load_generation", 0), lambda _snap: None)
+                    prep.close()
+                else:
+                    prep = self._hud_prep_begin(getattr(self, "_project_load_generation", 0), ("fit_sync",))
 
                 prep.start("fit_sync")
 

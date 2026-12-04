@@ -2523,6 +2523,10 @@ class RenderTab(QWidget):
 
         """Start the render of a queue job whose data is READY (single entrypoint)."""
 
+        # P10.57D: the rejected-start branch below used log_queue_trace without this import;
+        # the NameError skipped notify_render_done and left the job "preparing" forever.
+        from src.gui.export_queue import log_queue_trace
+
         self._show_job_settings_in_gui(job)
 
         success = self._start_render(options, job=job)

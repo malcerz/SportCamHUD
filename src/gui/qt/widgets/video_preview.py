@@ -430,10 +430,15 @@ class VideoPreview(QWidget):
         if not isinstance(state, dict):
             return
         cur = self._preparing_state
-        if cur and cur.get("generation") == state.get("generation") and int(state.get("seq", 0)) < int(cur.get("seq", 0)):
-            return  # stale queued snapshot of the same load
-        if cur and int(state.get("generation", 0)) < int(cur.get("generation", 0)):
-            return  # late snapshot of a superseded load
+        # An explicit reset ({"active": False} without a generation, sent by
+        # the controller's _hud_prep_close) always applies (P10.57D): before,
+        # it compared as generation 0 and was dropped as "superseded".
+        explicit_reset = "generation" not in state and not state.get("active")
+        if not explicit_reset:
+            if cur and cur.get("generation") == state.get("generation") and int(state.get("seq", 0)) < int(cur.get("seq", 0)):
+                return  # stale queued snapshot of the same load
+            if cur and int(state.get("generation", 0)) < int(cur.get("generation", 0)):
+                return  # late snapshot of a superseded load
         self._preparing_state = state
         if state.get("active"):
             self._preparing_overlay.setGeometry(self.stacked_widget.rect())

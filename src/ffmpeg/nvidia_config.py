@@ -1613,6 +1613,10 @@ def load_native_pipeline(dll_path: Optional[Path] = None) -> ctypes.CDLL:
         dll.telem_nvenc_set_chart_static.restype = ctypes.c_int
         dll.telem_nvenc_set_chart_static.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p,
                                                      ctypes.c_uint32, ctypes.c_uint32, ctypes.c_float, ctypes.c_float]
+    if hasattr(dll, "telem_nvenc_set_gauge_needle_style"):   # P10.57D (additive export)
+        dll.telem_nvenc_set_gauge_needle_style.restype = ctypes.c_int
+        dll.telem_nvenc_set_gauge_needle_style.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_float,
+                                                          ctypes.c_float, ctypes.c_uint32]
 
     dll.telem_nvenc_set_map_route.restype = ctypes.c_int
     dll.telem_nvenc_set_map_route.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double), ctypes.c_uint32]
