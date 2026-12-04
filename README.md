@@ -61,7 +61,7 @@ SportCamHUD supports dedicated Native pipelines and a general-purpose **Generic 
 | Intel UHD Graphics 730 (Core i5-12400) | Generic D3D11 with Intel QSV | Select Generic and Intel UHD 730 to route processing to the integrated GPU |
 | Other NVIDIA, AMD, and Intel GPUs | Start with Generic D3D11 | Especially for models and generations outside Native optimization and testing |
 
-Version **1.16.1** was tested on four systems using the Ryzen 7 7730U, RTX 5070 Ti, Quadro P400 with i5-12400, and Surface i7-1265U. Version **1.17** (full Polish and English interface) was validated on the Ryzen 7 7730U. The UHD 730 passed earlier Generic tests. Version **1.17.1** reorganized the Settings tab and moved licenses to a separate window. Version **1.17.2** adds AutoUpdate (with rollback and Start Menu shortcut), P10.56F localization and GUI fixes, and the P10.56G NVIDIA Modern timestamp fix (`037a9ded`). Version **1.17.3** updates NVIDIA Modern (`050b3d3d`) to fix the NVIDIA Native HEVC P7 crash by sizing the buffer ring properly while preserving UHQ, lookahead, and B-frames, checking free VRAM before ring allocation, and showing a clear error message when required hardware capabilities or VRAM are unavailable. Version **1.17.4** restores native Windows file and folder selection dialogs across the GUI in both Polish and English modes. Compatibility varies by GPU and driver.
+Version **1.16.1** was tested on four systems using the Ryzen 7 7730U, RTX 5070 Ti, Quadro P400 with i5-12400, and Surface i7-1265U. Version **1.17** (full Polish and English interface) was validated on the Ryzen 7 7730U. The UHD 730 passed earlier Generic tests. Version **1.17.1** reorganized the Settings tab and moved licenses to a separate window. Version **1.17.2** adds AutoUpdate (with rollback and Start Menu shortcut), P10.56F localization and GUI fixes, and the P10.56G NVIDIA Modern timestamp fix (`037a9ded`). Version **1.17.3** updates NVIDIA Modern (`050b3d3d`) to fix the NVIDIA Native HEVC P7 crash by sizing the buffer ring properly while preserving UHQ, lookahead, and B-frames, checking free VRAM before ring allocation, and showing a clear error message when required hardware capabilities or VRAM are unavailable. Version **1.17.4** restores native Windows file and folder selection dialogs across the GUI in both Polish and English modes. Version **1.17.5** fixes the stuck HUD preparation overlay after the export queue finishes, aligns speedometer needle rendering with the preview on both NVIDIA Modern (`c7ca0ec8`) and NVIDIA Pascal (`82a5f0a4`), hardens export queue synchronization to eliminate duplicate job launches and race-condition busy rejections, fixes output validation paths after STOP and Retry, and preserves export queue state properly during application close and cancelled close. Compatibility varies by GPU and driver.
 
 ### When to use Generic D3D11
 
@@ -99,7 +99,7 @@ See the [portable release guide](docs/PORTABLE_ZIP_AND_EXE_RELEASE.md) for the f
 ```powershell
 python tools/build_portable_release.py --commit HEAD --target dist\portable\SportCamHUD
 # Zip the SportCamHUD folder, with SportCamHUD/ as the root, and generate the ZIP's .sha256 file.
-python tools/build_sfx_exe.py --zip <name>.zip --sha256-file <name>.zip.sha256 --out-dir dist\portable\exe --name SportCamHUD-1.17.4-win64.exe
+python tools/build_sfx_exe.py --zip <name>.zip --sha256-file <name>.zip.sha256 --out-dir dist\portable\exe --name SportCamHUD-1.17.5-win64.exe
 ```
 
 ### Repository structure
