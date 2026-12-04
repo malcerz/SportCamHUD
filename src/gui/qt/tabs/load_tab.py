@@ -960,8 +960,9 @@ class LoadTab(QWidget):
         """Pobiera aktualną konfigurację integracji (dynamiczną + dyskową)."""
         cfg = {}
         try:
+            from src.config_paths import default_layout_path
             from src.runtime_paths import get_app_root
-            p = get_app_root() / "def_layout.json"
+            p = default_layout_path(get_app_root())
             if p.exists():
                 import json
                 cfg = json.loads(p.read_text(encoding="utf-8")).get("integrations", {})

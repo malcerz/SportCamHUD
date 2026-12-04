@@ -838,7 +838,9 @@ class MainWindow(QMainWindow):
         """Automatyczne sprawdzenie w tle (max raz na 24h), bez opóźniania startu GUI."""
         if os.environ.get("SPORTCAMHUD_DISABLE_AUTO_UPDATE") == "1":
             return
-        from src.auto_update import should_auto_check
+        from src.auto_update import is_store_managed_updates, should_auto_check
+        if is_store_managed_updates():
+            return
         if not should_auto_check():
             return
         self._update_manager.check_async(
@@ -848,6 +850,14 @@ class MainWindow(QMainWindow):
 
     def check_updates_manual(self) -> None:
         """Ręczne sprawdzenie aktualizacji z zakładki Ustawienia (pomija limit 24h)."""
+        from src.auto_update import is_store_managed_updates
+        if is_store_managed_updates():
+            QMessageBox.information(
+                self,
+                tr("Aktualizacje"),
+                tr("Aktualizacje SportCamHUD są zarządzane automatycznie przez Microsoft Store."),
+            )
+            return
         if self._update_manager.is_busy:
             return
         self._settings_tab.set_update_checking(True)
@@ -907,6 +917,9 @@ class MainWindow(QMainWindow):
         return False
 
     def start_update_flow(self) -> None:
+        from src.auto_update import is_store_managed_updates
+        if is_store_managed_updates():
+            return
         info = self._update_manager.latest_update
         if info is None:
             return

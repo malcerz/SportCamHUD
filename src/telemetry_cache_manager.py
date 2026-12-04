@@ -25,16 +25,9 @@ _LOGGED_CACHE_EVENTS: set[tuple[str, str, str]] = set()
 
 
 def get_cache_root() -> Path:
-    """Return the central cache root directory (%LOCALAPPDATA%\\SportCamHUD\\cache)."""
-    env_root = os.environ.get("TELEM_CACHE_ROOT")
-    if env_root:
-        root = Path(env_root)
-    else:
-        local_appdata = os.environ.get(
-            "LOCALAPPDATA",
-            str(Path.home() / "AppData" / "Local")
-        )
-        root = Path(local_appdata) / "SportCamHUD" / "cache"
+    """Return the central cache root directory (%LOCALAPPDATA%\\SportCamHUD\\cache, or Store-isolated)."""
+    from src.msix_runtime import get_user_cache_dir
+    root = get_user_cache_dir()
     root.mkdir(parents=True, exist_ok=True)
     return root
 

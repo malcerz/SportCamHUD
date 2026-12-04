@@ -270,16 +270,29 @@ def _load_master_icon(name: str) -> Optional[Image.Image]:
         except Exception:
             pass
 
-    # SVG rasterization fallback (dynamically creates and caches master PNG)
+    user_png_path: Optional[Path] = None
+    try:
+        from src.msix_runtime import get_user_cache_dir, is_msix_packaged
+        if is_msix_packaged():
+            user_png_path = get_user_cache_dir() / "icons" / f"{name}.png"
+            if user_png_path.is_file():
+                img = Image.open(user_png_path).convert("RGBA")
+                _MASTER_CACHE[name] = img
+                return img
+    except Exception:
+        user_png_path = None
+
+    # SVG rasterization fallback (dynamically creates and caches master PNG in writable dir)
     svg_path = _SVG_DIR / f"{name}.svg"
     if svg_path.is_file():
         try:
             img = _rasterize_svg_master(svg_path, 256)
             if img is not None:
                 _MASTER_CACHE[name] = img
+                save_target = user_png_path if user_png_path is not None else png_path
                 try:
-                    _PNG_DIR.mkdir(parents=True, exist_ok=True)
-                    img.save(png_path, "PNG")
+                    save_target.parent.mkdir(parents=True, exist_ok=True)
+                    img.save(save_target, "PNG")
                 except Exception:
                     pass
                 return img

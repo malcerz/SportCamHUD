@@ -27,7 +27,10 @@ def main() -> None:
     import os
     from src.config_paths import isolate_harness_config
     isolate_harness_config(sys.argv, Path(__file__).resolve().parents[3])
-    if sys.platform == "win32":
+    from src.msix_runtime import is_msix_packaged, migrate_github_user_data_to_store
+    if is_msix_packaged():
+        migrate_github_user_data_to_store()
+    elif sys.platform == "win32":
         try:
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SportCam.SportCamHUD.1.15")

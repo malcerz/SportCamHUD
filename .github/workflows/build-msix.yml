@@ -1,0 +1,77 @@
+name: Build Windows x64 MSIX (Manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Git commit/ref to package (default: HEAD)"
+        required: false
+        default: "HEAD"
+      identity_name:
+        description: "MSIX Identity Name (temporary dev value if omitted)"
+        required: false
+        default: "SportCamHUD.LocalDev"
+      publisher:
+        description: "MSIX Identity Publisher DN"
+        required: false
+        default: "CN=SportCamHUD-LocalDev-Test"
+      publisher_display_name:
+        description: "MSIX PublisherDisplayName"
+        required: false
+        default: "SportCamHUD Local Dev (Not for Store)"
+      msix_version:
+        description: "Optional 4-part version (e.g. 1.17.5.0). Defaults to APP_VERSION.0"
+        required: false
+        default: ""
+
+jobs:
+  build-msix:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install Python dependencies
+        run: |
+          python -B -m pip install --upgrade pip
+          python -B -m pip install -e ".[tools]"
+
+      - name: Provision and verify runtime binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -B tools/provision_runtime.py --vendors common,amd,intel,nvidia,generic,generic_pascal,app
+          python -B tools/provision_runtime.py --check --vendors common,amd,intel,nvidia,generic,generic_pascal,app
+
+      - name: Build unsigned MSIX package (no Store auto-publish)
+        shell: pwsh
+        run: |
+          $argsList = @(
+            "-B", "tools/build_msix_release.py",
+            "--commit", "HEAD",
+            "--out-dir", "dist/msix-ci",
+            "--identity-name", "${{ inputs.identity_name }}",
+            "--publisher", "${{ inputs.publisher }}",
+            "--publisher-display-name", "${{ inputs.publisher_display_name }}"
+          )
+          if ("${{ inputs.msix_version }}".Trim() -ne "") {
+            $argsList += @("--version", "${{ inputs.msix_version }}")
+          }
+          python @argsList
+
+      - name: Upload MSIX build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SportCamHUD-msix-x64
+          path: |
+            dist/msix-ci/*.msix
+            dist/msix-ci/*.msix.sha256
+            dist/msix-ci/msix_build_info.json
+          retention-days: 14

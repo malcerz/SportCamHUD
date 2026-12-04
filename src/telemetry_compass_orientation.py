@@ -47,9 +47,8 @@ def _read_exact(stream, size):
 
 
 def _get_orientation_cache_paths(path, start_ts=0.0, cache_dir=None):
-    root = Path(__file__).resolve().parents[1]
-    import os
-    default_cache = Path(os.environ["TELEM_CACHE_ROOT"]) if os.environ.get("TELEM_CACHE_ROOT") else root / "cache"
+    from src.telemetry_cache_manager import get_cache_root
+    default_cache = get_cache_root()
     folder = Path(cache_dir or default_cache / "compass_orientation")
     folder.mkdir(parents=True, exist_ok=True)
 

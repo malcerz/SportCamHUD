@@ -9,21 +9,27 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-if os.name == "nt" and os.environ.get("SPORTCAMHUD_SFX_SILENT") == "1":
+from src.msix_runtime import is_msix_packaged, migrate_github_user_data_to_store
+
+_msix_active = is_msix_packaged()
+if os.name == "nt" and (os.environ.get("SPORTCAMHUD_SFX_SILENT") == "1" or _msix_active):
     from src.windows_process import configure_silent_children
 
     configure_silent_children()
 
-_local = os.environ.get("LOCALAPPDATA")
-if _local:
-    _old_dir = Path(_local) / "BikeRideHUD"
-    _new_dir = Path(_local) / "SportCamHUD"
-    if _old_dir.exists() and not _new_dir.exists():
-        try:
-            _old_dir.rename(_new_dir)
-            print("[Migration] Safely moved user data from BikeRideHUD to SportCamHUD")
-        except Exception as e:
-            print(f"[Migration] Warning: could not move user data: {e}")
+if _msix_active:
+    migrate_github_user_data_to_store(bundled_app_root=Path(__file__).resolve().parent)
+else:
+    _local = os.environ.get("LOCALAPPDATA")
+    if _local:
+        _old_dir = Path(_local) / "BikeRideHUD"
+        _new_dir = Path(_local) / "SportCamHUD"
+        if _old_dir.exists() and not _new_dir.exists():
+            try:
+                _old_dir.rename(_new_dir)
+                print("[Migration] Safely moved user data from BikeRideHUD to SportCamHUD")
+            except Exception as e:
+                print(f"[Migration] Warning: could not move user data: {e}")
 # ---------------------------------------------------------
 
 import sys

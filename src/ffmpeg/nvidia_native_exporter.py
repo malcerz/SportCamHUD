@@ -2233,7 +2233,11 @@ def preload_prepared_tiles_to_native(dll: ctypes.CDLL, handle: Any, zoom: int, s
 
 def preload_sqlite_tiles_to_native(dll: ctypes.CDLL, handle: Any, zoom: int, style: str = "satellite") -> int:
     """Preload map tiles from local sqlite cache into native D3D11 tile textures."""
-    db_path = Path.home() / ".telem_map_tiles" / "tilecache.sqlite"
+    try:
+        from src.export_paths import load_map_tile_cache_dir
+        db_path = load_map_tile_cache_dir() / "tilecache.sqlite"
+    except Exception:
+        db_path = Path.home() / ".telem_map_tiles" / "tilecache.sqlite"
     if not db_path.exists():
         return 0
 

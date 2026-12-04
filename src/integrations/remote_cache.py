@@ -11,12 +11,9 @@ from typing import Optional
 
 
 def get_remote_cache_root() -> Path:
-    """Return root directory for remote telemetry cache in LocalAppData."""
-    base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
-    if base:
-        root = Path(base) / "SportCamHUD" / "remote_telemetry"
-    else:
-        root = Path.home() / ".bikeridehud" / "remote_telemetry"
+    """Return root directory for remote telemetry cache in LocalAppData (or Store-isolated)."""
+    from src.msix_runtime import get_user_local_dir
+    root = get_user_local_dir() / "remote_telemetry"
     root.mkdir(parents=True, exist_ok=True)
     return root
 

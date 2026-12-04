@@ -199,7 +199,8 @@ class MapBackgroundPrefetchManager:
         self._total_jobs_started: int = 0
         self._obsolete_tiles_skipped: int = 0
 
-        self._log_dir = Path("scratch/amd_map_background_prefetch")
+        from src.msix_runtime import get_user_logs_dir, is_msix_packaged
+        self._log_dir = (get_user_logs_dir() / "map_prefetch") if is_msix_packaged() else Path("scratch/amd_map_background_prefetch")
         self._events_csv = self._log_dir / "prefetch_events.csv"
         self._timeline_csv = self._log_dir / "prefetch_timeline.csv"
         self._trace_enabled = os.environ.get("TELEM_MAP_PREFETCH_TRACE") == "1"

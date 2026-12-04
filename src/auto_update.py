@@ -34,7 +34,13 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from src.export_paths import load_app_preferences, update_app_preferences
+from src.msix_runtime import is_msix_packaged
 from src.version import APP_VERSION
+
+
+def is_store_managed_updates() -> bool:
+    """Return True when updates are managed by the Microsoft Store (MSIX package)."""
+    return is_msix_packaged()
 
 GITHUB_REPO = "malcerz/SportCamHUD"
 GITHUB_LATEST_RELEASE_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
@@ -157,11 +163,14 @@ def _extract_version_from_tag_or_name(tag_name: str, release_name: str) -> Optio
 # ---------------------------------------------------------------------------
 
 def updates_dir() -> Path:
-    local = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
-    return local / "SportCamHUD" / "updates"
+    from src.msix_runtime import get_user_local_dir
+    return get_user_local_dir() / "updates"
 
 
 def default_install_dir() -> Path:
+    if is_store_managed_updates():
+        from src.runtime_paths import get_app_root
+        return get_app_root()
     override = os.environ.get("SPORTCAMHUD_INSTALL_DIR", "").strip()
     if override:
         return Path(override).resolve()
@@ -216,6 +225,8 @@ def _parse_utc_iso(ts: str) -> Optional[datetime]:
 
 def should_auto_check(now_utc: Optional[datetime] = None) -> bool:
     """Return True if automatic background check should run now (ON and >= 24h elapsed)."""
+    if is_store_managed_updates():
+        return False
     settings = load_auto_update_settings()
     if not settings["enabled"]:
         return False
@@ -854,6 +865,13 @@ class AutoUpdateManager:
 
     def check_now(self, *, manual: bool = False) -> UpdateCheckResult:
         """Synchronously check for updates (called on a worker thread)."""
+        if is_store_managed_updates():
+            return UpdateCheckResult(
+                status="store_managed",
+                checked_at_utc=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                error="",
+                manual=manual,
+            )
         with self._lock:
             if self._checking:
                 return UpdateCheckResult(
@@ -947,6 +965,8 @@ class AutoUpdateManager:
         on_progress: Optional[Callable[[int, int, float, str], None]] = None,
     ) -> Path:
         """Download the update EXE to ``.part``, verify checksum & SFX integrity, and return final path."""
+        if is_store_managed_updates():
+            raise UpdateError("Aktualizacje tej wersji są zarządzane przez Microsoft Store.")
         with self._lock:
             if self._downloading:
                 raise UpdateError("Aktualizacja jest już pobierana.")
@@ -1108,6 +1128,8 @@ class AutoUpdateManager:
         wait_pid: Optional[int] = None,
     ) -> subprocess.Popen:
         """Final pre-exec check and detached launch of the verified SFX installer."""
+        if is_store_managed_updates():
+            raise UpdateError("Aktualizacje tej wersji są zarządzane przez Microsoft Store.")
         if not installer_path.is_file():
             raise UpdateError("Brak zweryfikowanego pliku instalatora.")
         sha_to_check = expected_sha256 or self._verified_sha256
@@ -1162,6 +1184,8 @@ class AutoUpdateManager:
 
 def handle_post_update_startup_tasks() -> None:
     """Signal successful GUI startup to the updater and clean up old update installers."""
+    if is_store_managed_updates():
+        return
     marker = os.environ.pop("SPORTCAMHUD_STARTUP_MARKER", "").strip()
     if marker:
         try:

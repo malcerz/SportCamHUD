@@ -16,6 +16,13 @@ def default_layout_path(base_dir=None):
             base_dir = get_app_root()
         except Exception:
             base_dir = Path(__file__).resolve().parents[1]
+    try:
+        from src.msix_runtime import ensure_msix_user_layout, is_msix_packaged
+        from src.runtime_paths import get_app_root
+        if is_msix_packaged() and Path(base_dir).resolve() == get_app_root().resolve():
+            return ensure_msix_user_layout(base_dir)
+    except Exception:
+        pass
     return Path(base_dir) / "def_layout.json"
 
 

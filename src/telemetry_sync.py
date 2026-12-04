@@ -178,8 +178,8 @@ _STORE_LOCK = threading.Lock()
 
 
 def _store_path() -> Path:
-    base = Path(os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA") or (Path.home() / ".bikeridehud"))
-    d = base / "SportCamHUD" / "session"
+    from src.msix_runtime import get_user_session_dir
+    d = get_user_session_dir()
     d.mkdir(parents=True, exist_ok=True)
     return d / "telemetry_sync.json"
 

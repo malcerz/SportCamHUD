@@ -167,7 +167,15 @@ class SettingsTab(QWidget):
         perf_form.setSpacing(10)
 
         row_cache = QHBoxLayout()
-        self.edit_cache = QLineEdit("cache/")
+        _cache_display = "cache/"
+        try:
+            from src.msix_runtime import is_msix_packaged
+            if is_msix_packaged():
+                from src.telemetry_cache_manager import get_cache_root
+                _cache_display = str(get_cache_root())
+        except Exception:
+            pass
+        self.edit_cache = QLineEdit(_cache_display)
         self.edit_cache.setMinimumHeight(28)
         row_cache.addWidget(self.edit_cache)
         btn_cache = QPushButton(tr("Wybierz"))
@@ -1026,6 +1034,7 @@ class SettingsTab(QWidget):
 
     def _build_updates_section(self, vbox: QVBoxLayout) -> None:
         """Sekcja „Aktualizacje” w ustawieniach (przed przyciskiem licencji)."""
+        from src.auto_update import is_store_managed_updates
         from src.version import APP_VERSION
 
         self.updates_group = QGroupBox(tr("Aktualizacje"))
@@ -1036,6 +1045,11 @@ class SettingsTab(QWidget):
         self.lbl_app_version = QLabel(APP_VERSION)
         self.lbl_app_version.setStyleSheet("font-weight: normal;")
         upd_form.addRow(tr("Aktualna wersja programu:"), self.lbl_app_version)
+
+        self.lbl_store_updates = QLabel(tr("Aktualizacje tej wersji są zarządzane przez Microsoft Store."))
+        self.lbl_store_updates.setWordWrap(True)
+        self.lbl_store_updates.setStyleSheet("font-weight: normal;")
+        upd_form.addRow(self.lbl_store_updates)
 
         self.chk_auto_update = QCheckBox(tr("Automatycznie sprawdzaj aktualizacje"))
         self.chk_auto_update.setChecked(True)
@@ -1069,6 +1083,13 @@ class SettingsTab(QWidget):
         row_upd_actions.addWidget(self.btn_install_update)
         row_upd_actions.addStretch()
         upd_form.addRow("", row_upd_actions)
+
+        store_managed = is_store_managed_updates()
+        self.lbl_store_updates.setVisible(store_managed)
+        if store_managed:
+            upd_form.setRowVisible(self.chk_auto_update, False)
+            upd_form.setRowVisible(self.lbl_last_update_check, False)
+            upd_form.setRowVisible(row_upd_actions, False)
 
         self._available_update_version = ""
         vbox.addWidget(self.updates_group)

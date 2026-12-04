@@ -65,9 +65,9 @@ def sanitize_log_text(text: str) -> str:
 # ---------------------------------------------------------------------------
 
 def get_user_logs_dir() -> Path:
-    """Return local writable user logs directory (%LOCALAPPDATA%/SportCamHUD/logs)."""
-    local_app_data = os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")
-    logs_dir = Path(local_app_data) / "SportCamHUD" / "logs"
+    """Return local writable user logs directory (%LOCALAPPDATA%/SportCamHUD/logs, or Store-isolated)."""
+    from src.msix_runtime import get_user_logs_dir as _msix_logs_dir
+    logs_dir = _msix_logs_dir()
     try:
         logs_dir.mkdir(parents=True, exist_ok=True)
     except OSError:

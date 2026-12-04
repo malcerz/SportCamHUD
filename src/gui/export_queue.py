@@ -70,7 +70,8 @@ def log_queue_trace(
     if os.environ.get("TELEM_QUEUE_TRACE") != "1":
         return
     try:
-        trace_path = Path("scratch/amd_queue_zero/queue_trace.txt")
+        from src.msix_runtime import get_user_logs_dir, is_msix_packaged
+        trace_path = (get_user_logs_dir() / "queue_trace.txt") if is_msix_packaged() else Path("scratch/amd_queue_zero/queue_trace.txt")
         trace_path.parent.mkdir(parents=True, exist_ok=True)
         record = (line + "\n").encode("utf-8")
         append_trace(trace_path, record, 8 * 1024 * 1024)
@@ -137,9 +138,9 @@ def queue_summary_text(jobs, *, translate=str.format) -> str:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _appdata_dir() -> Path:
-    """Zwraca katalog AppData\\Roaming\\SportCamHUD (tworzy jeśli nie istnieje)."""
-    base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
-    d = base / "SportCamHUD"
+    """Zwraca katalog AppData\\Roaming\\SportCamHUD (lub izolowany dla Store MSIX)."""
+    from src.msix_runtime import get_user_roaming_dir
+    d = get_user_roaming_dir()
     d.mkdir(parents=True, exist_ok=True)
     return d
 

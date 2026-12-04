@@ -61,6 +61,8 @@
   "Aktualizacja jest już pobierana.": "An update download is already in progress.",
   "Aktualizacja {0} jest gotowa. Instalacja została odłożona do zakończenia aktywnego eksportu lub kolejki.": "Update {0} is ready. Installation is deferred until the active export or queue finishes.",
   "Aktualizacje": "Updates",
+  "Aktualizacje SportCamHUD są zarządzane automatycznie przez Microsoft Store.": "SportCamHUD updates are managed automatically by the Microsoft Store.",
+  "Aktualizacje tej wersji są zarządzane przez Microsoft Store.": "Updates for this version are managed by the Microsoft Store.",
   "Aktualizuj": "Update",
   "Aktualizuj do {0}": "Update to {0}",
   "Aktualna wersja programu:": "Current version:",

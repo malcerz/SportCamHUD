@@ -1949,7 +1949,8 @@ active_process_holder=getattr(self, "render_process_holder", {}),
             elif project_layout_path and project_layout_path.is_file():
                 effective_layout_path = project_layout_path
             else:
-                effective_layout_path = Path(self.base_dir) / "def_layout.json"
+                from src.config_paths import default_layout_path
+                effective_layout_path = default_layout_path(self.base_dir)
             fit_path = (
                 getattr(self, "fit_path", None)
                 or getattr(self.telemetry, "fit_path", None)

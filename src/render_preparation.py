@@ -466,7 +466,8 @@ class RenderPreparationService:
         if base_cache_dir is not None:
             base = Path(base_cache_dir)
         else:
-            base = Path("cache") / "render_telemetry"
+            from src.telemetry_cache_manager import get_cache_root
+            base = get_cache_root() / "render_telemetry"
         return base / cache_key
 
     @classmethod

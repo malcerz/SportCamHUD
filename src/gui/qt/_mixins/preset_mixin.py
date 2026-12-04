@@ -20,7 +20,7 @@ from src.gui.qt.models import (
 )
 from src.overlay_renderer import FONT_CACHE
 from src.gui.layout_manager import resolve_font_path
-from src.telemetry_sync import strip_sync_keys
+from src.telemetry_sync import strip_sync_keys
 from src.gui.qt.i18n import tr, tr_text
 try:
     from src.indicators.helpers import _STATIC_CACHE
@@ -38,8 +38,17 @@ class PresetMixin:
 
     def _on_save_preset(self) -> None:
         """Zapisuje obecny układ do pliku JSON wybranego przez użytkownika (Save File Dialog)."""
+        initial_dir = ""
+        try:
+            from src.msix_runtime import get_user_presets_dir, is_msix_packaged
+            if is_msix_packaged():
+                pdir = get_user_presets_dir()
+                pdir.mkdir(parents=True, exist_ok=True)
+                initial_dir = str(pdir)
+        except Exception:
+            pass
         path, _ = QFileDialog.getSaveFileName(
-            None, tr("Zapisz preset układu"), "",
+            None, tr("Zapisz preset układu"), initial_dir,
             tr("JSON (*.json);;Wszystkie (*.*)"),
         )
         if not path:
@@ -70,8 +79,22 @@ class PresetMixin:
     def _on_load_preset(self) -> None:
         """Wczytuje układ z pliku JSON (User Preset z Open File Dialog) i odświeża podgląd."""
         self._clear_caches()
+        initial_dir = ""
+        try:
+            from src.msix_runtime import get_user_presets_dir, is_msix_packaged
+            from src.runtime_paths import get_app_root
+            if is_msix_packaged():
+                pdir = get_user_presets_dir()
+                if pdir.is_dir() and any(pdir.glob("*.json")):
+                    initial_dir = str(pdir)
+                else:
+                    bundled_p = get_app_root() / "presets"
+                    if bundled_p.is_dir():
+                        initial_dir = str(bundled_p)
+        except Exception:
+            pass
         path, _ = QFileDialog.getOpenFileName(
-            None, tr("Wczytaj preset układu"), "",
+            None, tr("Wczytaj preset układu"), initial_dir,
             tr("JSON (*.json);;Wszystkie (*.*)"),
         )
         if not path:
@@ -249,10 +272,12 @@ class PresetMixin:
 
     def get_session_layout_path(self) -> Path:
         """Zwraca ścieżkę do roboczego layoutu sesji w AppData."""
-        import os
-        base = Path(os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA") or (Path.home() / ".bikeridehud"))
         config = os.environ.get("TELEM_CONFIG_DIR")
-        d = Path(config) / "session" if config else base / "SportCamHUD" / "session"
+        if config:
+            d = Path(config) / "session"
+        else:
+            from src.msix_runtime import get_user_session_dir
+            d = get_user_session_dir()
         d.mkdir(parents=True, exist_ok=True)
         return d / "active_layout.json"
 

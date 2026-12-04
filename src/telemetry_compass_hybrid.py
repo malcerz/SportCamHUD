@@ -779,7 +779,8 @@ def prepare_manager_compass(manager, cfg, *, cache_dir=None):
     quat_frame = getattr(manager, "quaternion_frame", None)
     quat = _quaternion_array(getattr(manager, "quaternion_samples", None))
     import os
-    default_cache = Path(os.environ["TELEM_CACHE_ROOT"]) if os.environ.get("TELEM_CACHE_ROOT") else Path(__file__).resolve().parents[1] / "cache"
+    from src.telemetry_cache_manager import get_cache_root
+    default_cache = get_cache_root()
     cache_dir = Path(cache_dir or default_cache / "compass_hybrid")
     axes = []
     details = []

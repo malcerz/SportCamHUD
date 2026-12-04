@@ -13,8 +13,8 @@ from typing import Iterable
 
 def preferences_path() -> Path:
     """Return the user profile preferences file beside other app data."""
-    base = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming"))
-    return base / "SportCamHUD" / "app_preferences.json"
+    from src.msix_runtime import get_user_roaming_dir
+    return get_user_roaming_dir() / "app_preferences.json"
 
 
 def load_default_export_dir() -> str | None:
@@ -48,7 +48,7 @@ def load_charts_skip_pauses(base_dir: Path | None = None) -> bool:
         return value
     if base_dir is not None:
         try:
-            data = json.loads((Path(base_dir) / "def_layout.json").read_text(encoding="utf-8"))
+            data = json.loads(default_layout_path(base_dir).read_text(encoding="utf-8"))
             legacy = data.get("charts_skip_pauses")
             if legacy is None and isinstance(data.get("global"), dict):
                 legacy = data["global"].get("charts_skip_pauses")
@@ -70,7 +70,7 @@ def load_startup_preset(base_dir: Path | None = None) -> str:
         return value
     if base_dir is not None:
         try:
-            data = json.loads((Path(base_dir) / "def_layout.json").read_text(encoding="utf-8"))
+            data = json.loads(default_layout_path(base_dir).read_text(encoding="utf-8"))
             legacy = data.get("_startup_preset")
             if isinstance(legacy, str):
                 return legacy
@@ -265,7 +265,7 @@ def resolve_export_path(
 
 
 def load_map_tile_cache_dir() -> Path:
-    """Return configured map tile cache directory, defaulting to ~/.telem_map_tiles."""
+    """Return configured map tile cache directory, defaulting to ~/.telem_map_tiles (or Store cache in MSIX)."""
     prefs = load_app_preferences()
     custom = prefs.get("map_tile_cache_dir")
     if custom:
@@ -274,7 +274,8 @@ def load_map_tile_cache_dir() -> Path:
             return p
         except Exception:
             pass
-    return (Path.home() / ".telem_map_tiles").resolve()
+    from src.msix_runtime import get_default_map_tile_cache_dir
+    return get_default_map_tile_cache_dir()
 
 
 def save_map_tile_cache_dir(path: Path | str) -> None:
