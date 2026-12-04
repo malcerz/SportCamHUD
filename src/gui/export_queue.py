@@ -200,6 +200,9 @@ class ExportJob:
     render_progress: float = 0.0    # 0..1
     render_error: str = ""
     render_error_payload: dict = field(default_factory=dict)
+    # P10.57D3: numer próby renderu (rośnie przy każdym podjęciu zadania przez scheduler,
+    # także po Retry). Callbacki niosą swój numer próby; spóźnione są ignorowane.
+    render_attempt: int = 0
 
     # Stan uploadu
     upload_status: str = "idle"     # idle | waiting | running | done | error | interrupted
@@ -428,6 +431,28 @@ QUEUE_FORMAT_VERSION = 1
 
 _RENDER_TERMINAL = {"done", "error", "cancelled", "interrupted"}
 _UPLOAD_TERMINAL = {"idle", "done", "error", "interrupted"}  # idle = YT not enabled
+# A render attempt that reached one of these states has had its terminal transition.
+_RENDER_FINISHED = {"done", "error", "cancelled", "interrupted", "qp_analysis"}
+WATCHDOG_START_ERROR = "Render worker did not start"
+
+
+@dataclass
+class _RenderSlot:
+    """The single render slot, owned by exactly one attempt of one job (P10.57D3).
+
+    The slot is released only when its own attempt is terminal, the post-export QP
+    stage (if any) is over and — when the host manages the release — the render
+    worker thread has exited and the GUI has confirmed it is idle again.
+    """
+
+    job_id: str
+    attempt: int
+    terminal: bool = False
+    worker_started: bool = False
+    worker_exited: bool = False
+    host_released: bool = False
+    qp_running: bool = False
+    watchdog_flagged: bool = False  # provisional start-watchdog error (host mode only)
 
 
 class ExportQueue:
@@ -463,7 +488,12 @@ class ExportQueue:
         self._paused = True
         self._stopped = False
         self._render_cb: Optional[Callable[[ExportJob], None]] = None
+        # Host-managed release: the slot also waits for the worker exit and the GUI idle ack.
+        self._host_release = False
         self._active_render_id: Optional[str] = None
+        self._slot: Optional[_RenderSlot] = None
+        self._qp_seq = 0
+        self._qp_active: Optional[tuple[str, int]] = None
         self._active_upload_id: Optional[str] = None
         self._scheduler_event = threading.Event()
         self._scheduler_thread: Optional[threading.Thread] = None
@@ -477,9 +507,16 @@ class ExportQueue:
 
     # ── Public API ────────────────────────────────────────────────────────
 
-    def set_render_callback(self, fn: Callable[[ExportJob], None]) -> None:
-        """Callback wywoływany gdy scheduler chce uruchomić render jobu."""
+    def set_render_callback(self, fn: Callable[[ExportJob], None], *, host_release: bool = False) -> None:
+        """Callback wywoływany gdy scheduler chce uruchomić render jobu.
+
+        ``host_release=True``: the host (GUI) confirms with :meth:`notify_host_released`
+        that it is idle again and the render worker reports :meth:`notify_worker_exited`;
+        only then is the render slot handed to the next job.
+        """
         self._render_cb = fn
+        with self._lock:
+            self._host_release = bool(host_release)
 
     def set_on_job_updated(self, fn: Callable[[ExportJob], None]) -> None:
         """Callback wywoływany po każdej zmianie stanu jobu (z wątku kolejki)."""
@@ -663,62 +700,158 @@ class ExportQueue:
         """Znajdź job po ID (publiczny accessor)."""
         return self._find_job(job_id)
 
-    def notify_render_started(self, job_id: str) -> None:
-        """Wywołaj gdy worker renderujący faktycznie wystartował (stan: running/RENDERING)."""
-        job = self._find_job(job_id)
-        if job is None:
+    def notify_render_started(self, job_id: str, attempt: int | None = None) -> None:
+        """Wywołaj gdy worker renderujący faktycznie wystartował (stan: running/RENDERING).
+
+        A start of an older attempt (after Retry) or of an attempt that already has its
+        terminal state never changes the job; the slot only remembers that a worker runs.
+        """
+        changed = False
+        stale = False
+        with self._lock:
+            job = self._find_job_locked(job_id)
+            if job is None:
+                return
+            slot = self._slot
+            owns = self._active_render_id == job_id
+            if attempt is not None and attempt != job.render_attempt:
+                stale = True
+            elif slot is not None and owns:
+                if attempt is None or attempt == slot.attempt:
+                    slot.worker_started = True
+                    if not slot.terminal:
+                        job.render_status = "running"
+                        if slot.watchdog_flagged:
+                            slot.watchdog_flagged = False
+                            job.render_error = ""
+                        changed = True
+                else:
+                    stale = True
+            elif attempt is not None:
+                stale = True
+            elif job.render_status not in _RENDER_FINISHED:
+                job.render_status = "running"
+                changed = True
+        if stale:
+            log_queue_trace("QUEUE STALE CALLBACK", job_id=job_id,
+                            extra=f"kind=render_started attempt={attempt} ignored=True")
             return
-        job.render_status = "running"
+        if not changed:
+            return
         log_queue_trace(
             "RENDER WORKER START",
             job_id=job.job_id,
             output_path=job.output_path,
             input_videos=job.video_paths,
-            extra="status=running",
+            extra=f"status=running attempt={job.render_attempt}",
         )
         self._persist()
         self._notify_updated(job)
 
-    def notify_render_done(
-        self,
-        job_id: str,
-        *,
-        success: bool,
-        cancelled: bool = False,
-        output_path: str = "",
-        error_message: str = "",
-        render_error: object | None = None,
-        elapsed_s: float = 0.0,
-        average_fps: float = 0.0,
-        average_qp: float | None = None,
-        codec: str = "",
-        actual_adapter: str = "",
-        actual_encoder: str = "",
-        quant_metric: str = "",
-        quant_avg: float | None = None,
-        quant_min: int | None = None,
-        quant_max: int | None = None,
-        quant_samples: int | None = None,
-        frame_render_elapsed_s: float = 0.0,
-        finalization_elapsed_s: float = 0.0,
-        effective_fps: float = 0.0,
-        power: object | None = None,
-        cpu_power: object | None = None,
-        export_log_path: str = "",
-    ) -> None:
-        """Wywołaj po zakończeniu renderu (z wątku renderu lub GUI)."""
-        job = self._find_job(job_id)
-        if job is None:
-            return
-        with self._lock:
-            already_done = job.render_status in ("done", "error", "cancelled", "qp_analysis")
-            # Analiza QP jest końcowym etapem tego zadania: slot renderu pozostaje
-            # zajęty, więc następny eksport nie startuje równolegle z analizą.
-            start_qp = bool(success and not cancelled and not already_done and job.qp_analysis_enabled)
-            if not already_done and not start_qp:
-                self._active_render_id = None
+    # ── Render slot ownership (P10.57D3) ─────────────────────────────────
 
-        # Always update per-job statistics if provided
+    def _find_job_locked(self, job_id: str) -> Optional[ExportJob]:
+        for j in self._jobs:
+            if j.job_id == job_id:
+                return j
+        return None
+
+    def _maybe_release_slot_locked(self) -> bool:
+        """Release the slot if its owner attempt is completely over (call under the lock)."""
+        s = self._slot
+        if s is None or not s.terminal or s.qp_running:
+            return False
+        if self._host_release:
+            if not s.host_released:
+                return False
+            if s.worker_started and not s.worker_exited:
+                return False
+        self._slot = None
+        if self._active_render_id == s.job_id:
+            self._active_render_id = None
+        return True
+
+    def _after_slot_release(self, job_id: str, attempt: int | None, cause: str) -> None:
+        log_queue_trace("QUEUE SLOT RELEASED", job_id=job_id, extra=f"attempt={attempt} cause={cause}")
+        self._wake_scheduler()
+        self._check_series_finished()
+
+    def notify_worker_exited(self, job_id: str, attempt: int | None = None) -> bool:
+        """The render worker thread of ``attempt`` has finished (called last in its ``finally``)."""
+        with self._lock:
+            s = self._slot
+            if s is None or s.job_id != job_id or (attempt is not None and attempt != s.attempt):
+                return False
+            s.worker_exited = True
+            released = self._maybe_release_slot_locked()
+        if released:
+            self._after_slot_release(job_id, attempt, "worker_exited")
+        return released
+
+    def notify_host_released(self, job_id: str, attempt: int | None = None) -> bool:
+        """The GUI is idle again after ``attempt`` (its _end_render() finished or it never started).
+
+        Only accepted for an attempt that already has its terminal state.
+        """
+        with self._lock:
+            s = self._slot
+            if s is None or s.job_id != job_id or (attempt is not None and attempt != s.attempt):
+                return False
+            if not s.terminal:
+                return False
+            s.host_released = True
+            released = self._maybe_release_slot_locked()
+        if released:
+            self._after_slot_release(job_id, attempt, "host_released")
+        return released
+
+    def active_attempt(self) -> Optional[tuple[str, int]]:
+        """(job_id, attempt) of the slot owner that has not reached its terminal state yet."""
+        with self._lock:
+            s = self._slot
+            if s is None or s.terminal:
+                return None
+            return s.job_id, s.attempt
+
+    def slot_awaiting_host(self) -> Optional[tuple[str, int]]:
+        """(job_id, attempt) of a terminal slot owner still waiting for the GUI idle ack."""
+        with self._lock:
+            s = self._slot
+            if s is None or not s.terminal or s.host_released:
+                return None
+            return s.job_id, s.attempt
+
+    def is_current_attempt(self, job_id: str, attempt: int | None) -> bool:
+        """True when ``attempt`` of ``job_id`` owns the slot and is not terminal yet."""
+        with self._lock:
+            s = self._slot
+            return (s is not None and s.job_id == job_id and not s.terminal
+                    and (attempt is None or attempt == s.attempt))
+
+    def _classify_done_locked(self, job: ExportJob, attempt: int | None) -> str:
+        """'transition' | 'duplicate' | 'stale' for a render-done callback (call under the lock)."""
+        if attempt is not None and attempt != job.render_attempt:
+            return "stale"  # an older attempt (the job was retried since)
+        s = self._slot
+        if s is not None and self._active_render_id == job.job_id:
+            if attempt is not None and attempt != s.attempt:
+                return "stale"
+            return "duplicate" if s.terminal else "transition"
+        if attempt is not None:
+            # The attempt does not own the slot: it finished earlier (duplicate) or the
+            # job was requeued and waits for a new attempt (stale).
+            return "duplicate" if job.render_status in _RENDER_FINISHED else "stale"
+        # Legacy caller without an attempt (tests/tools): the first terminal call wins.
+        return "duplicate" if job.render_status in _RENDER_FINISHED else "transition"
+
+    @staticmethod
+    def _merge_render_stats_locked(
+        job: ExportJob, *, success: bool, elapsed_s: float, average_fps: float,
+        average_qp: float | None, codec: str, actual_adapter: str, actual_encoder: str,
+        frame_render_elapsed_s: float, finalization_elapsed_s: float, effective_fps: float,
+        power: object | None, cpu_power: object | None,
+    ) -> bool:
+        """Per-job statistics: every accepted callback of the attempt may add real values."""
         if elapsed_s > 0:
             job.render_elapsed_s = elapsed_s
         elif job.render_finished_at and job.render_started_at and not job.render_elapsed_s:
@@ -757,14 +890,44 @@ class ExportQueue:
                 job.cpu_power_samples = int(getattr(cpu_power, "samples", 0) or 0)
                 job.cpu_power_partial = bool(getattr(cpu_power, "partial", False)) or not success
                 has_power = True
+        return has_power or elapsed_s > 0 or average_fps > 0 or average_qp is not None
 
-        if already_done:
-            # Already finalized state machine, but persist updated stats if any
-            if has_power or elapsed_s > 0 or average_fps > 0 or average_qp is not None:
-                self._persist()
-                self._notify_updated(job)
-            return
+    def notify_render_done(
+        self,
+        job_id: str,
+        *,
+        success: bool,
+        cancelled: bool = False,
+        output_path: str = "",
+        error_message: str = "",
+        render_error: object | None = None,
+        elapsed_s: float = 0.0,
+        average_fps: float = 0.0,
+        average_qp: float | None = None,
+        codec: str = "",
+        actual_adapter: str = "",
+        actual_encoder: str = "",
+        quant_metric: str = "",
+        quant_avg: float | None = None,
+        quant_min: int | None = None,
+        quant_max: int | None = None,
+        quant_samples: int | None = None,
+        frame_render_elapsed_s: float = 0.0,
+        finalization_elapsed_s: float = 0.0,
+        effective_fps: float = 0.0,
+        power: object | None = None,
+        cpu_power: object | None = None,
+        export_log_path: str = "",
+        attempt: int | None = None,
+    ) -> None:
+        """Canonical terminal transition of one render attempt (any thread).
 
+        The verdict is decided atomically under ``self._lock``: exactly one call per
+        attempt changes the job state; later calls of the same attempt only add
+        statistics; calls of an older attempt (after Retry) are ignored. The render
+        slot is released only by its owner attempt (see ``_maybe_release_slot_locked``).
+        No I/O, GUI or external callback runs under the lock.
+        """
         from src.ffmpeg.render_errors import RenderError
 
         if isinstance(render_error, dict):
@@ -772,70 +935,131 @@ class ExportQueue:
                 render_error = RenderError.from_dict(render_error)
             except Exception:
                 render_error = None
-        if isinstance(render_error, RenderError):
-            job.render_error_payload = render_error.to_dict()
-            error_message = render_error.display_message() or error_message
-        elif not success and not cancelled:
-            job.render_error_payload = {}
+        typed_error = render_error if isinstance(render_error, RenderError) else None
+        if typed_error is not None:
+            error_message = typed_error.display_message() or error_message
 
-        job.render_finished_at = time.time()
-        if not job.render_elapsed_s and job.render_started_at:
-            job.render_elapsed_s = max(0.0, job.render_finished_at - job.render_started_at)
-        if success:
-            job.render_status = "qp_analysis" if start_qp else "done"
-            job.render_progress = 1.0
-            if output_path:
-                job.output_path = output_path
-            if job.yt_enabled and not start_qp:
-                job.upload_status = "waiting"
-        elif cancelled:
-            job.render_status = "cancelled"
-            job.render_error = error_message or "Anulowano"
-        else:
-            job.render_status = "error"
-            if error_message:
-                job.render_error = error_message
+        start_qp = False
+        released = False
+        qp_token = 0
+        slot_attempt: int | None = None
+        with self._lock:
+            job = self._find_job_locked(job_id)
+            if job is None:
+                return
+            verdict = self._classify_done_locked(job, attempt)
+            job_attempt = job.render_attempt
+            job_status = job.render_status
+            has_stats = False
+            if verdict != "stale":
+                has_stats = self._merge_render_stats_locked(
+                    job, success=success, elapsed_s=elapsed_s, average_fps=average_fps,
+                    average_qp=average_qp, codec=codec, actual_adapter=actual_adapter,
+                    actual_encoder=actual_encoder, frame_render_elapsed_s=frame_render_elapsed_s,
+                    finalization_elapsed_s=finalization_elapsed_s, effective_fps=effective_fps,
+                    power=power, cpu_power=cpu_power,
+                )
+            if verdict == "transition":
+                # Analiza QP jest końcowym etapem tego zadania: slot renderu pozostaje
+                # zajęty, więc następny eksport nie startuje równolegle z analizą.
+                start_qp = bool(success and not cancelled and job.qp_analysis_enabled)
+                if typed_error is not None:
+                    job.render_error_payload = typed_error.to_dict()
+                elif not success and not cancelled:
+                    job.render_error_payload = {}
+                job.render_finished_at = time.time()
+                if not job.render_elapsed_s and job.render_started_at:
+                    job.render_elapsed_s = max(0.0, job.render_finished_at - job.render_started_at)
+                if success:
+                    job.render_status = "qp_analysis" if start_qp else "done"
+                    job.render_progress = 1.0
+                    job.render_error = ""
+                    if output_path:
+                        job.output_path = output_path
+                    if job.yt_enabled and not start_qp:
+                        job.upload_status = "waiting"
+                elif cancelled:
+                    job.render_status = "cancelled"
+                    job.render_error = error_message or "Anulowano"
+                else:
+                    job.render_status = "error"
+                    if error_message:
+                        job.render_error = error_message
+                if start_qp:
+                    self._qp_seq += 1
+                    qp_token = self._qp_seq
+                    self._qp_active = (job.job_id, qp_token)
+                s = self._slot
+                if s is not None and self._active_render_id == job.job_id:
+                    slot_attempt = s.attempt
+                    s.terminal = True
+                    s.watchdog_flagged = False
+                    s.qp_running = start_qp
+                    released = self._maybe_release_slot_locked()
+                elif self._active_render_id == job.job_id and not start_qp:
+                    # Slot claimed without a tracked attempt (legacy callers/tests).
+                    self._active_render_id = None
+                    released = True
+
+        if verdict == "stale":
+            log_queue_trace("QUEUE STALE CALLBACK", job_id=job_id,
+                            extra=f"kind=render_done attempt={attempt} job_attempt={job_attempt} "
+                                  f"status={job_status} success={success} ignored=True")
+            return
+        if verdict == "duplicate":
+            log_queue_trace("QUEUE DUPLICATE DONE", job_id=job_id,
+                            extra=f"attempt={attempt} status={job_status} stats_merged={has_stats}")
+            if has_stats:
+                self._persist()
+                self._notify_updated(job)
+            return
+
         log_queue_trace(
             "RENDER DONE",
             job_id=job.job_id,
             output_path=job.output_path,
             input_videos=job.video_paths,
-            extra=f"success={success} error={job.render_error} fps={job.average_fps:.1f} qp={job.average_qp} elapsed={job.render_elapsed_s:.1f}s",
+            extra=f"success={success} error={job.render_error} fps={job.average_fps:.1f} qp={job.average_qp} "
+                  f"elapsed={job.render_elapsed_s:.1f}s attempt={job.render_attempt} "
+                  f"thread={threading.current_thread().name}",
         )
         self._persist()
         self._notify_updated(job)
         if start_qp:
-            self._start_qp_analysis(job, export_log_path)
+            self._start_qp_analysis(job, export_log_path, qp_token)
             return
-        if isinstance(render_error, RenderError) and render_error.pause_queue and not cancelled:
+        if typed_error is not None and typed_error.pause_queue and not cancelled:
             self.pause()
-        self._wake_scheduler()
-        self._check_series_finished()
+        if released:
+            self._after_slot_release(job.job_id, slot_attempt, "terminal")
+        else:
+            self._wake_scheduler()
+            self._check_series_finished()
 
     # ── Analiza QP po eksporcie (końcowy etap zadania) ───────────────────
 
-    def _start_qp_analysis(self, job: ExportJob, export_log_path: str = "") -> None:
-        """Start the post-export QP stage; the caller holds the render slot for ``job``."""
+    def _start_qp_analysis(self, job: ExportJob, export_log_path: str = "", token: int = 0) -> None:
+        """Start the post-export QP stage; the render slot stays held by ``job`` until it ends."""
         self._qp_cancel_event.clear()
-        job.render_status = "qp_analysis"
-        job.qp_analysis_status = "running"
-        job.qp_analysis_progress = 0.0
-        job.qp_analysis_frames_done = 0
-        job.qp_analysis_frames_total = 0
-        job.qp_analysis_error = ""
-        job.qp_analysis_result = {}
-        job.qp_analysis_started_at = time.time()
+        with self._lock:
+            job.render_status = "qp_analysis"
+            job.qp_analysis_status = "running"
+            job.qp_analysis_progress = 0.0
+            job.qp_analysis_frames_done = 0
+            job.qp_analysis_frames_total = 0
+            job.qp_analysis_error = ""
+            job.qp_analysis_result = {}
+            job.qp_analysis_started_at = time.time()
         self._persist()
         self._notify_updated(job)
-        log_queue_trace("QP ANALYSIS START", job_id=job.job_id, output_path=job.output_path)
+        log_queue_trace("QP ANALYSIS START", job_id=job.job_id, output_path=job.output_path, extra=f"token={token}")
         self._qp_thread = threading.Thread(
-            target=self._qp_analysis_worker, args=(job, export_log_path), daemon=True,
+            target=self._qp_analysis_worker, args=(job, export_log_path, token), daemon=True,
             name=f"TeleM-QPAnalysis-{job.job_id[:8]}",
         )
         self._qp_thread.start()
 
-    def _qp_analysis_worker(self, job: ExportJob, export_log_path: str = "") -> None:
-        from src.export_log import log_post_export_qp
+    def _qp_analysis_worker(self, job: ExportJob, export_log_path: str = "", token: int = 0) -> None:
         from src.qp_post_export import run_post_export_qp_analysis
 
         def _progress(pct: int, frames: int) -> None:
@@ -853,31 +1077,60 @@ class ExportQueue:
         except Exception as exc:  # an analysis failure never fails the export
             log.exception("[Queue] QP analysis error: %s", exc)
             summary = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
+        self._finish_qp_analysis(job, token, summary, export_log_path)
+
+    def _finish_qp_analysis(self, job: ExportJob, token: int, summary: dict, export_log_path: str = "") -> bool:
+        """Single terminal transition of one QP run; a duplicate/stale completion is ignored."""
+        from src.export_log import log_post_export_qp
+
+        with self._lock:
+            if self._qp_active != (job.job_id, token):
+                stale = True
+            else:
+                stale = False
+                self._qp_active = None  # claimed: no second completion of this run
+        if stale:
+            log_queue_trace("QUEUE STALE CALLBACK", job_id=job.job_id,
+                            extra=f"kind=qp_done token={token} ignored=True")
+            return False
         log_post_export_qp(export_log_path, summary)
         status = str(summary.get("status") or "error")
-        job.qp_analysis_status = status
-        job.qp_analysis_error = str(summary.get("error") or "")
-        job.qp_analysis_result = {k: v for k, v in summary.items() if k not in ("frame_qp_avg", "histogram")}
-        if summary.get("frames"):
-            job.qp_analysis_frames_done = int(summary["frames"])
-        if status == "done":
-            job.qp_analysis_progress = 1.0
-        # The export itself stays successful whatever the analysis outcome.
-        job.render_status = "done"
-        if job.yt_enabled and job.upload_status in ("idle", ""):
-            job.upload_status = "waiting"
+        released = False
+        slot_attempt: int | None = None
         with self._lock:
-            if self._active_render_id == job.job_id:
+            job.qp_analysis_status = status
+            job.qp_analysis_error = str(summary.get("error") or "")
+            job.qp_analysis_result = {k: v for k, v in summary.items() if k not in ("frame_qp_avg", "histogram")}
+            if summary.get("frames"):
+                job.qp_analysis_frames_done = int(summary["frames"])
+            if status == "done":
+                job.qp_analysis_progress = 1.0
+            # The export itself stays successful whatever the analysis outcome.
+            job.render_status = "done"
+            if job.yt_enabled and job.upload_status in ("idle", ""):
+                job.upload_status = "waiting"
+            s = self._slot
+            if s is not None and s.job_id == job.job_id:
+                slot_attempt = s.attempt
+                s.qp_running = False
+                released = self._maybe_release_slot_locked()
+            elif self._active_render_id == job.job_id:
                 self._active_render_id = None
+                released = True
         log_queue_trace(
             "QP ANALYSIS DONE", job_id=job.job_id, output_path=job.output_path,
             extra=f"status={status} avg={summary.get('avg')} min={summary.get('min')} max={summary.get('max')} "
-                  f"frames={summary.get('frames')} elapsed={summary.get('elapsed_s')} error='{job.qp_analysis_error}'",
+                  f"frames={summary.get('frames')} elapsed={summary.get('elapsed_s')} error='{job.qp_analysis_error}' "
+                  f"token={token}",
         )
         self._persist()
         self._notify_updated(job)
-        self._wake_scheduler()
-        self._check_series_finished()
+        if released:
+            self._after_slot_release(job.job_id, slot_attempt, "qp_done")
+        else:
+            self._wake_scheduler()
+            self._check_series_finished()
+        return True
 
     def cancel_qp_analysis(self, job_id: str | None = None) -> bool:
         """Cancel only the running QP stage; the finished MP4 is never touched."""
@@ -901,8 +1154,14 @@ class ExportQueue:
             if self._active_render_id is not None:
                 return False
             self._active_render_id = job.job_id
+            self._slot = _RenderSlot(job.job_id, job.render_attempt, terminal=True,
+                                     host_released=True, qp_running=True)
+            self._qp_seq += 1
+            token = self._qp_seq
+            self._qp_active = (job.job_id, token)
+            job.render_status = "qp_analysis"
         job.qp_analysis_enabled = True
-        self._start_qp_analysis(job)
+        self._start_qp_analysis(job, "", token)
         return True
 
     def wait_qp_idle(self, timeout: float = 30.0) -> bool:
@@ -914,25 +1173,42 @@ class ExportQueue:
         return not t.is_alive()
 
     def notify_render_progress(self, job_id: str, progress: float, phase: str = "") -> None:
-        """Aktualizuj postęp renderu (0..1) oraz opcjonalnie stan/fazę."""
+        """Aktualizuj postęp renderu (0..1) oraz opcjonalnie stan/fazę.
+
+        Late progress of an attempt that already has its terminal state never
+        changes the job (it could otherwise turn a finished job back into "running").
+        """
         ExportQueue._queue_progress_update_count += 1
-        job = self._find_job(job_id)
-        if job is None:
-            return
-        clamped = max(0.0, min(1.0, progress))
-        prev_pct = int(job.render_progress * 100)
-        curr_pct = int(clamped * 100)
-        job.render_progress = clamped
-        if phase in ("finalize", "finalizing"):
-            job.render_status = "finalizing"
-        elif phase in ("render", "running"):
-            job.render_status = "running"
-            if job.render_error == "Render worker did not start":
-                job.render_error = ""
-        elif clamped > 0.0 and job.render_status in ("preparing", "error"):
-            job.render_status = "running"
-            if job.render_error == "Render worker did not start":
-                job.render_error = ""
+        with self._lock:
+            job = self._find_job_locked(job_id)
+            if job is None:
+                return
+            s = self._slot
+            owned = s is not None and self._active_render_id == job_id
+            if owned and s.terminal:
+                return
+            st = job.render_status
+            watchdog_err = st == "error" and job.render_error == WATCHDOG_START_ERROR
+            if st in ("done", "cancelled", "qp_analysis", "interrupted") or (st == "error" and not watchdog_err):
+                return
+            clamped = max(0.0, min(1.0, progress))
+            prev_pct = int(job.render_progress * 100)
+            curr_pct = int(clamped * 100)
+            job.render_progress = clamped
+            if st != "queued":
+                revived = False
+                if phase in ("finalize", "finalizing"):
+                    job.render_status = "finalizing"
+                elif phase in ("render", "running"):
+                    job.render_status = "running"
+                    revived = watchdog_err
+                elif clamped > 0.0 and st in ("preparing", "error"):
+                    job.render_status = "running"
+                    revived = watchdog_err
+                if revived:
+                    job.render_error = ""
+                    if owned:
+                        s.watchdog_flagged = False
         pct_changed = (curr_pct != prev_pct) or (clamped > 0.0 and prev_pct == 0)
         if pct_changed:
             log_queue_trace(
@@ -1009,27 +1285,41 @@ class ExportQueue:
                     elapsed = time.time() - job.render_started_at
                     watchdog_timeout = float(os.environ.get("TELEM_QUEUE_WATCHDOG_TIMEOUT", "10.0"))
                     if elapsed > watchdog_timeout and job.render_status == "preparing":
-                        log.error("[Queue Watchdog] Render timed out after %.1fs: %s", elapsed, job.job_id)
-                        log_queue_trace(
-                            "QUEUE WATCHDOG TIMEOUT",
-                            job_id=job.job_id,
-                            output_path=job.output_path,
-                            input_videos=job.video_paths,
-                            extra=f"elapsed={elapsed:.1f}s error='Render worker did not start'",
-                        )
-                        job.render_status = "error"
-                        job.render_error = "Render worker did not start"
-                        with self._lock:
-                            self._active_render_id = None
-                        self._persist()
-                        self._notify_updated(job)
-                        self._wake_scheduler()
+                        self._on_start_watchdog(job, elapsed)
 
             self._try_start_render()
             self._try_start_upload()
             self._check_series_finished()
 
         log.info("[Queue] Scheduler stopped")
+
+    def _on_start_watchdog(self, job: ExportJob, elapsed: float) -> None:
+        """No render worker started in time for the slot owner attempt."""
+        with self._lock:
+            s = self._slot
+            if self._active_render_id != job.job_id or job.render_status != "preparing":
+                return
+            attempt = s.attempt if s is not None else None
+            provisional = self._host_release and s is not None
+            if provisional:
+                # The GUI still owns this attempt and will report its real terminal state;
+                # the error is shown but the slot is not released behind the GUI's back.
+                job.render_status = "error"
+                job.render_error = WATCHDOG_START_ERROR
+                s.watchdog_flagged = True
+        log.error("[Queue Watchdog] Render timed out after %.1fs: %s", elapsed, job.job_id)
+        log_queue_trace(
+            "QUEUE WATCHDOG TIMEOUT",
+            job_id=job.job_id,
+            output_path=job.output_path,
+            input_videos=job.video_paths,
+            extra=f"elapsed={elapsed:.1f}s error='{WATCHDOG_START_ERROR}' attempt={attempt} provisional={provisional}",
+        )
+        if provisional:
+            self._persist()
+            self._notify_updated(job)
+            return
+        self.notify_render_done(job.job_id, success=False, error_message=WATCHDOG_START_ERROR, attempt=attempt)
 
     def _try_start_render(self) -> None:
         with self._lock:
@@ -1044,7 +1334,10 @@ class ExportQueue:
             job.render_progress = 0.0
             job.render_error = ""
             job.render_error_payload = {}
+            job.render_attempt = int(job.render_attempt or 0) + 1
+            attempt = job.render_attempt
             self._active_render_id = job.job_id
+            self._slot = _RenderSlot(job.job_id, attempt)
 
         self._persist()
         self._notify_updated(job)
@@ -1054,7 +1347,7 @@ class ExportQueue:
             job_id=job.job_id,
             output_path=job.output_path,
             input_videos=job.video_paths,
-            extra=f"status={job.render_status}",
+            extra=f"status={job.render_status} attempt={attempt}",
         )
         cb = self._render_cb
         if cb:
@@ -1062,13 +1355,9 @@ class ExportQueue:
                 cb(job)
             except Exception as exc:
                 log.exception("[Queue] Render callback error: %s", exc)
-                job.render_status = "error"
-                job.render_error = str(exc)
-                with self._lock:
-                    self._active_render_id = None
-                self._persist()
-                self._notify_updated(job)
-                self._wake_scheduler()
+                self.notify_render_done(job.job_id, success=False, error_message=str(exc), attempt=attempt)
+                # The host never received this attempt: it is idle for it.
+                self.notify_host_released(job.job_id, attempt)
 
     def _try_start_upload(self) -> None:
         if not ENABLE_YOUTUBE_UPLOAD:
@@ -1215,13 +1504,15 @@ class ExportQueue:
         with self._lock:
             active_id = self._active_render_id
             self._paused = True
+            s = self._slot
+            attempt = s.attempt if s is not None and s.job_id == active_id else None
         if not active_id:
             return False
         if self.job_render_status(active_id) == "qp_analysis":
             # The export already succeeded: cancel only the analysis stage.
             return self.cancel_qp_analysis(active_id)
-        log_queue_trace("QUEUE ACTIVE CANCEL", job_id=active_id, extra=f"reason='{reason}'")
-        self.notify_render_done(active_id, success=False, cancelled=True, error_message=reason)
+        log_queue_trace("QUEUE ACTIVE CANCEL", job_id=active_id, extra=f"reason='{reason}' attempt={attempt}")
+        self.notify_render_done(active_id, success=False, cancelled=True, error_message=reason, attempt=attempt)
         return True
 
     def reorder_jobs(self, job_ids: list[str]) -> None:

@@ -680,6 +680,10 @@ class MainWindow(QMainWindow):
         if load_cancel is not None:
             load_cancel.set()
         render_active = worker is not None and worker.is_alive()
+        export_queue = getattr(getattr(self, "_render_tab", None), "_export_queue", None)
+        if export_queue is not None:
+            # P10.57D3: no queue job may be dispatched while the window is closing.
+            export_queue.pause()
 
         if render_active:
             print("[PROC] GUI close requested", flush=True)
@@ -752,6 +756,12 @@ class MainWindow(QMainWindow):
                 controller.cleanup_temporary_resources()
             except Exception as exc:
                 print(f"[PROC] GUI cleanup_temporary_resources error: {exc}", flush=True)
+
+        if export_queue is not None:
+            # Stops the scheduler and cancels a post-export QP stage (the MP4 is complete;
+            # the queue file marks the analysis as interrupted on the next start).
+            export_queue.stop()
+            export_queue.wait_qp_idle(3.0)
 
         super().closeEvent(event)
         print("[PROC] GUI closeEvent complete", flush=True)

@@ -50,6 +50,12 @@ def _start_mark(name: str) -> None:
     if os.environ.get("TELEM_HUD_STARTUP_TRACE") == "1":
         print(f"[START MARK] {name} qpc_s={time.perf_counter():.9f}", flush=True)
 
+def _queue_attempt_kw(options: dict) -> dict:
+    """P10.57D3: queue callbacks of a render carry its queue attempt when it has one."""
+    attempt = options.get("_queue_attempt") if isinstance(options, dict) else None
+    return {} if attempt is None else {"attempt": attempt}
+
+
 def nvidia_native_export_stats(pipeline_stats, *, provider_frames: int, start_frame: int = 0,
                                max_frames=None) -> dict:
     """Frame count and FPS of one NVIDIA Native export (P10.53B).
@@ -354,7 +360,7 @@ class RenderMixin:
             job_id = options.get("_queue_job_id")
             queue = options.get("_export_queue")
             if job_id and queue is not None:
-                queue.notify_render_done(job_id, success=False, error_message=msg)
+                queue.notify_render_done(job_id, success=False, error_message=msg, **_queue_attempt_kw(options))
             return
 
         generation_id = int(options.get("_render_generation_id", 0) or 0)
@@ -429,7 +435,7 @@ class RenderMixin:
             job_id = options.get("_queue_job_id")
             queue = options.get("_export_queue")
             if job_id and queue is not None:
-                queue.notify_render_done(job_id, success=False, error_message=msg)
+                queue.notify_render_done(job_id, success=False, error_message=msg, **_queue_attempt_kw(options))
             return
 
         self._first_frame_emitted = False
@@ -773,6 +779,7 @@ class RenderMixin:
                         effective_fps=eff_fps,
                         power=options.get("_final_power_snapshot"),
                         cpu_power=options.get("_final_cpu_power_snapshot"),
+                        **_queue_attempt_kw(options),
                     )
                 except Exception as _qe:
                     print(f"[Queue] notify_render_done error: {_qe}", flush=True)
@@ -782,7 +789,7 @@ class RenderMixin:
             queue = options.get("_export_queue")
             if job_id and queue is not None:
                 try:
-                    queue.notify_render_started(job_id)
+                    queue.notify_render_started(job_id, **_queue_attempt_kw(options))
                 except Exception as _qe:
                     print(f"[Queue] notify_render_started error: {_qe}", flush=True)
             # Measurement-only startup profile of the render thread (opt-in env).
@@ -875,6 +882,7 @@ class RenderMixin:
                 if not self.render_cancel_event.is_set():
                     output = options.get("output", "output.mp4")
                     stats["_queue_job_id"] = options.get("_queue_job_id")
+                    stats["_queue_attempt"] = options.get("_queue_attempt")
                     from dataclasses import asdict
                     stats["power_monitoring"] = asdict(options["_final_power_snapshot"])
                     if options.get("_final_cpu_power_snapshot") is not None:
@@ -1046,6 +1054,13 @@ class RenderMixin:
                 if plan is not None:
                     plan.cleanup()
                 print("[PROC] render thread exit", flush=True)
+                # P10.57D3: last action of the worker — the queue slot of this attempt
+                # can be handed to the next job only after this thread is done.
+                if job_id and queue is not None and hasattr(queue, "notify_worker_exited"):
+                    try:
+                        queue.notify_worker_exited(job_id, options.get("_queue_attempt"))
+                    except Exception as _qe:
+                        print(f"[Queue] notify_worker_exited error: {_qe}", flush=True)
 
         try:
             self.render_worker_thread = threading.Thread(
@@ -1065,7 +1080,7 @@ class RenderMixin:
             job_id = options.get("_queue_job_id")
             queue = options.get("_export_queue")
             if job_id and queue is not None:
-                queue.notify_render_done(job_id, success=False, error_message=msg)
+                queue.notify_render_done(job_id, success=False, error_message=msg, **_queue_attempt_kw(options))
             return
 
     @staticmethod
@@ -1329,6 +1344,9 @@ class RenderMixin:
                     f"Queued output already exists; refusing to overwrite: {output_path}"
                 )
             output_path = Path(unique_path)
+            # P10.57D3: final validation and GPMF checks read _resolved_output_path; after a
+            # Retry the partial file of the cancelled attempt must not be validated instead.
+            options["_resolved_output_path"] = str(output_path)
             queue = options.get("_export_queue")
             if queue is not None:
                 queue.update_job_output_path(str(options["_queue_job_id"]), str(output_path))

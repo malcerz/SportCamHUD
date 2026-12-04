@@ -133,6 +133,11 @@ from src.gui.qt.i18n import tr, tr_text
 EXPORT_PREVIEW_DIM_ALPHA = 24
 
 
+def _queue_attempt_kw(attempt) -> dict:
+    """P10.57D3: queue callbacks carry their render attempt when it is known."""
+    return {} if attempt is None else {"attempt": attempt}
+
+
 
 
 
@@ -401,6 +406,11 @@ class RenderTab(QWidget):
         self._active_queue_job_id: str | None = None
 
         self._current_render_queue_job_id: str | None = None
+
+        # P10.57D3: render attempt of the queue job this tab is rendering.
+        self._active_queue_attempt: int | None = None
+
+        self._in_end_render = False
 
 
 
@@ -2071,7 +2081,9 @@ class RenderTab(QWidget):
 
             self._export_queue = ExportQueue(signals=self.signals)
 
-            self._export_queue.set_render_callback(self._queue_render_callback)
+            # host_release: the next job is dispatched only after this tab confirmed
+            # it is idle (_end_render finished) and the render worker thread exited.
+            self._export_queue.set_render_callback(self._queue_render_callback, host_release=True)
 
             self._export_queue.set_on_job_updated(self._queue_job_updated_from_thread)
 
@@ -2109,19 +2121,35 @@ class RenderTab(QWidget):
 
         """Wywołany przez ExportQueue gdy ma uruchomić render jobu (z wątku kolejki)."""
 
-        # Emisja przez sygnał Qt zapewnia bezpieczny, cross-thread dispatch do pętli zdarzeń GUI
+        # Emisja przez sygnał Qt zapewnia bezpieczny, cross-thread dispatch do pętli zdarzeń GUI.
+        # The attempt is read here, while the queue holds the slot for it (it cannot change).
 
-        self.signals.sig_queue_dispatch_render.emit(job)
+        self.signals.sig_queue_dispatch_render.emit((job, job.render_attempt))
 
 
 
-    def _dispatch_queue_job_render(self, job: ExportJob) -> None:
+    def _dispatch_queue_job_render(self, payload) -> None:
 
         """GUI-thread: uruchom render dla jobu z kolejki."""
 
         from pathlib import Path
 
         from src.gui.export_queue import log_queue_trace, validate_job_snapshot
+
+        if isinstance(payload, tuple):
+            job, attempt = payload
+        else:
+            job, attempt = payload, None
+
+        q = self._export_queue
+        if attempt is not None and q is not None and hasattr(q, "is_current_attempt"):
+            if not q.is_current_attempt(job.job_id, attempt):
+                # Cancelled/finished before this dispatch reached the GUI: never start it.
+                log_queue_trace("QUEUE STALE DISPATCH", job_id=job.job_id, output_path=job.output_path,
+                                input_videos=job.video_paths, extra=f"attempt={attempt} ignored=True")
+                self._queue_host_settle()
+                return
+        akw = _queue_attempt_kw(attempt)
 
 
 
@@ -2189,7 +2217,7 @@ class RenderTab(QWidget):
 
                 self._export_queue.notify_render_done(
 
-                    job.job_id, success=False, error_message=error_reason
+                    job.job_id, success=False, error_message=error_reason, **akw
 
                 )
 
@@ -2231,6 +2259,9 @@ class RenderTab(QWidget):
 
         options["layout"] = copy.deepcopy(job.layout)
 
+        if attempt is not None:
+            options["_queue_attempt"] = attempt
+
 
 
         # The loaded project must be the one built from THIS job's sources. After an app restart (or
@@ -2271,7 +2302,7 @@ class RenderTab(QWidget):
 
                     self._export_queue.notify_render_done(
 
-                        job.job_id, success=False, error_message=error_msg
+                        job.job_id, success=False, error_message=error_msg, **akw
 
                     )
 
@@ -2299,13 +2330,13 @@ class RenderTab(QWidget):
 
             if self._export_queue:
 
-                self._export_queue.notify_render_done(job.job_id, success=False, error_message=reason)
+                self._export_queue.notify_render_done(job.job_id, success=False, error_message=reason, **akw)
 
             return
 
         if state == "preparing":
 
-            self._queue_wait = {"job": job, "options": options}
+            self._queue_wait = {"job": job, "options": options, "attempt": attempt}
 
             log_queue_trace("QUEUE WAIT READY", job_id=job.job_id, output_path=job.output_path,
 
@@ -2385,7 +2416,8 @@ class RenderTab(QWidget):
 
                 ctrl.gpx_path = Path(job.gpx_path)
 
-            self._queue_wait = {"job": job, "options": options, "load": True}
+            self._queue_wait = {"job": job, "options": options, "load": True,
+                                "attempt": options.get("_queue_attempt")}
 
             if self._export_queue:
 
@@ -2415,7 +2447,8 @@ class RenderTab(QWidget):
 
             if self._export_queue:
 
-                self._export_queue.notify_render_done(job.job_id, success=False, error_message=msg)
+                self._export_queue.notify_render_done(job.job_id, success=False, error_message=msg,
+                                                      **_queue_attempt_kw(options.get("_queue_attempt")))
 
             return False
 
@@ -2555,7 +2588,8 @@ class RenderTab(QWidget):
 
                 self._export_queue.notify_render_done(
 
-                    job.job_id, success=False, error_message=rejection
+                    job.job_id, success=False, error_message=rejection,
+                    **_queue_attempt_kw(options.get("_queue_attempt"))
 
                 )
 
@@ -2575,6 +2609,8 @@ class RenderTab(QWidget):
 
         job, options = wait["job"], wait["options"]
 
+        akw = _queue_attempt_kw(wait.get("attempt"))
+
         if self._export_queue.job_render_status(job.job_id) != "waiting_ready":
 
             # Cancelled or finished while waiting: the stale waiter is dropped.
@@ -2591,7 +2627,7 @@ class RenderTab(QWidget):
 
                 self._queue_wait = None
 
-                self._export_queue.notify_render_done(job.job_id, success=False, error_message="brak kontrolera")
+                self._export_queue.notify_render_done(job.job_id, success=False, error_message="brak kontrolera", **akw)
 
                 return
 
@@ -2609,7 +2645,7 @@ class RenderTab(QWidget):
 
                                 input_videos=job.video_paths, extra=msg)
 
-                self._export_queue.notify_render_done(job.job_id, success=False, error_message=msg)
+                self._export_queue.notify_render_done(job.job_id, success=False, error_message=msg, **akw)
 
                 return
 
@@ -2633,7 +2669,7 @@ class RenderTab(QWidget):
 
                             input_videos=job.video_paths, extra=reason)
 
-            self._export_queue.notify_render_done(job.job_id, success=False, error_message=reason)
+            self._export_queue.notify_render_done(job.job_id, success=False, error_message=reason, **akw)
 
             return
 
@@ -3081,6 +3117,8 @@ class RenderTab(QWidget):
 
             self._current_render_queue_job_id = job.job_id
 
+            self._active_queue_attempt = options.get("_queue_attempt")
+
             options["_queue_job_id"] = job.job_id
 
             options["_export_queue"] = self._export_queue
@@ -3096,6 +3134,8 @@ class RenderTab(QWidget):
             self._active_queue_job_id = None
 
             self._current_render_queue_job_id = None
+
+            self._active_queue_attempt = None
 
             self._ensure_range_applied()
 
@@ -3754,6 +3794,12 @@ class RenderTab(QWidget):
         from src.gui.export_queue import ExportQueue
 
         ExportQueue._queue_gui_refresh_count += 1
+
+        if job.render_status in ("done", "error", "cancelled", "interrupted", "qp_analysis"):
+
+            # A terminal transition may come from any thread: once this tab is idle,
+            # confirm it so the queue can hand the slot to the next job (P10.57D3).
+            self._queue_host_settle()
 
 
 
@@ -4842,6 +4888,21 @@ class RenderTab(QWidget):
         if self._rendering or self._cancelling:
 
             self._on_cancel()
+
+        elif self._export_queue is not None:
+
+            # P10.57D3: a job that holds the slot but is not rendering yet (dispatch
+            # pending or waiting for its project) is cancelled here, not started later.
+            pending = self._export_queue.active_attempt()
+
+            if pending is not None:
+
+                job_id, attempt = pending
+
+                self._export_queue.notify_render_done(job_id, success=False, cancelled=True,
+                                                      error_message="Anulowano (STOP)", attempt=attempt)
+
+                self._queue_host_settle()
 
         self._set_queue_btn_state(running=False)
 
@@ -7312,15 +7373,23 @@ class RenderTab(QWidget):
 
         )
 
+        # P10.57D3: the worker's own job id/attempt win over the tab's current job,
+        # so a late finish can never be booked onto the next queue job.
         q_job_id = (
 
-            getattr(self, "_active_queue_job_id", None)
+            (_stats.get("_queue_job_id") if _stats else None)
+
+            or getattr(self, "_active_queue_job_id", None)
 
             or getattr(self, "_current_render_queue_job_id", None)
 
-            or (_stats.get("_queue_job_id") if _stats else None)
-
         )
+
+        q_attempt = (_stats.get("_queue_attempt") if _stats else None)
+
+        if q_attempt is None and q_job_id and q_job_id == getattr(self, "_active_queue_job_id", None):
+
+            q_attempt = getattr(self, "_active_queue_attempt", None)
 
 
 
@@ -7402,6 +7471,8 @@ class RenderTab(QWidget):
                     power=self._last_power_snapshot,
 
                     cpu_power=getattr(self, "_last_cpu_power_snapshot", None),
+
+                    **_queue_attempt_kw(q_attempt),
 
                 )
 
@@ -7615,7 +7686,64 @@ class RenderTab(QWidget):
 
     def _end_render(self) -> None:
 
-        """Powrót do stanu idle po zakończeniu / anulowaniu / błędzie."""
+        """Powrót do stanu idle po zakończeniu / anulowaniu / błędzie.
+
+        P10.57D3: only after the whole GUI cleanup has finished does the tab tell the
+        export queue it is idle again; the next queue job is dispatched after that ack
+        (and after the render worker thread exited), never while _end_render runs.
+        """
+
+        self._in_end_render = True
+
+        try:
+
+            self._end_render_body()
+
+        finally:
+
+            self._in_end_render = False
+
+        self._queue_host_settle()
+
+
+
+    def _queue_host_settle(self) -> None:
+
+        """GUI thread: confirm idleness for a finished queue attempt (P10.57D3)."""
+
+        q = getattr(self, "_export_queue", None)
+
+        if q is None or not hasattr(q, "slot_awaiting_host"):
+
+            return
+
+        if getattr(self, "_in_end_render", False) or self._rendering or self._cancelling:
+
+            return
+
+        pending = q.slot_awaiting_host()
+
+        if pending is None:
+
+            return
+
+        job_id, attempt = pending
+
+        wait = getattr(self, "_queue_wait", None)
+
+        if wait and getattr(wait.get("job"), "job_id", None) == job_id and wait.get("attempt") in (None, attempt):
+
+            self._queue_wait = None  # the waiting attempt is already terminal
+
+        if getattr(self, "_active_queue_job_id", None) == job_id:
+
+            return  # still owned by this tab (its _end_render has not run yet)
+
+        q.notify_host_released(job_id, attempt)
+
+
+
+    def _end_render_body(self) -> None:
 
         self._rendering = False
 
@@ -7647,7 +7775,11 @@ class RenderTab(QWidget):
 
         active_q_job = getattr(self, "_active_queue_job_id", None)
 
+        active_q_attempt = getattr(self, "_active_queue_attempt", None)
+
         self._active_queue_job_id = None
+
+        self._active_queue_attempt = None
 
         if active_q_job:
 
@@ -7703,6 +7835,8 @@ class RenderTab(QWidget):
                 power=self._last_power_snapshot,
 
                 cpu_power=getattr(self, "_last_cpu_power_snapshot", None),
+
+                **_queue_attempt_kw(active_q_attempt),
 
             )
 
