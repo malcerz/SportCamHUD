@@ -3027,8 +3027,9 @@ def export_nvidia_native_d3d11(
         encoder_config=enc_cfg,
     )
 
-    # The DLL sizes the AV1 ring and logs the effective setting at NVENC initialization.
-    ring_snapshot = int(cfg.ring_size) if cfg.ring_size > 0 else (None if spec["ffmpeg_fmt"] == "obu" else 8)
+    # The DLL sizes the AV1 and HEVC P7 (UHQ, P10.56J) rings and logs the effective setting at NVENC initialization.
+    ring_snapshot = int(cfg.ring_size) if cfg.ring_size > 0 else (
+        None if spec["ffmpeg_fmt"] == "obu" or int(cfg.preset_p1_to_p7) >= 7 else 8)
 
     # Production-GUI provenance snapshot.  This is intentionally opt-in at
     # the GUI dispatch boundary, so direct Python/harness calls cannot produce
@@ -3165,8 +3166,23 @@ def export_nvidia_native_d3d11(
             raise NvidiaColorUnsupported(f"Biblioteka NVIDIA odrzuciła konfigurację koloru: {color_plan.label}")
 
     if not dll.telem_nvenc_configure(handle, ctypes.byref(cfg)):
+        # P10.56J: the DLL reports why a configuration cannot run (e.g. HEVC P7 UHQ VRAM/caps)
+        # through the progress record instead of letting the driver fail later.
+        _cfg_progress = TelemProgressInfo()
+        dll.telem_nvenc_get_progress(handle, ctypes.byref(_cfg_progress))
+        _cfg_reason = _cfg_progress.error_message.decode(errors="replace").strip()
         dll.telem_nvenc_destroy(handle)
         proc_mux.kill()
+        if _cfg_reason:
+            from src.ffmpeg.render_errors import EncoderError
+            raise EncoderError(
+                code="NVENC_INIT_FAILED",
+                stage="encoder_init",
+                backend=f"NVIDIA_NATIVE_{profile_name}",
+                user_message="Sprzętowy enkoder zakończył działanie z błędem.",
+                technical_message=_cfg_reason,
+                details={"nvenc_error_code": int(_cfg_progress.error_code)},
+            )
         raise RuntimeError(f"Configure failed for profile {profile_name} ({color_plan.label})")
 
     _color_info = query_native_color_info(dll, handle)

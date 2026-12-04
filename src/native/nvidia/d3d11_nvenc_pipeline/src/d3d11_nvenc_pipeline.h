@@ -347,6 +347,11 @@ private:
     void LogSlot0State(const char* event_name);
 
     NVENCSTATUS ResolveEncoderProfile(GUID& outCodecGuid, GUID& outProfileGuid, GUID& outPresetGuid, NV_ENC_TUNING_INFO& outTuningInfo, NV_ENC_CONFIG& outConfig);
+    // P10.56J: readable PL/EN reason when the requested encoder configuration cannot run safely
+    // (missing NVENC capability, ring too small, not enough free VRAM). Reported via TelemProgressInfo.
+    std::string m_encoder_requirement_error;
+    bool CheckRingVram(uint32_t ring_size);
+    void ReportConfigureError(const char* message);
 
     // Telemetry storage
     std::vector<TelemFrameState>  m_telemetry_table;

@@ -285,6 +285,88 @@ static uint32_t Av1Preset(const TelemNvencConfig& config) {
     }
 }
 
+// P10.56J: HEVC P7 runs NV_ENC_TUNING_INFO_ULTRA_HIGH_QUALITY with temporal filter level 4 and
+// B-frames. Without lookahead that combination aborts the D3D11 driver (nvwgf2umx.dll 0xC0000409,
+// RTX 5070 Ti, driver 610.88), so P7 always keeps lookahead. With lookahead L and B reordered
+// frames NVENC holds up to L + B + 1 submitted pictures before the first bitstream is ready; the
+// slot-reuse guard in FrameLoopThread waits on the oldest bitstream, so the ring must hold all of
+// them plus the same pipelining reserve the AV1 lookahead sizing uses (ring - 4).
+static constexpr uint32_t kHevcUhqDefaultBFrames = 5;     // frameIntervalP 6 (temporal filter needs >= 5)
+static constexpr uint32_t kHevcUhqMinBFrames = 4;         // NVENC: temporal filter only with frameIntervalP >= 5
+static constexpr uint32_t kHevcUhqDefaultLookahead = 25;
+static constexpr uint32_t kNvencRingReserve = 4;
+static constexpr uint32_t kNvencRingAlign = 8;
+static constexpr uint32_t kNvencMaxInFlightLookahead = 32; // EncodeFrame() bitstream bound with lookahead/B-frames
+
+static uint32_t HevcPreset(const TelemNvencConfig& config) {
+    if (config.preset_p1_to_p7 != 0) return config.preset_p1_to_p7;
+    switch (config.encoder_config.quality_mode) {
+        case TELEM_QUALITY_FAST: return 1;
+        case TELEM_QUALITY_MAX: return 7;
+        default: return 3;
+    }
+}
+
+static bool IsHevcUhq(const TelemNvencConfig& config) {
+    return config.encoder_config.codec != TELEM_CODEC_AV1 && HevcPreset(config) >= 7;
+}
+
+struct HevcUhqPlan {
+    uint32_t b_frames;
+    uint32_t lookahead;
+    uint32_t ring;
+};
+
+static HevcUhqPlan PlanHevcUhq(const TelemEncoderConfig& enc) {
+    HevcUhqPlan plan{};
+    plan.b_frames = enc.b_frames ? enc.b_frames : kHevcUhqDefaultBFrames;
+    // Every picture NVENC may still hold (lookahead + reorder + current) must fit under the
+    // in-flight bitstream bound, otherwise a blocking lock would wait on a picture not yet produced.
+    const uint32_t maxLookahead = kNvencMaxInFlightLookahead > plan.b_frames + 2
+        ? kNvencMaxInFlightLookahead - plan.b_frames - 2 : 0;
+    plan.lookahead = std::min(enc.lookahead_depth ? enc.lookahead_depth : kHevcUhqDefaultLookahead, maxLookahead);
+    const uint32_t need = plan.lookahead + plan.b_frames + kNvencRingReserve;
+    plan.ring = (need + kNvencRingAlign - 1) / kNvencRingAlign * kNvencRingAlign;
+    return plan;
+}
+
+void D3D11NvencPipeline::ReportConfigureError(const char* message) {
+    m_encoder_requirement_error = message ? message : "";
+    std::lock_guard<std::mutex> lock(m_progress_mutex);
+    m_progress = {};
+    m_progress.error_code = -1;
+    strncpy_s(m_progress.error_message, sizeof(m_progress.error_message), m_encoder_requirement_error.c_str(), _TRUNCATE);
+    printf("[NVENC CONFIG ERROR] %s\n", m_progress.error_message);
+    fflush(stdout);
+}
+
+bool D3D11NvencPipeline::CheckRingVram(uint32_t ring_size) {
+    // Persistent per-slot textures from CreateRingResources(): P010/NV12 composite + BGRA8 HUD.
+    const uint64_t pixels = (uint64_t)m_config.width * m_config.height;
+    const uint64_t compositeBytes = (m_config.bit_depth == 10) ? pixels * 3 : pixels * 3 / 2; // P010 : NV12
+    const uint64_t slotBytes = compositeBytes + pixels * 4;
+    // UHQ references, lookahead/temporal-filter work surfaces, bitstream pool, decoder and preview.
+    const uint64_t encoderReserve = 768ull << 20;
+    const uint64_t need = slotBytes * ring_size + encoderReserve;
+    uint64_t budget = 0, usage = 0;
+    QueryVram(budget, usage);
+    const uint64_t freeBytes = budget > usage ? budget - usage : 0;
+    printf("[NVENC RING] hevc_p7 ring=%u slot_mb=%.1f need_mb=%llu budget_mb=%llu usage_mb=%llu free_mb=%llu\n",
+           ring_size, slotBytes / 1048576.0, (unsigned long long)(need >> 20), (unsigned long long)(budget >> 20),
+           (unsigned long long)(usage >> 20), (unsigned long long)(freeBytes >> 20));
+    fflush(stdout);
+    if (budget == 0) return true; // DXGI 1.4 budget unavailable: allocation failures still stop Configure.
+    if (freeBytes >= need) return true;
+    char msg[256];
+    snprintf(msg, sizeof(msg),
+             u8"HEVC P7 UHQ: za mało wolnej VRAM (potrzeba %llu MB, wolne %llu MB), zamknij inne aplikacje GPU lub wybierz P6 / "
+             "not enough free VRAM (need %llu MB, free %llu MB), close other GPU apps or use P6",
+             (unsigned long long)(need >> 20), (unsigned long long)(freeBytes >> 20),
+             (unsigned long long)(need >> 20), (unsigned long long)(freeBytes >> 20));
+    ReportConfigureError(msg);
+    return false;
+}
+
 bool D3D11NvencPipeline::Configure(const TelemNvencConfig& config) {
     if (m_is_active) return false;
     m_config = config;
@@ -330,8 +412,12 @@ bool D3D11NvencPipeline::Configure(const TelemNvencConfig& config) {
         const uint32_t preset = Av1Preset(m_config);
         if (preset == 5) min_ring = 32;
         if (preset == 6 || preset == 7) min_ring = 40;
+    } else if (IsHevcUhq(m_config)) {
+        // P10.56J: HEVC P7 keeps UHQ + temporal filter + lookahead; P1-P6 keep the 8-slot ring.
+        min_ring = PlanHevcUhq(m_config.encoder_config).ring;
     }
     m_config.ring_size = std::max(m_config.ring_size, min_ring);
+    m_encoder_requirement_error.clear();
 
     if (m_config.fps_den == 0) m_config.fps_den = 1001;
     if (m_config.fps_num == 0) m_config.fps_num = 30000;
@@ -344,7 +430,18 @@ bool D3D11NvencPipeline::Configure(const TelemNvencConfig& config) {
     if (!CreateDWrite()) return false;
     if (!CreateBrushes()) return false;
     if (!CreateVideoProcessor()) return false;
-    if (!CreateRingResources()) return false;
+    if (IsHevcUhq(m_config) && !CheckRingVram(m_config.ring_size)) return false;
+    if (!CreateRingResources()) {
+        if (IsHevcUhq(m_config)) {
+            char msg[256];
+            snprintf(msg, sizeof(msg),
+                     u8"HEVC P7 UHQ: nie udało się przydzielić bufora %u klatek w VRAM, wybierz P6 / "
+                     "could not allocate the %u-frame VRAM ring, use P6",
+                     m_config.ring_size, m_config.ring_size);
+            ReportConfigureError(msg);
+        }
+        return false;
+    }
 
     m_configured = true;
     return true;
@@ -1936,19 +2033,47 @@ NVENCSTATUS D3D11NvencPipeline::ResolveEncoderProfile(GUID& outCodecGuid, GUID& 
             outConfig.rcParams.aqStrength = 8;
             outConfig.rcParams.enableTemporalAQ = 0;
         } else { // 6, 7
-            outConfig.frameIntervalP = (enc.b_frames != 0) ? (enc.b_frames + 1) : 6;
+            const HevcUhqPlan uhq = PlanHevcUhq(enc);
+            const bool uhqPlan = preset_num >= 7;
+            outConfig.frameIntervalP = uhqPlan ? (uhq.b_frames + 1) : ((enc.b_frames != 0) ? (enc.b_frames + 1) : 6);
             h.useBFramesAsRef = NV_ENC_BFRAME_REF_MODE_MIDDLE;
             h.tfLevel = NV_ENC_TEMPORAL_FILTER_LEVEL_4;
             outConfig.rcParams.multiPass = NV_ENC_TWO_PASS_FULL_RESOLUTION;
             outConfig.rcParams.enableLookahead = 1;
-            outConfig.rcParams.lookaheadDepth = (enc.lookahead_depth != 0) ? enc.lookahead_depth : 25;
+            outConfig.rcParams.lookaheadDepth = uhqPlan ? static_cast<uint16_t>(uhq.lookahead)
+                : ((enc.lookahead_depth != 0) ? enc.lookahead_depth : 25);
             outConfig.rcParams.enableAQ = 1;
             outConfig.rcParams.aqStrength = 8;
             outConfig.rcParams.enableTemporalAQ = 0;
         }
     }
 
-    if (codec != TELEM_CODEC_AV1) {
+    if (codec != TELEM_CODEC_AV1 && outTuningInfo == NV_ENC_TUNING_INFO_ULTRA_HIGH_QUALITY) {
+        // P10.56J: P7 UHQ is never downgraded silently. Without lookahead, temporal filter or enough
+        // B-frames/ring slots the driver path is unsafe, so refuse with a readable reason instead.
+        const HevcUhqPlan uhq = PlanHevcUhq(enc);
+        const int maxB = getCap(NV_ENC_CAPS_NUM_MAX_BFRAMES);
+        const uint32_t ringNeed = uhq.lookahead + uhq.b_frames + kNvencRingReserve;
+        const char* missing = nullptr;
+        if (!getCap(NV_ENC_CAPS_SUPPORT_LOOKAHEAD)) missing = "lookahead";
+        else if (!getCap(NV_ENC_CAPS_SUPPORT_TEMPORAL_FILTER)) missing = "temporal filter";
+        else if (uhq.b_frames < kHevcUhqMinBFrames || maxB < static_cast<int>(uhq.b_frames)) missing = "B-frames";
+        else if (bitDepth == 10 && !getCap(NV_ENC_CAPS_SUPPORT_10BIT_ENCODE)) missing = "10-bit";
+        else if (uhq.lookahead <= uhq.b_frames) missing = "lookahead depth";
+        else if (m_config.ring_size < ringNeed) missing = "ring";
+        printf("[NVENC P7] uhq b_frames=%u (max %d) lookahead=%u ring=%u ring_need=%u temporal_filter=%d lookahead_cap=%d -> %s\n",
+               uhq.b_frames, maxB, uhq.lookahead, m_config.ring_size, ringNeed,
+               getCap(NV_ENC_CAPS_SUPPORT_TEMPORAL_FILTER), getCap(NV_ENC_CAPS_SUPPORT_LOOKAHEAD), missing ? missing : "ok");
+        fflush(stdout);
+        if (missing) {
+            char msg[200];
+            snprintf(msg, sizeof(msg),
+                     u8"NVENC nie spełnia wymagań P7 UHQ (%s), wybierz P6 / NVENC does not meet P7 UHQ requirements (%s), use P6",
+                     missing, missing);
+            m_encoder_requirement_error = msg;
+            return NV_ENC_ERR_UNSUPPORTED_PARAM;
+        }
+    } else if (codec != TELEM_CODEC_AV1) {
         // Hardware capability check: older GPUs (e.g. Pascal P400) do not support HEVC B-frames or temporal AQ.
         // Modern RTX GPUs retain full B-frames, lookahead, and temporal AQ without failing initialization.
         if (getCap(NV_ENC_CAPS_NUM_MAX_BFRAMES) <= 0) {
@@ -2033,8 +2158,12 @@ bool D3D11NvencPipeline::StartNvencSession(TelemProgressInfo& failure) {
     GUID presetGuid{};
     NV_ENC_TUNING_INFO tuningInfo{};
     NV_ENC_CONFIG encConfig{};
+    m_encoder_requirement_error.clear();
     status = ResolveEncoderProfile(codecGuid, profileGuid, presetGuid, tuningInfo, encConfig);
     if (status != NV_ENC_SUCCESS) {
+        if (!m_encoder_requirement_error.empty()) {
+            return fail("ResolveEncoderProfile", status, m_encoder_requirement_error.c_str());
+        }
         if (m_config.encoder_config.codec == TELEM_CODEC_AV1) {
             const uint32_t preset = Av1Preset(m_config);
             if (preset < 1 || preset > 7) {
