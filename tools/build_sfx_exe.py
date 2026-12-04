@@ -6,7 +6,7 @@ Nothing is rebuilt: Python runtime, DLLs and telemetry parsers come unchanged fr
 
 Usage:
     python tools/build_sfx_exe.py --zip <portable.zip> --sha256-file <portable.zip.sha256> \
-        --out-dir <dir> [--name SportCamHUD-1.17.2-win64.exe]
+        --out-dir <dir> [--name SportCamHUD-1.17.3-win64.exe]
 """
 
 from __future__ import annotations
@@ -40,8 +40,8 @@ def main() -> int:
     ap.add_argument("--zip", required=True, type=Path)
     ap.add_argument("--sha256-file", required=True, type=Path)
     ap.add_argument("--out-dir", required=True, type=Path)
-    ap.add_argument("--name", default="SportCamHUD-1.17.2-win64.exe")
-    ap.add_argument("--file-version", default="1.17.2.0")
+    ap.add_argument("--name", default="SportCamHUD-1.17.3-win64.exe")
+    ap.add_argument("--file-version", default="1.17.3.0")
     args = ap.parse_args()
 
     expected = args.sha256_file.read_text(encoding="utf-8").split()[0].lower()
