@@ -1,4 +1,4 @@
-APP_VERSION = '1.17.3'
+APP_VERSION = '1.17.4'
 import os
 import json
 

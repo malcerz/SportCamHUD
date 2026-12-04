@@ -8,7 +8,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, QLibraryInfo, QLocale, QTranslator, Qt
+from PySide6.QtCore import QCoreApplication, QLibraryInfo, QLocale, QTranslator
 
 from src.export_paths import load_app_preferences
 
@@ -82,7 +82,6 @@ def install_language(app: QCoreApplication) -> str:
     language = preferred_language(load_app_preferences().get("ui_language"))
     _select_runtime_language(language)
     app.setProperty("sportcamhud_ui_language", language)
-    app.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs)
     qt_translator = QTranslator(app)
     qt_path = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
     if qt_translator.load(f"qtbase_{language}", qt_path):

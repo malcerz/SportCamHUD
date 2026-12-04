@@ -47,7 +47,7 @@ def test_application_catalog_loaded_from_legacy_preference(language, legacy, fir
     # Each launch gets its own Qt application and reads the saved value again.
     code = """
 import sys
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import QApplication
 from src.export_paths import update_app_preferences
 from src.gui.qt.i18n import install_language, tr
@@ -56,6 +56,7 @@ language, legacy, first_tab, caption = sys.argv[1:]
 update_app_preferences({"ui_language": legacy})
 app = QApplication([])
 assert install_language(app) == language
+assert not app.testAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs)
 assert tr(caption) == first_tab
 assert tr("untranslated key") == "untranslated key"
 raw_path = "C:/Próba {film}/01.mp4"
