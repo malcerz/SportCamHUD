@@ -681,90 +681,96 @@ class MainWindow(QMainWindow):
             load_cancel.set()
         render_active = worker is not None and worker.is_alive()
         export_queue = getattr(getattr(self, "_render_tab", None), "_export_queue", None)
+        queue_was_running = bool(export_queue is not None and getattr(export_queue, "is_running", False))
         if export_queue is not None:
             # P10.57D3: no queue job may be dispatched while the window is closing.
             export_queue.pause()
 
-        if render_active:
-            print("[PROC] GUI close requested", flush=True)
-            event.ignore()
-            cleaned_up = False
-            if hasattr(controller, "cancel_render_and_wait"):
-                cleaned_up = controller.cancel_render_and_wait(timeout=3.0)
+        try:
+            if render_active:
+                print("[PROC] GUI close requested", flush=True)
+                event.ignore()
+                cleaned_up = False
+                if hasattr(controller, "cancel_render_and_wait"):
+                    cleaned_up = controller.cancel_render_and_wait(timeout=3.0)
 
-            if not cleaned_up:
-                print("[PROC] GUI closeEvent: timeout waiting for render cleanup; force terminating registry...", flush=True)
-                RenderProcessRegistry.get_instance().terminate_all_render_children(timeout=1.5)
-                if not controller.cancel_render_and_wait(timeout=1.0):
-                    print("[PROC] GUI close deferred: render worker still owns resources", flush=True)
+                if not cleaned_up:
+                    print("[PROC] GUI closeEvent: timeout waiting for render cleanup; force terminating registry...", flush=True)
+                    RenderProcessRegistry.get_instance().terminate_all_render_children(timeout=1.5)
+                    if not controller.cancel_render_and_wait(timeout=1.0):
+                        print("[PROC] GUI close deferred: render worker still owns resources", flush=True)
+                        return
+
+                event.accept()
+            else:
+                event.accept()
+
+            if not event.isAccepted():
+                return
+
+            # Close the licence window (and its helper process) with the application
+            try:
+                self._settings_tab.shutdown()
+            except Exception:
+                pass
+
+            # Clean up any remaining registered children
+            RenderProcessRegistry.get_instance().terminate_all_render_children(timeout=0.5)
+
+            # Cancel any active map preparation and stop preview prefetch workers
+            try:
+                from src.moving_map import set_map_network_allowed
+                set_map_network_allowed(False)
+            except Exception:
+                pass
+            try:
+                from src.project_preparation import ProjectMapPreparation
+                preparation = ProjectMapPreparation.instance()
+                preparation.cancel()
+                preparation.wait(timeout=5.0)
+                if preparation.is_busy():
+                    event.ignore()
                     return
-
-            event.accept()
-        else:
-            event.accept()
-
-        if not event.isAccepted():
-            return
-
-        # Close the licence window (and its helper process) with the application
-        try:
-            self._settings_tab.shutdown()
-        except Exception:
-            pass
-
-        # Clean up any remaining registered children
-        RenderProcessRegistry.get_instance().terminate_all_render_children(timeout=0.5)
-
-        # Cancel any active map preparation and stop preview prefetch workers
-        try:
-            from src.moving_map import set_map_network_allowed
-            set_map_network_allowed(False)
-        except Exception:
-            pass
-        try:
-            from src.project_preparation import ProjectMapPreparation
-            preparation = ProjectMapPreparation.instance()
-            preparation.cancel()
-            preparation.wait(timeout=5.0)
-            if preparation.is_busy():
-                event.ignore()
-                return
-        except Exception:
-            pass
-        try:
-            from src.gui.map_viewport_prefetch import preview_viewport_prefetch
-            if not preview_viewport_prefetch.stop(timeout=0.5):
-                event.ignore()
-                return
-        except Exception:
-            pass
-
-        self._render_tab._stop_export_preview("app_shutdown", wait=True)
-        preview_worker = getattr(self._render_tab, "_preview_worker_thread", None)
-        if preview_worker is not None and preview_worker.is_alive():
-            print("[PROC] GUI close deferred: preview worker still owns resources", flush=True)
-            event.ignore()
-            return
-        if controller is not None:
+            except Exception:
+                pass
             try:
-                controller.shutdown_playback()
-            except Exception as exc:
-                print(f"[PROC] GUI close deferred: {exc}", flush=True)
+                from src.gui.map_viewport_prefetch import preview_viewport_prefetch
+                if not preview_viewport_prefetch.stop(timeout=0.5):
+                    event.ignore()
+                    return
+            except Exception:
+                pass
+
+            self._render_tab._stop_export_preview("app_shutdown", wait=True)
+            preview_worker = getattr(self._render_tab, "_preview_worker_thread", None)
+            if preview_worker is not None and preview_worker.is_alive():
+                print("[PROC] GUI close deferred: preview worker still owns resources", flush=True)
                 event.ignore()
                 return
-            try:
-                controller.cleanup_temporary_resources()
-            except Exception as exc:
-                print(f"[PROC] GUI cleanup_temporary_resources error: {exc}", flush=True)
+            if controller is not None:
+                try:
+                    controller.shutdown_playback()
+                except Exception as exc:
+                    print(f"[PROC] GUI close deferred: {exc}", flush=True)
+                    event.ignore()
+                    return
+                try:
+                    controller.cleanup_temporary_resources()
+                except Exception as exc:
+                    print(f"[PROC] GUI cleanup_temporary_resources error: {exc}", flush=True)
 
-        if export_queue is not None:
-            # Stops the scheduler and cancels a post-export QP stage (the MP4 is complete;
-            # the queue file marks the analysis as interrupted on the next start).
-            export_queue.stop()
-            export_queue.wait_qp_idle(3.0)
+            if export_queue is not None:
+                # Stops the scheduler and cancels a post-export QP stage (the MP4 is complete;
+                # the queue file marks the analysis as interrupted on the next start).
+                export_queue.stop()
+                export_queue.wait_qp_idle(3.0)
 
-        super().closeEvent(event)
-        print("[PROC] GUI closeEvent complete", flush=True)
+            super().closeEvent(event)
+            print("[PROC] GUI closeEvent complete", flush=True)
+        finally:
+            if not event.isAccepted() and export_queue is not None and queue_was_running:
+                # P10.57E: if close is deferred/cancelled, do not leave a running queue paused.
+                export_queue.start()
 
     def changeEvent(self, event) -> None:
         super().changeEvent(event)

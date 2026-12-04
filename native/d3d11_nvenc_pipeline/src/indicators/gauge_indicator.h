@@ -18,6 +18,16 @@ public:
     virtual TelemIndicatorType GetType() const override { return TELEM_IND_GAUGE; }
     virtual int32_t GetZOrder() const override { return m_z_order; }
 
+    // Opt-in needle style of the reference speed gauge (gauge.py: needle_tip_width, show_marker/marker_size/
+    // marker_color).  Without this call the needle stays the sharp triangle without a hub.
+    // tip_width_px > 0 -> trapezoid/rectangular needle; marker_radius_px > 0 -> centre dot (ARGB colour).
+    void SetPilNeedleStyle(float tip_width_px, float marker_radius_px, uint32_t marker_argb) {
+        m_pil_needle = true;
+        m_pil_tip_w = tip_width_px > 0.0f ? tip_width_px : 0.0f;
+        m_pil_marker_r = marker_radius_px > 0.0f ? marker_radius_px : 0.0f;
+        m_pil_marker_color = marker_argb;
+    }
+
     void RenderCompass(ID2D1DeviceContext* pD2D, const TelemFrameState& state);
     void RenderCompassRef(ID2D1DeviceContext* pD2D, const TelemFrameState& state);
     void RenderSpeedRef(ID2D1DeviceContext* pD2D, const TelemFrameState& state);
@@ -57,6 +67,13 @@ private:
     bool                    m_ext_shadow;    // pipeline draws the reference shadow trail
     ID2D1Bitmap1*           m_pSpeedDial;    // reference speed dial (ticks, numbers, dial shadow), built once
     ID2D1SolidColorBrush*   m_pSpeedShadowBrush;
+    // SetPilNeedleStyle (default off: existing rendering unchanged unless opted in)
+    bool                    m_pil_needle = false;
+    float                   m_pil_tip_w = 0.0f;
+    float                   m_pil_marker_r = 0.0f;
+    uint32_t                m_pil_marker_color = 0;
+    ID2D1SolidColorBrush*   m_pMarkerBrush = nullptr;
+    ID2D1SolidColorBrush*   m_pMarkerEdgeBrush = nullptr;
 };
 
 #endif // GAUGE_INDICATOR_H

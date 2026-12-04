@@ -103,6 +103,8 @@ void GaugeIndicator::DiscardDeviceResources() {
     if (m_pDialList) { m_pDialList->Release(); m_pDialList = nullptr; }
     if (m_pSpeedDial) { m_pSpeedDial->Release(); m_pSpeedDial = nullptr; }
     if (m_pSpeedShadowBrush) { m_pSpeedShadowBrush->Release(); m_pSpeedShadowBrush = nullptr; }
+    if (m_pMarkerBrush) { m_pMarkerBrush->Release(); m_pMarkerBrush = nullptr; }
+    if (m_pMarkerEdgeBrush) { m_pMarkerEdgeBrush->Release(); m_pMarkerEdgeBrush = nullptr; }
 }
 
 void GaugeIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
@@ -721,10 +723,16 @@ void GaugeIndicator::RenderSpeedRef(ID2D1DeviceContext* pD2D, const TelemFrameSt
         const double ang = (start_deg + sweep_deg * frac) * M_PI / 180.0;
         const float ca = (float)std::cos(ang), sa = (float)std::sin(ang);
         const float pdx = -sa, pdy = ca;
-        const float hw = m_style.needle_width * 0.5f;
+        // Pillow style: cv2.fillPoly(LINE_AA) also draws the anti-aliased contour line, so the needle is wider and
+        // longer than its polygon by a soft raster pixel on every side.  Measured on the reference raster the solid
+        // equivalent is 0.6 px per side (equal opaque needle area; 0 px is 12 % too thin, 1 px 8 % too thick).
+        // It is a property of the rasteriser in output pixels, not of the canvas size.
+        const float grow = m_pil_needle ? 0.6f : 0.0f;
+        const float hw = m_style.needle_width * 0.5f + grow;
         const float ox = m_style.tile_x + 0.5f, oy = m_style.tile_y + 0.5f;
-        const float tipx = c_out + ca * m_style.needle_r_out, tipy = c_out + sa * m_style.needle_r_out;
-        const float bx = c_out + ca * m_style.needle_r_in, by = c_out + sa * m_style.needle_r_in;
+        const float r_tip = m_style.needle_r_out + grow, r_base = m_style.needle_r_in - grow;
+        const float tipx = c_out + ca * r_tip, tipy = c_out + sa * r_tip;
+        const float bx = c_out + ca * r_base, by = c_out + sa * r_base;
         ID2D1Factory* pFactory = nullptr;
         pD2D->GetFactory(&pFactory);
         ID2D1PathGeometry* pNeedle = nullptr;
@@ -733,7 +741,14 @@ void GaugeIndicator::RenderSpeedRef(ID2D1DeviceContext* pD2D, const TelemFrameSt
             if (SUCCEEDED(pNeedle->Open(&pSink))) {
                 pSink->BeginFigure(D2D1::Point2F(ox + bx + pdx * hw, oy + by + pdy * hw), D2D1_FIGURE_BEGIN_FILLED);
                 pSink->AddLine(D2D1::Point2F(ox + bx - pdx * hw, oy + by - pdy * hw));
-                pSink->AddLine(D2D1::Point2F(ox + tipx, oy + tipy));
+                if (m_pil_needle && m_pil_tip_w > 0.0f) {
+                    // gauge.py needle_tip_width > 0: trapezoid (base width -> tip width), same point order
+                    const float thw = m_pil_tip_w * 0.5f + grow;
+                    pSink->AddLine(D2D1::Point2F(ox + tipx - pdx * thw, oy + tipy - pdy * thw));
+                    pSink->AddLine(D2D1::Point2F(ox + tipx + pdx * thw, oy + tipy + pdy * thw));
+                } else {
+                    pSink->AddLine(D2D1::Point2F(ox + tipx, oy + tipy));
+                }
                 pSink->EndFigure(D2D1_FIGURE_END_CLOSED);
                 pSink->Close();
                 pSink->Release();
@@ -756,6 +771,23 @@ void GaugeIndicator::RenderSpeedRef(ID2D1DeviceContext* pD2D, const TelemFrameSt
             pNeedle->Release();
         }
         if (pFactory) pFactory->Release();
+    }
+
+    // 2b. Centre marker (gauge.py show_marker): drawn after the needle, also without a value, no shadow.
+    // PIL draws ellipse [c-r, c+r] at 4x and downsamples: centre c + 1/8 px, radius r + 1/8 px, 1 px grey rim.
+    if (m_pil_needle && m_pil_marker_r > 0.0f) {
+        if (!m_pMarkerBrush) pD2D->CreateSolidColorBrush(ColorFromHex(m_pil_marker_color | 0xFF000000u), &m_pMarkerBrush);
+        if (!m_pMarkerEdgeBrush) pD2D->CreateSolidColorBrush(D2D1::ColorF(120 / 255.0f, 120 / 255.0f, 120 / 255.0f, 1.0f), &m_pMarkerEdgeBrush);
+        const float mcx = m_style.tile_x + c_out + 0.125f, mcy = m_style.tile_y + c_out + 0.125f;
+        const float mr = m_pil_marker_r + 0.125f;
+        if (m_pMarkerBrush) {
+            D2D1_ELLIPSE dot = D2D1::Ellipse(D2D1::Point2F(mcx, mcy), mr, mr);
+            pD2D->FillEllipse(&dot, m_pMarkerBrush);
+        }
+        if (m_pMarkerEdgeBrush && mr > 1.0f) {
+            D2D1_ELLIPSE rim = D2D1::Ellipse(D2D1::Point2F(mcx, mcy), mr - 0.5f, mr - 0.5f);
+            pD2D->DrawEllipse(&rim, m_pMarkerEdgeBrush, 1.0f);
+        }
     }
 
     // 3. Value text: anchor "la" at (cx - tw // 2, py), black stroke max(1, outline)
