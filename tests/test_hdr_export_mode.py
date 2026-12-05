@@ -121,6 +121,20 @@ def test_sdr_source_always_uses_unchanged_pipeline():
     assert resolve_native_pipeline(s, HDR_MODE_PRESERVE, "HEVC", 0, None) == PIPELINE_SDR
 
 
+@pytest.mark.parametrize("rng,expected", [("pc", True), ("tv", False), (None, False)])
+def test_sdr_summary_keeps_source_range(rng, expected):
+    """P10.58D: SDR range is carried to the AMD exact path; untagged = limited."""
+    s = summarize_sources([clip(SDR8, "a.mp4", color_range=rng), clip(SDR8, "b.mp4", color_range=rng)])
+    assert s.kind == "sdr" and not s.error and s.full_range is expected
+
+
+def test_sdr_segments_with_different_range_refused():
+    s = summarize_sources([clip(SDR8, "a.mp4", color_range="pc"), clip(SDR8, "b.mp4", color_range="tv")])
+    assert s.error and "zakres" in s.error
+    with pytest.raises(HDRExportConfigError):
+        resolve_native_pipeline(s, HDR_MODE_PRESERVE, "HEVC", 0x7, None)
+
+
 def test_ffprobe_failure_is_not_sdr(monkeypatch):
     """ffprobe error -> UNKNOWN -> export refused (fail-closed), with one retry."""
     import subprocess

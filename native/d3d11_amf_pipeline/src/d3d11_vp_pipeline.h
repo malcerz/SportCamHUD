@@ -357,6 +357,20 @@ public:
     }
     int GetColorPipeline() const { return m_colorPipeline; }
     bool IsHlgPipeline() const { return m_colorPipeline != COLOR_PIPELINE_SDR; }
+    // P10.58D: exact SDR base stage.  The decoder surface (NV12 8-bit or P010
+    // 10-bit, native decoder output without the Media Foundation XVP) is
+    // copied by a compute shader into the NV12 pool: rotation 0/90/180/270,
+    // source range kept, 10->8 bit rounded to nearest, no VideoProcessorBlt.
+    // The HUD is composited with the BT.709 matrix in the source range.
+    // Must be set before Initialize(); only valid with COLOR_PIPELINE_SDR.
+    void SetSdrExact(bool enabled) { m_sdrExact = enabled; }
+    bool IsSdrExact() const { return m_sdrExact && m_colorPipeline == COLOR_PIPELINE_SDR; }
+    // Visible (cropped) size of the decoded frame; decoder surfaces can be
+    // taller than the picture (e.g. 3840x2176 for 2160p HEVC).  0 = texture size.
+    void SetSourceContentSize(UINT width, UINT height, UINT offsetX = 0, UINT offsetY = 0) {
+        m_srcContentW = width; m_srcContentH = height; m_srcContentX = offsetX; m_srcContentY = offsetY;
+    }
+    UINT64 GetSdrInputCopyFrames() const { return m_sdrInputCopyFrames; }
     // CPU-x265 8K is a compute-only path.  It must not depend on the
     // VideoProcessor output view pool or call VideoProcessorBlt.
     void SetCpuX265Path(bool enabled) { m_cpuX265Path = enabled; }
@@ -451,6 +465,24 @@ private:
     ID3D11Buffer* m_hlgCB = nullptr;
     ID3D11SamplerState* m_hlgSampler = nullptr;
     bool m_hlgInputLogged = false;
+    // P10.58D: exact SDR base + BT.709 HUD (see SetSdrExact).
+    bool m_sdrExact = false;
+    UINT m_srcContentW = 0;
+    UINT m_srcContentH = 0;
+    UINT m_srcContentX = 0;
+    UINT m_srcContentY = 0;
+    // Decoder surfaces without D3D11_BIND_SHADER_RESOURCE are copied GPU->GPU
+    // (CopySubresourceRegion, no CPU access) into this reusable texture.
+    ID3D11Texture2D* m_sdrInputCopy = nullptr;
+    UINT64 m_sdrInputCopyFrames = 0;
+    ID3D11ComputeShader* m_sdrBaseShader = nullptr;
+    ID3D11ComputeShader* m_sdrHudShader = nullptr;
+    ID3D11Buffer* m_sdrCB = nullptr;
+    ID3D11SamplerState* m_sdrSampler = nullptr;
+    bool m_sdrInputLogged = false;
+    bool InitializeSdrExactShaders();
+    bool ConvertSdrExactBase(ID3D11Texture2D* input, UINT arrayIndex, UINT poolIndex, UINT frameIndex);
+    bool ComposeHUDSdrExact(UINT poolIndex);
     bool m_cpuX265Path = false;
     UINT m_traceFrameIndex = UINT_MAX;
     UINT m_vpConfiguredInputWidth = 0;  // InputWidth used for CreateVideoProcessorEnumerator.

@@ -3893,6 +3893,25 @@ def export_amd_native_d3d11(
         raise AMDHDRConfigError(
             f"Biblioteka AMD zastosowała tryb {PIPELINE_ENV.get(applied_pipeline, applied_pipeline)} zamiast "
             f"{PIPELINE_ENV[color_pipeline]}; eksport przerwano.")
+    if color_pipeline == PIPELINE_SDR:
+        # P10.58D: report the SDR base stage the DLL actually applied.  EXACT =
+        # decoder-native NV12/P010 copied by compute with one rotation, source
+        # range kept, BT.709 HUD and VUI; VP_LEGACY = previous VideoProcessorBlt.
+        _sdr_mode = None
+        if hasattr(native_dll, "telem_amd_get_sdr_base_mode"):
+            native_dll.telem_amd_get_sdr_base_mode.restype = c_int
+            native_dll.telem_amd_get_sdr_base_mode.argtypes = [c_void_p]
+            _sdr_mode = native_dll.telem_amd_get_sdr_base_mode(h_context)
+        _sdr_label = {1: "EXACT_COMPUTE", 0: "VP_LEGACY"}.get(_sdr_mode, "VP_LEGACY (DLL without P10.58D)")
+        _src_depths = sorted({c.bit_depth for c in color_summary.clips})
+        print(
+            f"[AMD COLOR] sdr_base={_sdr_label} source_range="
+            f"{'FULL' if color_summary.full_range else 'LIMITED'} source_bit_depth={_src_depths} "
+            f"output=HEVC/H.264/AV1 8-bit NV12 vui="
+            f"{'bt709/bt709/bt709 ' + ('pc' if color_summary.full_range else 'tv') if _sdr_mode == 1 else 'legacy'} "
+            f"rotation={source_rotation}",
+            flush=True,
+        )
 
     # Bind the native GPU frame tap after the render context exists.  This is
     # best-effort and never changes final-export success/failure semantics.

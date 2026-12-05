@@ -117,6 +117,9 @@ public:
         m_colorFullRange = sourceFullRange;
     }
     int GetColorPipeline() const { return m_colorPipeline; }
+    // P10.58D: exact SDR pipeline writes BT.709 VUI with the real range of the
+    // NV12 input (full or studio).  Without it SDR keeps the previous tags.
+    void SetSdrSignal(bool exact, bool fullRange) { m_sdrExact = exact; m_sdrFullRange = fullRange; }
     AMFQualityPreset GetQualityPreset() const { return m_qualityPreset; }
     void SetQualityPreset(AMFQualityPreset preset) { m_qualityPreset = preset; }
     bool IsAVC() const { return m_codecType == AMFCodecType::AVC; }
@@ -138,6 +141,8 @@ private:
     AMFCodecType m_codecType = AMFCodecType::HEVC;
     int m_colorPipeline = 0;
     bool m_colorFullRange = true;
+    bool m_sdrExact = false;
+    bool m_sdrFullRange = false;
     AMFQualityPreset m_qualityPreset = AMFQualityPreset::FAST;
     uint64_t m_bitrateBps = 0;
     AMFEncoderQPStats m_qpStats;

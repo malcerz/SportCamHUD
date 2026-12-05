@@ -254,6 +254,11 @@ void D3D11VideoProcessorPipeline::ReleaseResources() {
     if (m_hlgPreviewShader) { m_hlgPreviewShader->Release(); m_hlgPreviewShader = nullptr; }
     if (m_hlgCB) { m_hlgCB->Release(); m_hlgCB = nullptr; }
     if (m_hlgSampler) { m_hlgSampler->Release(); m_hlgSampler = nullptr; }
+    if (m_sdrBaseShader) { m_sdrBaseShader->Release(); m_sdrBaseShader = nullptr; }
+    if (m_sdrHudShader) { m_sdrHudShader->Release(); m_sdrHudShader = nullptr; }
+    if (m_sdrCB) { m_sdrCB->Release(); m_sdrCB = nullptr; }
+    if (m_sdrSampler) { m_sdrSampler->Release(); m_sdrSampler = nullptr; }
+    if (m_sdrInputCopy) { m_sdrInputCopy->Release(); m_sdrInputCopy = nullptr; }
     if (m_p010PlaneShader) { m_p010PlaneShader->Release(); m_p010PlaneShader = nullptr; }
     for (auto* view : m_p010YUAVPool) if (view) view->Release();
     for (auto* view : m_p010UVUAVPool) if (view) view->Release();
@@ -806,6 +811,10 @@ bool D3D11VideoProcessorPipeline::SetupVideoProcessor(DXGI_FORMAT inputFormat, D
     }
     if (IsHlgPipeline() && !InitializeHlgShaders()) {
         std::cerr << "[VP] HLG shader initialization failed." << std::endl;
+        return false;
+    }
+    if (IsSdrExact() && !InitializeSdrExactShaders()) {
+        std::cerr << "[VP] SDR exact shader initialization failed." << std::endl;
         return false;
     }
 
@@ -1413,6 +1422,305 @@ bool D3D11VideoProcessorPipeline::ComposeHUDHlgP010(UINT poolIndex) {
     // m_hlgCB still holds this frame's parameters from ConvertHlgBase.
     m_context->CSSetShader(m_hlgHudShader, nullptr, 0);
     m_context->CSSetConstantBuffers(0, 1, &m_hlgCB);
+    m_context->CSSetShaderResources(2, 1, &m_hudShaderView);
+    ID3D11UnorderedAccessView* uavs[2] = { m_outputYViews[poolIndex], m_outputUVViews[poolIndex] };
+    UINT counts[2] = { 0, 0 };
+    m_context->CSSetUnorderedAccessViews(0, 2, uavs, counts);
+    m_context->Dispatch((m_width / 2 + 7) / 8, (m_height / 2 + 7) / 8, 1);
+    ID3D11ShaderResourceView* nullSrv = nullptr;
+    ID3D11UnorderedAccessView* nullUavs[2] = { nullptr, nullptr };
+    ID3D11Buffer* nullCB = nullptr;
+    m_context->CSSetShaderResources(2, 1, &nullSrv);
+    m_context->CSSetUnorderedAccessViews(0, 2, nullUavs, counts);
+    m_context->CSSetConstantBuffers(0, 1, &nullCB);
+    m_context->CSSetShader(nullptr, nullptr, 0);
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// P10.58D — exact SDR base stage and BT.709 HUD compositor.
+//
+// Root causes fixed here (AMD Native SDR 8-bit, see RAPORT P10.58D):
+//  * The decoder was asked for P010; for 8-bit sources Media Foundation then
+//    inserted its own video processor (XVP), which applied the container
+//    rotation (MF_MT_VIDEO_ROTATION) itself.  VideoProcessorBlt rotated the
+//    already upright frame a second time, so 180-degree clips came out upside
+//    down while the HUD was upright.  The XVP is no longer used: the decoder
+//    surface (NV12 or P010) is read directly here and rotated exactly once.
+//  * VideoProcessorBlt with undefined nominal ranges expanded the signal and
+//    the fused compositor compressed it back (full->limited), so luma/chroma
+//    gains were not 1 (contrast and level changes), full-range sources were
+//    converted to limited, and the HUD used BT.601 coefficients.  Here the
+//    source code values are copied unchanged (8-bit) or rounded to nearest
+//    (10->8 bit) in the source range; the HUD uses BT.709 in that range.
+//
+// Decoder surfaces may be taller than the picture (3840x2176 for 2160p):
+// srcW/srcH are the visible size, so padding rows are never sampled.
+// 1:1 (after rotation) uses integer texel loads; other output sizes use
+// bilinear sampling of the same rotated coordinates.
+// ---------------------------------------------------------------------------
+static const char* kSdrCommonHlsl = R"(
+    cbuffer SdrCB : register(b0) {
+        uint outW; uint outH; uint srcW; uint srcH;
+        uint quarterTurns; uint srcTenBit; uint fullRange; uint oneToOne;
+        uint texW; uint texH; uint offX; uint offY;
+        uint pad2; uint pad3; uint pad4; uint pad5;
+    };
+    float Rnd(float x) { return floor(x + 0.5f); }   // half-up rounding
+)";
+
+static const char* kSdrBaseHlsl = R"(
+    Texture2DArray<float> InputY : register(t0);
+    Texture2DArray<float2> InputUV : register(t1);
+    SamplerState SamLinear : register(s0);
+    RWTexture2D<unorm float> OutputY : register(u0);
+    RWTexture2D<unorm float2> OutputUV : register(u1);
+    // Output pixel -> source pixel of a plane whose visible (unrotated) size is w x h.
+    // quarterTurns = clockwise display rotation / 90 (D3D11_VIDEO_PROCESSOR_ROTATION).
+    int2 SrcPos(uint2 p, uint w, uint h) {
+        if (quarterTurns == 1u) return int2(p.y, h - 1u - p.x);
+        if (quarterTurns == 2u) return int2(w - 1u - p.x, h - 1u - p.y);
+        if (quarterTurns == 3u) return int2(w - 1u - p.y, p.x);
+        return int2(p);
+    }
+    // offX/offY: top-left of the visible area inside the decoder surface (luma).
+    float2 SrcNorm(float2 o) {
+        if (quarterTurns == 1u) return float2(o.y, 1.0f - o.x);
+        if (quarterTurns == 2u) return 1.0f - o;
+        if (quarterTurns == 3u) return float2(1.0f - o.y, o.x);
+        return o;
+    }
+    // Normalised texel value -> 8-bit code in the source range.
+    float LumaCode8(float v) {
+        if (srcTenBit == 0u) return Rnd(v * 255.0f);
+        float c10 = v * (65535.0f / 64.0f);
+        return clamp(fullRange != 0u ? Rnd(c10 * (255.0f / 1023.0f)) : Rnd(c10 * 0.25f), 0.0f, 255.0f);
+    }
+    float ChromaCode8(float v) {
+        if (srcTenBit == 0u) return Rnd(v * 255.0f);
+        float c10 = v * (65535.0f / 64.0f);
+        return clamp(fullRange != 0u ? Rnd(128.0f + (c10 - 512.0f) * (255.0f / 1023.0f)) : Rnd(c10 * 0.25f),
+                     0.0f, 255.0f);
+    }
+    [numthreads(8, 8, 1)]
+    void CSMain(uint3 id : SV_DispatchThreadID) {
+        uint2 c = id.xy;
+        if (c.x * 2u >= outW || c.y * 2u >= outH) return;
+        [unroll] for (uint k = 0; k < 4u; ++k) {
+            uint2 p = c * 2u + uint2(k & 1u, k >> 1u);
+            float v;
+            if (oneToOne != 0u) {
+                v = InputY.Load(int4(SrcPos(p, srcW, srcH) + int2(offX, offY), 0, 0));
+            } else {
+                float2 s = SrcNorm((float2(p) + 0.5f) / float2(outW, outH)) * float2(srcW, srcH) + float2(offX, offY);
+                v = InputY.SampleLevel(SamLinear, float3(s / float2(texW, texH), 0.0f), 0);
+            }
+            OutputY[p] = LumaCode8(v) / 255.0f;
+        }
+        float2 uv;
+        if (oneToOne != 0u) {
+            uv = InputUV.Load(int4(SrcPos(c, srcW / 2u, srcH / 2u) + int2(offX / 2u, offY / 2u), 0, 0));
+        } else {
+            float2 s = SrcNorm((float2(c) + 0.5f) / float2(outW / 2u, outH / 2u)) * float2(srcW / 2u, srcH / 2u)
+                     + float2(offX / 2u, offY / 2u);
+            uv = InputUV.SampleLevel(SamLinear, float3(s / float2(texW / 2u, texH / 2u), 0.0f), 0);
+        }
+        OutputUV[c] = float2(ChromaCode8(uv.x), ChromaCode8(uv.y)) / 255.0f;
+    }
+)";
+
+// Straight-alpha HUD canvas over the exact SDR NV12 frame, in place.  The HUD
+// RGB codes are BT.709 R'G'B' values (same rule as Generic/NVIDIA/CPU and
+// the HLG_PRESERVE direct mode); Y'CbCr is produced in the source range and
+// alpha is applied to the encoded signal.  Chroma follows the top-left pixel
+// of each 2x2 quad, as in the previous SDR and the HLG compositors.
+static const char* kSdrHudHlsl = R"(
+    Texture2D<float4> HUDTexture : register(t2);
+    RWTexture2D<unorm float> OutputY : register(u0);
+    RWTexture2D<unorm float2> OutputUV : register(u1);
+    float3 Ycc709(float3 rgb) {
+        float y = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+        return float3(y, (rgb.b - y) / 1.8556f, (rgb.r - y) / 1.5748f);
+    }
+    float YCode(float y) { return fullRange != 0u ? 255.0f * y : 16.0f + 219.0f * y; }
+    float CCode(float c) { return 128.0f + (fullRange != 0u ? 255.0f : 224.0f) * c; }
+    [numthreads(8, 8, 1)]
+    void CSMain(uint3 id : SV_DispatchThreadID) {
+        uint2 c = id.xy;
+        if (c.x * 2u >= outW || c.y * 2u >= outH) return;
+        uint hudW, hudH;
+        HUDTexture.GetDimensions(hudW, hudH);
+        bool sameSize = (hudW == outW && hudH == outH);
+        [unroll] for (uint k = 0; k < 4u; ++k) {
+            uint2 p = c * 2u + uint2(k & 1u, k >> 1u);
+            uint2 hp = sameSize ? p : (p * uint2(hudW, hudH) / uint2(outW, outH));
+            float4 hud = HUDTexture.Load(int3(hp, 0));
+            uint a8 = (uint)Rnd(saturate(hud.a) * 255.0f);
+            if (a8 == 0u) continue;
+            float a = a8 / 255.0f;
+            float3 ycc = Ycc709(saturate(hud.rgb));
+            float base = Rnd(OutputY[p] * 255.0f);
+            float outY = a8 == 255u ? YCode(ycc.x) : YCode(ycc.x) * a + base * (1.0f - a);
+            OutputY[p] = clamp(Rnd(outY), 0.0f, 255.0f) / 255.0f;
+            if (k == 0u) {
+                float2 baseC = float2(Rnd(OutputUV[c].x * 255.0f), Rnd(OutputUV[c].y * 255.0f));
+                float2 hudC = float2(CCode(ycc.y), CCode(ycc.z));
+                float2 outC = a8 == 255u ? hudC : hudC * a + baseC * (1.0f - a);
+                OutputUV[c] = float2(clamp(Rnd(outC.x), 0.0f, 255.0f), clamp(Rnd(outC.y), 0.0f, 255.0f)) / 255.0f;
+            }
+        }
+    }
+)";
+
+bool D3D11VideoProcessorPipeline::InitializeSdrExactShaders() {
+    if (!m_device) return false;
+    auto compile = [&](const std::string& src, const char* name, ID3D11ComputeShader** out) -> bool {
+        ID3DBlob* blob = nullptr;
+        ID3DBlob* errors = nullptr;
+        HRESULT hr = D3DCompile(src.c_str(), src.size(), name, nullptr, nullptr, "CSMain", "cs_5_0",
+                                D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &blob, &errors);
+        if (FAILED(hr)) {
+            std::cerr << "[SDR EXACT] shader " << name << " compile failed: "
+                      << (errors ? static_cast<const char*>(errors->GetBufferPointer()) : "?") << std::endl;
+            if (errors) errors->Release();
+            return false;
+        }
+        if (errors) errors->Release();
+        hr = m_device->CreateComputeShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, out);
+        blob->Release();
+        return SUCCEEDED(hr);
+    };
+    if (!compile(std::string(kSdrCommonHlsl) + kSdrBaseHlsl, "p10_58d_sdr_base", &m_sdrBaseShader)) return false;
+    if (!compile(std::string(kSdrCommonHlsl) + kSdrHudHlsl, "p10_58d_sdr_hud", &m_sdrHudShader)) return false;
+    D3D11_BUFFER_DESC cbDesc = {};
+    cbDesc.ByteWidth = 64;
+    cbDesc.Usage = D3D11_USAGE_DEFAULT;
+    cbDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    if (FAILED(m_device->CreateBuffer(&cbDesc, nullptr, &m_sdrCB))) return false;
+    D3D11_SAMPLER_DESC sd = {};
+    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+    sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    sd.MaxLOD = D3D11_FLOAT32_MAX;
+    if (FAILED(m_device->CreateSamplerState(&sd, &m_sdrSampler))) return false;
+    std::cout << "[SDR EXACT] pipeline=SDR_EXACT_COMPUTE (no VideoProcessorBlt, no MF XVP) range="
+              << (m_sourceFullRange ? "FULL" : "LIMITED") << " hud_matrix=BT709 output=NV12 8-bit" << std::endl;
+    return true;
+}
+
+bool D3D11VideoProcessorPipeline::ConvertSdrExactBase(
+    ID3D11Texture2D* input, UINT arrayIndex, UINT poolIndex, UINT frameIndex) {
+    if (!input || !m_sdrBaseShader || !m_sdrCB || !m_sdrSampler || !m_device3 || poolIndex >= m_poolSize ||
+        !m_outputYViews[poolIndex] || !m_outputUVViews[poolIndex]) return false;
+    D3D11_TEXTURE2D_DESC desc = {};
+    input->GetDesc(&desc);
+    const bool tenBit = desc.Format == DXGI_FORMAT_P010;
+    if (!tenBit && desc.Format != DXGI_FORMAT_NV12) {
+        std::cerr << "[SDR EXACT] unsupported decoder surface format=" << desc.Format << std::endl;
+        return false;
+    }
+    UINT offX = m_srcContentX & ~1u;
+    UINT offY = m_srcContentY & ~1u;
+    if (offX >= desc.Width || offY >= desc.Height) { offX = 0; offY = 0; }
+    UINT srcW = (m_srcContentW >= 2 && offX + m_srcContentW <= desc.Width) ? (m_srcContentW & ~1u) : desc.Width - offX;
+    UINT srcH = (m_srcContentH >= 2 && offY + m_srcContentH <= desc.Height) ? (m_srcContentH & ~1u) : desc.Height - offY;
+    // Decoder surfaces without SHADER_RESOURCE bind (seen on AMD for 8-bit
+    // NV12 and cropped 10-bit streams) cannot be viewed by a shader: copy the
+    // slice GPU->GPU into a reusable texture.  No CPU access, no system RAM.
+    const bool needCopy = (desc.BindFlags & D3D11_BIND_SHADER_RESOURCE) == 0;
+    if (needCopy) {
+        D3D11_TEXTURE2D_DESC cur = {};
+        if (m_sdrInputCopy) m_sdrInputCopy->GetDesc(&cur);
+        if (!m_sdrInputCopy || cur.Width != desc.Width || cur.Height != desc.Height || cur.Format != desc.Format) {
+            if (m_sdrInputCopy) { m_sdrInputCopy->Release(); m_sdrInputCopy = nullptr; }
+            D3D11_TEXTURE2D_DESC cd = {};
+            cd.Width = desc.Width; cd.Height = desc.Height; cd.MipLevels = 1; cd.ArraySize = 1;
+            cd.Format = desc.Format; cd.SampleDesc.Count = 1; cd.Usage = D3D11_USAGE_DEFAULT;
+            cd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            const HRESULT hc = m_device->CreateTexture2D(&cd, nullptr, &m_sdrInputCopy);
+            if (FAILED(hc) || !m_sdrInputCopy) {
+                std::cerr << "[SDR EXACT] GPU input copy texture creation failed: 0x" << std::hex << hc
+                          << std::dec << std::endl;
+                return false;
+            }
+            std::cout << "[SDR EXACT] decoder surface bind=0x" << std::hex << desc.BindFlags << std::dec
+                      << " has no SHADER_RESOURCE: GPU-local copy " << desc.Width << "x" << desc.Height
+                      << " per frame (CopySubresourceRegion, no CPU transfer)" << std::endl;
+        }
+        m_context->CopySubresourceRegion(m_sdrInputCopy, 0, 0, 0, 0, input, arrayIndex, nullptr);
+        m_sdrInputCopyFrames++;
+        input = m_sdrInputCopy;
+        arrayIndex = 0;
+    }
+    const UINT turns = (m_streamRotation % 360u) / 90u;
+    const bool swapped = (turns & 1u) != 0u;
+    const bool oneToOne = swapped ? (m_width == srcH && m_height == srcW) : (m_width == srcW && m_height == srcH);
+    if (!m_sdrInputLogged) {
+        m_sdrInputLogged = true;
+        std::cout << "[SDR EXACT] input " << (tenBit ? "P010" : "NV12") << " surface " << desc.Width << "x"
+                  << desc.Height << " visible " << srcW << "x" << srcH << " array=" << desc.ArraySize
+                  << " bind=0x" << std::hex << desc.BindFlags << std::dec
+                  << " offset=" << offX << "," << offY
+                  << " -> output " << m_width << "x" << m_height << " rotation=" << m_streamRotation
+                  << " mapping=" << (oneToOne ? "1:1 integer" : "bilinear scale")
+                  << " input_copy=" << (needCopy ? "GPU" : "none")
+                  << " range=" << (m_sourceFullRange ? "FULL" : "LIMITED")
+                  << " bit_depth_in=" << (tenBit ? 10 : 8) << " bit_depth_out=8 frame=" << frameIndex << std::endl;
+    }
+    D3D11_SHADER_RESOURCE_VIEW_DESC1 yDesc = {};
+    yDesc.Format = tenBit ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R8_UNORM;
+    yDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
+    yDesc.Texture2DArray.MostDetailedMip = 0;
+    yDesc.Texture2DArray.MipLevels = 1;
+    yDesc.Texture2DArray.FirstArraySlice = arrayIndex;
+    yDesc.Texture2DArray.ArraySize = 1;
+    yDesc.Texture2DArray.PlaneSlice = 0;
+    D3D11_SHADER_RESOURCE_VIEW_DESC1 uvDesc = yDesc;
+    uvDesc.Format = tenBit ? DXGI_FORMAT_R16G16_UNORM : DXGI_FORMAT_R8G8_UNORM;
+    uvDesc.Texture2DArray.PlaneSlice = 1;
+    ID3D11ShaderResourceView1* yView = nullptr;
+    ID3D11ShaderResourceView1* uvView = nullptr;
+    HRESULT hr = m_device3->CreateShaderResourceView1(input, &yDesc, &yView);
+    if (SUCCEEDED(hr)) hr = m_device3->CreateShaderResourceView1(input, &uvDesc, &uvView);
+    if (FAILED(hr) || !yView || !uvView) {
+        std::cerr << "[SDR EXACT] decoder plane SRV creation failed: 0x" << std::hex << hr
+                  << " bind=0x" << desc.BindFlags << std::dec << std::endl;
+        if (yView) yView->Release();
+        if (uvView) uvView->Release();
+        return false;
+    }
+    struct { UINT outW, outH, srcW, srcH, turns, tenBit, full, oneToOne, texW, texH, p0, p1, p2, p3, p4, p5; } cb = {
+        m_width, m_height, srcW, srcH, turns, tenBit ? 1u : 0u, m_sourceFullRange ? 1u : 0u,
+        oneToOne ? 1u : 0u, desc.Width, desc.Height, offX, offY, 0u, 0u, 0u, 0u };
+    m_context->UpdateSubresource(m_sdrCB, 0, nullptr, &cb, 0, 0);
+    ID3D11ShaderResourceView* srvs[2] = { yView, uvView };
+    ID3D11UnorderedAccessView* uavs[2] = { m_outputYViews[poolIndex], m_outputUVViews[poolIndex] };
+    UINT counts[2] = { 0, 0 };
+    m_context->CSSetShader(m_sdrBaseShader, nullptr, 0);
+    m_context->CSSetConstantBuffers(0, 1, &m_sdrCB);
+    m_context->CSSetSamplers(0, 1, &m_sdrSampler);
+    m_context->CSSetShaderResources(0, 2, srvs);
+    m_context->CSSetUnorderedAccessViews(0, 2, uavs, counts);
+    m_context->Dispatch((m_width / 2 + 7) / 8, (m_height / 2 + 7) / 8, 1);
+    ID3D11ShaderResourceView* nullSrvs[2] = { nullptr, nullptr };
+    ID3D11UnorderedAccessView* nullUavs[2] = { nullptr, nullptr };
+    ID3D11Buffer* nullCB = nullptr;
+    ID3D11SamplerState* nullSampler = nullptr;
+    m_context->CSSetShaderResources(0, 2, nullSrvs);
+    m_context->CSSetUnorderedAccessViews(0, 2, nullUavs, counts);
+    m_context->CSSetConstantBuffers(0, 1, &nullCB);
+    m_context->CSSetSamplers(0, 1, &nullSampler);
+    m_context->CSSetShader(nullptr, nullptr, 0);
+    yView->Release();
+    uvView->Release();
+    return true;
+}
+
+bool D3D11VideoProcessorPipeline::ComposeHUDSdrExact(UINT poolIndex) {
+    if (!m_sdrHudShader || !m_sdrCB || !m_hudShaderView || poolIndex >= m_poolSize ||
+        !m_outputYViews[poolIndex] || !m_outputUVViews[poolIndex]) return false;
+    // m_sdrCB still holds this frame's parameters from ConvertSdrExactBase.
+    m_context->CSSetShader(m_sdrHudShader, nullptr, 0);
+    m_context->CSSetConstantBuffers(0, 1, &m_sdrCB);
     m_context->CSSetShaderResources(2, 1, &m_hudShaderView);
     ID3D11UnorderedAccessView* uavs[2] = { m_outputYViews[poolIndex], m_outputUVViews[poolIndex] };
     UINT counts[2] = { 0, 0 };
@@ -4744,6 +5052,21 @@ bool D3D11VideoProcessorPipeline::ConfigurePreviewTap(UINT width, UINT height) {
         vc1->VideoProcessorSetOutputColorSpace1(m_previewProcessor,
             DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
         vc1->Release();
+    } else if (IsSdrExact()) {
+        // P10.58D: the exact SDR final frame keeps the source range; preview it
+        // with explicit BT.709 full/studio colour spaces.
+        ID3D11VideoContext1* vc1 = nullptr;
+        if (FAILED(m_videoContext->QueryInterface(__uuidof(ID3D11VideoContext1),
+                                                  reinterpret_cast<void**>(&vc1))) || !vc1) {
+            ReleasePreviewTap();
+            return false;
+        }
+        vc1->VideoProcessorSetStreamColorSpace1(m_previewProcessor, 0,
+            m_sourceFullRange ? DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P709
+                              : DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
+        vc1->VideoProcessorSetOutputColorSpace1(m_previewProcessor,
+            DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+        vc1->Release();
     } else {
     // Final renderer output is studio-range NV12; preview is full-range BGRA.
     D3D11_VIDEO_PROCESSOR_COLOR_SPACE csIn = {};
@@ -5029,7 +5352,8 @@ bool D3D11VideoProcessorPipeline::ProcessFrame(
     // Fall back to the shader-scaler only when explicitly requested or when
     // the input genuinely exceeds the configured VP capability.
     const UINT vpInputLimit = (m_vpConfiguredInputWidth > 0) ? m_vpConfiguredInputWidth : 4096u;
-    const bool useShaderScaler = m_cpuX265Path || m_baseConvertCompute || IsHlgPipeline() ||
+    const bool sdrExact = IsSdrExact();
+    const bool useShaderScaler = m_cpuX265Path || m_baseConvertCompute || IsHlgPipeline() || sdrExact ||
         (inDesc.Width  > vpInputLimit) ||
         (inDesc.Height > vpInputLimit) ||
         (m_width       > vpInputLimit) ||
@@ -5088,6 +5412,17 @@ bool D3D11VideoProcessorPipeline::ProcessFrame(
             if (tsOnEarly) m_context->End(m_tsQueries[tsSlotEarly][1]);  // after HLG base conversion
             computeMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tHlg).count();
             if (!converted) std::cerr << "[HLG] base conversion failed" << std::endl;
+        } else if (sdrExact) {
+            // P10.58D: exact SDR copy (rotation + range kept), no VideoProcessorBlt.
+            const auto tSdr = std::chrono::steady_clock::now();
+            if (tsOnEarly) {
+                m_context->Begin(m_tsDisjoint[tsSlotEarly]);
+                m_context->End(m_tsQueries[tsSlotEarly][0]);  // GPU_FRAME_BEGIN
+            }
+            converted = ConvertSdrExactBase(pP010Texture, arrayIndex, currentIdx, frameIndex);
+            if (tsOnEarly) m_context->End(m_tsQueries[tsSlotEarly][1]);  // after SDR base copy
+            computeMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tSdr).count();
+            if (!converted) std::cerr << "[SDR EXACT] base conversion failed" << std::endl;
         } else {
             converted = DownscaleCompute(pP010Texture, arrayIndex, currentIdx, &computeMs);
         }
@@ -5326,7 +5661,7 @@ bool D3D11VideoProcessorPipeline::ProcessFrame(
 
     const auto tRange = std::chrono::steady_clock::now();
     const bool skipNormalize = (GetFusedCompositorMode() == 1);
-    if (SUCCEEDED(hr) && normalizeD3D11VARange && !skipNormalize &&
+    if (SUCCEEDED(hr) && normalizeD3D11VARange && !skipNormalize && !sdrExact &&
         !NormalizeD3D11VARangeNV12(currentIdx)) { hr = E_FAIL; std::cerr << "[VP] normalize FAILED" << std::endl; }
     if (tsOn) m_context->End(m_tsQueries[tsSlot][2]);  // after range normalize
     if (fa && outStats) {
@@ -5422,7 +5757,7 @@ bool D3D11VideoProcessorPipeline::ProcessFrame(
     if (SUCCEEDED(hr) && composeHUD) {
         const bool hudOk = (m_colorPipeline == COLOR_PIPELINE_HLG_PRESERVE)
             ? ComposeHUDHlgP010(currentIdx)
-            : ComposeHUDDirectNV12(outTex, currentIdx);
+            : (sdrExact ? ComposeHUDSdrExact(currentIdx) : ComposeHUDDirectNV12(outTex, currentIdx));
         if (!hudOk) { hr = E_FAIL; std::cerr << "[VP] HUD compositor FAILED" << std::endl; }
     }
     if (tsOn) {

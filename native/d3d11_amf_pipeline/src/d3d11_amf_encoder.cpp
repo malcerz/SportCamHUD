@@ -129,7 +129,14 @@ bool D3D11AMFEncoder::Initialize(
         m_encoder->SetProperty(AMF_VIDEO_ENCODER_OUTPUT_COLOR_PRIMARIES, AMF_COLOR_PRIMARIES_BT709);
         m_encoder->SetProperty(AMF_VIDEO_ENCODER_OUTPUT_TRANSFER_CHARACTERISTIC, AMF_COLOR_TRANSFER_CHARACTERISTIC_BT709);
         m_encoder->SetProperty(AMF_VIDEO_ENCODER_OUTPUT_MATRIX_COEFF, AMF_COLOR_MATRIX_COEFF_BT_709);
-        m_encoder->SetProperty(AMF_VIDEO_ENCODER_OUTPUT_FULL_RANGE_COLOR, false);
+        // P10.58D: the exact SDR path keeps the source range in the NV12 input.
+        const bool avcFull = m_sdrExact && m_sdrFullRange;
+        m_encoder->SetProperty(AMF_VIDEO_ENCODER_INPUT_FULL_RANGE_COLOR, avcFull);
+        m_encoder->SetProperty(AMF_VIDEO_ENCODER_OUTPUT_FULL_RANGE_COLOR, avcFull);
+        if (m_sdrExact) {
+            std::cout << "[AMF SDR] H.264 VUI BT.709/BT.709/BT.709 range="
+                      << (avcFull ? "FULL" : "STUDIO") << std::endl;
+        }
 
         res = m_encoder->Init(amf::AMF_SURFACE_NV12, width, height);
         if (res != AMF_OK) {
@@ -198,7 +205,14 @@ bool D3D11AMFEncoder::Initialize(
         m_encoder->SetProperty(AMF_VIDEO_ENCODER_AV1_OUTPUT_COLOR_PRIMARIES, AMF_COLOR_PRIMARIES_BT709);
         m_encoder->SetProperty(AMF_VIDEO_ENCODER_AV1_OUTPUT_TRANSFER_CHARACTERISTIC, AMF_COLOR_TRANSFER_CHARACTERISTIC_BT709);
         m_encoder->SetProperty(AMF_VIDEO_ENCODER_AV1_OUTPUT_MATRIX_COEFF, AMF_COLOR_MATRIX_COEFF_BT_709);
-        m_encoder->SetProperty(AMF_VIDEO_ENCODER_AV1_OUTPUT_FULL_RANGE_COLOR, false);
+        // P10.58D: the exact SDR path keeps the source range in the NV12 input.
+        const bool av1Full = m_sdrExact && m_sdrFullRange;
+        m_encoder->SetProperty(AMF_VIDEO_ENCODER_AV1_INPUT_FULL_RANGE_COLOR, av1Full);
+        m_encoder->SetProperty(AMF_VIDEO_ENCODER_AV1_OUTPUT_FULL_RANGE_COLOR, av1Full);
+        if (m_sdrExact) {
+            std::cout << "[AMF SDR] AV1 colour config BT.709/BT.709/BT.709 range="
+                      << (av1Full ? "FULL" : "STUDIO") << std::endl;
+        }
 
         res = m_encoder->Init(amf::AMF_SURFACE_NV12, width, height);
         if (res != AMF_OK) {
@@ -285,6 +299,23 @@ bool D3D11AMFEncoder::Initialize(
             m_encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_NOMINAL_RANGE, (amf_int64)AMF_VIDEO_ENCODER_HEVC_NOMINAL_RANGE_STUDIO);
             std::cout << "[AMF HDR] HEVC Main SDR from HLG tone mapping: primaries=BT709 transfer=BT709 "
                          "matrix=BT709 range=STUDIO" << std::endl;
+        } else if (m_sdrExact) {
+            // P10.58D: SDR used to carry no VUI (matrix/primaries unspecified,
+            // range always studio).  The exact SDR path feeds NV12 in the source
+            // range, so signal BT.709 and that range.
+            const amf_int64 profile = m_sdrFullRange
+                ? AMF_VIDEO_CONVERTER_COLOR_PROFILE_FULL_709 : AMF_VIDEO_CONVERTER_COLOR_PROFILE_709;
+            m_encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_INPUT_COLOR_PROFILE, profile);
+            m_encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_INPUT_TRANSFER_CHARACTERISTIC, AMF_COLOR_TRANSFER_CHARACTERISTIC_BT709);
+            m_encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_INPUT_COLOR_PRIMARIES, AMF_COLOR_PRIMARIES_BT709);
+            m_encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_INPUT_FULL_RANGE_COLOR, m_sdrFullRange);
+            m_encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_OUTPUT_COLOR_PROFILE, profile);
+            m_encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_OUTPUT_TRANSFER_CHARACTERISTIC, AMF_COLOR_TRANSFER_CHARACTERISTIC_BT709);
+            m_encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_OUTPUT_COLOR_PRIMARIES, AMF_COLOR_PRIMARIES_BT709);
+            m_encoder->SetProperty(AMF_VIDEO_ENCODER_HEVC_NOMINAL_RANGE, (amf_int64)(m_sdrFullRange
+                ? AMF_VIDEO_ENCODER_HEVC_NOMINAL_RANGE_FULL : AMF_VIDEO_ENCODER_HEVC_NOMINAL_RANGE_STUDIO));
+            std::cout << "[AMF SDR] HEVC Main 8-bit VUI primaries=BT709 transfer=BT709 matrix=BT709 range="
+                      << (m_sdrFullRange ? "FULL" : "STUDIO") << std::endl;
         }
 
         res = m_encoder->Init(inputFormat, width, height);

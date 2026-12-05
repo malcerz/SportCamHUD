@@ -178,6 +178,11 @@ struct TelemAMDContext {
     DXGI_FORMAT decoderOutputFormat = DXGI_FORMAT_UNKNOWN;
     UINT decoderWidth = 0;
     UINT decoderHeight = 0;
+    // P10.58D: visible picture inside the decoder surface (MF_MT_MINIMUM_DISPLAY_APERTURE).
+    UINT decoderVisibleX = 0;
+    UINT decoderVisibleY = 0;
+    UINT decoderVisibleWidth = 0;
+    UINT decoderVisibleHeight = 0;
     UINT sourceRotation = 0;
     bool mfDecoderReady = false;
     bool mfHardwareConfirmed = false;
@@ -283,6 +288,9 @@ struct TelemAMDContext {
     // ETAP 5Z.2: colour pipeline actually applied (0 SDR, 1 HLG_TO_SDR, 2 HLG_PRESERVE).
     int colorPipeline = 0;
     bool colorSourceFullRange = true;
+    // P10.58D: exact SDR path (decoder-native NV12/P010 without the MF XVP,
+    // compute copy with rotation, BT.709 HUD in the source range, VUI tags).
+    bool sdrExact = false;
     static const int X265_RING_SIZE = 3;
     ID3D11Texture2D* pX265Staging[X265_RING_SIZE] = { nullptr, nullptr, nullptr };
     ID3D11Query* pX265Query[X265_RING_SIZE] = { nullptr, nullptr, nullptr };
@@ -606,7 +614,14 @@ static bool OpenSourceReader(TelemAMDContext* ctx, const wchar_t* input_path) {
     if (FAILED(hr)) return false;
     attrs->SetUnknown(MF_SOURCE_READER_D3D_MANAGER, ctx->pDXGIManager);
     attrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
-    attrs->SetUINT32(MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, TRUE);
+    // P10.58D: the Source Reader's advanced video processor (XVP) converts an
+    // 8-bit NV12 decode to the requested P010 and, while doing so, applies the
+    // container rotation (MF_MT_VIDEO_ROTATION) itself.  The pipeline rotates
+    // again, so 8-bit 180-degree clips were exported upside down.  The exact
+    // SDR path therefore takes the decoder's own surface (NV12 or P010) only.
+    if (!ctx->sdrExact) {
+        attrs->SetUINT32(MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, TRUE);
+    }
     hr = MFCreateSourceReaderFromURL(input_path, attrs, &ctx->pSourceReader);
     attrs->Release();
     if (FAILED(hr) || !ctx->pSourceReader) return false;
@@ -627,7 +642,39 @@ static bool OpenSourceReader(TelemAMDContext* ctx, const wchar_t* input_path) {
         type->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12);
         hr = ctx->pSourceReader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, type);
     }
+    if (SUCCEEDED(hr) && ctx->sdrExact) {
+        // P10.58D: the compute base stage reads the decoder surface through
+        // shader resource views.  Ask the decoder MFT for DECODER|SHADER_RESOURCE
+        // textures (no per-frame copy), then renegotiate so its pool is
+        // allocated with those flags.
+        IMFSourceReaderEx* readerEx = nullptr;
+        if (SUCCEEDED(ctx->pSourceReader->QueryInterface(IID_PPV_ARGS(&readerEx))) && readerEx) {
+            for (DWORD i = 0; i < 8; ++i) {
+                GUID category = GUID_NULL;
+                IMFTransform* mft = nullptr;
+                if (FAILED(readerEx->GetTransformForStream(
+                        static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), i, &category, &mft)) || !mft) break;
+                if (IsEqualGUID(category, MFT_CATEGORY_VIDEO_DECODER)) {
+                    IMFAttributes* mftAttrs = nullptr;
+                    if (SUCCEEDED(mft->GetAttributes(&mftAttrs)) && mftAttrs) {
+                        const HRESULT hb = mftAttrs->SetUINT32(
+                            MF_SA_D3D11_BINDFLAGS, D3D11_BIND_DECODER | D3D11_BIND_SHADER_RESOURCE);
+                        std::cout << "[MF DECODER] SDR exact: decoder bind flags DECODER|SHADER_RESOURCE hr=0x"
+                                  << std::hex << hb << std::dec << std::endl;
+                        mftAttrs->Release();
+                    }
+                }
+                mft->Release();
+            }
+            readerEx->Release();
+        }
+        hr = ctx->pSourceReader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, type);
+    }
     type->Release();
+    if (ctx->sdrExact) {
+        std::cout << "[MF DECODER] SDR exact: decoder-native output requested (no XVP), hr=0x"
+                  << std::hex << hr << std::dec << std::endl;
+    }
     ctx->mfDecoderReady = SUCCEEDED(hr) && RefreshDecoderMediaType(ctx);
     ctx->mfEndOfStream = false;
     ctx->pendingTimestamp100ns = 0;
@@ -1291,8 +1338,10 @@ TELEM_EXPORT int telem_amd_switch_source(void* handle, const wchar_t* input_path
     }
     ctx->mfDecoderReady = false;
     if (!OpenSourceReader(ctx, input_path)) return 0;
+    // P10.58D: the exact SDR base stage reads NV12 and P010 alike, so 8-bit
+    // and 10-bit SDR segments may follow each other; size must still match.
     if (ctx->decoderWidth != oldWidth || ctx->decoderHeight != oldHeight ||
-        ctx->decoderOutputFormat != oldFormat) {
+        (ctx->decoderOutputFormat != oldFormat && !ctx->sdrExact)) {
         std::cerr << "[MF DECODER] Source switch rejected: incompatible format "
                   << ctx->decoderWidth << "x" << ctx->decoderHeight << " format="
                   << static_cast<unsigned>(ctx->decoderOutputFormat) << std::endl;
@@ -1616,6 +1665,25 @@ static bool RefreshDecoderMediaType(TelemAMDContext* ctx) {
     ctx->decoderOutputFormat = DXGIFormatFromMFSubtype(subtype);
     ctx->decoderWidth = width;
     ctx->decoderHeight = height;
+    {
+        MFVideoArea area = {};
+        UINT32 blobSize = 0;
+        ctx->decoderVisibleX = 0;
+        ctx->decoderVisibleY = 0;
+        ctx->decoderVisibleWidth = width;
+        ctx->decoderVisibleHeight = height;
+        if (SUCCEEDED(mediaType->GetBlob(MF_MT_MINIMUM_DISPLAY_APERTURE, reinterpret_cast<UINT8*>(&area),
+                                         sizeof(area), &blobSize)) && blobSize == sizeof(area) &&
+            area.Area.cx > 0 && area.Area.cy > 0) {
+            ctx->decoderVisibleX = area.OffsetX.value > 0 ? static_cast<UINT>(area.OffsetX.value) : 0u;
+            ctx->decoderVisibleY = area.OffsetY.value > 0 ? static_cast<UINT>(area.OffsetY.value) : 0u;
+            ctx->decoderVisibleWidth = static_cast<UINT>(area.Area.cx);
+            ctx->decoderVisibleHeight = static_cast<UINT>(area.Area.cy);
+        }
+        std::cout << "[MF DECODER TYPE] visible aperture " << ctx->decoderVisibleWidth << "x"
+                  << ctx->decoderVisibleHeight << " at " << ctx->decoderVisibleX << ","
+                  << ctx->decoderVisibleY << " (blob=" << blobSize << ")" << std::endl;
+    }
     if (rotation == 90 || rotation == 180 || rotation == 270) {
         ctx->sourceRotation = rotation;
     }
@@ -1832,6 +1900,23 @@ TELEM_EXPORT void* telem_amd_create(
         ctx->colorSourceFullRange = fullRange;
         ctx->vpPipeline.SetColorPipeline(cp, fullRange);
         ctx->amfEncoder.SetColorConfig(cp, fullRange);
+        // P10.58D: exact SDR path is the SDR production default.
+        // AMD_SDR_BASE_MODE=VP_LEGACY keeps the previous VideoProcessorBlt path
+        // (diagnostics / rollback only; it has the known rotation/colour defects).
+        if (cp == 0) {
+            const char* sdrBaseEnv = getenv("AMD_SDR_BASE_MODE");
+            const bool legacy = sdrBaseEnv && _stricmp(sdrBaseEnv, "VP_LEGACY") == 0;
+            const char* why = legacy ? "AMD_SDR_BASE_MODE=VP_LEGACY"
+                : (ctx->isX265 ? "CPU x265 path"
+                : (baseConvertCompute ? "AMD_BASE_CONVERT_MODE diagnostic"
+                : ((width > 4096u || height > 4096u) ? "output larger than 4096" : nullptr)));
+            ctx->sdrExact = (why == nullptr);
+            ctx->vpPipeline.SetSdrExact(ctx->sdrExact);
+            ctx->amfEncoder.SetSdrSignal(ctx->sdrExact, fullRange);
+            std::cout << "[TELEM AMD DLL] AMD_SDR_BASE_MODE="
+                      << (ctx->sdrExact ? "EXACT_COMPUTE" : "VP_LEGACY")
+                      << (why ? " reason=" : "") << (why ? why : "") << std::endl;
+        }
         std::cout << "[TELEM AMD DLL] AMD_NATIVE_COLOR_PIPELINE="
                   << (cp == 2 ? "HLG_PRESERVE" : (cp == 1 ? "HLG_TO_SDR" : "SDR"))
                   << " AMD_NATIVE_SOURCE_RANGE=" << (fullRange ? "FULL" : "LIMITED") << std::endl;
@@ -2580,6 +2665,11 @@ TELEM_EXPORT int telem_amd_process_frame(
     bool doHUD = ctx->hudEnabled && ctx->hudMode == 1 && (enable_hud != 0);
     if (frame_index == 0) LogMemoryAndSurfaces(ctx, "FRAME 0 BEFORE VP BLT");
     const auto tVpStart = std::chrono::steady_clock::now();
+    // P10.58D: decoder surfaces can be taller than the picture (2176 vs 2160).
+    ctx->vpPipeline.SetSourceContentSize(d3d11Decode ? ctx->decoderVisibleWidth : 0u,
+                                         d3d11Decode ? ctx->decoderVisibleHeight : 0u,
+                                         d3d11Decode ? ctx->decoderVisibleX : 0u,
+                                         d3d11Decode ? ctx->decoderVisibleY : 0u);
     if (!ctx->vpPipeline.ProcessFrame(
             pDecodedTex, sampleSlice, &pOutNV12Tex, doHUD, d3d11Decode, &vpStats,
             frame_index, ctx->diagnosticsEnabled, ctx->profilingEnabled)) {
@@ -3785,8 +3875,18 @@ struct TelemAMDCapsReport {
 
 // ETAP 5Z.2 (additive, ABI 9 unchanged): colour pipeline introspection.
 // Bit 0 = HLG_TO_SDR, bit 1 = HLG_PRESERVE implemented by this DLL build.
+// P10.58D: bit 2 = SDR_EXACT (exact SDR base stage, BT.709 HUD, VUI tags).
 TELEM_EXPORT int telem_amd_get_color_features() {
-    return 0x3;
+    return 0x7;
+}
+
+// P10.58D (additive, ABI 9 unchanged): SDR base stage of this context.
+// 1 = SDR_EXACT_COMPUTE, 0 = legacy VideoProcessorBlt (or not an SDR context),
+// -1 = invalid handle.
+TELEM_EXPORT int telem_amd_get_sdr_base_mode(void* handle) {
+    if (!handle) return -1;
+    const TelemAMDContext* ctx = static_cast<TelemAMDContext*>(handle);
+    return (ctx->sdrExact && ctx->colorPipeline == 0) ? 1 : 0;
 }
 
 // Colour pipeline actually applied to this context (0 SDR, 1 HLG_TO_SDR, 2 HLG_PRESERVE).

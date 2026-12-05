@@ -295,6 +295,17 @@ def summarize_sources(clips: Iterable[VideoColorInfo]) -> SourceColorSummary:
         summary.full_range = ranges.pop()
         return summary
     summary.kind = "sdr"
+    # P10.58D: the AMD exact SDR path keeps the source range end to end (and
+    # signals it in the VUI), so the range must be known and common.  An SDR
+    # stream without a range tag is limited (H.273 default).
+    sdr_ranges = {bool(c.full_range) for c in clips}
+    if len(sdr_ranges) != 1:
+        summary.error = ("Segmenty SDR mają różny zakres sygnału (full/limited) "
+                         f"(full: {names(lambda c: bool(c.full_range))}; "
+                         f"limited: {names(lambda c: not c.full_range)}) — nieobsługiwane "
+                         "w jednym eksporcie AMD. Wyeksportuj je osobno.")
+        return summary
+    summary.full_range = sdr_ranges.pop()
     return summary
 
 
