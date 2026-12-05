@@ -46,14 +46,14 @@
   "amd": [
     {
       "path": "amd/bin/telem_amd_native.dll",
-      "sha256": "87ecec8505a11acc02c4a4b680919c1bdf5fcb337a109b4c37b1262669625ebd",
-      "size": 299008,
-      "purpose": "AMD Native D3D11 VideoProcessor + AMF HEVC/AV1 encoding pipeline; P10.52B build (MSVC 2022 BuildTools, CMake Release, ABI 9 unchanged, build id telem-amd-native/1.0.0+6bf9decabdc7.src1cfa47f0e26f): in HLG_PRESERVE the HUD is written as HLG code values with the BT.2020 matrix like the CPU/Generic/NVIDIA paths (AMD_HLG_HUD_MODE=bt2408 restores the previous BT.2408 203 cd/m2 model). The previous build bbca75fb stays in release runtime-p10-48",
+      "sha256": "b3004eec457a08643b5b41d8e630bbce1429e2f52bdc215b74e3282fd38f6272",
+      "size": 313344,
+      "purpose": "AMD Native D3D11 VideoProcessor + AMF HEVC/AV1 encoding pipeline; P10.58D build (MSVC 2022 BuildTools, CMake Release, ABI 9 unchanged plus additive export telem_amd_get_sdr_base_mode, build id telem-amd-native/1.0.0+e04d2a405eb2.srcc4abd57f76a3): SDR sources use the exact compute path (one GPU rotation, no XVP double rotation; source range and code values kept, BT.709 HUD and VUI); HLG paths unchanged; AMD_SDR_BASE_MODE=VP_LEGACY restores the previous SDR path. The previous build 87ecec85 stays in release amd-native-1cfa47f0e26f",
       "required": true,
       "origin": "native/d3d11_amf_pipeline (this repository)",
       "vendor": "amd",
-      "source_commit": "5d0ea4c6045e4a9c97a16bfa10ea26c47aa5779d",
-      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/amd-native-1cfa47f0e26f/telem-amd-native-win-x64.zip"
+      "source_commit": "e04d2a405eb27b01500d700b4caed9f0ccb5c04e",
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/amd-native-c4abd57f76a3/telem-amd-native-win-x64.zip"
     },
     {
       "path": "amd/bin/libwinpthread-1.dll",
