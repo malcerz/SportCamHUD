@@ -1835,7 +1835,11 @@ def build_map_indicator_desc(layout: dict, canvas_w: int = 3840, canvas_h: int =
     if not _is_indicator_active(layout, "track_map"):
         return None
 
-    cfg = ind_cfg["track_map"]
+    # P10.58E: saved layouts (and the bundled presets) may hold the v1 map geometry (x/y = centre).
+    # The Pillow renderer migrates it at runtime to the v2 top-left anchor; without the same step the
+    # native map was drawn half its size right and down of the preview. Idempotent for v2 layouts.
+    from src.indicators.compositor import _effective_indicator_cfg
+    cfg = _effective_indicator_cfg("track_map", ind_cfg["track_map"])
     desc = TelemIndicatorDesc()
     desc.type = 7  # TELEM_IND_MAP
     desc.key = b"track_map"

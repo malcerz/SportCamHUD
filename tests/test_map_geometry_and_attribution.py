@@ -271,3 +271,29 @@ def test_optional_attribution_can_be_disabled_for_non_esri():
     # Satellite (Esri) requires visible attribution regardless of show_attribution=False
     overlay_esri = map_attribution_overlay("satellite", (288, 288), cfg_off)
     assert overlay_esri is not None
+
+
+def test_nvidia_native_map_desc_migrates_legacy_center_geometry():
+    """P10.58E: v1 map geometry (x/y = centre, bundled presets) must reach NVIDIA Native at the same
+    top-left position the Pillow renderer and the Generic GPU HUD use; v2 layouts are unchanged."""
+    from src.ffmpeg.generic_gpu_hud import effective_map_layout
+    from src.ffmpeg.nvidia_native_exporter import build_map_indicator_desc
+    from src.indicators.compositor import _effective_indicator_cfg
+
+    def top_left(desc):
+        return (desc.x - desc.width / 2, desc.y - desc.height / 2)
+
+    def near(a, b):  # the native desc rounds the map size to whole pixels
+        return abs(a[0] - b[0]) < 1.0 and abs(a[1] - b[1]) < 1.0
+
+    legacy = {"indicators": {"track_map": {"enabled": True, "form": "map", "x": 89.03, "y": 37.67, "size": 18.0,
+                                           "zoom": 16, "map_style": "satellite"}}}
+    eff = _effective_indicator_cfg("track_map", legacy["indicators"]["track_map"])
+    desc = build_map_indicator_desc(legacy)
+    assert near(top_left(desc), (eff["x"] / 100 * 3840, eff["y"] / 100 * 2160))
+    assert top_left(desc) == top_left(build_map_indicator_desc(effective_map_layout(legacy)))
+    assert "map_geometry_version" not in legacy["indicators"]["track_map"]  # saved layout not mutated
+
+    v2 = {"indicators": {"track_map": dict(legacy["indicators"]["track_map"], x=1.15, y=14.58,
+                                           map_geometry_version=2, map_anchor="topleft")}}
+    assert near(top_left(build_map_indicator_desc(v2)), (1.15 / 100 * 3840, 14.58 / 100 * 2160))
