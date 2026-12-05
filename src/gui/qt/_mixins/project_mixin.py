@@ -4094,7 +4094,9 @@ class ProjectMixin:
 
             source = detect_camera_telemetry(video_path, ffprobe_exe)
 
-            if source == "dji_djmd":
+            if source in ("dji_djmd", "insta360"):
+
+                camera_label = "Insta360" if source == "insta360" else "DJI"
 
                 clip_label = f"({clip_idx + 1}/{total_clips})"
 
@@ -4112,7 +4114,7 @@ class ProjectMixin:
 
                         pct_clip_start,
 
-                        f"Analiza DJI {clip_label} — przygotowanie...",
+                        f"Analiza {camera_label} {clip_label} — przygotowanie...",
 
                     )
 
@@ -4148,7 +4150,7 @@ class ProjectMixin:
 
                 if creation is None:
 
-                    raise RuntimeError(f"DJI clip has no absolute creation time: {video_path}")
+                    raise RuntimeError(f"{camera_label} clip has no absolute creation time: {video_path}")
 
                 anchor = datetime.fromisoformat(creation.replace("Z", "+00:00"))
 
@@ -4186,7 +4188,7 @@ class ProjectMixin:
 
                             min(p, pct_clip_end - 1),
 
-                            f"Analiza DJI {clip_label} — {msg}",
+                            f"Analiza {camera_label} {clip_label} — {msg}",
 
                         )
 
@@ -4214,7 +4216,7 @@ class ProjectMixin:
 
                 except Exception as exc:
 
-                    print(f"[DJI LOAD] ERROR: Failed loading DJI telemetry: {exc}", flush=True)
+                    print(f"[DJI LOAD] ERROR: Failed loading {camera_label} telemetry: {exc}", flush=True)
 
                     raise
 

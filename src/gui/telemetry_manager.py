@@ -460,6 +460,8 @@ class TelemetryDataManager:
         self.camera_gps_samples: list = []
         self.camera_channel_counts: dict = {}
         self.camera_metadata: dict = {}
+        self.camera_make: Optional[str] = None
+        self.camera_model: Optional[str] = None
         self.accel_x_samples: SampleList = []
         self.accel_y_samples: SampleList = []
         self.accel_z_samples: SampleList = []
@@ -720,8 +722,10 @@ class TelemetryDataManager:
         self.accelerometer_samples = camera_data.get("accelerometer_samples") or []
         self.quaternion_samples = camera_data.get("quaternion_samples") or []
         self.quaternion_frame = camera_data.get("quaternion_frame")
-        self.quaternion_array = None
-        if self.quaternion_samples:
+        self.camera_make = camera_data.get("camera")
+        self.camera_model = camera_data.get("model")
+        self.quaternion_array = camera_data.get("quaternion_array")
+        if self.quaternion_array is None and self.quaternion_samples:
             try:
                 import numpy as np
                 self.quaternion_array = np.asarray(
@@ -1551,6 +1555,8 @@ class TelemetryDataManager:
         self.camera_gps_samples = []
         self.camera_channel_counts = {}
         self.camera_metadata.clear()
+        self.camera_make = None
+        self.camera_model = None
         for name in (
             "accel_x_samples", "accel_y_samples", "accel_z_samples",
             "accel_magnitude_samples", "gyro_x_samples", "gyro_y_samples",
@@ -1834,6 +1840,7 @@ class TelemetryDataManager:
         contract.note_preparation("lean_axis")
         _hp_total = hud_profile.start("lean.compute", axis=axis, smoothing_s=smoothing_s)
         from src.telemetry_imu import (
+            PREFERRED_ATTITUDE_FRAMES,
             compute_roll_timeline,
             compute_roll_timeline_from_arrays,
             compute_roll_timeline_from_quaternions,
@@ -1855,7 +1862,7 @@ class TelemetryDataManager:
         # DJI Osmo Action 4/5/6 (and similar cameras without gyroscope) provide
         # camera-fused body->world attitude quaternions. Prefer them over raw
         # accelerometer-only atan2 (which suffers from severe vibration and sign flips).
-        if has_quat and (not has_gyro or quat_frame == "dji_ac20x_body_to_world_z_down"):
+        if has_quat and (not has_gyro or quat_frame in PREFERRED_ATTITUDE_FRAMES):
             timeline = compute_roll_timeline_from_quaternions(
                 quat_array if (quat_array is not None and len(quat_array) > 0) else quat_samples,
                 accel=accel_array if (accel_array is not None and len(accel_array) > 0) else accel_lazy,

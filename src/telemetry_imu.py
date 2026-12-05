@@ -32,6 +32,12 @@ from typing import Any, Optional
 DEFAULT_ALPHA = 0.98
 # do not integrate across gaps longer than this (new clip / telemetry hole)
 DEFAULT_MAX_GAP_S = 0.5
+# Quaternion frames whose attitude is preferred over the raw-gyro complementary
+# filter for Lean: DJI Osmo Action 4/5/6 camera attitude (no gyro recorded) and
+# the Insta360 attitude fused from 1000 Hz gyro + accelerometer
+# (src.telemetry_insta360, world +Z up).
+INSTA360_QUATERNION_FRAME = "insta360_display_body_to_world_z_up"
+PREFERRED_ATTITUDE_FRAMES = frozenset({"dji_ac20x_body_to_world_z_down", INSTA360_QUATERNION_FRAME})
 
 
 def gyro_rate_deg_s(gyro_xyz, roll_axis: str) -> float:
@@ -472,6 +478,9 @@ def compute_roll_timeline_from_quaternions(
         # canonically; using exact [0, 0, -1] avoids handlebar vibration bias
         # from raw accelerometer medians.
         world_up = np.array([0.0, 0.0, -1.0], dtype=np.float64)
+    elif quaternion_frame == INSTA360_QUATERNION_FRAME:
+        # Fused with world +Z along the measured specific force at rest.
+        world_up = np.array([0.0, 0.0, 1.0], dtype=np.float64)
     else:
         a_arr = _coerce_accel_array(accel)
         if len(a_arr) >= 3:

@@ -1055,8 +1055,9 @@ class RenderPreparationService:
                     a_arr = fs_cur.get("accelerometer_array")
                     g_arr = fs_cur.get("gyroscope_array")
                     q_frame = fs_cur.get("quaternion_frame")
+                    from src.telemetry_imu import PREFERRED_ATTITUDE_FRAMES
                     if q_arr is not None and len(q_arr) > 0 and (
-                        g_arr is None or len(g_arr) == 0 or q_frame == "dji_ac20x_body_to_world_z_down"
+                        g_arr is None or len(g_arr) == 0 or q_frame in PREFERRED_ATTITUDE_FRAMES
                     ):
                         try:
                             from src.telemetry_imu import compute_roll_timeline_from_quaternions, smooth_roll_samples

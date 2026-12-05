@@ -1619,7 +1619,7 @@ def resolve_indicator_source_metadata(
             field = "heading"
             derived_from = None
     elif is_dji:
-        provider = "DJI"
+        provider = "Insta360" if getattr(telemetry, "camera_make", None) == "Insta360" else "DJI"
         if key == "lean_indicator":
             source_kind = "derived"
             channel = "angular_velocity"

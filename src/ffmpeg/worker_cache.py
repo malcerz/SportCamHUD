@@ -330,8 +330,9 @@ def _worker_lean_roll(axis: str, smoothing_s: float = 0.0) -> list:
     accel_arr = fs.get("accelerometer_array")
     gyro_arr = fs.get("gyroscope_array")
     has_gyro_arr = gyro_arr is not None and len(gyro_arr) > 0
+    from src.telemetry_imu import PREFERRED_ATTITUDE_FRAMES
     if quat_arr is not None and len(quat_arr) > 0 and (
-        not has_gyro_arr or quat_frame == "dji_ac20x_body_to_world_z_down"
+        not has_gyro_arr or quat_frame in PREFERRED_ATTITUDE_FRAMES
     ):
         try:
             from src.telemetry_imu import compute_roll_timeline_from_quaternions, smooth_roll_samples

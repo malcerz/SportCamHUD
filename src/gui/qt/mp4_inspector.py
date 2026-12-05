@@ -47,6 +47,7 @@ _CAMERA_SOURCE_LABELS: dict[str, str] = {
     "firmware": "wg wariantu firmware",
     "unrecognized": "model nierozpoznany",
     "DJI djmd": "DJI djmd",
+    "Insta360 trailer": "Insta360 trailer",
 }
 
 _CONTAINER_DATE_KEYS = (
@@ -81,6 +82,18 @@ def _is_dji_mp4(streams: list[dict[str, Any]], fmt: dict[str, Any]) -> bool:
         return _classify_streams(streams, fmt.get("tags") or {}) == "dji_djmd"
     except Exception:
         return False
+
+
+def _insta360_camera_info(path: Path) -> dict[str, Any] | None:
+    """Model and firmware from the Insta360 MP4 trailer (content, not file name)."""
+    try:
+        if not path.is_file():
+            return None
+        from src.telemetry_insta360 import read_camera_info
+        return read_camera_info(path)
+    except Exception as exc:
+        _LOGGER.warning("[mp4_inspector] Nie udało się odczytać metadanych Insta360 dla %s: %s", path, exc)
+        return None
 
 
 def _identify_camera_independent(
@@ -121,6 +134,19 @@ def _identify_camera_independent(
                 "camera_model_source": "unrecognized",
                 "firmware": container_fw,
             }
+
+    insta = _insta360_camera_info(path)
+    if insta is not None:
+        fw = str(insta.get("firmware") or container_fw or "").strip()
+        label = _CAMERA_SOURCE_LABELS["Insta360 trailer"]
+        if not insta.get("verified_model"):
+            label = f"{label}, model niezweryfikowany"
+        return {
+            "camera": str(insta.get("model") or "Insta360"),
+            "camera_source": f"{label}, firmware {fw}" if fw else label,
+            "camera_model_source": "Insta360 trailer",
+            "firmware": fw,
+        }
 
     if _is_dji_mp4(streams, fmt):
         model = "DJI"

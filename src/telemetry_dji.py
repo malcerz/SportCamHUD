@@ -1,7 +1,9 @@
-"""DJI camera IMU adapter for AdrianEddy/telemetry-parser.
+"""DJI and Insta360 camera IMU adapter for AdrianEddy/telemetry-parser.
 
 Only camera motion enters TeleM here. FIT/GPX remain responsible for GPS,
-speed, altitude and other activity streams.
+speed, altitude and other activity streams.  Insta360 clips (recognised by
+their MP4 trailer, see ``src.telemetry_insta360``) share this worker, cache and
+loader; their cache file is ``insta360_imu.npz``.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ import numpy as np
 from src.process_lifecycle import RenderProcessRegistry
 from src.telemetry_cache_manager import get_media_cache_dir
 from src import telemetry_dji_ac20x as ac20x
+from src import telemetry_insta360 as insta360
 
 
 from src.runtime_paths import get_telemetry_parser_dir
@@ -84,6 +87,9 @@ def detect_camera_telemetry(path: Path | str, ffprobe_exe: str) -> str | None:
     t0 = time.perf_counter()
     streams, format_tags = _ffprobe_streams(path, ffprobe_exe)
     detected = _classify_streams(streams, format_tags)
+    if detected is None and insta360.has_insta360_trailer(path):
+        # Insta360 writes no telemetry track: the trailer magic is the content mark.
+        detected = "insta360"
 
     detect_ms = (time.perf_counter() - t0) * 1000.0
     print(f"[DJI LOAD] stage=detect end wall_time={detect_ms:.1f}ms source={detected}", flush=True)
@@ -133,11 +139,14 @@ def parser_build_id() -> str:
 
 
 def _channel_counts(data: dict[str, Any]) -> dict[str, int]:
-    return {name: int(len(data.get(key, ()))) for name, key in (
+    counts = {name: int(len(data.get(key, ()))) for name, key in (
         ("gyro", "gyro"), ("accel", "accel"), ("quaternion", "quaternion"),
         ("iso", "iso"), ("shutter", "shutter_s"),
         ("color_temperature", "color_temperature_k"), ("gps", "gps"),
     )}
+    if "camera_gps_abs" in data:
+        counts["camera_gps"] = int(len(data["camera_gps_abs"]))
+    return counts
 
 
 def _parser_module() -> Any:
@@ -179,8 +188,13 @@ def _parser_module() -> Any:
 _default_parser_module = _parser_module
 
 
+def _is_insta360(source: Path) -> bool:
+    return insta360.has_insta360_trailer(source)
+
+
 def _cache_path(source: Path) -> Path:
-    return get_media_cache_dir(source) / "dji_imu.npz"
+    name = "insta360_imu.npz" if _is_insta360(source) else "dji_imu.npz"
+    return get_media_cache_dir(source) / name
 
 
 def _cleanup_temp_cache(source: Path) -> None:
@@ -199,7 +213,7 @@ def _cleanup_temp_cache(source: Path) -> None:
 
 def _identity(source: Path) -> dict[str, Any]:
     stat = source.stat()
-    return {
+    identity = {
         "schema": DJI_CACHE_SCHEMA,
         "upstream_commit": UPSTREAM_COMMIT,
         "parser_build": parser_build_id(),
@@ -208,6 +222,9 @@ def _identity(source: Path) -> dict[str, Any]:
         "size": stat.st_size,
         "mtime_ns": stat.st_mtime_ns,
     }
+    if _is_insta360(source):
+        identity["insta360_decoder"] = insta360.DECODER_VERSION
+    return identity
 
 
 def _read_cache(source: Path) -> dict[str, Any] | None:
@@ -229,6 +246,7 @@ def _read_cache(source: Path) -> dict[str, Any] | None:
                 "color_temperature_k": (archive["color_temperature_k"]
                                         if "color_temperature_k" in files else empty),
                 "gps": archive["gps"] if "gps" in files else np.empty((0, 4), dtype=np.float64),
+                **({"camera_gps_abs": archive["camera_gps_abs"]} if "camera_gps_abs" in files else {}),
                 "quaternion_frame": meta.get("quaternion_frame"),
                 "channel_counts": meta.get("channel_counts") or {},
                 "decoder": meta.get("decoder"),
@@ -269,6 +287,7 @@ def _write_cache(source: Path, data: dict[str, Any], cache_path: Path | None = N
             iso=data.get("iso", empty), shutter_s=data.get("shutter_s", empty),
             color_temperature_k=data.get("color_temperature_k", empty),
             gps=data.get("gps", np.empty((0, 4), dtype=np.float64)),
+            **({"camera_gps_abs": data["camera_gps_abs"]} if "camera_gps_abs" in data else {}),
             meta=np.frombuffer(json.dumps(meta, default=str).encode("utf-8"), dtype=np.uint8),
         )
         os.replace(temporary, path)
@@ -471,6 +490,11 @@ def parse_dji_source(
     def stage(name: str, edge: str) -> None:
         if stage_cb is not None:
             stage_cb(name, edge)
+
+    if insta360.has_insta360_trailer(source):
+        return insta360.parse_insta360(
+            source, _parser_module(), stage_cb=stage_cb, cancel_check=cancel_check,
+        )
 
     timings: dict[str, float] = {}
     t0 = time.perf_counter()
@@ -736,22 +760,48 @@ def load_dji_telemetry(
 
     shutter = np.asarray(data.get("shutter_s", ()), dtype=np.float64).reshape(-1, 2)
     shutter = shutter[shutter[:, 1] > 0]
+    is_insta360 = data.get("camera") == "Insta360"
+    quaternion_array = None
+    if is_insta360:
+        # 200 Hz IMU: keep it array-backed (no per-sample datetime/tuple objects).
+        from src.telemetry_processed_cache import LazySampleList
+        anchor_s = anchor.timestamp()
+
+        def lazy_vectors(rows: Any, label: str) -> Any:
+            arr = np.array(rows, dtype=np.float64).reshape(-1, 4)
+            arr[:, 0] += anchor_s
+            return LazySampleList(arr, is_vector=True, tz_aware=True, audit_label=label)
+
+        gyroscope_samples = lazy_vectors(data["gyro"], "insta360_gyroscope_samples")
+        accelerometer_samples = lazy_vectors(data["accel"], "insta360_accelerometer_samples")
+        quaternion_array = np.array(data["quaternion"], dtype=np.float64).reshape(-1, 5)
+        quaternion_array[:, 0] += anchor_s
+        camera_gps = [
+            (datetime.fromtimestamp(float(row[0]), tz=timezone.utc), float(row[1]), float(row[2]), float(row[3]))
+            for row in np.asarray(data.get("camera_gps_abs", ()), dtype=np.float64).reshape(-1, 6)
+        ]
+    else:
+        gyroscope_samples = vectors(data["gyro"])
+        accelerometer_samples = vectors(data["accel"])
+        camera_gps = [
+            (anchor + timedelta(seconds=float(row[0])), float(row[1]), float(row[2]), float(row[3]))
+            for row in np.asarray(data.get("gps", ()), dtype=np.float64).reshape(-1, 4)
+        ]
     result = {
-        "gyroscope_samples": vectors(data["gyro"]),
-        "accelerometer_samples": vectors(data["accel"]),
+        "gyroscope_samples": gyroscope_samples,
+        "accelerometer_samples": accelerometer_samples,
         "quaternion_samples": [
             (anchor + timedelta(seconds=float(row[0])), tuple(float(v) for v in row[1:5]))
             for row in data["quaternion"]
         ],
+        "quaternion_array": quaternion_array,
         "iso_samples": scalars(data.get("iso")),
         # Same contract as GPMF exposure: the 1/x shutter denominator.
         "exposure_samples": scalars(shutter, lambda v: int(round(1.0 / v))),
         "color_temperature_samples": scalars(data.get("color_temperature_k"), lambda v: int(v)),
-        # Paired-remote GPS only; kept apart from FIT/GPX and never applied to them.
-        "camera_gps_samples": [
-            (anchor + timedelta(seconds=float(row[0])), float(row[1]), float(row[2]), float(row[3]))
-            for row in np.asarray(data.get("gps", ()), dtype=np.float64).reshape(-1, 4)
-        ],
+        # Camera GPS (DJI paired remote, Insta360 GPS source); kept apart from
+        # FIT/GPX and never applied to them.
+        "camera_gps_samples": camera_gps,
         "quaternion_frame": data.get("quaternion_frame"),
         "schema": data.get("schema_name"),
         "decoder": data.get("decoder"),
@@ -763,7 +813,7 @@ def load_dji_telemetry(
         "elapsed_s": time.perf_counter() - started,
     }
     print(
-        f"[Telemetry] camera source: DJI djmd model={result['model']} "
+        f"[Telemetry] camera source: {'Insta360 trailer' if is_insta360 else 'DJI djmd'} model={result['model']} "
         f"schema={result['schema']} decoder={result['decoder']} "
         f"gyro={len(result['gyroscope_samples'])} "
         f"accel={len(result['accelerometer_samples'])} "
