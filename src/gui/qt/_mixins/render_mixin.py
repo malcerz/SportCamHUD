@@ -1308,10 +1308,6 @@ class RenderMixin:
                 )
             if _cut_msg:
                 print(f"[CUT PREFLIGHT] {_cut_msg}", flush=True)
-                try:
-                    self.signals.sig_export_path_warning.emit(_cut_msg)
-                except Exception:
-                    pass
 
         resolution = options.get("resolution", "source")
         raw_output = options.get("output", "output.mp4")
@@ -1329,10 +1325,11 @@ class RenderMixin:
                 "[EXPORT DIR] queued destination unavailable, using frozen source fallback",
                 flush=True,
             )
-            self.signals.sig_export_path_warning.emit(
-                tr("Katalog eksportu na dysku zewnętrznym lub sieciowym jest niedostępny. "
-                "Zadanie zostanie zapisane w folderze źródłowego filmu.")
-            )
+            if not options.get("_queue_job_id"):
+                self.signals.sig_export_path_warning.emit(
+                    tr("Katalog eksportu na dysku zewnętrznym lub sieciowym jest niedostępny. "
+                    "Zadanie zostanie zapisane w folderze źródłowego filmu.")
+                )
         options["_render_output_raw"] = str(raw_output)
         options["_resolved_output_path"] = str(output_path)
         if options.get("_queue_job_id") and output_path.exists():

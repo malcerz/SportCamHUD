@@ -3043,14 +3043,7 @@ class RenderTab(QWidget):
             if hasattr(self, "lbl_stats"):
                 self.lbl_stats.setText(decision.notice)
             if job is None:
-                from PySide6.QtCore import QTimer, Qt
-                from PySide6.QtWidgets import QMessageBox
-                box = QMessageBox(QMessageBox.Information, tr("Backend eksportu"), tr_text(decision.notice), QMessageBox.Ok, self)
-                box.setAttribute(Qt.WA_DeleteOnClose, True)
-                box.setModal(False)
-                box.setWindowModality(Qt.NonModal)
-                box.show()           # show(), not open(): open() is window-modal and could stack with later error dialogs
-                QTimer.singleShot(20000, box.close)
+                self._show_nonmodal_notice(tr("Backend eksportu"), decision.notice)
         except Exception as exc:                                 # routing must never block an export that would have worked
             print(f"[RESOLUTION ROUTE] skipped: {exc}", flush=True)
         return ""
@@ -5191,9 +5184,30 @@ class RenderTab(QWidget):
 
 
 
-    def _on_export_path_warning(self, message: str) -> None:
+    def _show_nonmodal_notice(self, title: str, message: str, icon=None, timeout_ms: int = 20000) -> None:
+        from PySide6.QtCore import QTimer, Qt
+        from PySide6.QtWidgets import QMessageBox
 
-        QMessageBox.warning(self, tr("Domyślny folder eksportu"), tr_text(str(message)))
+        box = QMessageBox(
+            QMessageBox.Information if icon is None else icon,
+            title,
+            tr_text(str(message)),
+            QMessageBox.Ok,
+            self,
+        )
+        box.setAttribute(Qt.WA_DeleteOnClose, True)
+        box.setModal(False)
+        box.setWindowModality(Qt.NonModal)
+        box.show()  # show(), not open()/exec(): avoids blocking queues, closeEvent, or offscreen loops
+        if timeout_ms > 0:
+            QTimer.singleShot(timeout_ms, box.close)
+
+    def _on_export_path_warning(self, message: str) -> None:
+        if getattr(self, "_active_queue_job_id", None) or getattr(self, "_current_render_queue_job_id", None):
+            print(f"[EXPORT WARNING][queue-suppressed] {message}", flush=True)
+            return
+        from PySide6.QtWidgets import QMessageBox
+        self._show_nonmodal_notice(tr("Domyślny folder eksportu"), str(message), icon=QMessageBox.Warning)
 
 
 

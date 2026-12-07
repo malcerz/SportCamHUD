@@ -56,6 +56,20 @@ def _pump(app, seconds):
         time.sleep(0.02)
 
 
+def _shutdown(app, ctrl, win, rt) -> bool:
+    q = getattr(rt, "_export_queue", None)
+    if q is not None:
+        q.stop()
+        q.wait_qp_idle(3.0)
+    if hasattr(ctrl, "shutdown_playback"):
+        ctrl.shutdown_playback()
+    if hasattr(ctrl, "cleanup_temporary_resources"):
+        ctrl.cleanup_temporary_resources()
+    closed = win.close()
+    _pump(app, 0.2)
+    return bool(closed)
+
+
 def cmd_enqueue(a) -> int:
     work = Path(a.work)
     work.mkdir(parents=True, exist_ok=True)
@@ -81,6 +95,7 @@ def cmd_enqueue(a) -> int:
     job = ExportJob(video_paths=a.video, fit_path=fit or "", layout=copy.deepcopy(layout), options=opts, output_path=str(out))
     rt._export_queue.add_job(job)
     print(f"[HARNESS] enqueued {job.job_id} videos={a.video} fit={fit} out={out}", flush=True)
+    _shutdown(app, ctrl, win, rt)
     return 0
 
 
@@ -127,9 +142,11 @@ def cmd_run(a) -> int:
         "counts": queue_summary_counts(q.get_jobs()), "label": queue_summary_text(q.get_jobs()),
         "wall_s": round(time.time() - t0, 1),
     }
+    closed = _shutdown(app, ctrl, win, rt)
+    report["window_closed"] = bool(closed)
     (work / "run_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     print("[HARNESS] REPORT " + json.dumps(report, ensure_ascii=False), flush=True)
-    return 0 if all(j["status"] == "done" for j in report["jobs"]) else 1
+    return 0 if (closed and all(j["status"] == "done" for j in report["jobs"])) else 1
 
 
 def main() -> int:
