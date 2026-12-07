@@ -183,9 +183,10 @@ class export_phase:
 def enter_worker_export_phase(label: str) -> None:
     """Export worker/child process: network off for the process lifetime."""
     from src.moving_map import set_map_network_allowed
+    from src.sc_h_env import sc_h_env
     set_map_network_allowed(False)
     contract.begin_export(label)
-    if os.environ.get("TELEM_HARNESS_OFFLINE") == "1":
+    if sc_h_env("HARNESS_OFFLINE") == "1":
         install_offline_guard(label)
 
 
@@ -476,7 +477,8 @@ def missing_tiles(reqs: Iterable[MapRequirement]) -> dict[str, list]:
 # ── Asynchronous project map preparation ──────────────────────────────────
 
 # Esri imagery is session memory only; bound what one project may pin.
-ESRI_SESSION_BUDGET_BYTES = int(os.environ.get("TELEM_ESRI_SESSION_BUDGET_MB", "768")) * 1024 * 1024
+from src.sc_h_env import sc_h_env as _sc_h_env
+ESRI_SESSION_BUDGET_BYTES = int(_sc_h_env("ESRI_SESSION_BUDGET_MB", "768") or "768") * 1024 * 1024
 _BATCH = 24
 _MAX_ROUNDS = 4
 
@@ -690,7 +692,7 @@ class ProjectMapPreparation:
             err_msg = str(exc)
             return False, f"Mapa Esri: {err_msg}", 0
 
-        ESRI_PREPARATION_BUDGET_S = float(os.environ.get("TELEM_ESRI_PREPARE_BUDGET_S", "20.0"))
+        ESRI_PREPARATION_BUDGET_S = float(_sc_h_env("ESRI_PREPARE_BUDGET_S", "20.0") or "20.0")
         t_deadline = time.monotonic() + ESRI_PREPARATION_BUDGET_S
         esri_client.last_fetch_failure = ""
 

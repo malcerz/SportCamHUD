@@ -1,4 +1,4 @@
-"""Multi-file video support for TeleM — VideoClip model + global timeline.
+"""Multi-file video support for SportCamHUD — VideoClip model + global timeline.
 
 This module provides the mapping between the *compressed project-global* time
 axis (the continuous final movie) and the *absolute telemetry* timestamps.
@@ -35,7 +35,7 @@ from src.render_logging import render_print
 print = render_print
 from typing import Any, Callable, Optional
 
-# datetime convention: naive UTC (matches the rest of TeleM).
+# datetime convention: naive UTC (matches the rest of SportCamHUD).
 _UTC = timezone.utc
 
 
@@ -430,15 +430,20 @@ def _resolve_from_gpmf(
 
 # ── Central AppData cache for resolved clip timestamps ────────────────────────
 # 3 (P10.51): chapter files anchored at their own start, not the session start.
-TELEM_TIME_CACHE_VERSION = 3
+SC_H_TIME_CACHE_VERSION = 3
+TELEM_TIME_CACHE_VERSION = SC_H_TIME_CACHE_VERSION
+
+
+def _sc_h_time_cache_paths(video_path: Path | str) -> tuple[Path, Path]:
+    from src.telemetry_cache_manager import (
+        get_sc_h_time_json_path,
+        get_sc_h_time_metadata_path,
+    )
+    return get_sc_h_time_json_path(video_path), get_sc_h_time_metadata_path(video_path)
 
 
 def _telem_time_cache_paths(video_path: Path | str) -> tuple[Path, Path]:
-    from src.telemetry_cache_manager import (
-        get_telem_time_json_path,
-        get_telem_time_metadata_path,
-    )
-    return get_telem_time_json_path(video_path), get_telem_time_metadata_path(video_path)
+    return _sc_h_time_cache_paths(video_path)
 
 
 def _write_telem_time_cache(
@@ -453,12 +458,12 @@ def _write_telem_time_cache(
     if res.absolute_start_dt is None or duration_s is None:
         return
     try:
-        cache_path, meta_path = _telem_time_cache_paths(video_path)
+        cache_path, meta_path = _sc_h_time_cache_paths(video_path)
         source = Path(video_path)
         stat = source.stat()
         payload = {
             "_telem_time_cache": {
-                "version": TELEM_TIME_CACHE_VERSION,
+                "version": SC_H_TIME_CACHE_VERSION,
                 "source_size": stat.st_size,
                 "source_mtime_ns": stat.st_mtime_ns,
                 "duration_s": round(float(duration_s), 6),
@@ -485,59 +490,103 @@ def _write_telem_time_cache(
             os.replace(tmp, path)
         from src.telemetry_cache_manager import log_cache_event, update_source_metadata
         try:
-            update_source_metadata(video_path, "telem_time", cache_path.stat().st_size)
+            update_source_metadata(video_path, "sc_h_time", cache_path.stat().st_size)
         except Exception:
             pass
-        log_cache_event(video_path, "STORED", cache_path, extra="telem_time")
+        log_cache_event(video_path, "STORED", cache_path, extra="sc_h_time")
     except Exception as exc:  # cache is best-effort, never fatal
-        print(f"[MultiFile] telem_time cache write skipped: {exc}", flush=True)
+        print(f"[MultiFile] sc_h_time cache write skipped: {exc}", flush=True)
+
+
+def _time_contract_matches(
+    contract: Any,
+    stat: os.stat_result,
+    duration_s: Optional[float],
+) -> bool:
+    """Validate source fingerprint, schema version, and duration for one cache generation."""
+    if not isinstance(contract, dict):
+        return False
+    if contract.get("version") != SC_H_TIME_CACHE_VERSION:
+        return False
+    if contract.get("source_size") != stat.st_size:
+        return False
+    if contract.get("source_mtime_ns") != stat.st_mtime_ns:
+        return False
+    if duration_s is not None and contract.get("duration_s") is not None:
+        if abs(float(contract["duration_s"]) - float(duration_s)) > 0.01:
+            return False
+    return True
 
 
 def _load_valid_telem_time_cache(
     video_path: Path | str, duration_s: Optional[float] = None
 ) -> Optional[ClipTimestampResolution]:
-    """Load a cached resolution from central AppData only when its source fingerprint matches."""
+    """Load a cached resolution across sc_h_time, legacy telem_time, and *.telem_time.json.
+
+    Never mixes data and metadata files across different cache generations and never
+    invalidates or deletes existing cache files solely due to filename changes.
+    """
     try:
+        from src.telemetry_cache_manager import (
+            get_sc_h_time_read_candidates,
+            log_cache_event,
+        )
         source = Path(video_path)
         stat = source.stat()
-        cache_path, meta_path = _telem_time_cache_paths(video_path)
-        if not cache_path.exists() or not meta_path.exists():
-            return None
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        contract = meta.get("_telem_time_cache", {})
-        if contract.get("version") != TELEM_TIME_CACHE_VERSION:
-            return None
-        if contract.get("source_size") != stat.st_size:
-            return None
-        if contract.get("source_mtime_ns") != stat.st_mtime_ns:
-            return None
-        if duration_s is not None and contract.get("duration_s") is not None:
-            if abs(float(contract["duration_s"]) - float(duration_s)) > 0.01:
-                return None
-        data = json.loads(cache_path.read_text(encoding="utf-8"))
-        start = data.get("absolute_start_dt")
-        if not start:
-            return None
-        detail = data.get("timestamp_detail", "")
-        if "(.telemetry.json.gz)" in detail:
+        for gen_name, cache_path, meta_path in get_sc_h_time_read_candidates(video_path):
+            if not cache_path.is_file():
+                continue
             try:
-                from src.telemetry_processed_cache import PROCESSED_CACHE_SUFFIX, processed_cache_path
-                if processed_cache_path(Path(video_path)).exists():
-                    detail = detail.replace("(.telemetry.json.gz)", f"({PROCESSED_CACHE_SUFFIX})")
+                if gen_name in ("sc_h_time", "telem_time"):
+                    if not meta_path.is_file():
+                        continue
+                    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                    contract = meta.get("_telem_time_cache", {})
+                    if not _time_contract_matches(contract, stat, duration_s):
+                        continue
+                    data = json.loads(cache_path.read_text(encoding="utf-8"))
+                    inline_contract = data.get("_telem_time_cache")
+                    if inline_contract is not None and not _time_contract_matches(inline_contract, stat, duration_s):
+                        continue
+                else:
+                    # Historical *.telem_time.json next to source: validate strictly
+                    # against its own .meta.json or its own embedded _telem_time_cache.
+                    if meta_path.is_file():
+                        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                        contract = meta.get("_telem_time_cache", {})
+                        if not _time_contract_matches(contract, stat, duration_s):
+                            continue
+                        data = json.loads(cache_path.read_text(encoding="utf-8"))
+                    else:
+                        data = json.loads(cache_path.read_text(encoding="utf-8"))
+                        contract = data.get("_telem_time_cache", {})
+                        if not _time_contract_matches(contract, stat, duration_s):
+                            continue
+                start = data.get("absolute_start_dt")
+                if not start:
+                    continue
+                detail = data.get("timestamp_detail", "")
+                if "(.telemetry.json.gz)" in detail:
+                    try:
+                        from src.telemetry_processed_cache import PROCESSED_CACHE_SUFFIX, processed_cache_path
+                        if processed_cache_path(Path(video_path)).exists():
+                            detail = detail.replace("(.telemetry.json.gz)", f"({PROCESSED_CACHE_SUFFIX})")
+                    except Exception:
+                        pass
+                log_cache_event(video_path, "HIT", cache_path, extra=gen_name)
+                return ClipTimestampResolution(
+                    absolute_start_dt=_as_naive_utc(datetime.fromisoformat(start)),
+                    timestamp_source=data.get("timestamp_source", TIMESTAMP_SOURCE_UNKNOWN),
+                    timestamp_reliable=bool(data.get("timestamp_reliable", False)),
+                    timestamp_detail=detail,
+                    timestamp_quality=data.get(
+                        "timestamp_quality",
+                        TIMESTAMP_QUALITY_FALLBACK,
+                    ),
+                )
             except Exception:
-                pass
-        from src.telemetry_cache_manager import log_cache_event
-        log_cache_event(video_path, "HIT", cache_path, extra="telem_time")
-        return ClipTimestampResolution(
-            absolute_start_dt=_as_naive_utc(datetime.fromisoformat(start)),
-            timestamp_source=data.get("timestamp_source", TIMESTAMP_SOURCE_UNKNOWN),
-            timestamp_reliable=bool(data.get("timestamp_reliable", False)),
-            timestamp_detail=detail,
-            timestamp_quality=data.get(
-                "timestamp_quality",
-                TIMESTAMP_QUALITY_FALLBACK,
-            ),
-        )
+                continue
+        return None
     except Exception:
         return None
 

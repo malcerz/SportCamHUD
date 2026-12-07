@@ -56,8 +56,10 @@ def effective_map_layout(layout: dict[str, Any]) -> dict[str, Any]:
 
 
 def generic_gpu_hud_enabled() -> bool:
-    """Return True only when explicitly opted into via TELEM_GENERIC_GPU_HUD=1."""
-    return os.environ.get("TELEM_GENERIC_GPU_HUD", "0").strip() == "1"
+    """Return True only when explicitly opted into via SC_H_GENERIC_GPU_HUD=1 / TELEM_GENERIC_GPU_HUD=1."""
+    from src.sc_h_env import sc_h_env
+
+    return (sc_h_env("GENERIC_GPU_HUD", "0") or "0").strip() == "1"
 
 
 def dll_supports_gpu_hud(lib: Any) -> bool:
@@ -77,15 +79,15 @@ def verify_gpu_hud_readiness(lib: Any, adapter: Any = None) -> None:
     """Refuse forced GPU HUD upfront when DLL support or adapter D2D1.1/DWrite/WIC is missing."""
     if not dll_supports_gpu_hud(lib):
         raise GenericGpuHudError(
-            "TELEM_GENERIC_GPU_HUD=1 requested, but loaded Generic D3D11 DLL does not support GPU HUD "
-            "(missing tg_hud_is_supported; load an isolated GPU HUD build via TELEM_GENERIC_DLL_OVERRIDE)."
+            "SC_H_GENERIC_GPU_HUD=1 requested, but loaded Generic D3D11 DLL does not support GPU HUD "
+            "(missing tg_hud_is_supported; load an isolated GPU HUD build via SC_H_GENERIC_DLL_OVERRIDE)."
         )
     if adapter is not None:
         from src.ffmpeg.generic_d3d11 import explain_gpu_hud_support
         ready, reason = explain_gpu_hud_support(adapter, lib)
         if not ready:
             raise GenericGpuHudError(
-                f"TELEM_GENERIC_GPU_HUD=1 requested on adapter {adapter.name!r}, "
+                f"SC_H_GENERIC_GPU_HUD=1 requested on adapter {adapter.name!r}, "
                 f"but Generic GPU HUD is unavailable ({reason}). Pillow fallback is disabled."
             )
 

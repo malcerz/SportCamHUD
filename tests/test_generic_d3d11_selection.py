@@ -266,8 +266,10 @@ def test_trackup_native_rotation_is_bit_identical_to_pillow(monkeypatch):
 def test_trackup_native_rotation_is_only_enabled_for_generic_exports():
     from pathlib import Path
     src = (Path(__file__).resolve().parents[1] / "src" / "ffmpeg" / "streaming.py").read_text(encoding="utf-8")
-    assert 'if generic_plan is not None and os.environ.get("TELEM_GENERIC_TRACKUP_FAST", "1") != "0":' in src
-    assert src.count("TELEM_HUD_TRACKUP_FAST") == 4   # set, restore (pop + reset) and the comment/doc reference
+    assert 'if generic_plan is not None and sc_h_env("GENERIC_TRACKUP_FAST", "1") != "0":' in src
+    assert 'sc_h_env_set("HUD_TRACKUP_FAST", "1", propagate_crt=False)' in src
+    assert src.count("SC_H_HUD_TRACKUP_FAST") == 3
+    assert src.count("TELEM_HUD_TRACKUP_FAST") == 3
 
 
 def test_trackup_native_rotation_falls_back_to_pillow_when_dll_cannot_load(monkeypatch):

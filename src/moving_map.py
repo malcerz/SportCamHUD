@@ -1,4 +1,4 @@
-"""Moving Map Renderer – GPS-track-following OSM map overlay for TeleMGP.
+"""Moving Map Renderer – GPS-track-following OSM map overlay for SportCamHUD.
 
 Generates a sequence of map images that follow the current GPS position
 frame-by-frame, drawing the traversed route and a position marker.
@@ -38,8 +38,10 @@ except ImportError:
 
 # ── Constants ───────────────────────────────────────────────────────────
 
+from src.sc_h_env import sc_h_env
+
 TILE_SIZE = 256
-USER_AGENT = os.environ.get("SPORTCAMHUD_USER_AGENT") or os.environ.get("TELEM_USER_AGENT") or "SportCamHUD/1.0 (+https://github.com/SportCamHUD; video-telemetry-overlay)"
+USER_AGENT = os.environ.get("SPORTCAMHUD_USER_AGENT") or sc_h_env("USER_AGENT") or "SportCamHUD/1.0 (+https://github.com/SportCamHUD; video-telemetry-overlay)"
 REQUEST_DELAY = 0.15          # fair-use delay between tile requests
 DEFAULT_ZOOM = 15
 DEFAULT_STYLE = "light_all"
@@ -70,12 +72,12 @@ _FAST_ROTATE = None   # None = not tried, False = unavailable, else the loaded C
 def _fast_rotate_function():
     """P2.E (Generic only): bit-exact native replacement of Pillow's BICUBIC transform of the Track-Up viewport.
 
-    Active only when TELEM_HUD_TRACKUP_FAST=1 is in the environment (set by the Generic export for its HUD workers).
+    Active only when SC_H_HUD_TRACKUP_FAST=1 (or TELEM_HUD_TRACKUP_FAST=1) is in the environment (set by the Generic export for its HUD workers).
     Any problem (missing DLL, load error) silently keeps the Pillow path, which produces the identical pixels."""
     global _FAST_ROTATE
     if _FAST_ROTATE is None:
         _FAST_ROTATE = False
-        if os.environ.get("TELEM_HUD_TRACKUP_FAST") == "1":
+        if sc_h_env("HUD_TRACKUP_FAST") == "1":
             try:
                 import ctypes
                 try:
@@ -476,7 +478,8 @@ class TileCache:
                 from src.export_paths import load_map_tile_cache_dir
                 d = load_map_tile_cache_dir()
             except Exception:
-                d = (Path.home() / ".telem_map_tiles").resolve()
+                from src.msix_runtime import get_default_map_tile_cache_dir
+                d = get_default_map_tile_cache_dir()
         self._dir = d
         self._db = d / "tilecache.sqlite"
         self._puts_count = 0
@@ -902,7 +905,8 @@ def _download_tile_raw(z, x, y, style, opener=None) -> bytes | None:
             contract.guard_network(f"tiles:{style}")
         except ExportNetworkForbidden:
             return None
-    if opener is None and threading.current_thread().name == "TeleM-PreviewTiles":
+    from src.gui.map_viewport_prefetch import SC_H_PREVIEW_TILES_THREAD
+    if opener is None and threading.current_thread().name == SC_H_PREVIEW_TILES_THREAD:
         from src.gui.map_viewport_prefetch import preview_viewport_prefetch
         opener = preview_viewport_prefetch.opener
     if MapProviderRegistry.resolve_provider_id(style) == "satellite":
@@ -1697,7 +1701,7 @@ class MovingMapRenderer:
         )
         offset = (working - output) // 2
         crop_box = (offset, offset, offset + output, offset + output)
-        if os.environ.get("TELEM_MAP_BYPASS_ROTATE") == "1":
+        if sc_h_env("MAP_BYPASS_ROTATE") == "1":
             rotated = north_up.copy()
             rotated = rotated.crop(crop_box)
         else:
@@ -1779,7 +1783,8 @@ class MovingMapRenderer:
         opener=None,
     ) -> int:
         """Download the current-viewport detail tiles (worker thread, bounded)."""
-        if opener is None and threading.current_thread().name == "TeleM-PreviewTiles":
+        from src.gui.map_viewport_prefetch import SC_H_PREVIEW_TILES_THREAD
+        if opener is None and threading.current_thread().name == SC_H_PREVIEW_TILES_THREAD:
             from src.gui.map_viewport_prefetch import preview_viewport_prefetch
             opener = preview_viewport_prefetch.opener
         tx1, tx2, ty1, ty2 = self._viewport_range(ts, w, h)

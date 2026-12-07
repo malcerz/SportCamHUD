@@ -162,7 +162,9 @@ class TelemetryDirtyTracker:
             # Frame 0: Full HUD upload initializes persistent texture
             return [(0, 0, 2560, 1440)]
 
-        skip_heuristic = os.environ.get("TELEM_INTEL_MULTIRECT_SKIP_UNCHANGED", "0").strip() == "1"
+        from src.sc_h_env import sc_h_env
+
+        skip_heuristic = (sc_h_env("INTEL_MULTIRECT_SKIP_UNCHANGED", "0") or "0").strip() == "1"
         if not skip_heuristic:
             # All active layout widget boxes are updated to guarantee
             # bit-exact visual parity across every frame (violations=0, diff_pixels=0)

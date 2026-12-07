@@ -121,7 +121,9 @@ class _ADLX:
 
 class AdlxPowerMonitor:
     def __init__(self, sample_hz=2.0):
-        self.enabled = os.environ.get("TELEM_POWER_MONITOR", "1").strip() != "0"
+        from src.sc_h_env import sc_h_env
+
+        self.enabled = (sc_h_env("POWER_MONITOR", "1") or "1").strip() != "0"
         self.interval = 1 / min(5.0, max(1.0, float(sample_hz)))
         self._lock = threading.Lock()
         self._stop = threading.Event()

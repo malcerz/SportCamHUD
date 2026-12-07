@@ -18,11 +18,13 @@ class RenderLogLevel(IntEnum):
 
 def render_log_level() -> RenderLogLevel:
     """Resolve the process logging level without changing production defaults."""
-    if os.environ.get("TELEM_RENDER_DEBUG", "").strip().lower() in {
+    from src.sc_h_env import sc_h_env
+
+    if (sc_h_env("RENDER_DEBUG", "") or "").strip().lower() in {
         "1", "true", "yes", "on",
     }:
         return RenderLogLevel.DEBUG
-    raw = os.environ.get("TELEM_RENDER_LOG_LEVEL", "INFO").strip().upper()
+    raw = (sc_h_env("RENDER_LOG_LEVEL", "INFO") or "INFO").strip().upper()
     try:
         return RenderLogLevel[raw]
     except KeyError:

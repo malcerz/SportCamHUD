@@ -18,8 +18,10 @@ _TRUTHY = {"1", "true", "yes", "on"}
 
 
 def stage_timing_enabled() -> bool:
-    """Return True only when TELEM_GENERIC_STAGE_TIMING is explicitly enabled."""
-    return os.environ.get("TELEM_GENERIC_STAGE_TIMING", "").strip().lower() in _TRUTHY
+    """Return True only when SC_H_GENERIC_STAGE_TIMING / TELEM_GENERIC_STAGE_TIMING is explicitly enabled."""
+    from src.sc_h_env import sc_h_env
+
+    return (sc_h_env("GENERIC_STAGE_TIMING", "") or "").strip().lower() in _TRUTHY
 
 
 def summarize_series(values: list[float]) -> dict[str, Any]:
@@ -296,7 +298,9 @@ def emit_stage_timing(report: dict[str, Any], export_log_path: Optional[str] = N
             append_export_log(export_log_path, line)
         except Exception:
             pass
-    out_path = os.environ.get("TELEM_GENERIC_STAGE_TIMING_JSON", "").strip()
+    from src.sc_h_env import sc_h_env
+
+    out_path = (sc_h_env("GENERIC_STAGE_TIMING_JSON", "") or "").strip()
     if out_path:
         p = Path(out_path)
         p.parent.mkdir(parents=True, exist_ok=True)

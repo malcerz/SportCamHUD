@@ -68,8 +68,10 @@ def segment_inputs(segments, noautorotate=False):
     # decoding 4K HEVC with -threads 2 throttles decoding to ~29 fps and starves
     # x265, causing CPU utilization to drop to ~47%. Allocate threads dynamically
     # based on logical CPU count and segment count (capped at 8 per input).
+    from src.sc_h_env import sc_h_env
+
     cpu_n = os.cpu_count() or 4
-    env_th = os.environ.get("TELEM_CPU_DECODER_THREADS", "").strip()
+    env_th = (sc_h_env("CPU_DECODER_THREADS", "") or "").strip()
     if env_th.isdigit() and int(env_th) >= 0:
         dec_threads = int(env_th)
     else:

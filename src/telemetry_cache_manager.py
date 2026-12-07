@@ -1,7 +1,7 @@
-"""Central Telemetry and Media Cache Manager for SportCamHUD / TeleM.
+"""Central Telemetry and Media Cache Manager for SportCamHUD.
 
 Provides a unified, versioned, atomic AppData storage for all automatically
-generated media sidecars (GPMF JSON, Processed Telemetry NPZ, Telem Time mapping,
+generated media sidecars (GPMF JSON, Processed Telemetry NPZ, time mapping,
 and metadata index), ensuring source video directories remain 100% clean.
 """
 
@@ -93,14 +93,45 @@ def get_gpmf_light_metadata_path(source_path: Path | str, create_dir: bool = Tru
     return get_media_cache_dir(source_path, create=create_dir) / "gpmf_light.meta.json"
 
 
+def get_sc_h_time_json_path(source_path: Path | str, create_dir: bool = True) -> Path:
+    """Return the central cache path for sc_h_time JSON."""
+    return get_media_cache_dir(source_path, create=create_dir) / "sc_h_time.json"
+
+
+def get_sc_h_time_metadata_path(source_path: Path | str, create_dir: bool = True) -> Path:
+    """Return the central cache path for sc_h_time contract metadata."""
+    return get_media_cache_dir(source_path, create=create_dir) / "sc_h_time.meta.json"
+
+
 def get_telem_time_json_path(source_path: Path | str, create_dir: bool = True) -> Path:
-    """Return the central cache path for telem_time JSON."""
+    """Return the legacy central cache path for telem_time JSON."""
     return get_media_cache_dir(source_path, create=create_dir) / "telem_time.json"
 
 
 def get_telem_time_metadata_path(source_path: Path | str, create_dir: bool = True) -> Path:
-    """Return the central cache path for telem_time contract metadata."""
+    """Return the legacy central cache path for telem_time contract metadata."""
     return get_media_cache_dir(source_path, create=create_dir) / "telem_time.meta.json"
+
+
+def get_sc_h_time_read_candidates(source_path: Path | str) -> list[tuple[str, Path, Path]]:
+    """Return ordered ``(generation, data_path, meta_path)`` pairs for time cache reads.
+
+    Each pair keeps data and metadata strictly within the same cache generation.
+    """
+    legacy_data, legacy_meta = get_legacy_telem_time_paths(source_path)
+    return [
+        (
+            "sc_h_time",
+            get_sc_h_time_json_path(source_path, create_dir=False),
+            get_sc_h_time_metadata_path(source_path, create_dir=False),
+        ),
+        (
+            "telem_time",
+            get_telem_time_json_path(source_path, create_dir=False),
+            get_telem_time_metadata_path(source_path, create_dir=False),
+        ),
+        ("legacy_telem_time", legacy_data, legacy_meta),
+    ]
 
 
 def get_media_metadata_path(source_path: Path | str, create_dir: bool = True) -> Path:

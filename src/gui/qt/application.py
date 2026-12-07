@@ -166,8 +166,10 @@ def main() -> None:
         fit_path = video_dir / "20260911.fit"
         layout_path = video_dir / "GX010290.layout.json"
 
-        bisect_mode = os.environ.get("TELEM_PAYLOAD_BISECT_MODE", "literal_good_harness")
-        os.environ["TELEM_PAYLOAD_BISECT_MODE"] = bisect_mode
+        from src.sc_h_env import sc_h_env, sc_h_env_pop, sc_h_env_set
+
+        bisect_mode = sc_h_env("PAYLOAD_BISECT_MODE", "literal_good_harness") or "literal_good_harness"
+        sc_h_env_set("PAYLOAD_BISECT_MODE", bisect_mode, propagate_crt=False)
         if bisect_mode == "literal_good_harness":
             out_dir = base_dir / "scratch" / "nvidia_literal_harness_no_mpv"
         elif bisect_mode == "exact_good330":
@@ -222,14 +224,14 @@ def main() -> None:
             print(f"[NVIDIA DLL] {ex}", flush=True)
             sys.exit(1)
         if good_dll_path.exists():
-            os.environ["TELEM_NVENC_DLL_OVERRIDE"] = str(good_dll_path.resolve())
+            sc_h_env_set("NVENC_DLL_OVERRIDE", str(good_dll_path.resolve()), propagate_crt=False)
 
         from src.ffmpeg.nvidia_config import get_native_dll_path
         active_dll_path = get_native_dll_path()
         active_dll_bytes = active_dll_path.read_bytes() if active_dll_path.exists() else b""
         active_dll_sha = hashlib.sha256(active_dll_bytes).hexdigest()
 
-        if os.environ.get("TELEM_NVENC_DLL_OVERRIDE"):
+        if sc_h_env("NVENC_DLL_OVERRIDE"):
             print("[NVIDIA DLL] override active", flush=True)
             print(f"[NVIDIA DLL] path={active_dll_path}", flush=True)
             print(f"[NVIDIA DLL] sha256={active_dll_sha}", flush=True)
@@ -252,14 +254,14 @@ def main() -> None:
         dll_proof_path.write_text(dll_proof_text, encoding="utf-8")
 
         # Enable payload dumping for inspection
-        os.environ["TELEM_DUMP_PAYLOAD"] = "1"
+        sc_h_env_set("DUMP_PAYLOAD", "1", propagate_crt=False)
         if bisect_mode == "exact_good330":
             dump_filename = "gui_payload.json"
         elif bisect_mode == "clean_child_exact_good330":
             dump_filename = "payload.json"
         else:
             dump_filename = "runtime_export_payload.json"
-        os.environ["TELEM_PAYLOAD_DUMP_PATH"] = str(out_dir / dump_filename)
+        sc_h_env_set("PAYLOAD_DUMP_PATH", str(out_dir / dump_filename), propagate_crt=False)
 
         print("[TEST AUTO] enabled", flush=True)
         print(f"[TEST AUTO] bisect_mode={bisect_mode}", flush=True)
@@ -418,11 +420,12 @@ def main() -> None:
         if is_cold_cache:
             import os
             import shutil
+            from src.sc_h_env import sc_h_env_set
             # Always clean isolated cache for clean test runs
             if cold_cache_dir.exists() and "--keep-cache" not in sys.argv:
                 shutil.rmtree(cold_cache_dir, ignore_errors=True)
             cold_cache_dir.mkdir(parents=True, exist_ok=True)
-            os.environ["TELEM_TILE_CACHE_DIR"] = str(cold_cache_dir)
+            sc_h_env_set("TILE_CACHE_DIR", str(cold_cache_dir), propagate_crt=False)
             print(f"[TEST AMD HARNESS] Using isolated cold tile cache: {cold_cache_dir}", flush=True)
 
         progress_events_log = target_scratch / "progress_events.csv"
@@ -698,13 +701,15 @@ def main() -> None:
             except Exception:
                 pass
 
-        if test_args.frames > 0:
-            os.environ["TELEM_MAX_FRAMES"] = str(test_args.frames)
-        else:
-            os.environ.pop("TELEM_MAX_FRAMES", None)
+        from src.sc_h_env import sc_h_env, sc_h_env_pop, sc_h_env_set
 
-        os.environ["TELEM_QUEUE_PROGRESS_UI"] = str(test_args.progress_ui)
-        os.environ["TELEM_QUEUE_RESTORE_PREFETCH"] = str(test_args.restore_prefetch)
+        if test_args.frames > 0:
+            sc_h_env_set("MAX_FRAMES", str(test_args.frames), propagate_crt=False)
+        else:
+            sc_h_env_pop("MAX_FRAMES", propagate_crt=False)
+
+        sc_h_env_set("QUEUE_PROGRESS_UI", str(test_args.progress_ui), propagate_crt=False)
+        sc_h_env_set("QUEUE_RESTORE_PREFETCH", str(test_args.restore_prefetch), propagate_crt=False)
         os.environ["AMD_RENDER_CHILD_PROCESS"] = "1"
 
         t_start = [0.0]
@@ -824,14 +829,14 @@ def main() -> None:
             lifecycle["retried"] = True
             rt = window._render_tab
             if test_args.retry_dll:
-                os.environ["TELEM_AMD_NATIVE_DLL"] = test_args.retry_dll
+                sc_h_env_set("AMD_NATIVE_DLL", test_args.retry_dll, propagate_crt=False)
             if test_args.retry_gui_hdr_mode:
                 rt.set_amd_hdr_mode(test_args.retry_gui_hdr_mode)
             q = getattr(rt, "_export_queue", None)
             if test_args.mode == "queue" and q is not None:
                 ids = [j.job_id for j in q.get_jobs() if j.render_status not in ("queued", "done") and not j.is_active()]
                 _event("retry", reason=reason, requeue_ids=[i[:8] for i in ids], gui_hdr_mode=rt.cmb_hdr_mode.currentData(),
-                       dll=os.environ.get("TELEM_AMD_NATIVE_DLL", ""))
+                       dll=sc_h_env("AMD_NATIVE_DLL", "") or "")
                 q.requeue_jobs(ids)
                 rt._refresh_queue_ui()
                 rt._on_queue_start()
@@ -1011,7 +1016,7 @@ def main() -> None:
             ):
                 if not amd_configured_flag[0]:
                     amd_configured_flag[0] = True
-                    if test_args.layout and Path(test_args.layout).is_file() and not os.environ.get("TELEM_CONFIG_DIR"):
+                    if test_args.layout and Path(test_args.layout).is_file() and not sc_h_env("CONFIG_DIR"):
                         from src.gui.layout_manager import normalize_layout
                         _controller.layout = normalize_layout(Path(test_args.layout).resolve(), 1280, 720)
                         print(f"[BENCH] Loaded custom benchmark layout: {test_args.layout}", flush=True)
@@ -1134,8 +1139,10 @@ def main() -> None:
             parser.error("CPU harness requires --frames > 0, --start-frame >= 0 and --mode direct")
         if cpu_harness and test_args.golden_dir and not 0 <= test_args.golden_frame < test_args.frames:
             parser.error("--golden-frame must be within the exported frame range")
+        from src.sc_h_env import sc_h_env, sc_h_env_pop, sc_h_env_set
+
         if cpu_harness:
-            os.environ["TELEM_CPU_HARNESS_TRACE"] = "1"
+            sc_h_env_set("CPU_HARNESS_TRACE", "1", propagate_crt=False)
 
         if test_args.export_preview_evidence:
             from tools.intel_export_preview_probe import install
@@ -1152,13 +1159,13 @@ def main() -> None:
                 pass
 
         if test_args.frames > 0:
-            os.environ["TELEM_MAX_FRAMES"] = str(test_args.frames)
+            sc_h_env_set("MAX_FRAMES", str(test_args.frames), propagate_crt=False)
         else:
-            os.environ.pop("TELEM_MAX_FRAMES", None)
+            sc_h_env_pop("MAX_FRAMES", propagate_crt=False)
 
-        os.environ["TELEM_INTEL_CODEC"] = test_args.codec
-        os.environ["TELEM_INTEL_NATIVE_D3D11"] = "1" if test_args.intel_path == "native" else "0"
-        os.environ["TELEM_INTEL_HEVC_HW_DECODE"] = "1"
+        sc_h_env_set("INTEL_CODEC", test_args.codec, propagate_crt=False)
+        sc_h_env_set("INTEL_NATIVE_D3D11", "1" if test_args.intel_path == "native" else "0", propagate_crt=False)
+        sc_h_env_set("INTEL_HEVC_HW_DECODE", "1", propagate_crt=False)
 
         harness_init_time = time.perf_counter()
         t_start = [0.0]
@@ -1220,7 +1227,7 @@ def main() -> None:
                     bench_result["codec_error_dialog"] = txt
                     print(f"[BENCH DIALOG] {txt}", flush=True)
                     dialog.reject()
-                elif os.environ.get("TELEM_INTEL_NULL_BENCHMARK") == "1" and "MP4 po eksporcie" in txt:
+                elif sc_h_env("INTEL_NULL_BENCHMARK") == "1" and "MP4 po eksporcie" in txt:
                     dialog.reject()
         dialog_timer.timeout.connect(_inspect_intel_error_dialog)
         dialog_timer.start(100)
@@ -1511,7 +1518,7 @@ def main() -> None:
                 bench_result["expected_reject"] = True
                 bench_result["start_rejected"] = False
                 msg = f"expected a start rejection, but the export started and failed: {msg}"
-            if os.environ.get("TELEM_INTEL_NULL_BENCHMARK") == "1":
+            if sc_h_env("INTEL_NULL_BENCHMARK") == "1":
                 from src.ffmpeg.intel_native_exporter import get_last_intel_export_stats
                 native = get_last_intel_export_stats()
                 if native.get("diagnostic_null_sink"):
@@ -1589,7 +1596,7 @@ def main() -> None:
 
         # Opt-in acceptance evidence from the real GUI event loop. No production
         # control is bypassed and no system-wide input is synthesized.
-        acceptance_dir = os.environ.get("TELEM_INTEL_ACCEPTANCE_DIR")
+        acceptance_dir = sc_h_env("INTEL_ACCEPTANCE_DIR")
         if acceptance_dir:
             evidence_dir = Path(acceptance_dir)
             evidence_dir.mkdir(parents=True, exist_ok=True)
@@ -1805,7 +1812,7 @@ def main() -> None:
         def _install_offline_guard():
             from src.project_preparation import install_offline_guard
             install_offline_guard("harness-gui")
-            os.environ["TELEM_HARNESS_OFFLINE"] = "1"
+            sc_h_env_set("HARNESS_OFFLINE", "1", propagate_crt=False)
             export_state["offline"] = True
             bench_result["offline_after_ready"] = True
             print("[BENCH] Offline after READY: outbound sockets refused in GUI and export workers", flush=True)

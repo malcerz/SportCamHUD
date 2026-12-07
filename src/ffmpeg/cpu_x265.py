@@ -41,9 +41,11 @@ _VALID_PRESETS = {"ultrafast", "superfast", "veryfast", "faster", "fast", "mediu
 def resolve_cpu_preset(profile: Any) -> str:
     """Map a profile (enum, GUI label or string) to a libx265 preset.
 
-    ``TELEM_CPU_X265_PRESET`` overrides it for measurements only.
+    ``SC_H_CPU_X265_PRESET`` / ``TELEM_CPU_X265_PRESET`` overrides it for measurements only.
     """
-    override = os.environ.get("TELEM_CPU_X265_PRESET", "").strip().lower()
+    from src.sc_h_env import sc_h_env
+
+    override = (sc_h_env("CPU_X265_PRESET", "") or "").strip().lower()
     if override in _VALID_PRESETS:
         return override
     return CPU_PROFILE_PRESETS[EncoderProfile.from_str(profile)]
@@ -73,10 +75,12 @@ def build_cpu_x265_args(profile: Any, rate_mode: Any, video_bitrate: Any) -> tup
     ABR with an unparsable bitrate falls back to CRF and says so in the
     description, never silently.
     """
+    from src.sc_h_env import sc_h_env
+
     preset = resolve_cpu_preset(profile)
     mode = resolve_rate_mode(rate_mode)
     args = ["-c:v", "libx265", "-preset", preset]
-    extra = os.environ.get("TELEM_CPU_X265_PARAMS", "").strip()  # measurement only
+    extra = (sc_h_env("CPU_X265_PARAMS", "") or "").strip()  # measurement only
     if extra:
         args += ["-x265-params", extra]
     if mode == RATE_MODE_ABR:

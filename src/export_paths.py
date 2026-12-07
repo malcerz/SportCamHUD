@@ -265,7 +265,15 @@ def resolve_export_path(
 
 
 def load_map_tile_cache_dir() -> Path:
-    """Return configured map tile cache directory, defaulting to ~/.telem_map_tiles (or Store cache in MSIX)."""
+    """Return configured map tile cache directory, defaulting to ~/.sc_h_map_tiles (or active ~/.telem_map_tiles / Store cache)."""
+    from src.sc_h_env import sc_h_env
+
+    env_dir = (sc_h_env("TILE_CACHE_DIR") or "").strip()
+    if env_dir:
+        try:
+            return Path(env_dir).expanduser().resolve()
+        except Exception:
+            pass
     prefs = load_app_preferences()
     custom = prefs.get("map_tile_cache_dir")
     if custom:

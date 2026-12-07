@@ -48,13 +48,15 @@ _WARNED_UNKNOWN_COMPOSITOR_FASTPATH = False
 def get_intel_hud_compositor_fastpath_config() -> tuple[bool, str]:
     """Return (enabled, source_description) for Intel HUD Compositor Fastpath (ETAP 3D).
 
-    Default: OFF (Legacy) when TELEM_INTEL_HUD_COMPOSITOR_FASTPATH is absent or empty.
+    Default: OFF (Legacy) when SC_H_INTEL_HUD_COMPOSITOR_FASTPATH / TELEM_INTEL_HUD_COMPOSITOR_FASTPATH is absent or empty.
     Explicit ON: 1, true, yes, on
     Explicit OFF: 0, false, no, off
     Unknown values: warn once and use default Fastpath (OFF/Legacy).
     """
     global _WARNED_UNKNOWN_COMPOSITOR_FASTPATH
-    raw = os.environ.get("TELEM_INTEL_HUD_COMPOSITOR_FASTPATH")
+    from src.sc_h_env import sc_h_env
+
+    raw = sc_h_env("INTEL_HUD_COMPOSITOR_FASTPATH")
     if raw is None or not raw.strip():
         return False, "default"
     cleaned = raw.strip().lower()

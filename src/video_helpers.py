@@ -1,4 +1,4 @@
-"""Video helpers for TeleMGP HUD Tuner.
+"""Video helpers for SportCamHUD.
 
 Contains FFmpeg, FFprobe, OpenCV proxy caching, and frame extraction functions.
 """

@@ -272,7 +272,7 @@ class PresetMixin:
 
     def get_session_layout_path(self) -> Path:
         """Zwraca ścieżkę do roboczego layoutu sesji w AppData."""
-        config = os.environ.get("TELEM_CONFIG_DIR")
+        from src.sc_h_env import sc_h_env; config = sc_h_env("CONFIG_DIR")
         if config:
             d = Path(config) / "session"
         else:

@@ -24,9 +24,11 @@ _TARGET_STRAVA_SECRET = "SportCamHUD:strava:client_secret"
 _TARGET_STRAVA_TOKENS = "SportCamHUD:strava:tokens"
 _TARGET_MAP_API_KEY_PREFIX = "SportCamHUD:map:"
 
+from src.sc_h_env import sc_h_env as _sc_h_env
+
 # In-memory store for unit testing or fallback
 _MOCK_STORE: dict[str, str] = {}
-_FORCE_MOCK = os.environ.get("TELEM_CREDENTIAL_STORE_MOCK", "").lower() in ("1", "true", "yes")
+_FORCE_MOCK = (_sc_h_env("CREDENTIAL_STORE_MOCK", "") or "").lower() in ("1", "true", "yes")
 
 
 def set_mock_mode(enabled: bool) -> None:
@@ -378,6 +380,8 @@ def get_map_api_key(provider_id: str) -> Optional[str]:
     env_keys = [
         f"SPORTCAMHUD_MAP_API_KEY_{clean}",
         f"SPORTCAMHUD_{clean}_API_KEY",
+        f"SC_H_MAP_API_KEY_{clean}",
+        f"SC_H_{clean}_API_KEY",
         f"TELEM_MAP_API_KEY_{clean}",
         f"TELEM_{clean}_API_KEY",
     ]

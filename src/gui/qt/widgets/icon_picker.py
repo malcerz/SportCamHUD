@@ -1,4 +1,4 @@
-"""Visual Icon Picker Widget for TeleM GUI.
+"""Visual Icon Picker Widget for SportCamHUD GUI.
 
 Provides a responsive, searchable grid of graphical icon thumbnails for
 selecting HUD indicator icons.

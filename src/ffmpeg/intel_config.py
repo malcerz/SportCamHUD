@@ -32,11 +32,13 @@ def get_intel_hud_multirect() -> bool:
     """Resolve Multi-Rect HUD upload setting.
     
     Semantics:
-    - TELEM_INTEL_HUD_MULTIRECT unset -> production default True
-    - TELEM_INTEL_HUD_MULTIRECT=0 / false / no / off -> explicit diagnostic override False
-    - TELEM_INTEL_HUD_MULTIRECT=1 / true / yes / on -> True
+    - SC_H_INTEL_HUD_MULTIRECT / TELEM_INTEL_HUD_MULTIRECT unset -> production default True
+    - ...=0 / false / no / off -> explicit diagnostic override False
+    - ...=1 / true / yes / on -> True
     """
-    raw = os.environ.get("TELEM_INTEL_HUD_MULTIRECT")
+    from src.sc_h_env import sc_h_env
+
+    raw = sc_h_env("INTEL_HUD_MULTIRECT")
     if raw is None:
         return DEFAULT_INTEL_HUD_MULTIRECT
     val = raw.strip().lower()
@@ -51,10 +53,12 @@ def get_intel_hud_workers() -> int:
     """Resolve HUD worker process count.
     
     Semantics:
-    - TELEM_INTEL_HUD_WORKERS unset -> production default 4
+    - SC_H_INTEL_HUD_WORKERS / TELEM_INTEL_HUD_WORKERS unset -> production default 4
     - explicit valid environment value -> override default
     """
-    raw = os.environ.get("TELEM_INTEL_HUD_WORKERS")
+    from src.sc_h_env import sc_h_env
+
+    raw = sc_h_env("INTEL_HUD_WORKERS")
     if raw is not None and raw.strip().isdigit():
         val = int(raw.strip())
         if val > 0:
@@ -64,7 +68,9 @@ def get_intel_hud_workers() -> int:
 
 def get_intel_hud_prefetch(workers: int | None = None) -> int:
     """Resolve HUD prefetch / in-flight queue depth."""
-    raw = os.environ.get("TELEM_INTEL_HUD_PREFETCH")
+    from src.sc_h_env import sc_h_env
+
+    raw = sc_h_env("INTEL_HUD_PREFETCH")
     if raw is not None and raw.strip().isdigit():
         val = int(raw.strip())
         if val > 0:
@@ -75,7 +81,9 @@ def get_intel_hud_prefetch(workers: int | None = None) -> int:
 
 def get_intel_hud_texture_ring() -> int:
     """Resolve HUD texture ring depth."""
-    raw = os.environ.get("TELEM_INTEL_HUD_RING_DEPTH")
+    from src.sc_h_env import sc_h_env
+
+    raw = sc_h_env("INTEL_HUD_RING_DEPTH")
     if raw is not None and raw.strip().isdigit():
         val = int(raw.strip())
         if val > 0:
@@ -85,7 +93,9 @@ def get_intel_hud_texture_ring() -> int:
 
 def get_intel_vp_ring() -> int:
     """Resolve Video Processor ring depth."""
-    raw = os.environ.get("TELEM_INTEL_VP_RING_DEPTH")
+    from src.sc_h_env import sc_h_env
+
+    raw = sc_h_env("INTEL_VP_RING_DEPTH")
     if raw is not None and raw.strip().isdigit():
         val = int(raw.strip())
         if val > 0:
@@ -95,7 +105,9 @@ def get_intel_vp_ring() -> int:
 
 def get_intel_encode_async() -> int:
     """Resolve oneVPL encode async depth."""
-    raw = os.environ.get("TELEM_INTEL_MFX_ASYNC_DEPTH")
+    from src.sc_h_env import sc_h_env
+
+    raw = sc_h_env("INTEL_MFX_ASYNC_DEPTH")
     if raw is not None and raw.strip().isdigit():
         val = int(raw.strip())
         if val > 0:
@@ -105,7 +117,9 @@ def get_intel_encode_async() -> int:
 
 def get_intel_hw_decode() -> bool:
     """Resolve HEVC hardware decode setting."""
-    raw = os.environ.get("TELEM_INTEL_HEVC_HW_DECODE")
+    from src.sc_h_env import sc_h_env
+
+    raw = sc_h_env("INTEL_HEVC_HW_DECODE")
     if raw is None:
         return True
     return raw.strip().lower() not in ("0", "false", "no", "off")
@@ -201,7 +215,9 @@ def resolve_intel_target_usage(codec: str, profile: str | EncoderProfile | None)
     Environment variable TELEM_INTEL_TARGET_USAGE provides an immediate diagnostic override.
     Unset environment falls back to the canonical codec-profile mapping.
     """
-    raw_env = os.environ.get("TELEM_INTEL_TARGET_USAGE")
+    from src.sc_h_env import sc_h_env
+
+    raw_env = sc_h_env("INTEL_TARGET_USAGE")
     if raw_env is not None and raw_env.strip().isdigit():
         val = int(raw_env.strip())
         if 1 <= val <= 7:

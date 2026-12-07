@@ -1,4 +1,4 @@
-"""High-performance native C++ GPMF extraction interface for TeleM.
+"""High-performance native C++ GPMF extraction interface for SportCamHUD.
 
 Extracts GoPro telemetry directly from MP4 container via compiled C++ mp4reader
 and gpmf-parser, bypassing FFmpeg raw stream extraction and Python byte decoding.

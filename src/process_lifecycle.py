@@ -168,7 +168,7 @@ class RenderJobGuard:
             if assign_ret:
                 self.parent_assigned = True
                 print(
-                    f"[PROC] assigned TeleM parent pid={os.getpid()} to job (in_prior_job={bool(in_any_job.value)})",
+                    f"[PROC] assigned SportCamHUD parent pid={os.getpid()} to job (in_prior_job={bool(in_any_job.value)})",
                     flush=True,
                 )
             else:

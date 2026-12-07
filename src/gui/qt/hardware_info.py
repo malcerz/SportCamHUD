@@ -1,4 +1,4 @@
-"""Wykrywanie parametrów i możliwości sprzętowych dla GUI TeleM.
+"""Wykrywanie parametrów i możliwości sprzętowych dla GUI SportCamHUD.
 
 Dostarcza czytelnych informacji o:
 - systemie operacyjnym

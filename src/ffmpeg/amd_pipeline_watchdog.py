@@ -34,7 +34,7 @@ class NonBlockingProgressDispatcher:
         self._stop = threading.Event()
         self.errors: list[BaseException] = []
         self.thread = threading.Thread(
-            target=self._run, name="TeleM-AMD-Progress", daemon=True
+            target=self._run, name="SC_H-AMD-Progress", daemon=True
         )
         self.thread.start()
 
@@ -110,7 +110,7 @@ class AMDRenderWatchdog:
         self._warn_reported = False
         self._detail_last_written = 0.0
         self.thread = threading.Thread(
-            target=self._run, name="TeleM-AMD-Watchdog", daemon=True
+            target=self._run, name="SC_H-AMD-Watchdog", daemon=True
         )
 
     @property

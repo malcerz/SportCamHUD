@@ -17,8 +17,10 @@ import sys
 import time
 from ctypes import wintypes
 
-_PREFIX = os.environ.get("TELEM_GENERIC_HUD_PROFILE", "").strip()
-_TRACEMALLOC = os.environ.get("TELEM_GENERIC_HUD_PROFILE_TRACEMALLOC") == "1"
+from src.sc_h_env import sc_h_env
+
+_PREFIX = (sc_h_env("GENERIC_HUD_PROFILE", "") or "").strip()
+_TRACEMALLOC = sc_h_env("GENERIC_HUD_PROFILE_TRACEMALLOC") == "1"
 _rows: list[str] = []
 _n = 0
 _path: str | None = None
@@ -40,7 +42,7 @@ def _parse_ranges(text: str):
     return out
 
 
-_CPROF_RANGES = _parse_ranges(os.environ.get("TELEM_GENERIC_HUD_PROFILE_CPROFILE", ""))
+_CPROF_RANGES = _parse_ranges(sc_h_env("GENERIC_HUD_PROFILE_CPROFILE", "") or "")
 _cprof: dict = {}
 
 

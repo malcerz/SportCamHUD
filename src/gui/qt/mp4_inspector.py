@@ -1,7 +1,7 @@
 """Inspekcja metadanych pliku MP4 przez ffprobe (warstwa GUI).
 
 Odczytuje podstawowe informacje techniczne o filmie BEZ pełnego dekodowania.
-Używa osobnego ffprobe (tej samej instalacji FFmpeg co reszta TeleM) oraz
+Używa osobnego ffprobe (tej samej instalacji FFmpeg co reszta SportCamHUD) oraz
 istniejących narzędzi projektu (video_helpers, telemetry_gpmf_new).
 
 Nie dotyka pipeline'u GPU/AMD — jedynie odczyt metadanych.
@@ -26,7 +26,7 @@ from src.gui.qt.i18n import tr
 # ── Ścieżka ffprobe (ta sama logika co kontroler) ─────────────────────────
 
 def resolve_ffprobe() -> str:
-    """Znajdź ffprobe z instalacji FFmpeg używanej przez TeleM."""
+    """Znajdź ffprobe z instalacji FFmpeg używanej przez SportCamHUD."""
     base_dir = Path(__file__).resolve().parent.parent.parent.parent
     local = find_local_tool(base_dir, ["ffprobe.exe", "ffprobe"])
     exe = find_executable(

@@ -1,4 +1,4 @@
-"""MapBackgroundPrefetchManager — project-level background tile prefetch for TeleM.
+"""MapBackgroundPrefetchManager — project-level background tile prefetch for SportCamHUD.
 
 Ensures heavy map tile downloading happens in the background during normal
 project editing/previewing, BEFORE the user clicks "Render", while maintaining
@@ -60,7 +60,7 @@ class MapPrefetchJob:
     def start(self) -> None:
         self.thread = threading.Thread(
             target=self._run,
-            name=f"TeleM-MapPrefetch-Gen{self.generation}",
+            name=f"SC_H-MapPrefetch-Gen{self.generation}",
             daemon=True,
         )
         self.t_start = time.perf_counter()
@@ -203,7 +203,9 @@ class MapBackgroundPrefetchManager:
         self._log_dir = (get_user_logs_dir() / "map_prefetch") if is_msix_packaged() else Path("scratch/amd_map_background_prefetch")
         self._events_csv = self._log_dir / "prefetch_events.csv"
         self._timeline_csv = self._log_dir / "prefetch_timeline.csv"
-        self._trace_enabled = os.environ.get("TELEM_MAP_PREFETCH_TRACE") == "1"
+        from src.sc_h_env import sc_h_env
+
+        self._trace_enabled = sc_h_env("MAP_PREFETCH_TRACE") == "1"
         if self._trace_enabled:
             try:
                 self._log_dir.mkdir(parents=True, exist_ok=True)

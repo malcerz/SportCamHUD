@@ -12,7 +12,7 @@ def _filter_logical_stderr(raw_bytes: bytes, max_lines: int = 200) -> str:
         logical = raw_lines[-50:]
     return "\n".join(logical[-max_lines:])
 
-"""Production AMD Native D3D11 + AMF Exporter Pipeline for TeleM.
+"""Production AMD Native D3D11 + AMF Exporter Pipeline for SportCamHUD.
 
 Integrates the native C++ Direct3D 11 GPU VideoProcessor, persistent Python/Pillow RGBA HUD buffer,
 and direct AMD AMF hardware encoding inside telem_amd_native.dll.
@@ -199,7 +199,7 @@ def _create_amd_local_scratch_dir(output_file: str | Path) -> Path:
     configured = os.environ.get("AMD_LOCAL_SCRATCH_DIR", "").strip()
     parent = Path(configured).expanduser() if configured else Path(tempfile.gettempdir())
     parent.mkdir(parents=True, exist_ok=True)
-    return Path(tempfile.mkdtemp(prefix=f"telem-amd-stage-{os.getpid()}-", dir=str(parent))).resolve()
+    return Path(tempfile.mkdtemp(prefix=f"sc_h-amd-stage-{os.getpid()}-", dir=str(parent))).resolve()
 
 
 def _cleanup_cancelled_amd_outputs(
@@ -1954,7 +1954,11 @@ def _above_region_pointer(r_bytes: bytes, mode: str):
 
 
 def _env_flag(name: str, default: bool = False) -> bool:
-    raw = os.environ.get(name)
+    if name.startswith(("SC_H_", "TELEM_")):
+        from src.sc_h_env import sc_h_env
+        raw = sc_h_env(name)
+    else:
+        raw = os.environ.get(name)
     if raw is None:
         return default
     return raw.strip().lower() in {"1", "true", "yes", "on"}
@@ -2252,7 +2256,9 @@ def export_amd_native_d3d11(
         duration_s = total_frames / target_fps
         per_clip_requested_frames = [total_frames]
 
-    env_max_frames = os.environ.get("TELEM_MAX_FRAMES")
+    from src.sc_h_env import sc_h_env, sc_h_sync_dll_env
+
+    env_max_frames = sc_h_env("MAX_FRAMES")
     if env_max_frames and env_max_frames.isdigit() and int(env_max_frames) > 0:
         target_max = int(env_max_frames)
         if target_max < total_frames:
@@ -2266,7 +2272,7 @@ def export_amd_native_d3d11(
                     new_per_clip.append(take)
                     remaining -= take
                 per_clip_requested_frames = new_per_clip
-            print(f"[AMD EXPORTER] TELEM_MAX_FRAMES active: bounded to {total_frames} frames ({duration_s:.2f}s)", flush=True)
+            print(f"[AMD EXPORTER] SC_H_MAX_FRAMES active: bounded to {total_frames} frames ({duration_s:.2f}s)", flush=True)
 
     from src.render_progress import RenderProgressTracker
     progress_tracker = RenderProgressTracker(total_frames, on_render_progress, target_fps=target_fps)
@@ -2851,6 +2857,7 @@ def export_amd_native_d3d11(
 
     activate_vendor_dll_directory("amd")
     log_runtime_diagnostic("amd", dll_path_obj)
+    sc_h_sync_dll_env()
 
     try:
         native_dll = ctypes.CDLL(str(dll_path_obj))
@@ -3466,7 +3473,7 @@ def export_amd_native_d3d11(
     fps_num = fps_rate.numerator
     fps_den = fps_rate.denominator
 
-    if os.environ.get("TELEM_AMD_CHILD_PROCESS") == "1":
+    if sc_h_env("AMD_CHILD_PROCESS") == "1":
         print("[AMD CHILD NATIVE INIT] telem_amd_create", flush=True)
     print("[AMD NATIVE D3D11] Initializing telem_amd_native context...", flush=True)
     # ── REAL GUI production configuration summary (integration fix) ───────
@@ -7123,7 +7130,7 @@ def export_amd_native_d3d11(
                         except queue.Full:
                             continue
 
-            prod_thread = threading.Thread(target=producer_worker, name="TeleM-CpuProducer", daemon=True)
+            prod_thread = threading.Thread(target=producer_worker, name="SC_H-CpuProducer", daemon=True)
             prod_thread.start()
 
             consumed_count = 0

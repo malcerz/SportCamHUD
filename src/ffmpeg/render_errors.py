@@ -766,7 +766,7 @@ class RuntimeStorageMonitor:
         self._thread = threading.Thread(
             target=self._monitor_loop,
             daemon=True,
-            name=f"TeleM-StorageMonitor-{os.getpid()}",
+            name=f"SC_H-StorageMonitor-{os.getpid()}",
         )
         self._thread.start()
 

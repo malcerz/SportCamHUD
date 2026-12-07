@@ -297,7 +297,8 @@ class EsriClient:
         if extra_headers:
             req_headers.update(extra_headers)
         opener = kwargs.get("opener")
-        if opener is None and threading.current_thread().name == "TeleM-PreviewTiles":
+        from src.gui.map_viewport_prefetch import SC_H_PREVIEW_TILES_THREAD
+        if opener is None and threading.current_thread().name == SC_H_PREVIEW_TILES_THREAD:
             from src.gui.map_viewport_prefetch import preview_viewport_prefetch
             opener = preview_viewport_prefetch.opener
         request = urllib.request.Request(url, headers=req_headers)
@@ -356,7 +357,8 @@ class EsriClient:
         except ValueError as exc:
             raise EsriError("Nieprawidłowy format klucza lub nagłówka żądania") from None
         except Exception as exc:
-            if os.environ.get("TELEM_ESRI_TRACE") == "1":  # diagnostics only; the URL token is not printed
+            from src.sc_h_env import sc_h_env
+            if sc_h_env("ESRI_TRACE") == "1":  # diagnostics only; the URL token is not printed
                 import traceback
                 print("[ESRI TRACE] " + "".join(traceback.format_exception_only(type(exc), exc)).strip()
                       .replace(quote(key, safe=""), "<token>"), flush=True)

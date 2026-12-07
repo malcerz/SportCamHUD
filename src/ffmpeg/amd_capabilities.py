@@ -390,6 +390,8 @@ def _probe_via_native_dll() -> dict[str, Any] | None:
         if not dll_path:
             return None
 
+        from src.sc_h_env import sc_h_sync_dll_env
+        sc_h_sync_dll_env()
         dll = ctypes.CDLL(str(dll_path))
         if not hasattr(dll, "telem_amd_probe_capabilities"):
             return None
@@ -417,7 +419,9 @@ def _probe_via_native_dll() -> dict[str, Any] | None:
 def query_native_amf_capabilities(*, identity_only: bool = False) -> dict[str, Any]:
     """Query active DXGI adapter and AMF capabilities."""
     # 0. Check for developer mock override
-    mock_env = os.environ.get("TELEM_AMD_MOCK_CAPS", "").strip().lower()
+    from src.sc_h_env import sc_h_env
+
+    mock_env = (sc_h_env("AMD_MOCK_CAPS", "") or "").strip().lower()
     if mock_env in ("1", "true", "rdna3", "av1_rdna3", "av1"):
         return {
             "status": "OK",

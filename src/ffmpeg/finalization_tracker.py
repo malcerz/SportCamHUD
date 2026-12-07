@@ -1,4 +1,4 @@
-"""Finalization phase tracker, profiler, and background monitor for TeleM.
+"""Finalization phase tracker, profiler, and background monitor for SportCamHUD.
 
 Tracks distinct finalization stages (drain, encoder close, MP4 mux, postprocess),
 samples output file growth and rolling MB/s, calculates queue drain progress,

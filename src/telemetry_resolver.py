@@ -167,7 +167,9 @@ def presentation_default_precision(field: str, cfg: Mapping | None = None) -> in
 
 
 def presentation_debug(stage: str, **values) -> None:
-    if os.environ.get('TELEM_PRESENTATION_INTERP_DEBUG') == '1':
+    from src.sc_h_env import sc_h_env
+
+    if sc_h_env('PRESENTATION_INTERP_DEBUG') == '1':
         print('[PRESENTATION] ' + json.dumps(dict(stage=stage, **values), default=str), flush=True)
 
 
@@ -588,7 +590,9 @@ def build_battery_presentation_plan(
         total_render_duration_s=total_span,
         timeline=eff_timeline,
     )
-    if os.environ.get('TELEM_BATTERY_PLAN_DEBUG') == '1':
+    from src.sc_h_env import sc_h_env
+
+    if sc_h_env('BATTERY_PLAN_DEBUG') == '1':
         print(f'[BatteryPlan] raw={len(raw)} milestones={len(milestones)} starts={starts} ends={ends} total_span={total_span}', flush=True)
         for segment in plan.segments:
             print(f'[BatteryPlan] SEG {segment.kind} {segment.start_time} -> {segment.end_time} '
@@ -917,7 +921,9 @@ def interpolate_presentation_value(
         _uses_quantized_events(samples, field_name) and policy_name != "step"
     ):
         return left_value
-    if os.environ.get('TELEM_PRESENTATION_INTERP_DEBUG') == '1':
+    from src.sc_h_env import sc_h_env
+
+    if sc_h_env('PRESENTATION_INTERP_DEBUG') == '1':
         cadence, native_dp = _presentation_meta(samples, field_name)
         interval = (_naive_dt(right_dt) - _naive_dt(left_dt)).total_seconds()
         presentation_debug('neighbors', field=field_name, target_dt=target_dt,

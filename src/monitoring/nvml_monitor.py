@@ -39,7 +39,9 @@ class NvmlPowerMonitor:
         sample_hz: float = 5.0,
         enabled: bool = True,
     ) -> None:
-        self.enabled = bool(enabled and os.environ.get("TELEM_POWER_MONITOR", "1").strip() != "0")
+        from src.sc_h_env import sc_h_env
+
+        self.enabled = bool(enabled and (sc_h_env("POWER_MONITOR", "1") or "1").strip() != "0")
         self.sample_interval = 1.0 / max(0.5, float(sample_hz))
         self.target_gpu_name = (target_gpu_name or "").strip().lower()
         self.target_pci_bus = (target_pci_bus or "").strip().lower()

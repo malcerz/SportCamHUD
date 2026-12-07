@@ -33,16 +33,20 @@ class _Util(ctypes.Structure):
 
 
 def enabled() -> bool:
-    return os.environ.get("TELEM_EXPORT_PERF", "1").strip().lower() not in ("0", "false", "no", "off")
+    from src.sc_h_env import sc_h_env
+
+    return (sc_h_env("EXPORT_PERF", "1") or "1").strip().lower() not in ("0", "false", "no", "off")
 
 
 class ExportPerfSampler:
     def __init__(self, get_done: Callable[[], int], output_path: Optional[Path] = None, label: str = "",
                  interval_s: Optional[float] = None, log: Callable[..., None] = print) -> None:
+        from src.sc_h_env import sc_h_env
+
         self._get_done = get_done
         self._out = Path(output_path) if output_path else None
         self._label = label
-        self._interval = float(interval_s or os.environ.get("TELEM_EXPORT_PERF_INTERVAL_S", "10") or 10)
+        self._interval = float(interval_s or sc_h_env("EXPORT_PERF_INTERVAL_S", "10") or 10)
         self._log = log
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None

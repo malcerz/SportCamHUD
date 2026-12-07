@@ -181,7 +181,9 @@ def main() -> int:
     out_mp4 = (args.out_dir / "export.mp4").resolve()
     if out_mp4.exists():
         raise SystemExit(f"{out_mp4} exists; use a fresh OUT_DIR")
-    os.environ.setdefault("TELEM_GENERIC_STATS_JSON", str((args.out_dir / "generic_stats.json").resolve()))
+    from src.sc_h_env import sc_h_env, sc_h_env_has, sc_h_env_set
+    if not sc_h_env_has("GENERIC_STATS_JSON"):
+        sc_h_env_set("GENERIC_STATS_JSON", str((args.out_dir / "generic_stats.json").resolve()))
 
     sys.argv[0] = sys.executable
     from PySide6.QtWidgets import QApplication, QMessageBox
@@ -369,9 +371,9 @@ def main() -> int:
             "max_frames": args.frames,
         }
         if args.frames and args.frames > 0:
-            # Intel/AMD Native exporters honour the frame limit only through TELEM_MAX_FRAMES;
+            # Intel/AMD Native exporters honour the frame limit through SC_H_MAX_FRAMES / TELEM_MAX_FRAMES;
             # options["max_frames"] alone is ignored by them (P10.47).
-            os.environ["TELEM_MAX_FRAMES"] = str(int(args.frames))
+            sc_h_env_set("MAX_FRAMES", str(int(args.frames)))
         if args.profile:
             options["encoder_profile"] = args.profile
             if str(args.encoder).strip().lower() == "cpu":
@@ -485,7 +487,7 @@ def main() -> int:
         stats = result.get("stats")
         if isinstance(stats, dict):
             result["stats"] = {k: _jsonable(v) for k, v in stats.items()}
-        gen_stats_p = Path(os.environ.get("TELEM_GENERIC_STATS_JSON", ""))
+        gen_stats_p = Path(sc_h_env("GENERIC_STATS_JSON", "") or "")
         if gen_stats_p.exists():
             try:
                 result["generic_stats"] = json.loads(gen_stats_p.read_text(encoding="utf-8"))
@@ -500,9 +502,9 @@ def main() -> int:
             args.cancel_at_frame = 0
             for k in ("stats", "error"):
                 result.pop(k, None)
-            os.environ["TELEM_GENERIC_STATS_JSON"] = str((args.out_dir / "restart_generic_stats.json").resolve())
+            sc_h_env_set("GENERIC_STATS_JSON", str((args.out_dir / "restart_generic_stats.json").resolve()))
             restart_opts = dict(options, output=str(restart_mp4), max_frames=args.restart_frames)
-            os.environ["TELEM_MAX_FRAMES"] = str(int(args.restart_frames))  # Native exporters read the limit from env
+            sc_h_env_set("MAX_FRAMES", str(int(args.restart_frames)))  # Native exporters read the limit from env
             t_start = time.time()
             # Exercise the same GUI lifecycle as the Export button, including a
             # fresh power monitor and preview session after cancellation.

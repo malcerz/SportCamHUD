@@ -17,10 +17,11 @@ import cv2
 from PIL import Image
 
 from src.indicators.helpers import _BoundedStaticCache, parse_hex_color
+from src.sc_h_env import sc_h_env
 
 _EFFECT_CACHE = _BoundedStaticCache(max_entries=1024)
 _LUT_CACHE: dict[float, np.ndarray] = {}
-_PROFILE_EFFECT_CACHE = os.environ.get("TELEM_EFFECTS_CACHE_PROFILE", "0").strip().lower() in {"1", "true", "yes", "on"}
+_PROFILE_EFFECT_CACHE = (sc_h_env("EFFECTS_CACHE_PROFILE", "0") or "0").strip().lower() in {"1", "true", "yes", "on"}
 _EFFECT_PROFILE: dict[str, dict[str, float]] = defaultdict(dict)
 
 

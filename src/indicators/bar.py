@@ -1,4 +1,4 @@
-"""TeleM bar indicator rendering.
+"""SportCamHUD bar indicator rendering.
 
 Two visual styles are handled by the same renderer:
 
@@ -10,7 +10,7 @@ Two visual styles are handled by the same renderer:
     Segmented colour bar suitable for battery/solar/etc. Active segments can use
     a multi-stop gradient while inactive segments stay dimmed.
 
-The public entry point intentionally keeps TeleM's existing
+The public entry point intentionally keeps SportCamHUD's existing
 ``_render_bar_indicator`` signature, so the module can replace the current
 ``src/indicators/bar.py`` without changing the dispatcher.  To use the segment
 style while still dispatching as ``form='bar'``, set ``bar_style='segments'``.
@@ -28,7 +28,7 @@ from typing import Any, Iterable
 
 try:
     from PIL import Image, ImageDraw
-except ImportError:  # pragma: no cover - TeleM requires Pillow at runtime
+except ImportError:  # pragma: no cover - SportCamHUD requires Pillow at runtime
     Image = None  # type: ignore
     ImageDraw = None  # type: ignore
 

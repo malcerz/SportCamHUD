@@ -1,6 +1,6 @@
-"""TeleM HUD Icon Library & Renderer.
+"""SportCamHUD Icon Library & Renderer.
 
-Provides a unified, crisp, scalable vector/raster icon set for TeleM HUD
+Provides a unified, crisp, scalable vector/raster icon set for SportCamHUD
 indicators and common UI.  All glyphs are designed with consistent proportions,
 clear silhouette readability at small/medium/large sizes, and optimal contrast
 on dark and video backgrounds.

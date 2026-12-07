@@ -1,4 +1,4 @@
-"""Canonical backend capability source of truth for BikeRideHUD / TeleM.
+"""Canonical backend capability source of truth for SportCamHUD.
 
 Provides a unified runtime capability object (BackendCapabilities) consumed by:
 1. Hardware Capabilities panel (src/gui/qt/hardware_info.py)

@@ -683,7 +683,7 @@ class RenderTelemetryCache:
             items = list(channel_files.items())
             if len(items) > 8 and os.environ.get("SPORTCAMHUD_SEQUENTIAL_LOAD", "").strip() != "1":
                 from concurrent.futures import ThreadPoolExecutor
-                with ThreadPoolExecutor(max_workers=8, thread_name_prefix="TelemCacheOpen") as pool:
+                with ThreadPoolExecutor(max_workers=8, thread_name_prefix="SC_H-CacheOpen") as pool:
                     opened = list(pool.map(_open_channel, items))
             else:
                 opened = [_open_channel(item) for item in items]

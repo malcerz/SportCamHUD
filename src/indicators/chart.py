@@ -123,14 +123,16 @@ _WARNED_UNKNOWN_CHART_FASTPATH = False
 def get_intel_chart_fastpath_config(key: str | None = None) -> tuple[bool, str]:
     """Return (enabled, source_description) for Intel Chart Fastpath.
 
-    Default: OFF (Legacy) when TELEM_INTEL_CHART_FASTPATH is absent or empty (3C.3 verdict).
+    Default: OFF (Legacy) when SC_H_INTEL_CHART_FASTPATH / TELEM_INTEL_CHART_FASTPATH is absent or empty (3C.3 verdict).
     Explicit ON: 1, true, yes, on, both
     Explicit OFF: 0, false, no, off
     Widget selective: cadence (cadence only), hr / heart / heart_rate (HR only)
     Unknown values: warn once and use default Fastpath (OFF/Legacy).
     """
     global _WARNED_UNKNOWN_CHART_FASTPATH
-    raw = os.environ.get("TELEM_INTEL_CHART_FASTPATH")
+    from src.sc_h_env import sc_h_env
+
+    raw = sc_h_env("INTEL_CHART_FASTPATH")
     if raw is None or not raw.strip():
         return False, "default"
     cleaned = raw.strip().lower()
@@ -706,7 +708,9 @@ def _render_chart_indicator(
     split_mode=False, target_dt=None,
 ):
     """Render a chart-form indicator."""
-    if os.environ.get("TELEM_CHARTS_FROZEN") == "1":
+    from src.sc_h_env import sc_h_env
+
+    if sc_h_env("CHARTS_FROZEN") == "1":
         if not hasattr(_render_chart_indicator, "_frozen_cache"):
             _render_chart_indicator._frozen_cache = {}
         if key in _render_chart_indicator._frozen_cache:
@@ -1193,7 +1197,7 @@ def _render_chart_indicator(
     _pdx, _pdy = _pad_center_shift(
         (pad_l, pad_t, pad_r, pad_b), cfg.get("rotation", 0))
     ret = (final_img, _effective_rx + _pdx, _effective_ry + _pdy, None)
-    if os.environ.get("TELEM_CHARTS_FROZEN") == "1":
+    if sc_h_env("CHARTS_FROZEN") == "1":
         if not hasattr(_render_chart_indicator, "_frozen_cache"):
             _render_chart_indicator._frozen_cache = {}
         _render_chart_indicator._frozen_cache[key] = ret

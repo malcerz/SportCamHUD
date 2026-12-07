@@ -1,4 +1,4 @@
-"""Generic per-widget CPU render cache for TeleM overlay indicators.
+"""Generic per-widget CPU render cache for SportCamHUD overlay indicators.
 
 Provides deterministic, layout-safe, data-source-independent caching based on
 canonical visual signatures (pixel-determining state).

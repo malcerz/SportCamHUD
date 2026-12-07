@@ -958,7 +958,7 @@ class RenderTab(QWidget):
 
             "Zbalansowany: preset P3 (rekomendowany zbalansowany).\n"
 
-            "Jakość: preset P5 (wysoka jakość; developerski override przez TELEM_NVIDIA_QUALITY_PRESET).")
+            "Jakość: preset P5 (wysoka jakość; developerski override przez SC_H_NVIDIA_QUALITY_PRESET / TELEM_NVIDIA_QUALITY_PRESET).")
 
         )
 
@@ -1967,7 +1967,7 @@ class RenderTab(QWidget):
 
         self.btn_queue_import.setMinimumHeight(26)
 
-        self.btn_queue_import.setToolTip(tr("Importuj kolejkę z pliku *.telemqueue.json"))
+        self.btn_queue_import.setToolTip(tr("Importuj kolejkę z pliku *.sc_h_queue.json lub *.telemqueue.json"))
 
         self.btn_queue_import.clicked.connect(self._on_queue_import)
 
@@ -1979,7 +1979,7 @@ class RenderTab(QWidget):
 
         self.btn_queue_export.setMinimumHeight(26)
 
-        self.btn_queue_export.setToolTip(tr("Eksportuj kolejkę do pliku *.telemqueue.json"))
+        self.btn_queue_export.setToolTip(tr("Eksportuj kolejkę do pliku *.sc_h_queue.json"))
 
         self.btn_queue_export.clicked.connect(self._on_queue_export)
 
@@ -2924,11 +2924,13 @@ class RenderTab(QWidget):
 
         # Section 5 & 6: Map prefetch handling on queue restore
 
-        # By default (TELEM_QUEUE_RESTORE_PREFETCH=0), do not trigger background prefetch
+        # By default (SC_H_QUEUE_RESTORE_PREFETCH=0), do not trigger background prefetch
 
         # when restoring a job snapshot right before immediate render dispatch.
 
-        should_prefetch = os.environ.get("TELEM_QUEUE_RESTORE_PREFETCH", "0").strip().lower() in ("1", "true", "yes")
+        from src.sc_h_env import sc_h_env
+
+        should_prefetch = (sc_h_env("QUEUE_RESTORE_PREFETCH", "0") or "0").strip().lower() in ("1", "true", "yes")
 
         prefetch_started = "NO"
 
@@ -3282,7 +3284,9 @@ class RenderTab(QWidget):
 
         self.hud_preview_label.setPreviewFitEnabled(is_intel or is_nv_selected or resolved_amd or is_cpu or is_generic)
 
-        amd_use_standard_preview = bool(os.environ.get("TELEM_AMD_USE_NATIVE_PREVIEW") == "1")
+        from src.sc_h_env import sc_h_env
+
+        amd_use_standard_preview = bool(sc_h_env("AMD_USE_NATIVE_PREVIEW") == "1")
 
         self._export_preview_hevc = bool(hud_on and resolved_amd and not amd_use_standard_preview)
 
@@ -3420,9 +3424,11 @@ class RenderTab(QWidget):
 
             # Default: post-composite GPU tap inside telem_d3d11_generic.dll (no extra decode).
 
-            # TELEM_GENERIC_PREVIEW_MODE=ffmpeg keeps the old HEVC re-decode branch for A/B diagnostics only.
+            # SC_H_GENERIC_PREVIEW_MODE=ffmpeg keeps the old HEVC re-decode branch for A/B diagnostics only.
 
-            _generic_legacy_preview = os.environ.get("TELEM_GENERIC_PREVIEW_MODE", "").strip().lower() == "ffmpeg"
+            from src.sc_h_env import sc_h_env
+
+            _generic_legacy_preview = (sc_h_env("GENERIC_PREVIEW_MODE", "") or "").strip().lower() == "ffmpeg"
 
             if _generic_legacy_preview:
 
@@ -3581,7 +3587,7 @@ class RenderTab(QWidget):
 
             f"[EXPORT PREVIEW] enabled={'True' if (self._export_preview_hevc or (hud_on and (is_nv_selected or is_intel or is_cpu or is_generic))) else 'False'} "
 
-            f"backend={('ffmpeg_hevc_preview' if os.environ.get('TELEM_GENERIC_PREVIEW_MODE', '').strip().lower() == 'ffmpeg' else 'generic_d3d11_gpu_tap') if (hud_on and is_generic) else ('gpu_frame_tap' if (self._export_preview_hevc or (hud_on and (is_nv_selected or is_intel))) else ('cpu_frame_tap' if (hud_on and is_cpu) else 'disabled'))} "
+            f"backend={('ffmpeg_hevc_preview' if (sc_h_env('GENERIC_PREVIEW_MODE', '') or '').strip().lower() == 'ffmpeg' else 'generic_d3d11_gpu_tap') if (hud_on and is_generic) else ('gpu_frame_tap' if (self._export_preview_hevc or (hud_on and (is_nv_selected or is_intel))) else ('cpu_frame_tap' if (hud_on and is_cpu) else 'disabled'))} "
 
             f"target_fps={preview_fps:g} target_size={preview_w}x{preview_h}",
 
@@ -3819,9 +3825,11 @@ class RenderTab(QWidget):
 
 
 
-        # Developer A/B switch: TELEM_QUEUE_PROGRESS_UI=0 suppresses UI rebuilds during active render
+        # Developer A/B switch: SC_H_QUEUE_PROGRESS_UI=0 suppresses UI rebuilds during active render
 
-        if os.environ.get("TELEM_QUEUE_PROGRESS_UI", "1").strip().lower() == "0":
+        from src.sc_h_env import sc_h_env
+
+        if (sc_h_env("QUEUE_PROGRESS_UI", "1") or "1").strip().lower() == "0":
 
             if job.render_status in ("running", "finalizing", "preparing", "waiting_ready") and not job.is_done():
 
@@ -4017,7 +4025,7 @@ class RenderTab(QWidget):
 
         self.btn_render.setEnabled(False)  # bez nowego eksportu równolegle z analizą
         self.btn_cancel.setEnabled(True)
-        _threading.Thread(target=_run, daemon=True, name="TeleM-QPAnalysis-direct").start()
+        _threading.Thread(target=_run, daemon=True, name="SC_H-QPAnalysis-direct").start()
         if getattr(self, "_direct_qp_timer", None) is None:
             self._direct_qp_timer = QTimer(self)
             self._direct_qp_timer.setInterval(250)
@@ -4928,7 +4936,7 @@ class RenderTab(QWidget):
 
     def _on_queue_export(self) -> None:
 
-        """Eksportuj zadania kolejki do pliku *.telemqueue.json."""
+        """Eksportuj zadania kolejki do pliku *.sc_h_queue.json."""
 
         self._init_export_queue()
 
@@ -4940,9 +4948,9 @@ class RenderTab(QWidget):
 
         path, _ = QFileDialog.getSaveFileName(
 
-            self, tr("Eksportuj kolejkę"), "export_queue.telemqueue.json",
+            self, tr("Eksportuj kolejkę"), "export_queue.sc_h_queue.json",
 
-            tr("TeleM Queue (*.telemqueue.json);;JSON (*.json);;Wszystkie pliki (*.*)")
+            tr("SportCamHUD Queue (*.sc_h_queue.json);;JSON (*.json);;Wszystkie pliki (*.*)")
 
         )
 
@@ -4964,7 +4972,7 @@ class RenderTab(QWidget):
 
     def _on_queue_import(self) -> None:
 
-        """Importuj zadania do kolejki z pliku *.telemqueue.json."""
+        """Importuj zadania do kolejki z pliku *.sc_h_queue.json, *.telemqueue.json lub *.json."""
 
         self._init_export_queue()
 
@@ -4978,7 +4986,7 @@ class RenderTab(QWidget):
 
             self, tr("Importuj kolejkę"), "",
 
-            tr("TeleM Queue (*.telemqueue.json);;JSON (*.json);;Wszystkie pliki (*.*)")
+            tr("SportCamHUD Queue (*.sc_h_queue.json *.telemqueue.json);;JSON (*.json);;Wszystkie pliki (*.*)")
 
         )
 
@@ -5947,7 +5955,7 @@ class RenderTab(QWidget):
 
                 t.name for t in threading.enumerate()
 
-                if t.name.startswith("TeleM-ExportPreview-")
+                if t.name.startswith("SC_H-ExportPreview-")
 
             ],
 
@@ -8441,7 +8449,9 @@ class RenderTab(QWidget):
 
                 nv_cnt["displayed"] = int(nv_cnt.get("displayed", 0)) + 1
 
-            if gpu_tap and os.environ.get("TELEM_INTEL_PREVIEW_PROFILE") == "1":
+            from src.sc_h_env import sc_h_env
+
+            if gpu_tap and sc_h_env("INTEL_PREVIEW_PROFILE") == "1":
 
                 print(f"[INTEL PREVIEW GUI PROFILE] qimage_ms={(preview_profile_t1 - preview_profile_t0) * 1000.0:.3f} "
 
@@ -8449,7 +8459,7 @@ class RenderTab(QWidget):
 
                       f"scale_set_ms={(time.perf_counter() - preview_profile_t2) * 1000.0:.3f}", flush=True)
 
-            if gpu_tap and os.environ.get("TELEM_INTEL_ACCEPTANCE_DIR"):
+            if gpu_tap and sc_h_env("INTEL_ACCEPTANCE_DIR"):
 
                 print(f"[INTEL PREVIEW GUI] qpc_s={time.perf_counter():.6f} visible={int(self.hud_preview_label.isVisible())}",flush=True)
 
@@ -9055,9 +9065,11 @@ class RenderTab(QWidget):
 
                         break
 
+                    from src.sc_h_env import sc_h_env
+
                     if (
 
-                        os.environ.get("TELEM_EXPORT_PREVIEW_FAULT_INJECTION", "0") == "1"
+                        sc_h_env("EXPORT_PREVIEW_FAULT_INJECTION", "0") == "1"
 
                         and not self._preview_fault_injected
 
@@ -9133,7 +9145,7 @@ class RenderTab(QWidget):
 
             target=worker, daemon=True,
 
-            name=f"TeleM-ExportPreview-{worker_generation}",
+            name=f"SC_H-ExportPreview-{worker_generation}",
 
         )
 

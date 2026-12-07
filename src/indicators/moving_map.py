@@ -693,7 +693,9 @@ def _render_moving_map_indicator(
         track_outline_color = _parse_marker_color(cfg.get("track_outline_color", "#000000"))
 
         # ETAP 3A Diagnostic: Frozen Map
-        if os.environ.get("TELEM_MAP_FROZEN") == "1":
+        from src.sc_h_env import sc_h_env
+
+        if sc_h_env("MAP_FROZEN") == "1":
             if not hasattr(_render_moving_map_indicator, "_frozen_map_cache"):
                 _render_moving_map_indicator._frozen_map_cache = {}
             if cache_key in _render_moving_map_indicator._frozen_map_cache:
@@ -701,13 +703,13 @@ def _render_moving_map_indicator(
                 return c_img, cx, cy, cextra
 
         # ETAP 3B GPU Map Prototype Bypass: CPU leaves map area transparent
-        if not async_map and os.environ.get("TELEM_INTEL_GPU_MAP") == "1":
+        if not async_map and sc_h_env("INTEL_GPU_MAP") == "1":
             pos_x = s(cfg["x"], canvas_w)
             pos_y = s(cfg["y"], canvas_h)
             blank_map = Image.new("RGBA", (map_w, map_h), (0, 0, 0, 0))
             return blank_map, pos_x, pos_y, None
 
-        if os.environ.get("TELEM_MAP_FROZEN_ROTATION") == "1":
+        if sc_h_env("MAP_FROZEN_ROTATION") == "1":
             map_heading = 0.0
 
         if async_map:
@@ -904,7 +906,7 @@ def _render_moving_map_indicator(
         map_img = apply_map_attribution(map_img, map_style, cfg, shape_scale=min(canvas_w, canvas_h) / 1080.)
         map_img = apply_map_opacity(map_img, cfg.get("opacity"))
         map_tuple = (map_img, s(cfg["x"], canvas_w), s(cfg["y"], canvas_h), None)
-        if os.environ.get("TELEM_MAP_FROZEN") == "1":
+        if sc_h_env("MAP_FROZEN") == "1":
             if not hasattr(_render_moving_map_indicator, "_frozen_map_cache"):
                 _render_moving_map_indicator._frozen_map_cache = {}
             _render_moving_map_indicator._frozen_map_cache[cache_key] = map_tuple

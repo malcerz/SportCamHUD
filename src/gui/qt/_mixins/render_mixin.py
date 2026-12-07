@@ -46,8 +46,10 @@ from src.gui.qt.i18n import tr, tr_text
 
 
 def _start_mark(name: str) -> None:
-    """Opt-in start-up timeline marker (TELEM_HUD_STARTUP_TRACE=1); diagnostics only."""
-    if os.environ.get("TELEM_HUD_STARTUP_TRACE") == "1":
+    """Opt-in start-up timeline marker (SC_H_HUD_STARTUP_TRACE=1 / TELEM_HUD_STARTUP_TRACE=1); diagnostics only."""
+    from src.sc_h_env import sc_h_env
+
+    if sc_h_env("HUD_STARTUP_TRACE") == "1":
         print(f"[START MARK] {name} qpc_s={time.perf_counter():.9f}", flush=True)
 
 def _queue_attempt_kw(options: dict) -> dict:
@@ -793,7 +795,9 @@ class RenderMixin:
                 except Exception as _qe:
                     print(f"[Queue] notify_render_started error: {_qe}", flush=True)
             # Measurement-only startup profile of the render thread (opt-in env).
-            start_profile_dir = os.environ.get("TELEM_START_PROFILE_DIR")
+            from src.sc_h_env import sc_h_env
+
+            start_profile_dir = sc_h_env("START_PROFILE_DIR")
             start_profiler = None
             if start_profile_dir:
                 import cProfile
@@ -1064,7 +1068,7 @@ class RenderMixin:
 
         try:
             self.render_worker_thread = threading.Thread(
-                target=worker, daemon=False, name="TeleM-RenderWorker",
+                target=worker, daemon=False, name="SC_H-RenderWorker",
             )
             self.render_worker_thread.start()
         except Exception as thread_exc:
@@ -1816,6 +1820,8 @@ class RenderMixin:
         _start_mark("gpmf_end")
         _cache_key = None
         _job_hud_provider = self._lease_job_hud_provider(options)
+        from src.sc_h_env import sc_h_env
+
         stream_kwargs = dict(
             prepared_hud_provider=_job_hud_provider,
             cache_key=_cache_key,
@@ -1892,12 +1898,12 @@ class RenderMixin:
             render_w=render_w,
             render_h=render_h,
             hud_resolution_scale=hud_resolution_scale,
-active_process_holder=getattr(self, "render_process_holder", {}),
+            active_process_holder=getattr(self, "render_process_holder", {}),
             amd_decode_mode=options.get("amd_decode_mode", getattr(self, "amd_decode_mode", "gpu")),
             amd_codec=options.get("amd_codec", getattr(self, "amd_codec", "hevc")),
             amd_encoder_quality=options.get("amd_encoder_quality", getattr(self, "amd_encoder_quality", "FAST")),
             amd_hdr_mode=options.get("amd_hdr_mode", getattr(self, "amd_hdr_mode", "preserve_hlg")),
-            amd_write_profile_sidecar=os.environ.get("TELEM_AMD_PROFILE_SIDECAR") == "1",
+            amd_write_profile_sidecar=sc_h_env("AMD_PROFILE_SIDECAR") == "1",
             preview_session=options.get("_amd_export_preview_session"),
             preview_state_provider=getattr(self, "preview_diagnostics_provider", None),
             generation_id=int(options.get("_render_generation_id", 0) or 0),
@@ -1957,7 +1963,7 @@ active_process_holder=getattr(self, "render_process_holder", {}),
                 and options.get("_nvidia_preview_tap")
             )
             gui_snapshot = {
-                "origin": "TeleM GUI Render button",
+                "origin": "SportCamHUD GUI Render button",
                 "render_generation_id": int(options.get("_render_generation_id", 0) or 0),
                 "layout_path": str(effective_layout_path.resolve()),
                 "fit_path": str(Path(fit_path).resolve()) if fit_path else None,
@@ -1979,7 +1985,7 @@ active_process_holder=getattr(self, "render_process_holder", {}),
                 },
             }
             # Payload bisect variants (runA, runB, runC, literal_good_harness)
-            bisect_mode = os.environ.get("TELEM_PAYLOAD_BISECT_MODE")
+            bisect_mode = sc_h_env("PAYLOAD_BISECT_MODE")
             if bisect_mode == "literal_good_harness":
                 import subprocess
                 import sys

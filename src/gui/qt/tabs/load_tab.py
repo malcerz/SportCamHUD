@@ -1058,7 +1058,7 @@ class LoadTab(QWidget):
                     self._preflight_done_for_paths = [str(Path(p).resolve()) for p in paths]
                     self.sig_autofit_finished.emit(request_gen)
 
-        thread = threading.Thread(target=worker, name="TeleM-AutoTelemetry", daemon=True)
+        thread = threading.Thread(target=worker, name="SC_H-AutoTelemetry", daemon=True)
         self._autofit_thread = thread
         thread.start()
 

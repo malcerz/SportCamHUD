@@ -1,4 +1,4 @@
-"""Isolated Intel GPU backend for TeleM — ETAP 1 (INTEL_FORCE).
+"""Isolated Intel GPU backend for SportCamHUD — ETAP 1 (INTEL_FORCE).
 
 This is NEW, isolated code.  It does NOT modify, refactor or re-dispatch the
 existing AMD, NVIDIA or CPU backends.  Its purpose is to prepare a safe Intel
@@ -467,7 +467,9 @@ INTEL_CAPABILITY_FUTURE_HDR = "INTEL_FUTURE_HDR_CANDIDATE"
 
 def intel_proof_enabled() -> bool:
     """Return whether low-volume Intel proof output was explicitly requested."""
-    return os.environ.get("TELEM_INTEL_PROOF", "").strip().lower() in {
+    from src.sc_h_env import sc_h_env
+
+    return (sc_h_env("INTEL_PROOF", "") or "").strip().lower() in {
         "1", "true", "yes", "on",
     }
 
@@ -883,7 +885,7 @@ class IntelBackendError(RuntimeError):
     """Controlled INTEL_FORCE failure — no cross-GPU fallback.
 
     Raised when Intel is explicitly requested but no usable Intel GPU/QSV
-    device is available.  TeleM must NOT silently fall back to NVIDIA, AMD,
+    device is available.  SportCamHUD must NOT silently fall back to NVIDIA, AMD,
     CUDA, NVENC, AMF or CPU in this case.
     """
 

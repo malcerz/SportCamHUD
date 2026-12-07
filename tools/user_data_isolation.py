@@ -1,4 +1,4 @@
-"""Redirect every per-user SportCamHUD location (APPDATA, LOCALAPPDATA, TELEM_CONFIG_DIR) to an isolated root.
+"""Redirect every per-user SportCamHUD location (APPDATA, LOCALAPPDATA, SC_H_CONFIG_DIR/TELEM_CONFIG_DIR) to an isolated root.
 
 All user files of the application are resolved lazily from these variables:
   %APPDATA%\\SportCamHUD\\app_preferences.json, export_queue.json   (src/export_paths.py, src/gui/export_queue.py)
@@ -26,8 +26,8 @@ USER_FILES = (
 
 def real_dirs() -> dict:
     return {
-        "APPDATA": os.environ.get("TELEM_REAL_APPDATA") or os.environ.get("APPDATA", ""),
-        "LOCALAPPDATA": os.environ.get("TELEM_REAL_LOCALAPPDATA") or os.environ.get("LOCALAPPDATA", ""),
+        "APPDATA": os.environ.get("SC_H_REAL_APPDATA") or os.environ.get("TELEM_REAL_APPDATA") or os.environ.get("APPDATA", ""),
+        "LOCALAPPDATA": os.environ.get("SC_H_REAL_LOCALAPPDATA") or os.environ.get("TELEM_REAL_LOCALAPPDATA") or os.environ.get("LOCALAPPDATA", ""),
     }
 
 
@@ -40,6 +40,8 @@ def isolate_user_dirs(root: Path | str) -> Path:
     """Point APPDATA/LOCALAPPDATA at ROOT/appdata and ROOT/localappdata. Idempotent; returns ROOT."""
     root = Path(root).resolve()
     real = real_dirs()
+    os.environ.setdefault("SC_H_REAL_APPDATA", real["APPDATA"])
+    os.environ.setdefault("SC_H_REAL_LOCALAPPDATA", real["LOCALAPPDATA"])
     os.environ.setdefault("TELEM_REAL_APPDATA", real["APPDATA"])
     os.environ.setdefault("TELEM_REAL_LOCALAPPDATA", real["LOCALAPPDATA"])
     appdata, local = root / "appdata", root / "localappdata"
@@ -51,6 +53,7 @@ def isolate_user_dirs(root: Path | str) -> Path:
         shutil.copytree(fonts_src, fonts_dst)
     os.environ["APPDATA"] = str(appdata)
     os.environ["LOCALAPPDATA"] = str(local)
+    os.environ.pop("SC_H_CONFIG_DIR", None)
     os.environ.pop("TELEM_CONFIG_DIR", None)
     assert_isolated()
     return root

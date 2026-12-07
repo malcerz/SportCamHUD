@@ -1,4 +1,4 @@
-"""Tests for GUI shutdown lifecycle, TeleM-PreviewTiles worker, and thread cleanup."""
+"""Tests for GUI shutdown lifecycle, SC_H-PreviewTiles worker, and thread cleanup."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def test_preview_viewport_prefetch_lifecycle():
     t = prefetch._thread
     assert t is not None
     assert t.is_alive()
-    assert t.name == "TeleM-PreviewTiles"
+    assert t.name == "SC_H-PreviewTiles"
 
     # Queue extra tasks
     prefetch.schedule("key2", lambda: executed.append(2))

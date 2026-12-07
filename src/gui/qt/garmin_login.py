@@ -98,7 +98,7 @@ class GarminLoginDialog(QDialog):
         self.page = _GarminPage(self.profile, self.view)
         self.view.setPage(self.page)
         script = QWebEngineScript()
-        script.setName("BikeRideHUD Garmin SSO ticket")
+        script.setName("SportCamHUD Garmin SSO ticket")
         script.setInjectionPoint(QWebEngineScript.DocumentCreation)
         script.setWorldId(QWebEngineScript.MainWorld)
         script.setRunsOnSubFrames(False)

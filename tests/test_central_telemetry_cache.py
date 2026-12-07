@@ -150,8 +150,11 @@ def test_telem_time_goes_to_appdata(tmp_path):
     )
     _write_telem_time_cache(video, res, duration_s=60.0)
 
-    appdata_time = get_telem_time_json_path(video)
+    from src.telemetry_cache_manager import get_sc_h_time_json_path
+
+    appdata_time = get_sc_h_time_json_path(video)
     assert appdata_time.exists()
+    assert not get_telem_time_json_path(video, create_dir=False).exists()
 
     # Source directory must NOT contain telem_time files
     assert not video.with_name("GX010302.MP4.telem_time.json").exists()

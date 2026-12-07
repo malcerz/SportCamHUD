@@ -1,4 +1,4 @@
-"""Startup timeline instrumentation and accounting for TeleM render pipeline."""
+"""Startup timeline instrumentation and accounting for SportCamHUD render pipeline."""
 
 from __future__ import annotations
 
@@ -43,7 +43,9 @@ class StartupTimelineTracker:
     _lock = threading.Lock()
 
     def __init__(self, role: str = "auto") -> None:
-        self.role = role if role != "auto" else ("child" if os.environ.get("TELEM_AMD_CHILD_PROCESS") == "1" else "parent")
+        from src.sc_h_env import sc_h_env
+
+        self.role = role if role != "auto" else ("child" if sc_h_env("AMD_CHILD_PROCESS") == "1" else "parent")
         self.pid = os.getpid()
         self.entries: list[TimelineEntry] = []
         self._active_stages: dict[str, tuple[float, str, str]] = {}

@@ -969,7 +969,7 @@ def _load_native_intel_dll() -> ctypes.CDLL:
 
     log_runtime_diagnostic("intel", dll_path)
 
-    lib = ctypes.CDLL(str(dll_path))
+    from src.sc_h_env import sc_h_sync_dll_env; sc_h_sync_dll_env(); lib = ctypes.CDLL(str(dll_path))
 
 
 
@@ -2260,7 +2260,7 @@ def build_intel_hud_data(ctx: dict, *, complete: bool = False, progress_cb=None)
 
     # previous single synchronous build.
 
-    progressive_telemetry = os.environ.get("TELEM_INTEL_PROGRESSIVE_TELEMETRY", "1").strip() != "0"
+    from src.sc_h_env import sc_h_env; progressive_telemetry = (sc_h_env("INTEL_PROGRESSIVE_TELEMETRY", "1") or "1").strip() != "0"
 
     try:
 
@@ -2268,7 +2268,7 @@ def build_intel_hud_data(ctx: dict, *, complete: bool = False, progress_cb=None)
 
             from src.telemetry_precompute import ProgressiveTelemetryFrameCache
 
-            first_frames = max(1, int(os.environ.get("TELEM_INTEL_TELEMETRY_FIRST_FRAMES", "300")))
+            first_frames = max(1, int(sc_h_env("INTEL_TELEMETRY_FIRST_FRAMES", "300") or "300"))
 
             if complete:
 
@@ -2282,7 +2282,7 @@ def build_intel_hud_data(ctx: dict, *, complete: bool = False, progress_cb=None)
 
                 total_frames, first_frames,
 
-                chunk_frames=int(os.environ.get("TELEM_INTEL_TELEMETRY_CHUNK_FRAMES", "300")),
+                chunk_frames=int(sc_h_env("INTEL_TELEMETRY_CHUNK_FRAMES", "300") or "300"),
 
                 # Started after the first encoded frame and kept only a bounded
 
@@ -2292,7 +2292,7 @@ def build_intel_hud_data(ctx: dict, *, complete: bool = False, progress_cb=None)
 
                 start=False,
 
-                lookahead_frames=int(os.environ.get("TELEM_INTEL_TELEMETRY_LOOKAHEAD_FRAMES", "900")),
+                lookahead_frames=int(sc_h_env("INTEL_TELEMETRY_LOOKAHEAD_FRAMES", "900") or "900"),
 
             )
 
@@ -3460,7 +3460,7 @@ def export_intel_native_d3d11(
 
     export_log_path = kwargs.get("export_log_path")
 
-    codec = validate_intel_codec(os.environ.get("TELEM_INTEL_CODEC") or codec, ffmpeg_exe)
+    from src.sc_h_env import sc_h_env, sc_h_env_has, sc_h_env_set, sc_h_sync_dll_env; codec = validate_intel_codec(sc_h_env("INTEL_CODEC") or codec, ffmpeg_exe)
 
     layout = copy.deepcopy(layout)
 
@@ -3490,7 +3490,7 @@ def export_intel_native_d3d11(
     if req_max_frames is not None and int(req_max_frames) > 0:
         total_frames = min(total_frames, int(req_max_frames))
         duration_s = total_frames / target_fps
-    env_max_frames = os.environ.get("TELEM_MAX_FRAMES")
+    env_max_frames = sc_h_env("MAX_FRAMES")
     if env_max_frames and env_max_frames.isdigit() and int(env_max_frames) > 0:
         total_frames = min(total_frames, int(env_max_frames))
         duration_s = total_frames / target_fps
@@ -3571,7 +3571,7 @@ def export_intel_native_d3d11(
 
     if (hud_data is None or hud_data.get("telemetry_cache") is None
 
-            or os.environ.get("TELEM_INTEL_PREPARED_HUD_DATA", "1").strip() == "0"):
+            or (sc_h_env("INTEL_PREPARED_HUD_DATA", "1") or "1").strip() == "0"):
 
         from src.prepared_hud_frames import HUDNotReady
 
@@ -3615,17 +3615,17 @@ def export_intel_native_d3d11(
 
     # Ensure C runtime environment variables are aligned if not already explicitly overridden
 
-    if "TELEM_INTEL_VP_RING_DEPTH" not in os.environ:
+    if not sc_h_env_has("INTEL_VP_RING_DEPTH"):
 
-        os.environ["TELEM_INTEL_VP_RING_DEPTH"] = str(prod_cfg.vp_ring)
+        sc_h_env_set("INTEL_VP_RING_DEPTH", str(prod_cfg.vp_ring), propagate_crt=False)
 
-    if "TELEM_INTEL_MFX_ASYNC_DEPTH" not in os.environ:
+    if not sc_h_env_has("INTEL_MFX_ASYNC_DEPTH"):
 
-        os.environ["TELEM_INTEL_MFX_ASYNC_DEPTH"] = str(prod_cfg.encode_async)
+        sc_h_env_set("INTEL_MFX_ASYNC_DEPTH", str(prod_cfg.encode_async), propagate_crt=False)
 
-    if "TELEM_INTEL_HEVC_HW_DECODE" not in os.environ:
+    if not sc_h_env_has("INTEL_HEVC_HW_DECODE"):
 
-        os.environ["TELEM_INTEL_HEVC_HW_DECODE"] = "1" if prod_cfg.hw_decode else "0"
+        sc_h_env_set("INTEL_HEVC_HW_DECODE", "1" if prod_cfg.hw_decode else "0", propagate_crt=False); sc_h_sync_dll_env()
 
 
 
@@ -3649,7 +3649,7 @@ def export_intel_native_d3d11(
 
     # Production defaults and saved user settings remain governed by resolve_intel_vbr.
 
-    diagnostic_vbv = os.environ.get("TELEM_INTEL_BENCH_VBV_BITS")
+    diagnostic_vbv = sc_h_env("INTEL_BENCH_VBV_BITS")
 
     if diagnostic_vbv:
 
@@ -3677,7 +3677,7 @@ def export_intel_native_d3d11(
 
 
     # 2. Resolve Codec (0 = AV1, 1 = H.264, 2 = HEVC)
-    env_codec = os.environ.get("TELEM_INTEL_CODEC", "").strip().lower()
+    env_codec = (sc_h_env("INTEL_CODEC", "") or "").strip().lower()
     codec_str = env_codec if env_codec else str(codec).strip().lower().removesuffix("_qsv")
     if codec_str in ("h264", "h264_qsv", "avc", "h264_nv12"):
         codec_id = 1
@@ -3793,11 +3793,11 @@ def export_intel_native_d3d11(
 
     # 3b. Mux architecture selection (Live Mux vs Legacy Post-Mux fallback)
 
-    use_legacy_post_mux = (os.environ.get("TELEM_INTEL_LEGACY_POST_MUX") == "1")
+    use_legacy_post_mux = (sc_h_env("INTEL_LEGACY_POST_MUX") == "1")
 
-    null_benchmark = os.environ.get("TELEM_INTEL_NULL_BENCHMARK") == "1"
+    null_benchmark = sc_h_env("INTEL_NULL_BENCHMARK") == "1"
 
-    if null_benchmark and os.environ.get("TELEM_INTEL_PACKAGE_MODE", "FULL").upper() != "VIDEO_ONLY":
+    if null_benchmark and (sc_h_env("INTEL_PACKAGE_MODE", "FULL") or "FULL").upper() != "VIDEO_ONLY":
 
         raise ValueError("Null benchmark requires explicit VIDEO_ONLY mode")
 
@@ -3850,7 +3850,7 @@ def export_intel_native_d3d11(
 
 
 
-    faststart_enabled = (os.environ.get("TELEM_INTEL_FASTSTART") == "1") or bool(kwargs.get("faststart", False))
+    faststart_enabled = (sc_h_env("INTEL_FASTSTART") == "1") or bool(kwargs.get("faststart", False))
 
     faststart_args = ["-movflags", "+faststart"] if faststart_enabled else []
 
@@ -4395,7 +4395,7 @@ def export_intel_native_d3d11(
 
     overlay_w, overlay_h = 2560, 1440
 
-    gpu_map_active = os.environ.get("TELEM_INTEL_GPU_MAP") == "1" and not null_benchmark
+    gpu_map_active = sc_h_env("INTEL_GPU_MAP") == "1" and not null_benchmark
 
     map_renderer_ctx = None
 
@@ -4737,9 +4737,9 @@ def export_intel_native_d3d11(
 
     frame_size = overlay_w * overlay_h * 4  # 14,745,600 bytes
 
-    env_w = os.environ.get("TELEM_INTEL_HUD_WORKERS")
+    env_w = sc_h_env("INTEL_HUD_WORKERS")
 
-    env_pf = os.environ.get("TELEM_INTEL_HUD_PREFETCH")
+    env_pf = sc_h_env("INTEL_HUD_PREFETCH")
 
     n_workers = prod_cfg.hud_workers
 
@@ -4769,7 +4769,7 @@ def export_intel_native_d3d11(
 
     hud_data = job_hud_data  # the leased snapshot of this job, not a fresh store lookup
 
-    if os.environ.get("TELEM_INTEL_PREPARED_HUD_DATA", "1").strip() == "0":
+    if (sc_h_env("INTEL_PREPARED_HUD_DATA", "1") or "1").strip() == "0":
 
         hud_data = None  # diagnostic NOT READY injection
 
@@ -4817,7 +4817,7 @@ def export_intel_native_d3d11(
 
         # far frames waits for the background builder.
 
-        audit_dir = os.environ.get("TELEM_INTEL_ACCEPTANCE_DIR")
+        audit_dir = sc_h_env("INTEL_ACCEPTANCE_DIR")
 
         if audit_dir and telemetry_cache is not None:
 
@@ -4843,7 +4843,7 @@ def export_intel_native_d3d11(
 
 
 
-    if os.environ.get("TELEM_INTEL_ACCEPTANCE_DIR") or os.environ.get("TELEM_INTEL_TELEMETRY_PARITY_DIR"):
+    if sc_h_env("INTEL_ACCEPTANCE_DIR") or sc_h_env("INTEL_TELEMETRY_PARITY_DIR"):
 
         threading.Thread(target=_telemetry_evidence, name="IntelTelemetryEvidence", daemon=True).start()
 
@@ -4885,8 +4885,8 @@ def export_intel_native_d3d11(
     # not frames merely submitted. Plain stats memcpy (no GPU sync), at most ~10 Hz.
     _enc_live_stats = IntelNativePipelineStats()
     # TELEM_PROGRESS_ENCODED=0: diagnostic A/B fallback to the submitted-frame count.
-    _enc_live = {"t": 0.0, "n": 0, "ok": os.environ.get("TELEM_PROGRESS_ENCODED", "1") != "0",
-                 "trace": os.environ.get("TELEM_PROGRESS_TRACE") == "1"}
+    _enc_live = {"t": 0.0, "n": 0, "ok": sc_h_env("PROGRESS_ENCODED", "1") != "0",
+                 "trace": sc_h_env("PROGRESS_TRACE") == "1"}
 
     def _encoded_for_progress(submitted: int) -> int:
         now = time.perf_counter()
@@ -4928,9 +4928,9 @@ def export_intel_native_d3d11(
 
 
 
-    pkg_mode = os.environ.get("TELEM_INTEL_PACKAGE_MODE", "FULL").upper()
+    pkg_mode = (sc_h_env("INTEL_PACKAGE_MODE", "FULL") or "FULL").upper()
 
-    bounds_audit_path = os.environ.get("TELEM_INTEL_BOUNDS_AUDIT_JSON")
+    bounds_audit_path = sc_h_env("INTEL_BOUNDS_AUDIT_JSON")
 
     bounds_audit = None
 
@@ -4950,7 +4950,7 @@ def export_intel_native_d3d11(
 
     multirect_upload_cfg = prod_cfg.multirect
 
-    multirect_policy = os.environ.get("TELEM_INTEL_MULTIRECT_POLICY", "COST").strip().upper()
+    multirect_policy = (sc_h_env("INTEL_MULTIRECT_POLICY", "COST") or "COST").strip().upper()
 
     dirty_tracker = None
 
@@ -4962,9 +4962,9 @@ def export_intel_native_d3d11(
 
         render_print(f"[STREAM INTEL] Multi-Rect HUD Upload enabled (policy={multirect_policy}, {len(widget_boxes)} widgets)", flush=True)
 
-    damage_upload_cfg = os.environ.get("TELEM_INTEL_HUD_DAMAGE_UPLOAD", "0").strip() == "1"
+    damage_upload_cfg = (sc_h_env("INTEL_HUD_DAMAGE_UPLOAD", "0") or "0").strip() == "1"
 
-    region_upload_cfg = os.environ.get("TELEM_INTEL_HUD_REGION_UPLOAD", "0").strip() == "1"
+    region_upload_cfg = (sc_h_env("INTEL_HUD_REGION_UPLOAD", "0") or "0").strip() == "1"
 
     if damage_upload_cfg:
 
@@ -4978,13 +4978,13 @@ def export_intel_native_d3d11(
 
     pixel_damage = None
 
-    if os.environ.get("TELEM_INTEL_PIXEL_DAMAGE", "0") == "1":
+    if sc_h_env("INTEL_PIXEL_DAMAGE", "0") == "1":
 
         from src.ffmpeg.intel_pixel_damage import PixelDamageTracker
 
         pixel_damage = PixelDamageTracker(overlay_w, overlay_h,
 
-                                          int(os.environ.get("TELEM_INTEL_DAMAGE_TILE", "16")))
+                                          int(sc_h_env("INTEL_DAMAGE_TILE", "16") or "16"))
 
         render_print("[INTEL HUD] Exact pixel damage enabled (experimental)", flush=True)
 
@@ -4992,7 +4992,7 @@ def export_intel_native_d3d11(
 
     hud_change_audit = None
 
-    if os.environ.get("TELEM_INTEL_HUD_CHANGE_AUDIT") == "1":
+    if sc_h_env("INTEL_HUD_CHANGE_AUDIT") == "1":
 
         hud_change_audit = _HudChangeAudit(widget_boxes, overlay_w, overlay_h)
 
@@ -5105,9 +5105,9 @@ def export_intel_native_d3d11(
                             else:
                                 preview_tap_cb(bgra_bytes, tap_w, tap_h)
                             preview_profile["deliver_ms"].append((time.perf_counter()-rotate_end)*1000)
-                            if os.environ.get("TELEM_INTEL_ACCEPTANCE_DIR"):
+                            if sc_h_env("INTEL_ACCEPTANCE_DIR"):
                                 render_print(f"[INTEL PREVIEW DELIVER] pts_sec={pts_sec:.6f} qpc_s={time.perf_counter():.6f}",flush=True)
-                            audit_dir = os.environ.get("TELEM_INTEL_TAP_AUDIT_DIR")
+                            audit_dir = sc_h_env("INTEL_TAP_AUDIT_DIR")
                             if audit_dir:
                                 import cv2
                                 audit = Path(audit_dir)
@@ -5253,7 +5253,7 @@ def export_intel_native_d3d11(
 
         else:
 
-            if os.environ.get("TELEM_HUD_STARTUP_TRACE") == "1":
+            if sc_h_env("HUD_STARTUP_TRACE") == "1":
 
                 render_print(f"[HUD STARTUP TRACE] main render_start={time.time() - (time.perf_counter() - t_render_start):.3f} "
 
@@ -5269,7 +5269,7 @@ def export_intel_native_d3d11(
 
             hud_initargs = (shm_names, frame_size, init_args, map_session_seed)
 
-            if os.environ.get("TELEM_INTEL_HUD_INIT_BLOB", "1").strip() != "0":
+            if (sc_h_env("INTEL_HUD_INIT_BLOB", "1") or "1").strip() != "0":
 
                 try:
 
@@ -5287,7 +5287,7 @@ def export_intel_native_d3d11(
 
                         blob.close()
 
-                        if os.environ.get("TELEM_HUD_STARTUP_TRACE") == "1":
+                        if sc_h_env("HUD_STARTUP_TRACE") == "1":
 
                             from multiprocessing import shared_memory as _shm
 
@@ -5417,7 +5417,7 @@ def export_intel_native_d3d11(
 
                     # 2. Raw RGBA buffer from shared memory slot (Zero-Copy ptr vs Legacy bytes copy)
 
-                    zero_copy_shm = os.environ.get("TELEM_INTEL_ZERO_COPY_SHM", "1").strip() != "0"
+                    zero_copy_shm = (sc_h_env("INTEL_ZERO_COPY_SHM", "1") or "1").strip() != "0"
 
                     if pkg_mode == "HUD_NO_UPLOAD":
 
@@ -5685,7 +5685,7 @@ def export_intel_native_d3d11(
 
 
 
-                            fallback_thresh = float(os.environ.get("TELEM_INTEL_REGION_FALLBACK_PCT", "85.0"))
+                            fallback_thresh = float(sc_h_env("INTEL_REGION_FALLBACK_PCT", "85.0") or "85.0")
 
                             if area_pct > fallback_thresh or len(merged) > 8 or len(merged) == 0:
 
@@ -5905,7 +5905,7 @@ def export_intel_native_d3d11(
 
                             append_export_log(export_log_path, f"[INTEL NATIVE] First frame latency: {first_frame_latency:.3f} s")
 
-                        if os.environ.get("TELEM_HUD_STARTUP_TRACE") == "1":
+                        if sc_h_env("HUD_STARTUP_TRACE") == "1":
 
                             render_print(f"[HUD STARTUP TRACE] main first_frame={time.time():.3f} hud_wait_s={total_hud_wait_s:.3f}", flush=True)
 
@@ -6907,7 +6907,7 @@ def export_intel_native_d3d11(
 
         if temp_encoded_path and not temp_encoded_path.startswith(r"\\.\pipe") and os.path.exists(temp_encoded_path):
 
-            if os.environ.get("TELEM_PRESERVE_TEMP_IVF") != "1":
+            if sc_h_env("PRESERVE_TEMP_IVF") != "1":
 
                 try:
 
@@ -7046,7 +7046,7 @@ def export_intel_native_d3d11(
 
         n_frames = max(1, stats.hud_upload_full_count + stats.hud_upload_partial_count)
 
-        hud_mode_str = "MULTIRECT_UPLOAD" if multirect_upload_cfg else ("DAMAGE_UPLOAD" if os.environ.get("TELEM_INTEL_HUD_DAMAGE_UPLOAD") == "1" else ("REGION_UPLOAD" if os.environ.get("TELEM_INTEL_HUD_REGION_UPLOAD") == "1" else "FULL_UPLOAD"))
+        hud_mode_str = "MULTIRECT_UPLOAD" if multirect_upload_cfg else ("DAMAGE_UPLOAD" if sc_h_env("INTEL_HUD_DAMAGE_UPLOAD") == "1" else ("REGION_UPLOAD" if sc_h_env("INTEL_HUD_REGION_UPLOAD") == "1" else "FULL_UPLOAD"))
 
         render_print(f"  HUD Upload Mode:          {hud_mode_str}", flush=True)
 
@@ -7496,7 +7496,7 @@ def export_intel_native_d3d11(
 
             "HUD_UPLOAD_PATH": "SHARED_MEMORY_DIRECT",
 
-            "HUD_UPLOAD_MODE": "DAMAGE_UPLOAD" if os.environ.get("TELEM_INTEL_HUD_DAMAGE_UPLOAD") == "1" else ("REGION_UPLOAD" if os.environ.get("TELEM_INTEL_HUD_REGION_UPLOAD") == "1" else "FULL_UPLOAD"),
+            "HUD_UPLOAD_MODE": "DAMAGE_UPLOAD" if sc_h_env("INTEL_HUD_DAMAGE_UPLOAD") == "1" else ("REGION_UPLOAD" if sc_h_env("INTEL_HUD_REGION_UPLOAD") == "1" else "FULL_UPLOAD"),
 
             "HUD_FULL_BYTES_PER_FRAME": int(stats.hud_full_bytes // max(1, (stats.hud_upload_full_count + stats.hud_upload_partial_count))) if (stats.hud_upload_full_count + stats.hud_upload_partial_count) > 0 else 14745600,
 
@@ -7518,7 +7518,7 @@ def export_intel_native_d3d11(
 
             # 1D.1 Staged Ring HUD Transfer
 
-            "HUD_STAGED_RING_ACTIVE": "YES" if os.environ.get("TELEM_INTEL_HUD_STAGED_RING") == "1" else "NO",
+            "HUD_STAGED_RING_ACTIVE": "YES" if sc_h_env("INTEL_HUD_STAGED_RING") == "1" else "NO",
 
             "HUD_STAGED_MAP_MS": round(stats.total_hud_staged_map_ms / max(1, stats.decoded_frames), 4),
 
@@ -7526,7 +7526,7 @@ def export_intel_native_d3d11(
 
             # 1D.1 Direct VP Surface Diagnostics
 
-            "DIRECT_VP_SURFACE_REQUESTED": "YES" if os.environ.get("TELEM_INTEL_DIRECT_VP_SURFACE", "1") != "0" else "NO",
+            "DIRECT_VP_SURFACE_REQUESTED": "YES" if sc_h_env("INTEL_DIRECT_VP_SURFACE", "1") != "0" else "NO",
 
             "DIRECT_VP_SURFACE_ACTIVE": "YES" if stats.vp_to_encoder_gpu_copy_count == 0 else "NO",
 
@@ -7548,7 +7548,7 @@ def export_intel_native_d3d11(
 
             "ENCODER_SURFACE_STARVATION_COUNT": stats.encoder_surface_starvations,
 
-            "HEVC_HW_DECODE_AVAILABLE": "YES" if (stats.hevc_hw_decode_active or os.environ.get("TELEM_INTEL_HEVC_HW_DECODE") == "1") else "NO",
+            "HEVC_HW_DECODE_AVAILABLE": "YES" if (stats.hevc_hw_decode_active or sc_h_env("INTEL_HEVC_HW_DECODE") == "1") else "NO",
 
             "D3D11_MT_PROTECTION_ACTIVE": "YES" if stats.d3d11_mt_protection_active else "NO",
 
@@ -7626,9 +7626,9 @@ def export_intel_native_d3d11(
 
             "HUD_QUEUE_AWARE_THROTTLE": "YES",
 
-            "DECODER_THREADS": os.environ.get("TELEM_INTEL_DECODER_THREADS", "AUTO"),
+            "DECODER_THREADS": sc_h_env("INTEL_DECODER_THREADS", "AUTO"),
 
-            "HUD_PROCESS_PRIORITY": os.environ.get("TELEM_INTEL_HUD_PRIORITY", "NORMAL"),
+            "HUD_PROCESS_PRIORITY": sc_h_env("INTEL_HUD_PRIORITY", "NORMAL"),
 
             "HUD_ECOQOS": "NO",
 
@@ -7672,25 +7672,25 @@ def export_intel_native_d3d11(
 
             "CONSUMER_ACTIVE_CYCLES": stats.total_consumer_cycles // max(1, stats.decoded_frames),
 
-            "UPLOAD_ARCH": "DUAL_D3D11_SHARED" if os.environ.get("TELEM_INTEL_DUAL_DEVICE", "0") == "1" else "CURRENT_SINGLE_DEVICE",
+            "UPLOAD_ARCH": "DUAL_D3D11_SHARED" if sc_h_env("INTEL_DUAL_DEVICE", "0") == "1" else "CURRENT_SINGLE_DEVICE",
 
-            "UPLOAD_DEVICE_COUNT": 2 if os.environ.get("TELEM_INTEL_DUAL_DEVICE", "0") == "1" else 1,
+            "UPLOAD_DEVICE_COUNT": 2 if sc_h_env("INTEL_DUAL_DEVICE", "0") == "1" else 1,
 
-            "SHARED_P010_RING": "YES" if os.environ.get("TELEM_INTEL_DUAL_DEVICE", "0") == "1" else "NO",
+            "SHARED_P010_RING": "YES" if sc_h_env("INTEL_DUAL_DEVICE", "0") == "1" else "NO",
 
-            "SHARED_P010_SLOTS": int(os.environ.get("TELEM_INTEL_SHARED_RING_SLOTS", "3")) if os.environ.get("TELEM_INTEL_DUAL_DEVICE", "0") == "1" else 4,
+            "SHARED_P010_SLOTS": int(sc_h_env("INTEL_SHARED_RING_SLOTS", "3") or "3") if sc_h_env("INTEL_DUAL_DEVICE", "0") == "1" else 4,
 
-            "SHARED_SYNC": "KEYED_MUTEX" if os.environ.get("TELEM_INTEL_DUAL_DEVICE", "0") == "1" else "NONE",
+            "SHARED_SYNC": "KEYED_MUTEX" if sc_h_env("INTEL_DUAL_DEVICE", "0") == "1" else "NONE",
 
             "CROSS_DEVICE_COPY_MS": round(stats.total_cross_copy_ms / max(1, stats.decoded_frames), 2),
 
             "CROSS_DEVICE_WAIT_MS": round((stats.total_cross_wait_producer_ms + stats.total_cross_wait_consumer_ms) / max(1, stats.decoded_frames), 2),
 
-            "BASE_UPLOAD_ARCH": "DUAL_D3D11_SHARED_RING" if os.environ.get("TELEM_INTEL_DUAL_DEVICE", "0") == "1" else "CURRENT_STAGING",
+            "BASE_UPLOAD_ARCH": "DUAL_D3D11_SHARED_RING" if sc_h_env("INTEL_DUAL_DEVICE", "0") == "1" else "CURRENT_STAGING",
 
-            "BASE_STAGING_SLOTS": int(os.environ.get("TELEM_INTEL_SHARED_RING_SLOTS", "3")) if os.environ.get("TELEM_INTEL_DUAL_DEVICE", "0") == "1" else 4,
+            "BASE_STAGING_SLOTS": int(sc_h_env("INTEL_SHARED_RING_SLOTS", "3") or "3") if sc_h_env("INTEL_DUAL_DEVICE", "0") == "1" else 4,
 
-            "BASE_CONTEXT_CONTENTION": "NO" if os.environ.get("TELEM_INTEL_DUAL_DEVICE", "0") == "1" else "YES",
+            "BASE_CONTEXT_CONTENTION": "NO" if sc_h_env("INTEL_DUAL_DEVICE", "0") == "1" else "YES",
 
             "PRODUCER_TOPOLOGY": "DECODE_PACK_SAME",
 

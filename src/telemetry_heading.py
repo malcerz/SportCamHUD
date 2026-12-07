@@ -1,6 +1,6 @@
 """GPS-derived course-over-ground heading.
 
-The canonical ``heading`` value in TeleM is geographic GPS course over ground,
+The canonical ``heading`` value in SportCamHUD is geographic GPS course over ground,
 not magnetic heading, camera yaw, bicycle yaw, or device orientation.
 """
 

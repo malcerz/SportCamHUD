@@ -51,7 +51,8 @@ the staged copies. After linking, the script loads the new DLL and runs `tg_veri
 
 | variable | effect |
 |---|---|
-| `TELEM_GENERIC_D3D11_DIAGNOSTIC=1` | shows `generic` in the encoder list |
+| `SC_H_*` (`TELEM_*` legacy fallback) | Uwaga: w P10.59B zmienne środowiskowe w warstwie Pythona preferują prefiks `SC_H_*` z zachowaniem pełnej kompatybilności `TELEM_*` (w tym propagacji do aktualnych natywnych DLL). |
+| `SC_H_GENERIC_D3D11_DIAGNOSTIC=1` (`TELEM_GENERIC_D3D11_DIAGNOSTIC=1`) | shows `generic` in the encoder list |
 | `TELEM_GENERIC_ADAPTER` | adapter index, LUID `hhhhhhhh:llllllll`, vendor name or `warp` |
 | `TELEM_GENERIC_ENCODER` | force one encoder; `none` forces the CPU path; `amf_native` = experimental native AMF HEVC (P2.A, Main10 without any version override) |
 | `TELEM_GENERIC_AMF_FLUSH=0` | `amf_native` only: skip the per-frame D3D11 `Flush` before `SubmitInput` (P2.A experiment: no gain, the wait moves into `SubmitInput`; default on) |

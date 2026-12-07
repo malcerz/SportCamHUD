@@ -1,6 +1,6 @@
 """DJI and Insta360 camera IMU adapter for AdrianEddy/telemetry-parser.
 
-Only camera motion enters TeleM here. FIT/GPX remain responsible for GPS,
+Only camera motion enters SportCamHUD here. FIT/GPX remain responsible for GPS,
 speed, altitude and other activity streams.  Insta360 clips (recognised by
 their MP4 trailer, see ``src.telemetry_insta360``) share this worker, cache and
 loader; their cache file is ``insta360_imu.npz``.
@@ -707,7 +707,7 @@ def load_dji_telemetry(
     cancel_event: Any = None,
     use_worker: bool | None = None,
 ) -> dict[str, Any]:
-    """Return camera samples as TeleM's timestamped fields, without GPS fields."""
+    """Return camera samples as SportCamHUD's timestamped fields, without GPS fields."""
     source = Path(source)
     started = time.perf_counter()
 

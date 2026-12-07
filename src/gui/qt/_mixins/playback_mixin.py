@@ -447,8 +447,8 @@ class PlaybackMixin:
         if not self._playing or not self.is_using_mpv():
             return
         try:
-            import os as _os
-            _dbg = _os.environ.get("TELEM_MULTIFILE_DEBUG", "0") == "1"
+            from src.sc_h_env import sc_h_env
+            _dbg = sc_h_env("MULTIFILE_DEBUG", "0") == "1"
 
             # ── 1. Handle in-flight source transitions ──
             if getattr(self, "_source_transition_in_progress", False):

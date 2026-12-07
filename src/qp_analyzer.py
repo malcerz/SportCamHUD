@@ -1,6 +1,6 @@
 """Analiza QP (quantization parameter) z zakodowanego bitstreamu.
 
-Niezależne narzędzie diagnostyczne dla TeleM. Demultipleksuje MP4 przez FFmpeg
+Niezależne narzędzie diagnostyczne dla SportCamHUD. Demultipleksuje MP4 przez FFmpeg
 (``-c copy``), a następnie parsuje nagłówki slice HEVC/H.264 bez dekodowania
 obrazu do RGB i bez ingerencji w pipeline GPU/renderingu.
 
@@ -231,7 +231,7 @@ def _is_vcl(nal_type: int) -> bool:
 def _skip_hevc_profile_tier_level(br: BitReader, max_sub_layers_minus1: int) -> None:
     """Pomiń profile_tier_level() dla typowych Main/Main10 strumieni HEVC.
 
-    TeleM używa tego wyłącznie, aby dojść do pól SPS potrzebnych do QP. GoPro
+    SportCamHUD używa tego wyłącznie, aby dojść do pól SPS potrzebnych do QP. GoPro
     zapisuje Main/Main10 bez egzotycznych rozszerzeń profilu.
     """
     # general_profile_space/tier/profile_idc + compatibility + constraints + level

@@ -5,9 +5,11 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from src.sc_h_env import sc_h_env, sc_h_env_set
+
 
 def default_layout_path(base_dir=None):
-    root = os.environ.get("TELEM_CONFIG_DIR")
+    root = sc_h_env("CONFIG_DIR")
     if root:
         return Path(root) / "def_layout.json"
     if base_dir is None:
@@ -41,7 +43,7 @@ def isolate_harness_config(argv, base_dir):
     atexit.register(shutil.rmtree, directory, ignore_errors=True)
     if source.is_file():
         shutil.copy2(source, directory / "def_layout.json")
-    os.environ["TELEM_CONFIG_DIR"] = str(directory)
+    sc_h_env_set("CONFIG_DIR", str(directory), propagate_crt=False)
     print(f"[HARNESS CONFIG] private={directory} source={source} "
           f"sha256={hashlib.sha256(source.read_bytes()).hexdigest() if source.is_file() else 'missing'}", flush=True)
     return directory

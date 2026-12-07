@@ -168,7 +168,9 @@ def resolve_intel_qsv_bitrate(video_bitrate: str):
         (Intel-only diagnostic/experimental override; invalid values are
         ignored and fall back to the application bitrate).
     """
-    raw = os.environ.get("TELEM_INTEL_QSV_BITRATE_MBPS", "").strip()
+    from src.sc_h_env import sc_h_env
+
+    raw = (sc_h_env("INTEL_QSV_BITRATE_MBPS", "") or "").strip()
     if raw:
         try:
             float(raw)
@@ -644,8 +646,10 @@ def _pipe_writer_thread(
         # cancel/error requested it via discard_pending (ETAP 5B tail-loss fix).
         # Measurement only (CPU P0.4 Golden HUD): TELEM_CPU_DIAG_DUMP_FRAMES="150,200"
         # and TELEM_CPU_DIAG_DUMP_DIR dump those pre-compression RGBA frames.
-        _dump_dir = os.environ.get("TELEM_CPU_DIAG_DUMP_DIR", "").strip()
-        _dump_set = {int(x) for x in os.environ.get("TELEM_CPU_DIAG_DUMP_FRAMES", "").split(",")
+        from src.sc_h_env import sc_h_env
+
+        _dump_dir = (sc_h_env("CPU_DIAG_DUMP_DIR", "") or "").strip()
+        _dump_set = {int(x) for x in (sc_h_env("CPU_DIAG_DUMP_FRAMES", "") or "").split(",")
                      if x.strip().isdigit()} if _dump_dir else set()
         try:
             while True:
@@ -1249,9 +1253,11 @@ def stream_overlay_to_ffmpeg(
         from src.ffmpeg import resolution_route as rr
         from src.runtime_paths import get_intel_native_dll
 
+        from src.sc_h_env import sc_h_env
+
         _set_last_intel_export_stats({})
         intel_resolution = resolve_intel_force(ffmpeg_exe=ffmpeg_exe)
-        codec = validate_intel_codec(os.environ.get("TELEM_INTEL_CODEC") or codec, ffmpeg_exe)
+        codec = validate_intel_codec(sc_h_env("INTEL_CODEC") or codec, ffmpeg_exe)
         intel_resolution.selected_codec = codec
         intel_resolution.selected_encoder = "h264_qsv" if codec == "h264" else ("av1_qsv" if codec == "av1" else "hevc_qsv")
         intel_resolution.encode_path = f"QSV-{codec.upper()}"
@@ -1267,7 +1273,7 @@ def stream_overlay_to_ffmpeg(
         )
         _check_cuts = layout.get("cut_regions", [])
         _eff_rot = int((container_rotation if container_rotation != 0 else rotation_degrees) or 0) % 360
-        _native_req = os.environ.get("TELEM_INTEL_NATIVE_D3D11", "1").strip().lower() not in ("0", "false", "no", "off")
+        _native_req = (sc_h_env("INTEL_NATIVE_D3D11", "1") or "1").strip().lower() not in ("0", "false", "no", "off")
         if _check_clips and all(os.path.exists(p) for p in _check_clips):
             _clip_colors = probe_intel_clips(_check_clips, ffmpeg_exe)
             if _clip_colors:
@@ -1387,7 +1393,9 @@ def stream_overlay_to_ffmpeg(
                 except Exception as exc:
                     print(f"[ADLX] monitor start failed: {exc}", flush=True)
         except GenericFallback as exc:
-            if _intel_routed_to_generic_reason or os.environ.get("TELEM_GENERIC_ALLOW_CPU_FALLBACK", "1").strip() == "0":
+            from src.sc_h_env import sc_h_env
+
+            if _intel_routed_to_generic_reason or (sc_h_env("GENERIC_ALLOW_CPU_FALLBACK", "1") or "1").strip() == "0":
                 print(f"[GENERIC] CPU fallback forbidden: {exc}", flush=True)
                 raise
             from src.ffmpeg.encoder_profile import resolve_encoder_profile
@@ -1397,7 +1405,7 @@ def stream_overlay_to_ffmpeg(
             actual_cpu_preset = resolve_cpu_preset(req_prof)
             allow_cpu_fallback = (
                 bool(kwargs.get("allow_cpu_fallback", False))
-                or os.environ.get("TELEM_GENERIC_ALLOW_CPU_FALLBACK", "").strip() == "1"
+                or (sc_h_env("GENERIC_ALLOW_CPU_FALLBACK", "") or "").strip() == "1"
             )
             if active_process_holder is not None:
                 active_process_holder["fallback_reason"] = fallback_reason
@@ -1435,9 +1443,11 @@ def stream_overlay_to_ffmpeg(
         # Reuse pre-validated Intel backend/codec resolution if not skipped in mocked paths.
         from src.ffmpeg.intel_native_exporter import validate_intel_codec, _set_last_intel_export_stats
         if intel_resolution is None:
+            from src.sc_h_env import sc_h_env
+
             _set_last_intel_export_stats({})
             intel_resolution = resolve_intel_force(ffmpeg_exe=ffmpeg_exe)
-            codec = validate_intel_codec(os.environ.get("TELEM_INTEL_CODEC") or codec, ffmpeg_exe)
+            codec = validate_intel_codec(sc_h_env("INTEL_CODEC") or codec, ffmpeg_exe)
             intel_resolution.selected_codec = codec
             intel_resolution.selected_encoder = "h264_qsv" if codec == "h264" else ("av1_qsv" if codec == "av1" else "hevc_qsv")
             intel_resolution.encode_path = f"QSV-{codec.upper()}"
@@ -1533,9 +1543,11 @@ def stream_overlay_to_ffmpeg(
             flush=True,
         )
 
+    from src.sc_h_env import sc_h_env, sc_h_env_set
+
     generation_fps = target_fps / update_rate_step
     cpu_start_frame = max(0, int(start_frame)) if (encoder == "cpu" or generic_plan is not None) else 0
-    _diag_start = os.environ.get("TELEM_GENERIC_HUD_START_FRAME", "").strip()
+    _diag_start = (sc_h_env("GENERIC_HUD_START_FRAME", "") or "").strip()
     if generic_plan is not None and _diag_start.isdigit():
         # P2.D DIAGNOSTIC ONLY: render the HUD of frames N.. against the unchanged video (HUD cost / state tests);
         # the output is not a valid export (HUD and video differ).
@@ -1559,7 +1571,7 @@ def stream_overlay_to_ffmpeg(
     if cut_regions and getattr(prepared_export, "frame_index_map", None):
         total_overlay_frames = min(total_overlay_frames, prepared_export.frames)
 
-    env_max = os.environ.get("TELEM_MAX_FRAMES")
+    env_max = sc_h_env("MAX_FRAMES")
     if env_max and env_max.isdigit() and int(env_max) > 0:
         if max_frames is None:
             max_frames = int(env_max)
@@ -1629,11 +1641,11 @@ def stream_overlay_to_ffmpeg(
         and not bool(cut_regions)
         and not is_no_hud
         and resolution_name in ("source", "720p", "1080p")
-        and os.environ.get("TELEM_INTEL_GPU_RESIDENT", "0").strip().lower() not in ("0", "false", "off")
+        and (sc_h_env("INTEL_GPU_RESIDENT", "0") or "0").strip().lower() not in ("0", "false", "off")
     )
     intel_force_gpu_compositor = (
-        os.environ.get("TELEM_INTEL_FORCE_GPU_COMPOSITOR", "").strip().lower() in ("1", "true", "yes", "on")
-        or os.environ.get("TELEM_INTEL_FORCE_CPU_COMPOSITOR", "").strip().lower() in ("0", "false", "no", "off")
+        (sc_h_env("INTEL_FORCE_GPU_COMPOSITOR", "") or "").strip().lower() in ("1", "true", "yes", "on")
+        or (sc_h_env("INTEL_FORCE_CPU_COMPOSITOR", "") or "").strip().lower() in ("0", "false", "no", "off")
     )
     intel_gpu_compositor = (
         encoder == "intel"
@@ -1706,7 +1718,7 @@ def stream_overlay_to_ffmpeg(
     # ── ETAP 7D: INTEL_NATIVE_D3D11 In-Process production dispatch ──
     if encoder == "intel":
         print(f"[INTEL_JOB_START] encoder={encoder} input_files={input_files} output_file={output_file} is_multi_file={is_multi_file}", flush=True)
-        native_requested = os.environ.get("TELEM_INTEL_NATIVE_D3D11", "1").strip().lower() not in ("0", "false", "no", "off")
+        native_requested = (sc_h_env("INTEL_NATIVE_D3D11", "1") or "1").strip().lower() not in ("0", "false", "no", "off")
         print(f"[INTEL_NATIVE_REQUESTED] requested={'YES' if native_requested else 'NO'}", flush=True)
 
         from src.ffmpeg.intel_native_exporter import is_intel_native_available
@@ -1721,7 +1733,7 @@ def stream_overlay_to_ffmpeg(
             fallback_reason = "Intel Native does not support cut regions; using FFmpeg QSV with the cuts applied"
             print(f"[INTEL_NATIVE_FALLBACK_REASON] {fallback_reason}", flush=True)
         elif not native_requested:
-            fallback_reason = "TELEM_INTEL_NATIVE_D3D11 environment override disabled native pipeline"
+            fallback_reason = "SC_H_INTEL_NATIVE_D3D11 environment override disabled native pipeline"
             print(f"[INTEL_NATIVE_FALLBACK_REASON] {fallback_reason}", flush=True)
         elif not native_available:
             fallback_reason = f"Intel Native D3D11 unavailable: {avail_reason}"
@@ -2360,9 +2372,9 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
         intel_color_tags=intel_fallback_color_tags,
         intel_sdr_source=intel_fallback_sdr_source,
     )
-    if encoder == "cpu" and os.environ.get("TELEM_CPU_HARNESS_TRACE") == "1":
+    if encoder == "cpu" and sc_h_env("CPU_HARNESS_TRACE") == "1":
         cmd[cmd.index("-loglevel") + 1] = "verbose"
-    if encoder == "cpu" and os.environ.get("TELEM_CPU_DIAG_NULL_SINK") == "1":
+    if encoder == "cpu" and sc_h_env("CPU_DIAG_NULL_SINK") == "1":
         # Measurement only (CPU P0.2 variant C): same HUD workers, SHM and pipe
         # transport, but FFmpeg only discards the RGBA frames (no decode/x265).
         cmd = [
@@ -2773,9 +2785,9 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
             from src.ffmpeg.generic_hud_workers import generic_hud_workers_for_this_machine
             _gw = generic_hud_workers_for_this_machine(overlay_w, overlay_h)
             workers = _gw.workers
-            print(f"[GENERIC D3D11] HUD workers: {workers} ({_gw.reason}; TELEM_CPU_WORKERS overrides)", flush=True)
-    if (encoder == "cpu" or generic_plan is not None) and os.environ.get("TELEM_CPU_WORKERS", "").strip().isdigit():
-        workers = max(1, int(os.environ["TELEM_CPU_WORKERS"]))  # measurement override
+            print(f"[GENERIC D3D11] HUD workers: {workers} ({_gw.reason}; SC_H_CPU_WORKERS overrides)", flush=True)
+    if (encoder == "cpu" or generic_plan is not None) and (sc_h_env("CPU_WORKERS", "") or "").strip().isdigit():
+        workers = max(1, int(sc_h_env("CPU_WORKERS") or "1"))  # measurement override
     _generic_no_hud_mode = generic_plan is not None and (
         getattr(process, "hud_mode", "full") == "none" or getattr(process, "gpu_hud", False))
     if _generic_no_hud_mode:
@@ -2792,7 +2804,7 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
         # Number of SHM slots: enough to keep workers busy + reorder buffer
         MAX_IN_FLIGHT = max(4, n_workers * 2)
         if pipeline_audit is not None:
-            override = os.environ.get("TELEM_AUDIT_MAX_IN_FLIGHT", "").strip()
+            override = (sc_h_env("AUDIT_MAX_IN_FLIGHT", "") or "").strip()
             if override:
                 try:
                     MAX_IN_FLIGHT = max(1, int(override))
@@ -2808,7 +2820,7 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
     writer_stats = {
         "first_frame_time": None, "last_frame_time": None, "frames_written": 0,
     }
-    if encoder == "cpu" and os.environ.get("TELEM_CPU_HARNESS_TRACE") == "1":
+    if encoder == "cpu" and sc_h_env("CPU_HARNESS_TRACE") == "1":
         writer_stats["frame_times"] = []
     if pipeline_audit is not None:
         writer_stats.update({
@@ -2932,11 +2944,14 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
                 hud_w=overlay_w)
             if not map_ready:
                 raise HUDNotReady(map_reason)
-            if generic_plan is not None and os.environ.get("TELEM_GENERIC_TRACKUP_FAST", "1") != "0":
+            if generic_plan is not None and sc_h_env("GENERIC_TRACKUP_FAST", "1") != "0":
                 # P2.E: Generic-only bit-exact native Track-Up rotation (src/moving_map.py). Spawned HUD workers inherit
                 # the switch at start; it is restored in the finally block so it never leaks into other exports.
-                _trackup_fast_prev = os.environ.get("TELEM_HUD_TRACKUP_FAST")
-                os.environ["TELEM_HUD_TRACKUP_FAST"] = "1"
+                _trackup_fast_prev = (
+                    os.environ.get("SC_H_HUD_TRACKUP_FAST"),
+                    os.environ.get("TELEM_HUD_TRACKUP_FAST"),
+                )
+                sc_h_env_set("HUD_TRACKUP_FAST", "1", propagate_crt=False)
             if _generic_stage_timer is not None:
                 _generic_stage_timer.mark_worker_pool_start()
             with WorkerInitBlob({"init_args": init_args, "map_seed": export_map_seed(map_reqs)}) as blob, _RenderExecutor(
@@ -3224,10 +3239,15 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
                 break
 
         if _trackup_fast_prev is not _TRACKUP_UNSET:   # P2.E: restore the environment of the calling process
-            if _trackup_fast_prev is None:
+            _prev_sc, _prev_legacy = _trackup_fast_prev
+            if _prev_sc is None:
+                os.environ.pop("SC_H_HUD_TRACKUP_FAST", None)
+            else:
+                os.environ["SC_H_HUD_TRACKUP_FAST"] = _prev_sc
+            if _prev_legacy is None:
                 os.environ.pop("TELEM_HUD_TRACKUP_FAST", None)
             else:
-                os.environ["TELEM_HUD_TRACKUP_FAST"] = _trackup_fast_prev
+                os.environ["TELEM_HUD_TRACKUP_FAST"] = _prev_legacy
         # Always clean up SHM pool
         if shm_pool is not None:
             shm_pool.close()
@@ -3372,7 +3392,7 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
                 mux_drain_ms=t_drain_time * 1000.0,
                 postprocess_ms=t_postprocess_time * 1000.0,
                 first_frame_latency_ms=first_frame_lat * 1000.0,
-                frame_csv_path=os.environ.get("TELEM_GENERIC_FRAME_CSV") or None,
+                frame_csv_path=sc_h_env("GENERIC_FRAME_CSV") or None,
             )
             _emit_generic_stage_timing(_stage_report, export_log_path=export_log_path)
             if active_process_holder is not None:
@@ -3393,7 +3413,7 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
             "metadata_finalize_s": t_postprocess_time,
             "frames_written": writer_stats["frames_written"],
         }
-        if os.environ.get("TELEM_CPU_HARNESS_TRACE") == "1":
+        if sc_h_env("CPU_HARNESS_TRACE") == "1":
             active_process_holder["cpu_stream_metrics"]["filter_graph"] = filter_complex
             active_process_holder["cpu_stream_metrics"]["ffmpeg_trace"] = [
                 line for line in stdout_lines if any(token in line for token in

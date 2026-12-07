@@ -1549,7 +1549,8 @@ class IndicatorMixin:
 
 
 
-        if os.environ.get("TELEM_HUD_LIFECYCLE_DEBUG", "0") == "1":
+        from src.sc_h_env import sc_h_env; _hud_dbg = sc_h_env("HUD_LIFECYCLE_DEBUG", "0") == "1"
+        if _hud_dbg:
 
             print(
 

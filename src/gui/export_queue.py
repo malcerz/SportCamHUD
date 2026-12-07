@@ -67,7 +67,9 @@ def log_queue_trace(
     v_str = str(input_videos or [])
     line = f"[{event}] ts={dt_str} ({now:.4f}) thread={tname}/{tid} job_id={job_id} output_path={output_path} input_videos={v_str} {extra}".strip()
     print(line, flush=True)
-    if os.environ.get("TELEM_QUEUE_TRACE") != "1":
+    from src.sc_h_env import sc_h_env
+
+    if sc_h_env("QUEUE_TRACE") != "1":
         return
     try:
         from src.msix_runtime import get_user_logs_dir, is_msix_packaged
@@ -535,7 +537,7 @@ class ExportQueue:
             self._scheduler_thread = threading.Thread(
                 target=self._scheduler_loop,
                 daemon=True,
-                name="TeleM-ExportQueue",
+                name="SC_H-ExportQueue",
             )
             self._scheduler_thread.start()
         sig = getattr(self._signals, "sig_queue_started", None)
@@ -1056,7 +1058,7 @@ class ExportQueue:
         log_queue_trace("QP ANALYSIS START", job_id=job.job_id, output_path=job.output_path, extra=f"token={token}")
         self._qp_thread = threading.Thread(
             target=self._qp_analysis_worker, args=(job, export_log_path, token), daemon=True,
-            name=f"TeleM-QPAnalysis-{job.job_id[:8]}",
+            name=f"SC_H-QPAnalysis-{job.job_id[:8]}",
         )
         self._qp_thread.start()
 
@@ -1220,9 +1222,11 @@ class ExportQueue:
                 extra=f"pct={clamped * 100:.1f}% status={job.render_status}",
             )
 
-        # Developer A/B switch: TELEM_QUEUE_PROGRESS_UI=0 suppresses per-frame UI emissions
-        # during active render, only notifying on integer percent changes or when completed.
-        queue_ui_mode = os.environ.get("TELEM_QUEUE_PROGRESS_UI", "1").strip().lower()
+        # Developer A/B switch: SC_H_QUEUE_PROGRESS_UI=0 / TELEM_QUEUE_PROGRESS_UI=0
+        # suppresses per-frame UI emissions during active render.
+        from src.sc_h_env import sc_h_env
+
+        queue_ui_mode = (sc_h_env("QUEUE_PROGRESS_UI", "1") or "1").strip().lower()
         if queue_ui_mode == "0":
             if pct_changed or clamped >= 1.0:
                 self._notify_updated(job, is_progress=True)
@@ -1284,7 +1288,9 @@ class ExportQueue:
                 job = self._find_job(active_render)
                 if job and job.render_started_at:
                     elapsed = time.time() - job.render_started_at
-                    watchdog_timeout = float(os.environ.get("TELEM_QUEUE_WATCHDOG_TIMEOUT", "10.0"))
+                    from src.sc_h_env import sc_h_env
+
+                    watchdog_timeout = float(sc_h_env("QUEUE_WATCHDOG_TIMEOUT", "10.0") or "10.0")
                     if elapsed > watchdog_timeout and job.render_status == "preparing":
                         self._on_start_watchdog(job, elapsed)
 
@@ -1381,7 +1387,7 @@ class ExportQueue:
             target=self._upload_worker,
             args=(job,),
             daemon=True,
-            name=f"TeleM-YTUpload-{job.job_id[:8]}",
+            name=f"SC_H-YTUpload-{job.job_id[:8]}",
         )
         t.start()
 
@@ -1608,7 +1614,7 @@ class ExportQueue:
             log.warning("[Queue] load_persisted error: %s", exc)
 
     def export_to_file(self, filepath: Path) -> None:
-        """Eksportuj kolejkę do pliku *.telemqueue.json (BEZ sekretów ani tokenów)."""
+        """Eksportuj kolejkę do pliku *.sc_h_queue.json (BEZ sekretów ani tokenów)."""
         p = Path(filepath)
         p.parent.mkdir(parents=True, exist_ok=True)
         with self._lock:
@@ -1632,7 +1638,7 @@ class ExportQueue:
         os.replace(tmp, p)
 
     def import_from_file(self, filepath: Path, mode: str = "append") -> int:
-        """Importuj kolejkę z pliku *.telemqueue.json."""
+        """Importuj kolejkę z pliku *.sc_h_queue.json, *.telemqueue.json lub *.json."""
         p = Path(filepath)
         if not p.is_file():
             raise FileNotFoundError(f"Plik kolejki nie istnieje: {p}")

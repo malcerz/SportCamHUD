@@ -475,8 +475,10 @@ class IntelPowerMonitor:
         sample_hz: float = 2.0,
         enabled: bool = True,
     ) -> None:
+        from src.sc_h_env import sc_h_env
+
         self.enabled = bool(
-            enabled and os.environ.get("TELEM_POWER_MONITOR", "1").strip().lower() not in ("0", "false", "no", "off")
+            enabled and (sc_h_env("POWER_MONITOR", "1") or "1").strip().lower() not in ("0", "false", "no", "off")
         )
         self.sample_interval = 1.0 / max(0.5, min(10.0, float(sample_hz)))
         self.admin_rights = is_admin()

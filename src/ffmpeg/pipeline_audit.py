@@ -18,8 +18,10 @@ from pathlib import Path
 from typing import Any
 
 
-def env_enabled(name: str = "TELEM_PIPELINE_AUDIT") -> bool:
-    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
+def env_enabled(name: str = "PIPELINE_AUDIT") -> bool:
+    from src.sc_h_env import sc_h_env
+
+    return (sc_h_env(name, "") or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _percentiles(values: list[float]) -> dict[str, float]:
@@ -75,8 +77,10 @@ class PipelineAuditRecorder:
         self.render_stats: dict[str, list[float]] = {}
         self.counters: dict[str, int] = {}
         self._lock = threading.Lock()
+        from src.sc_h_env import sc_h_env
+
         default_path = Path("scratch") / "etap5f_pipeline_audit.json"
-        self.output_path = Path(output_path or os.environ.get("TELEM_PIPELINE_AUDIT_PATH", default_path))
+        self.output_path = Path(output_path or sc_h_env("PIPELINE_AUDIT_PATH", str(default_path)) or default_path)
 
     def mark_render_stat(self, name: str, value_ms: float) -> None:
         with self._lock:

@@ -118,7 +118,9 @@ def _probe_missing(font: ImageFont.FreeTypeFont, ch: str) -> bool:
 
 
 def _resolve_fallback_path() -> Optional[str]:
-    override = os.environ.get("TELEM_HUD_FALLBACK_FONT", "").strip()
+    from src.sc_h_env import sc_h_env
+
+    override = (sc_h_env("HUD_FALLBACK_FONT", "") or "").strip()
     for cand in ((override,) if override else ()) + FALLBACK_FONT_CANDIDATES:
         if cand and Path(cand).is_file():
             return cand
@@ -270,7 +272,9 @@ def needs_fallback(path: str, font: ImageFont.FreeTypeFont) -> Optional[frozense
 def with_glyph_fallback(font: Any, path: str, size: int) -> Any:
     """Wrap a loaded FreeType font when it lacks Polish glyphs; otherwise return it."""
     try:
-        if os.environ.get("TELEM_HUD_GLYPH_FALLBACK", "1").strip() == "0":
+        from src.sc_h_env import sc_h_env
+
+        if (sc_h_env("HUD_GLYPH_FALLBACK", "1") or "1").strip() == "0":
             return font  # diagnostic A/B switch: legacy single-font rendering
         if type(font) is not ImageFont.FreeTypeFont or not path:
             return font

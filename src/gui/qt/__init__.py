@@ -1,4 +1,4 @@
-"""Pakiet GUI PySide6 dla TeleMGP.
+"""Pakiet GUI PySide6 dla SportCamHUD.
 
 Struktura:
 - application.py  — QApplication + entry point main()

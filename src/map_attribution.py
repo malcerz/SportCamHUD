@@ -268,10 +268,11 @@ class MapAttributionRenderer:
 
 def map_attribution_overlay(style, size, cfg, *, shape_scale=1.0):
     """Esri attribution cannot be disabled by an old preset's show_attribution."""
-    import os
+    from src.sc_h_env import sc_h_env
+
     if (MapProviderRegistry.resolve_provider_id(style) != "satellite"
             and not cfg.get("show_attribution", False)
-            and os.environ.get("TELEM_MAP_SHOW_ATTRIBUTION") != "1"):
+            and sc_h_env("MAP_SHOW_ATTRIBUTION") != "1"):
         return None
     try:
         overlay = MapAttributionRenderer.get_attribution_overlay(

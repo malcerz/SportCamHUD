@@ -190,8 +190,10 @@ def plan_generic_export(
     requested_adapter: Optional[str] = None,
 ) -> GenericPlan:
     """Raises GenericFallback with the reason when the CPU path must be used."""
-    if os.environ.get("TELEM_GENERIC_FORCE_CPU", "").strip() == "1":
-        raise GenericFallback("TELEM_GENERIC_FORCE_CPU=1 (diagnostic)")
+    from src.sc_h_env import sc_h_env
+
+    if (sc_h_env("GENERIC_FORCE_CPU", "") or "").strip() == "1":
+        raise GenericFallback("SC_H_GENERIC_FORCE_CPU=1 (diagnostic)")
     clips = ([str(c.path) for c in video_timeline.clips]
              if video_timeline is not None and getattr(video_timeline, "clip_count", 0)
              else ([str(p) for p in input_files] if isinstance(input_files, (list, tuple)) else [str(input_files)]))
@@ -831,12 +833,14 @@ def maybe_prevalidate_generic_hud_rects_for_ctx(
     provider: Any = None,
 ) -> None:
     """Trigger background rect pre-validation alongside GUI HUD/video preparation."""
+    from src.sc_h_env import sc_h_env
+
     if not isinstance(ctx, dict) or target_w <= 0 or target_h <= 0:
         return
-    env_raw = os.environ.get("TELEM_GENERIC_HUD_RECTS", "").strip().lower()
+    env_raw = (sc_h_env("GENERIC_HUD_RECTS", "") or "").strip().lower()
     if env_raw in ("0", "false", "off", "full"):
         return
-    if os.environ.get("TELEM_GENERIC_GPU_HUD", "").strip().lower() in ("1", "true", "on"):
+    if (sc_h_env("GENERIC_GPU_HUD", "") or "").strip().lower() in ("1", "true", "on"):
         return
     try:
         if generic_hud_mode() != "full":
@@ -1304,7 +1308,9 @@ def select_generic_hud_rects(
     ``TELEM_GENERIC_HUD_RECTS=0`` always forces full-canvas upload.
     ``TELEM_GENERIC_HUD_RECTS=1`` explicitly requests rects (blocking if uncached).
     """
-    env_raw = os.environ.get("TELEM_GENERIC_HUD_RECTS", "").strip().lower()
+    from src.sc_h_env import sc_h_env
+
+    env_raw = (sc_h_env("GENERIC_HUD_RECTS", "") or "").strip().lower()
     adapter = (plan.selection or {}).get("adapter") if plan is not None and isinstance(plan.selection, dict) else {}
     vendor_id = int((adapter or {}).get("vendor_id") or 0)
     hud_mode = generic_hud_mode()
@@ -1411,9 +1417,11 @@ HUD_MODES = ("full", "none", "static", "static_upload")
 
 
 def generic_hud_mode() -> str:
-    mode = os.environ.get("TELEM_GENERIC_HUD_MODE", "").strip().lower() or "full"
+    from src.sc_h_env import sc_h_env
+
+    mode = (sc_h_env("GENERIC_HUD_MODE", "") or "").strip().lower() or "full"
     if mode not in HUD_MODES:
-        raise ValueError(f"TELEM_GENERIC_HUD_MODE={mode!r}; expected one of {HUD_MODES}")
+        raise ValueError(f"SC_H_GENERIC_HUD_MODE={mode!r}; expected one of {HUD_MODES}")
     return mode
 
 
@@ -1476,7 +1484,9 @@ class GenericD3D11Process:
         # next write): the CPU producer side of the pipeline.
         self.producer_gap_ms: list[float] = []
         self._t_step_end: Optional[float] = None
-        if self._rects is not None and os.environ.get("TELEM_GENERIC_HUD_RECT_AUDIT", "").strip() == "1":
+        from src.sc_h_env import sc_h_env
+
+        if self._rects is not None and (sc_h_env("GENERIC_HUD_RECT_AUDIT", "") or "").strip() == "1":
             import numpy as np
             outside = np.ones((hud_h, hud_w), dtype=bool)
             for x, y, w, h in hud_rects:
@@ -1569,7 +1579,9 @@ class GenericD3D11Process:
         cfg.target_kbps, cfg.max_kbps, cfg.buffer_kbits = plan.target_kbps, plan.max_kbps, plan.buffer_kbits
         cfg.gop = int(round(2 * plan.fps_num / plan.fps_den))
         cfg.fps_num, cfg.fps_den = plan.fps_num, plan.fps_den
-        cfg.allow_hw_decode = 0 if os.environ.get("TELEM_GENERIC_HW_DECODE", "1") == "0" else 1
+        from src.sc_h_env import sc_h_env, sc_h_sync_dll_env
+
+        cfg.allow_hw_decode = 0 if sc_h_env("GENERIC_HW_DECODE", "1") == "0" else 1
         cfg.max_frames = total_frames
         cfg.quality = self._quality_b
         if plan.segments and dll_abi >= 2:
@@ -1583,6 +1595,7 @@ class GenericD3D11Process:
         else:
             cfg.segment_count = 0
             cfg.segments = None
+        sc_h_sync_dll_env()
         t0 = time.perf_counter()
         rc = self._lib.tg_pipeline_open(ctypes.byref(cfg))
         self.open_ms = (time.perf_counter() - t0) * 1000.0
@@ -1728,7 +1741,9 @@ class GenericD3D11Process:
                 self.stats["python_step_ms"] = {"mean": sum(s) / len(s), "p50": s[len(s) // 2],
                                                 "p95": s[int(len(s) * 0.95)], "max": s[-1], "n": len(s)}
             print(f"[GENERIC D3D11 STATS] {json.dumps(self.stats, default=str)}", flush=True)
-            dump = os.environ.get("TELEM_GENERIC_STATS_JSON")
+            from src.sc_h_env import sc_h_env
+
+            dump = sc_h_env("GENERIC_STATS_JSON")
             if dump:
                 Path(dump).write_text(json.dumps({"plan": self.plan.__dict__, "stats": self.stats}, indent=2,
                                                  default=str), encoding="utf-8")

@@ -9,6 +9,8 @@ import threading
 import time
 import urllib.request
 
+SC_H_PREVIEW_TILES_THREAD = "SC_H-PreviewTiles"
+
 
 def _abort_socket(sock):
     """Safely abort socket and unblock any waiting thread (connect, tunnel, handshake or read).
@@ -127,7 +129,7 @@ class PreviewViewportPrefetch:
             while len(self._pending) > 8:
                 self._pending.popitem(last=False)
             if self._thread is None or not self._thread.is_alive():
-                self._thread = threading.Thread(target=self._run, name="TeleM-PreviewTiles", daemon=True)
+                self._thread = threading.Thread(target=self._run, name=SC_H_PREVIEW_TILES_THREAD, daemon=True)
                 self.threads_started += 1
                 self._thread.start()
             self._condition.notify()
@@ -164,12 +166,12 @@ class _PrefetchHTTPConnection(http.client.HTTPConnection):
 
     def connect(self):
         super().connect()
-        if threading.current_thread().name == "TeleM-PreviewTiles":
+        if threading.current_thread().name == SC_H_PREVIEW_TILES_THREAD:
             preview_viewport_prefetch.register_socket(self.sock)
 
     def getresponse(self, *args, **kwargs):
         resp = super().getresponse(*args, **kwargs)
-        if threading.current_thread().name == "TeleM-PreviewTiles":
+        if threading.current_thread().name == SC_H_PREVIEW_TILES_THREAD:
             sock = getattr(self, "sock", None)
             orig_close = resp.close
             def _wrapped_close():
@@ -193,7 +195,7 @@ class _PrefetchHTTPSConnection(http.client.HTTPSConnection):
         except OSError:
             pass
 
-        is_prefetch_thread = (threading.current_thread().name == "TeleM-PreviewTiles")
+        is_prefetch_thread = (threading.current_thread().name == SC_H_PREVIEW_TILES_THREAD)
         if is_prefetch_thread:
             preview_viewport_prefetch.register_socket(self.sock)
 
@@ -219,7 +221,7 @@ class _PrefetchHTTPSConnection(http.client.HTTPSConnection):
 
     def getresponse(self, *args, **kwargs):
         resp = super().getresponse(*args, **kwargs)
-        if threading.current_thread().name == "TeleM-PreviewTiles":
+        if threading.current_thread().name == SC_H_PREVIEW_TILES_THREAD:
             sock = getattr(self, "sock", None)
             orig_close = resp.close
             def _wrapped_close():

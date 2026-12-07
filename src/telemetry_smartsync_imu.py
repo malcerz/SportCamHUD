@@ -17,7 +17,7 @@ gaps (no GPS fix, standstill) never contribute.  Raw accelerometer axes are
 never compared with speed directly and the camera mounting is unknown, so
 the yaw sign is estimated rather than assumed.
 
-Offset contract (shared with the rest of TeleM)::
+Offset contract (shared with the rest of SportCamHUD)::
 
     telemetry_time = video_start_time + video_position + offset_s
 

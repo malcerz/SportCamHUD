@@ -1,6 +1,6 @@
 # FFmpeg Integration Module
 
-Ten pakiet zawiera zrefaktoryzowaną architekturę integracji z FFmpeg i sprzętowej akceleracji w aplikacji TeleM. 
+Ten pakiet zawiera zrefaktoryzowaną architekturę integracji z FFmpeg i sprzętowej akceleracji w aplikacji SportCamHUD. 
 Logika została podzielona na logiczne podmoduły w celu ułatwienia konserwacji kodu i testowania.
 
 ## Struktura pakietu

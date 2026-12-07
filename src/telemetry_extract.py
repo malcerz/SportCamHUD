@@ -361,7 +361,7 @@ def find_metadata_json_for_write(video_path: str | Path) -> Path:
         return get_gpmf_json_path(video_path, create_dir=True)
     except Exception:
         pass
-    hidden_dir = Path(tempfile.gettempdir()) / "TeleM" / "telemetry_hidden"
+    hidden_dir = Path(tempfile.gettempdir()) / "SportCamHUD" / "telemetry_hidden"
     try:
         hidden_dir.mkdir(parents=True, exist_ok=True)
     except Exception:

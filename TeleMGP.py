@@ -6,7 +6,14 @@ z istniejącymi skryptami, testami i narzędziami wywołującymi TeleMGP.py.
 Głównym kanonicznym launcherem jest SportCamHUD.py.
 """
 import sys
+import warnings
 from pathlib import Path
+
+warnings.warn(
+    "TeleMGP.py is a deprecated compatibility shim; use SportCamHUD.py or 'sportcamhud' instead.",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
 _root = Path(__file__).resolve().parent
 if str(_root) not in sys.path:

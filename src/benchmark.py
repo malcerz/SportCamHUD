@@ -1,4 +1,4 @@
-"""Benchmark and performance measurement utility for TeleM.
+"""Benchmark and performance measurement utility for SportCamHUD.
 """
 
 from __future__ import annotations
@@ -82,7 +82,7 @@ class BenchmarkTracker:
         if not self.enabled:
             return
         summary = self.get_summary()
-        print("\n=== TeleM PERFORMANCE BENCHMARK ===", flush=True)
+        print("\n=== SportCamHUD PERFORMANCE BENCHMARK ===", flush=True)
         for name, stats in summary.items():
             if name == "counters":
                 continue

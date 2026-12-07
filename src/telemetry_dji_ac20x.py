@@ -249,7 +249,7 @@ def parse_ac20x(
     """Decode every djmd sample of an Osmo Action 4/5/6 clip.
 
     Times are seconds relative to the first frame timestamp (camera clock,
-    microseconds). Accelerometer is converted g -> m/s² (TeleM canonical);
+    microseconds). Accelerometer is converted g -> m/s² (SportCamHUD canonical);
     the quaternion is stored exactly as the camera wrote it (w, x, y, z).
     """
     path = Path(path)

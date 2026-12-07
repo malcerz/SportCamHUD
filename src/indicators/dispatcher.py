@@ -263,7 +263,9 @@ def render_value_indicator_borrowed(*args, **kwargs):
     key = state["key"]
     cached = _intel_output_cache.get(key)
     if cached is not None and cached[0] == signature:
-        if os.environ.get("TELEM_INTEL_WIDGET_CACHE_PARITY_DIR"):
+        from src.sc_h_env import sc_h_env
+
+        if sc_h_env("INTEL_WIDGET_CACHE_PARITY_DIR"):
             _audit_intel_cache_result(cached[1], _render_value_indicator_borrowed_uncached(*args, **kwargs))
         return cached[1]
     result = _render_value_indicator_borrowed_uncached(*args, **kwargs)
@@ -288,7 +290,9 @@ def _audit_intel_cache_result(result, reference):
         raise RuntimeError("Intel HUD cache parity: pixel mismatch")
     _intel_parity_count += 1
     if _intel_parity_count % 100 == 0:
-        path = Path(os.environ["TELEM_INTEL_WIDGET_CACHE_PARITY_DIR"])
+        from src.sc_h_env import sc_h_env
+
+        path = Path(sc_h_env("INTEL_WIDGET_CACHE_PARITY_DIR") or "")
         path.mkdir(parents=True, exist_ok=True)
         (path / f"worker_{os.getpid()}.json").write_text(json.dumps(
             dict(compared_cache_hits=_intel_parity_count, max_diff=0, MAE=0, different_pixels=0)), encoding="utf-8")

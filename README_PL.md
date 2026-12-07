@@ -172,7 +172,7 @@ Python ≥3.10, Pillow jako zależność podstawowa; opcjonalnie: fitparse (plik
 
 ## Uproszczony graf zależności
 
-TeleMGP0.py → src.telemetry_extract, src.gui.qt.application
+SportCamHUD.py → src.telemetry_extract, src.gui.qt.application
 src.gui.qt.application → src.gui.* (layout_manager, telemetry_manager, indicator_schemas)
 src.gui.* → src.indicators.* (compositor, dispatcher, registry)
 src.indicators.* → telemetry_extract.py, telemetry_fit.py, telemetry_gpx.py, telemetry_gpmf*.py, map_renderer.py

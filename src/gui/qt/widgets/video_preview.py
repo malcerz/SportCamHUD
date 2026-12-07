@@ -400,7 +400,8 @@ class VideoPreview(QWidget):
         )
 
     def _print_preview_debug_info(self) -> None:
-        if os.environ.get("TELEM_RENDER_DEBUG") or os.environ.get("TELEM_PREVIEW_DEBUG"):
+        from src.sc_h_env import sc_h_env
+        if sc_h_env("RENDER_DEBUG") or sc_h_env("PREVIEW_DEBUG"):
             vrect = self.get_video_rect()
             dpr = self.get_dpr()
             phys_rect = self.get_physical_video_rect()

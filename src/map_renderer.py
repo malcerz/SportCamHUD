@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import math
 import os
+import threading
 import time
 import urllib.request
 from datetime import datetime
@@ -28,12 +29,26 @@ from src.map_providers import MAP_STYLES as _REGISTRY_MAP_STYLES, MapProviderReg
 MAP_STYLES: dict[str, str] = dict(_REGISTRY_MAP_STYLES)
 DEFAULT_MAP_STYLE = "light_all"
 
+from src.sc_h_env import sc_h_env
+
 TILE_URL = MAP_STYLES[DEFAULT_MAP_STYLE]
 TILE_SIZE = 256
-USER_AGENT = os.environ.get("SPORTCAMHUD_USER_AGENT") or os.environ.get("TELEM_USER_AGENT") or "SportCamHUD/1.0 (+https://github.com/SportCamHUD; video-telemetry-overlay)"
+USER_AGENT = os.environ.get("SPORTCAMHUD_USER_AGENT") or sc_h_env("USER_AGENT") or "SportCamHUD/1.0 (+https://github.com/SportCamHUD; video-telemetry-overlay)"
 REQUEST_DELAY = 0.15  # seconds between tile requests (fair use)
-CACHE_DIR = Path.home() / ".telem_map_tiles"
+CACHE_DIR: Optional[Path] = None
 _MAX_TILES_PER_RENDER = 20  # prevent runaway downloads
+
+
+def _get_cache_dir() -> Path:
+    """Resolve tile cache directory via the central resolver unless overridden."""
+    if CACHE_DIR is not None:
+        return Path(CACHE_DIR)
+    try:
+        from src.export_paths import load_map_tile_cache_dir
+        return load_map_tile_cache_dir()
+    except Exception:
+        from src.msix_runtime import get_default_map_tile_cache_dir
+        return get_default_map_tile_cache_dir()
 
 
 # ── Coordinate conversion (Web Mercator) ────────────────────────────────────
@@ -79,7 +94,7 @@ def _cache_path(z: int, x: int, y: int, style: str = DEFAULT_MAP_STYLE) -> Path:
     would serve the previously cached style from disk and the satellite
     switch would appear to do nothing (ETAP MAP PRELOAD — Satellite fix).
     """
-    return CACHE_DIR / str(style) / str(z) / str(x) / f"{y}.png"
+    return _get_cache_dir() / str(style) / str(z) / str(x) / f"{y}.png"
 
 
 _last_request_time: float = 0.0
@@ -137,7 +152,8 @@ def download_tile(z: int, x: int, y: int, style: str = DEFAULT_MAP_STYLE, downlo
     if not url:
         return None
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    if opener is None and threading.current_thread().name == "TeleM-PreviewTiles":
+    from src.gui.map_viewport_prefetch import SC_H_PREVIEW_TILES_THREAD
+    if opener is None and threading.current_thread().name == SC_H_PREVIEW_TILES_THREAD:
         from src.gui.map_viewport_prefetch import preview_viewport_prefetch
         opener = preview_viewport_prefetch.opener
     open_call = opener.open if opener is not None else urllib.request.urlopen

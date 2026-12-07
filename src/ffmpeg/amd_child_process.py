@@ -349,7 +349,7 @@ class _ChildCancelState:
         self._stop = threading.Event()
         self.thread = threading.Thread(
             target=self._listen,
-            name="TeleM-AMD-Child-Control",
+            name="SC_H-AMD-Child-Control",
             daemon=True,
         )
 
@@ -401,7 +401,7 @@ class _ParentDeathWatchdog:
         self._stop = threading.Event()
         self.thread = threading.Thread(
             target=self._watch,
-            name="TeleM-AMD-ParentDeathWatchdog",
+            name="SC_H-AMD-ParentDeathWatchdog",
             daemon=True,
         )
 
@@ -474,7 +474,7 @@ class _ChildIpcEmitter:
         self._closed = threading.Event()
         self.thread = threading.Thread(
             target=self._writer_loop,
-            name="TeleM-AMD-Child-IPC",
+            name="SC_H-AMD-Child-IPC",
             daemon=True,
         )
 
@@ -619,7 +619,7 @@ class _ParentIpcReader:
         self.error: Optional[str] = None
         self.thread = threading.Thread(
             target=self._run,
-            name="TeleM-AMD-Parent-IPC",
+            name="SC_H-AMD-Parent-IPC",
             daemon=True,
         )
 
@@ -703,7 +703,9 @@ def _child_entry(
                 f"stderr={_stream_snapshot('stderr', sys.stderr)} "
                 f"fd1={_windows_fd_info(1)} fd2={_windows_fd_info(2)}",
             )
-        os.environ["TELEM_AMD_CHILD_PROCESS"] = "1"
+        from src.sc_h_env import sc_h_env_set, sc_h_sync_dll_env
+        sc_h_env_set("AMD_CHILD_PROCESS", "1")
+        sc_h_sync_dll_env()
         generation_id = int(render_kwargs.get("generation_id", 0) or 0)
         job_id = str(render_kwargs.get("job_id") or "")
         print(f"[AMD CHILD START] child_pid={os.getpid()}", flush=True)
@@ -971,6 +973,8 @@ def run_amd_render_child(
         f"[AMD CHILD SPAWN] parent_pid={os.getpid()} generation={generation_id}",
         flush=True,
     )
+    from src.sc_h_env import sc_h_sync_dll_env
+    sc_h_sync_dll_env()
     spawn_started_at = time.perf_counter()
     process = ctx.Process(
         target=_child_entry,
@@ -979,7 +983,7 @@ def run_amd_render_child(
             str(diagnostics_path) if diagnostics_path is not None else "",
             spawn_started_at, os.getpid(),
         ),
-        name=f"TeleM-AMD-Render-{generation_id}",
+        name=f"SC_H-AMD-Render-{generation_id}",
     )
     process.start()
     child_conn.close()

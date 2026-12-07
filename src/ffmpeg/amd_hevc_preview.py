@@ -179,7 +179,8 @@ class AMDGPUNativeFrameTapPreview:
             self._last_frame += 1
             callback = self.on_frame
             dump_index = self._updates
-        dump_dir = os.environ.get("TELEM_EXPORT_PREVIEW_DUMP_DIR", "")
+        from src.sc_h_env import sc_h_env
+        dump_dir = sc_h_env("EXPORT_PREVIEW_DUMP_DIR", "") or ""
         if dump_dir:
             # Diagnostic only (ETAP 5Z.4 colour parity tests): raw BGRA frames as delivered to the GUI.
             try:
@@ -367,17 +368,17 @@ class AMDContinuousHEVCPreview:
             self._last_frame_mono = 0.0
             self._writer = threading.Thread(
                 target=self._writer_loop,
-                name="TeleM-AMD-HEVC-Preview-Writer",
+                name="SC_H-AMD-HEVC-Preview-Writer",
                 daemon=True,
             )
             self._reader = threading.Thread(
                 target=self._reader_loop,
-                name="TeleM-AMD-HEVC-Preview-Reader",
+                name="SC_H-AMD-HEVC-Preview-Reader",
                 daemon=True,
             )
             self._stderr = threading.Thread(
                 target=self._stderr_loop,
-                name="TeleM-AMD-HEVC-Preview-Stderr",
+                name="SC_H-AMD-HEVC-Preview-Stderr",
                 daemon=True,
             )
             self._writer.start()
@@ -399,12 +400,13 @@ class AMDContinuousHEVCPreview:
             active = self._started and not self._disabled and not self._stop.is_set()
             if not active or proc is None or proc.poll() is not None:
                 return False
+            from src.sc_h_env import sc_h_env
             if (
                 os.environ.get(
                     "AMD_EXPORT_PREVIEW_FFMPEG_FAULT",
                     os.environ.get(
                         "AMD_EXPORT_PREVIEW_FAULT_INJECTION",
-                        os.environ.get("TELEM_EXPORT_PREVIEW_FAULT_INJECTION", "0"),
+                        sc_h_env("EXPORT_PREVIEW_FAULT_INJECTION", "0") or "0",
                     ),
                 ) == "1"
                 and not self._fault_injected

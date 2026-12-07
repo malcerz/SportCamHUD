@@ -48,7 +48,14 @@ def test_gui_runtime_acceptance_does_not_touch_real_user_files(tmp_path):
     env = dict(os.environ)
     # The child starts exactly like a developer's plain `pytest` run: real profile dirs, no isolation markers.
     env["APPDATA"], env["LOCALAPPDATA"] = real["APPDATA"], real["LOCALAPPDATA"]
-    for k in ("TELEM_REAL_APPDATA", "TELEM_REAL_LOCALAPPDATA", "TELEM_CONFIG_DIR"):
+    for k in (
+        "SC_H_REAL_APPDATA",
+        "SC_H_REAL_LOCALAPPDATA",
+        "SC_H_CONFIG_DIR",
+        "TELEM_REAL_APPDATA",
+        "TELEM_REAL_LOCALAPPDATA",
+        "TELEM_CONFIG_DIR",
+    ):
         env.pop(k, None)
     probe = tmp_path / "child_session_path.txt"
     env["TELEM_TEST_ISOLATION_PROBE"] = str(probe)

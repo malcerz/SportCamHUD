@@ -43,7 +43,9 @@ VENDOR_ENCODERS = {0x10DE: ["hevc_nvenc"], 0x1002: ["hevc_amf", "amf_native"],
 
 
 def optional_encoders() -> list[str]:
-    return ["hevc_mf"] if os.environ.get("TELEM_GENERIC_ALLOW_MF", "").strip() == "1" else []
+    from src.sc_h_env import sc_h_env
+
+    return ["hevc_mf"] if (sc_h_env("GENERIC_ALLOW_MF", "") or "").strip() == "1" else []
 
 D3D11_FORMAT_SUPPORT_TEXTURE2D = 0x20
 D3D11_FORMAT_SUPPORT_RENDER_TARGET = 0x4000
@@ -276,20 +278,22 @@ def resolve_ffmpeg_runtime_dir(bin_dir: Optional[Path] = None) -> tuple[Path, st
     Raises ``PascalRuntimeMissingError`` when Pascal/R580 requires ``bin_pascal``
     but those DLLs are absent or incomplete, instead of silently using NVENC 13.1.
     """
+    from src.sc_h_env import sc_h_env
+
     default_dir = Path(bin_dir) if bin_dir is not None else runtime_dir()
-    env_dir = os.environ.get("TELEM_GENERIC_FFMPEG_DIR", "").strip()
+    env_dir = (sc_h_env("GENERIC_FFMPEG_DIR", "") or "").strip()
     if env_dir:
-        return Path(env_dir).resolve(), "override", "TELEM_GENERIC_FFMPEG_DIR"
+        return Path(env_dir).resolve(), "override", "SC_H_GENERIC_FFMPEG_DIR"
 
     pascal_dir = pascal_ffmpeg_runtime_dir()
-    variant_env = os.environ.get("TELEM_GENERIC_FFMPEG_VARIANT", "").strip().lower()
+    variant_env = (sc_h_env("GENERIC_FFMPEG_VARIANT", "") or "").strip().lower()
     if variant_env in ("pascal", "nvenc13", "p400"):
         missing = _missing_pascal_dlls(pascal_dir)
         if missing:
-            _raise_pascal_runtime_missing(f"TELEM_GENERIC_FFMPEG_VARIANT={variant_env}", pascal_dir, missing)
-        return pascal_dir, "pascal", f"TELEM_GENERIC_FFMPEG_VARIANT={variant_env}"
+            _raise_pascal_runtime_missing(f"SC_H_GENERIC_FFMPEG_VARIANT={variant_env}", pascal_dir, missing)
+        return pascal_dir, "pascal", f"SC_H_GENERIC_FFMPEG_VARIANT={variant_env}"
     if variant_env in ("default", "gyan", "standard"):
-        return default_dir, "default", f"TELEM_GENERIC_FFMPEG_VARIANT={variant_env}"
+        return default_dir, "default", f"SC_H_GENERIC_FFMPEG_VARIANT={variant_env}"
 
     try:
         from src.runtime_paths import classify_nvidia_architecture, detect_nvidia_gpus
@@ -438,7 +442,9 @@ def _install_qsv_compatibility_hooks(lib_handle: int) -> None:
        Intel Iris Xe driver rejects D3D11_BIND_RENDER_TARGET | D3D11_BIND_DECODER with E_INVALIDARG (0x80070057).
        Intel Native encoder operates without D3D11_BIND_DECODER.
     """
-    if os.environ.get("TELEM_GENERIC_DISABLE_QSV_HOOKS", "").strip() == "1":
+    from src.sc_h_env import sc_h_env
+
+    if (sc_h_env("GENERIC_DISABLE_QSV_HOOKS", "") or "").strip() == "1":
         return
     try:
         entries = _find_iat_entries(lib_handle, "avutil", ("av_hwdevice_ctx_create_derived", "av_hwframe_ctx_init"))
@@ -544,9 +550,11 @@ def load_generic_dll():
     with _lib_lock:
         if _lib is not None:
             return _lib
+        from src.sc_h_env import sc_h_env, sc_h_sync_dll_env
+
         bin_dir = runtime_dir()
         dll_path = bin_dir / DLL_NAME
-        override = os.environ.get("TELEM_GENERIC_DLL_OVERRIDE", "").strip()  # A/B diagnostics: another build of the DLL
+        override = (sc_h_env("GENERIC_DLL_OVERRIDE", "") or "").strip()  # A/B diagnostics: another build of the DLL
         if override:
             dll_path = Path(override)
             print(f"[GENERIC D3D11] DLL override: {dll_path}", flush=True)
@@ -574,6 +582,7 @@ def load_generic_dll():
         os.add_dll_directory(str(bin_dir))
         if override and dll_path.parent.resolve() != bin_dir.resolve():
             os.add_dll_directory(str(dll_path.parent.resolve()))
+        sc_h_sync_dll_env()
         lib = ctypes.CDLL(str(dll_path))
         _install_qsv_compatibility_hooks(lib._handle)
         for name in FFMPEG_RUNTIME:
@@ -786,11 +795,13 @@ def probe_encoder_isolated(adapter: AdapterCaps, encoder: str, width: int, heigh
     import subprocess
     import sys
     import time
-    if os.environ.get("TELEM_GENERIC_PROBE_INPROC", "").strip() == "1":
+    from src.sc_h_env import sc_h_env, sc_h_sync_legacy_env
+
+    if (sc_h_env("GENERIC_PROBE_INPROC", "") or "").strip() == "1":
         res = probe_encoder(adapter.index, encoder, width, height, main10, target_kbps)
         res["isolated"] = False
         return res
-    timeout = timeout_s or float(os.environ.get("TELEM_GENERIC_PROBE_TIMEOUT_S", PROBE_TIMEOUT_S))
+    timeout = timeout_s or float(sc_h_env("GENERIC_PROBE_TIMEOUT_S", str(PROBE_TIMEOUT_S)) or PROBE_TIMEOUT_S)
     from src.runtime_paths import get_app_root
     cmd = [sys.executable, "-m", "src.ffmpeg.generic_d3d11", "probe", "--adapter", str(adapter.index),
            "--luid", adapter.luid, "--encoder", encoder, "--width", str(width), "--height", str(height),
@@ -800,7 +811,9 @@ def probe_encoder_isolated(adapter: AdapterCaps, encoder: str, width: int, heigh
             "hw_frames_input": 0, "open_ms": 0.0, "amf_main10_gate_overridden": 0}
     t0 = time.perf_counter()
     try:
+        child_env = sc_h_sync_legacy_env(os.environ.copy())
         out = subprocess.run(cmd, cwd=str(get_app_root()), capture_output=True, text=True, timeout=timeout,
+                             env=child_env,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except subprocess.TimeoutExpired:
         base.update(status=-99, message=f"probe child timed out after {timeout:.0f} s (encoder hang); killed",
@@ -818,7 +831,9 @@ def probe_encoder_isolated(adapter: AdapterCaps, encoder: str, width: int, heigh
 
 
 def candidate_encoders(adapter: AdapterCaps) -> list[str]:
-    forced = os.environ.get("TELEM_GENERIC_ENCODER", "").strip().lower()
+    from src.sc_h_env import sc_h_env
+
+    forced = (sc_h_env("GENERIC_ENCODER", "") or "").strip().lower()
     if forced:
         return [] if forced in ("none", "cpu") else [forced]
     return VENDOR_ENCODERS.get(adapter.vendor_id, []) + optional_encoders()
@@ -872,13 +887,17 @@ def list_hardware_adapters(adapters: Optional[list[AdapterCaps]] = None) -> list
 
 def is_auto_adapter_request(requested: Optional[str] = None) -> bool:
     """Return True when Generic GPU selection is in Auto mode."""
-    req = (requested if requested is not None else os.environ.get("TELEM_GENERIC_ADAPTER", "")).strip()
+    from src.sc_h_env import sc_h_env
+
+    req = (requested if requested is not None else (sc_h_env("GENERIC_ADAPTER", "") or "")).strip()
     return req == "" or req.lower() == "auto"
 
 
 def select_adapter(adapters: list[AdapterCaps], requested: Optional[str] = None) -> Optional[AdapterCaps]:
     """``requested``: 'auto'/empty, stable 'v1|vid|did|luid|name', LUID, index, vendor, or name substring."""
-    req = (requested if requested is not None else os.environ.get("TELEM_GENERIC_ADAPTER", "")).strip()
+    from src.sc_h_env import sc_h_env
+
+    req = (requested if requested is not None else (sc_h_env("GENERIC_ADAPTER", "") or "")).strip()
     hardware = [a for a in adapters if not a.info["is_software"]]
     if not req or req.lower() == "auto":
         return hardware[0] if hardware else None

@@ -470,7 +470,9 @@ class RenderProgressTracker:
         self.render_elapsed = 0.0
         self.last_global = 0.0
         self.last_emit = 0.0
-        default_fps = float(os.environ.get("TELEM_PROGRESS_BASELINE_FPS", "26.359"))
+        from src.sc_h_env import sc_h_env
+
+        default_fps = float(sc_h_env("PROGRESS_BASELINE_FPS", "26.359") or "26.359")
         self.render_estimate = self.total_frames / max(1.0, default_fps)
         self.hud_initial_estimate = max(1.0, self.total_frames * 0.00035)
         self.other_estimate = 0.5

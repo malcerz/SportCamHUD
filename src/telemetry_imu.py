@@ -701,7 +701,7 @@ def merge_axis_samples(
 
 
 # ---------------------------------------------------------------------------
-# Diagnostic (ETAP 21) — only when TELEM_LEAN_DEBUG=1; never spammy by default
+# Diagnostic (ETAP 21) — only when SC_H_LEAN_DEBUG=1 / TELEM_LEAN_DEBUG=1
 # ---------------------------------------------------------------------------
 
 _LEAN_DEBUG = None
@@ -710,8 +710,8 @@ _LEAN_DEBUG = None
 def _lean_debug_enabled() -> bool:
     global _LEAN_DEBUG
     if _LEAN_DEBUG is None:
-        import os
-        _LEAN_DEBUG = str(os.environ.get("TELEM_LEAN_DEBUG", "")).strip().upper() in {"1", "YES", "ON", "TRUE"}
+        from src.sc_h_env import sc_h_env
+        _LEAN_DEBUG = str(sc_h_env("LEAN_DEBUG", "") or "").strip().upper() in {"1", "YES", "ON", "TRUE"}
     return _LEAN_DEBUG
 
 

@@ -91,7 +91,9 @@ def get_nvidia_runtime() -> Path:
 
 def get_amd_native_dll() -> Path:
     """Return canonical path to telem_amd_native.dll."""
-    override = os.environ.get("TELEM_AMD_NATIVE_DLL", "").strip()
+    from src.sc_h_env import sc_h_env
+
+    override = (sc_h_env("AMD_NATIVE_DLL", "") or "").strip()
     if override:
         return Path(override).resolve()
     return get_amd_runtime_dir() / "bin" / "telem_amd_native.dll"
@@ -99,7 +101,9 @@ def get_amd_native_dll() -> Path:
 
 def get_intel_native_dll() -> Path:
     """Return canonical path to telem_intel_native.dll."""
-    override = os.environ.get("TELEM_INTEL_NATIVE_DLL", "").strip()
+    from src.sc_h_env import sc_h_env
+
+    override = (sc_h_env("INTEL_NATIVE_DLL", "") or "").strip()
     if override:
         return Path(override).resolve()
     return get_intel_runtime_dir() / "bin" / "telem_intel_native.dll"
@@ -165,7 +169,7 @@ NVIDIA_PASCAL_CULL_DLL_NAME = "telem_nvenc_p400_cull.dll"
 NVIDIA_MODERN_DLL_NAME = "telem_nvenc_native.dll"
 
 # Production rollout toggle for Quadro P400 route-culled DLL (P1.6).
-# Kept False until final user acceptance; when True (or when TELEM_NVENC_P400_CULL=1),
+# Kept False until final user acceptance; when True (or when SC_H_NVENC_P400_CULL=1 / TELEM_NVENC_P400_CULL=1),
 # Quadro P400 selects telem_nvenc_p400_cull.dll with automatic fallback to telem_nvenc_p400.dll.
 NVIDIA_P400_ENABLE_CULL_DEFAULT: bool = False
 
@@ -290,20 +294,22 @@ def classify_nvidia_architecture(gpu: NvidiaGpuInfo) -> str:
 
 def resolve_nvidia_native_dll_selection(refresh: bool = False) -> NvidiaDllSelection:
     """Decide which telem_nvenc DLL belongs to this machine (see the block comment above)."""
+    from src.sc_h_env import sc_h_env
+
     bin_dir = get_nvidia_runtime_dir() / "bin"
-    override = os.environ.get("TELEM_NVENC_DLL_OVERRIDE", "").strip()
+    override = (sc_h_env("NVENC_DLL_OVERRIDE", "") or "").strip()
     if override:
-        return NvidiaDllSelection(Path(override).resolve(), "override", "n/a", "", "TELEM_NVENC_DLL_OVERRIDE")
-    variant = os.environ.get("TELEM_NVENC_VARIANT", "").strip().lower()
+        return NvidiaDllSelection(Path(override).resolve(), "override", "n/a", "", "SC_H_NVENC_DLL_OVERRIDE")
+    variant = (sc_h_env("NVENC_VARIANT", "") or "").strip().lower()
     if variant in ("p400", "pascal"):
-        return NvidiaDllSelection(bin_dir / NVIDIA_PASCAL_DLL_NAME, "variant-env", "n/a", "", "TELEM_NVENC_VARIANT=" + variant)
+        return NvidiaDllSelection(bin_dir / NVIDIA_PASCAL_DLL_NAME, "variant-env", "n/a", "", "SC_H_NVENC_VARIANT=" + variant)
     if variant in ("p400_cull", "pascal_cull", "cull"):
         cull_p = bin_dir / NVIDIA_PASCAL_CULL_DLL_NAME
         if cull_p.exists():
-            return NvidiaDllSelection(cull_p, "variant-env", "n/a", "", "TELEM_NVENC_VARIANT=" + variant)
-        return NvidiaDllSelection(bin_dir / NVIDIA_PASCAL_DLL_NAME, "variant-env", "n/a", "", "TELEM_NVENC_VARIANT=" + variant + " (fallback to telem_nvenc_p400.dll)")
+            return NvidiaDllSelection(cull_p, "variant-env", "n/a", "", "SC_H_NVENC_VARIANT=" + variant)
+        return NvidiaDllSelection(bin_dir / NVIDIA_PASCAL_DLL_NAME, "variant-env", "n/a", "", "SC_H_NVENC_VARIANT=" + variant + " (fallback to telem_nvenc_p400.dll)")
     if variant in ("native", "rtx", "modern"):
-        return NvidiaDllSelection(bin_dir / NVIDIA_MODERN_DLL_NAME, "variant-env", "n/a", "", "TELEM_NVENC_VARIANT=" + variant)
+        return NvidiaDllSelection(bin_dir / NVIDIA_MODERN_DLL_NAME, "variant-env", "n/a", "", "SC_H_NVENC_VARIANT=" + variant)
 
     gpus = detect_nvidia_gpus(refresh)
     if not gpus:
@@ -313,14 +319,14 @@ def resolve_nvidia_native_dll_selection(refresh: bool = False) -> NvidiaDllSelec
     archs = {classify_nvidia_architecture(g) for g in gpus}
     if "unknown" in archs:
         return NvidiaDllSelection(None, "error", "unknown", desc, "architecture not recognised",
-                                  f"Nie rozpoznano architektury GPU NVIDIA: {desc}. Ustaw jawnie TELEM_NVENC_VARIANT=p400 (Pascal) "
-                                  f"albo TELEM_NVENC_VARIANT=native (Turing i nowsze).")
+                                  f"Nie rozpoznano architektury GPU NVIDIA: {desc}. Ustaw jawnie SC_H_NVENC_VARIANT=p400 (Pascal) "
+                                  f"albo SC_H_NVENC_VARIANT=native (Turing i nowsze).")
     if len(archs) > 1:
         return NvidiaDllSelection(None, "error", "mixed", desc, "mixed architectures",
-                                  f"W systemie są karty NVIDIA różnych generacji ({desc}). Ustaw jawnie TELEM_NVENC_VARIANT=p400 albo native.")
+                                  f"W systemie są karty NVIDIA różnych generacji ({desc}). Ustaw jawnie SC_H_NVENC_VARIANT=p400 albo native.")
     arch = archs.pop()
     if arch == "pascal":
-        cull_env = os.environ.get("TELEM_NVENC_P400_CULL", "").strip().lower()
+        cull_env = (sc_h_env("NVENC_P400_CULL", "") or "").strip().lower()
         is_p400_family = all(("p400" in g.name.lower() or "gp107" in g.name.lower()) for g in gpus)
         use_p400_cull = (
             cull_env in ("1", "true", "yes", "on")
@@ -349,7 +355,9 @@ def get_nvidia_native_dll_if_any() -> Optional[Path]:
 
 def get_nvidia_native_p400_dll() -> Path:
     """Return canonical path to telem_nvenc_p400.dll (Pascal build)."""
-    override = os.environ.get("TELEM_NVENC_DLL_OVERRIDE", "").strip()
+    from src.sc_h_env import sc_h_env
+
+    override = (sc_h_env("NVENC_DLL_OVERRIDE", "") or "").strip()
     if override:
         return Path(override).resolve()
     return get_nvidia_runtime_dir() / "bin" / NVIDIA_PASCAL_DLL_NAME
@@ -391,7 +399,9 @@ def get_common_ffprobe_exe() -> Path:
 
 def get_nvidia_ffmpeg_exe() -> Path:
     """Return canonical path to NVIDIA vendor-isolated ffmpeg.exe (falling back to common if absent)."""
-    override = os.environ.get("TELEM_NVIDIA_FFMPEG_EXE", "").strip()
+    from src.sc_h_env import sc_h_env
+
+    override = (sc_h_env("NVIDIA_FFMPEG_EXE", "") or "").strip()
     if override:
         return Path(override).resolve()
     nv_exe = get_nvidia_runtime_dir() / "ffmpeg" / "ffmpeg.exe"
@@ -402,7 +412,9 @@ def get_nvidia_ffmpeg_exe() -> Path:
 
 def get_nvidia_ffprobe_exe() -> Path:
     """Return canonical path to NVIDIA vendor-isolated ffprobe.exe (falling back to common if absent)."""
-    override = os.environ.get("TELEM_NVIDIA_FFPROBE_EXE", "").strip()
+    from src.sc_h_env import sc_h_env
+
+    override = (sc_h_env("NVIDIA_FFPROBE_EXE", "") or "").strip()
     if override:
         return Path(override).resolve()
     nv_probe = get_nvidia_runtime_dir() / "ffmpeg" / "ffprobe.exe"

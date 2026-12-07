@@ -125,8 +125,10 @@ def get_user_session_dir(*, packaged: bool | None = None) -> Path:
 
 
 def get_user_cache_dir(*, packaged: bool | None = None) -> Path:
-    """Return writable cache directory (honors TELEM_CACHE_ROOT)."""
-    env_root = os.environ.get("TELEM_CACHE_ROOT", "").strip()
+    """Return writable cache directory (honors SC_H_CACHE_ROOT / TELEM_CACHE_ROOT)."""
+    from src.sc_h_env import sc_h_env
+
+    env_root = (sc_h_env("CACHE_ROOT") or "").strip()
     if env_root:
         return Path(env_root)
     return get_user_local_dir(packaged=packaged) / "cache"
@@ -147,12 +149,36 @@ def get_user_temp_dir(*, packaged: bool | None = None) -> Path:
     return Path(tempfile.gettempdir())
 
 
+def _has_active_map_tile_cache(cache_dir: Path) -> bool:
+    """Return True when ``cache_dir`` holds an existing SQLite DB or cached tiles."""
+    try:
+        if (cache_dir / "tilecache.sqlite").is_file():
+            return True
+        if cache_dir.is_dir():
+            return any(cache_dir.iterdir())
+    except OSError:
+        pass
+    return False
+
+
 def get_default_map_tile_cache_dir(*, packaged: bool | None = None) -> Path:
-    """Return default map tile cache directory (isolated in Store MSIX)."""
+    """Return default map tile cache directory (isolated in Store MSIX).
+
+    Unpackaged installs prefer ``~/.sc_h_map_tiles``, while preserving an
+    existing active ``~/.telem_map_tiles`` cache without moving, copying,
+    deleting, or triggering re-downloads.
+    """
     pkg = is_msix_packaged() if packaged is None else bool(packaged)
     if pkg:
         return (get_user_cache_dir(packaged=True) / "map_tiles").resolve()
-    return (Path.home() / ".telem_map_tiles").resolve()
+    home = Path.home()
+    preferred = (home / ".sc_h_map_tiles").resolve()
+    legacy = (home / ".telem_map_tiles").resolve()
+    if (preferred / "tilecache.sqlite").is_file():
+        return preferred
+    if _has_active_map_tile_cache(legacy):
+        return legacy
+    return preferred
 
 
 def _sha256_bytes(path: Path) -> str:
@@ -304,11 +330,15 @@ def migrate_github_user_data_to_store(
                                         cleaned["startup_preset"] = str(bundled_p)
                         except Exception:
                             pass
-                    # Keep Store map cache isolated from GitHub's default ~/.telem_map_tiles
+                    # Keep Store map cache isolated from GitHub's default ~/.sc_h_map_tiles / ~/.telem_map_tiles
                     mt = str(cleaned.get("map_tile_cache_dir") or "").strip()
                     if mt:
                         try:
-                            if Path(mt).resolve() == (Path.home() / ".telem_map_tiles").resolve():
+                            resolved_mt = Path(mt).resolve()
+                            if resolved_mt in (
+                                (Path.home() / ".telem_map_tiles").resolve(),
+                                (Path.home() / ".sc_h_map_tiles").resolve(),
+                            ):
                                 cleaned.pop("map_tile_cache_dir", None)
                         except Exception:
                             pass

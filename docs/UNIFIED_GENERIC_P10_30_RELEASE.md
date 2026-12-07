@@ -30,7 +30,7 @@ This unified integration branch (`feature/unified-generic-p10-30`) consolidates 
 - `hud_load_probe.py` gracefully terminates Qt application objects without calling `os._exit()`.
 
 ### D. Direct2D Prototype Decoupling
-- `TELEM_GENERIC_GPU_HUD` defaults to `0` (disabled).
+- `SC_H_GENERIC_GPU_HUD` (legacy fallback: `TELEM_GENERIC_GPU_HUD`) defaults to `0` (disabled).
 - Production DLLs do not export `tg_hud_*`.
 - Prototype Direct2D implementation files (`tg_gpu_hud.cpp`, `tg_gpu_hud.h`) and experimental RC2 test harnesses are excluded from production builds.
 

@@ -51,7 +51,7 @@ def test_watchdog_reports_stalled_packet_write_and_thread_dump(tmp_path, capsys)
     assert "native_stage=packet_write" in output
     assert "mux diagnostic" in output
     assert watchdog.freeze_reported
-    assert "TeleM-AMD-Watchdog" in dump_path.read_text(encoding="utf-8")
+    assert "SC_H-AMD-Watchdog" in dump_path.read_text(encoding="utf-8")
 
 
 def test_watchdog_ignores_cancelled_render(tmp_path, capsys):

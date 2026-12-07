@@ -89,11 +89,13 @@ def run_nvidia_render_child(
         p = getattr(item, "path", item)
         serializable_inputs.append(str(Path(p).resolve()))
 
+    from src.sc_h_env import sc_h_env, sc_h_sync_legacy_env
+
     job_args = {
         "input_files": serializable_inputs,
         "output_file": str(Path(output_file).resolve()),
         "layout": layout,
-        "telemetry": telemetry if os.environ.get("TELEM_DUMP_PAYLOAD") == "1" else None,
+        "telemetry": telemetry if sc_h_env("DUMP_PAYLOAD") == "1" else None,
         "video_timeline": video_timeline,
         "source_video_timeline": kwargs.get("source_video_timeline"),
         "inline_gpmf_plan": inline_gpmf_plan,
@@ -154,7 +156,7 @@ def run_nvidia_render_child(
         flush=True,
     )
 
-    child_env = os.environ.copy()
+    child_env = sc_h_sync_legacy_env(os.environ.copy())
     child_env["PYTHONPATH"] = str(base_dir) + os.pathsep + child_env.get("PYTHONPATH", "")
 
     try:
@@ -308,8 +310,10 @@ def _child_main() -> None:
     EXPECTED_IND_HASH = "9f05a743af53902fa201d0ce3798d3ab4b521dba7cdaee5e129f16194ddbc6f5"
     EXPECTED_MAP_HASH = "db31dcda6f21a8c0e4b48a8309ce0bbdccb3306cff19ad00743193f2e9c2ce6d"
 
+    from src.sc_h_env import sc_h_env
+
     is_exact_good330 = (
-        os.environ.get("TELEM_PAYLOAD_BISECT_MODE") in ("exact_good330", "clean_child_exact_good330")
+        sc_h_env("PAYLOAD_BISECT_MODE") in ("exact_good330", "clean_child_exact_good330")
         or "exact_good330" in str(job_pkl_path)
     )
 

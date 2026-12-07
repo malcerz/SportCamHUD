@@ -72,7 +72,7 @@ COMMIT_PATHS = [
     "pyproject.toml", "README.md", "Start_SportCamHUD.cmd", "def_layout.json",
     "presets", "src",
 ]
-COMMIT_EXCLUDE_DIRS = {"__pycache__", "bikeridehud.egg-info"}
+COMMIT_EXCLUDE_DIRS = {"__pycache__", "sportcamhud.egg-info", "bikeridehud.egg-info"}
 
 # Untracked runtime files from the working tree: (source, destination).
 WORKTREE_FILES = [

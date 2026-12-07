@@ -24,13 +24,15 @@ _WARNED_UNKNOWN_DIRECT_SHM = False
 def get_intel_direct_shm_config() -> tuple[bool, str]:
     """Return (enabled, source_description) for Intel Direct SHM rendering.
 
-    Default: ON (Direct SHM) when TELEM_INTEL_HUD_DIRECT_SHM is absent or empty.
+    Default: ON (Direct SHM) when SC_H_INTEL_HUD_DIRECT_SHM / TELEM_INTEL_HUD_DIRECT_SHM is absent or empty.
     Explicit ON: 1, true, yes, on
     Explicit OFF: 0, false, no, off
     Unknown values: warn once and use default Direct SHM (ON).
     """
     global _WARNED_UNKNOWN_DIRECT_SHM
-    raw = os.environ.get("TELEM_INTEL_HUD_DIRECT_SHM")
+    from src.sc_h_env import sc_h_env
+
+    raw = sc_h_env("INTEL_HUD_DIRECT_SHM")
     if raw is None or not raw.strip():
         return True, "default"
     cleaned = raw.strip().lower()
@@ -41,7 +43,7 @@ def get_intel_direct_shm_config() -> tuple[bool, str]:
     if not _WARNED_UNKNOWN_DIRECT_SHM:
         _WARNED_UNKNOWN_DIRECT_SHM = True
         warnings.warn(
-            f"TELEM_INTEL_HUD_DIRECT_SHM has unrecognized value {raw!r}; using default Direct SHM (ON).",
+            f"SC_H_INTEL_HUD_DIRECT_SHM has unrecognized value {raw!r}; using default Direct SHM (ON).",
             UserWarning,
             stacklevel=2,
         )
@@ -310,15 +312,17 @@ def _init_worker_with_shm_blob_seeded(
         payload = pickle.loads(bytes(blob.buf[:blob_size]))
     finally:
         blob.close()
+    from src.sc_h_env import sc_h_env
+
     _init_worker_with_shm(shm_names, frame_size, *payload["init_args"])
-    if os.environ.get("TELEM_INTEL_WIDGET_CACHE", "0") == "1":
+    if sc_h_env("INTEL_WIDGET_CACHE", "0") == "1":
         from src.indicators.dispatcher import enable_intel_output_cache
         enable_intel_output_cache()
     seed = payload.get("map_session_seed")
     if seed_channel_name:
         t_wait = time.perf_counter()
         seed = read_late_seed(seed_channel_name, seed_wait_s)
-        if os.environ.get("TELEM_HUD_STARTUP_TRACE") == "1":
+        if sc_h_env("HUD_STARTUP_TRACE") == "1":
             print(f"[HUD STARTUP TRACE] worker pid={os.getpid()} map_seed_wait_ms={(time.perf_counter() - t_wait) * 1000.0:.1f}", flush=True)
     _enter_intel_worker_export(seed)
 
@@ -334,8 +338,10 @@ def _enter_intel_worker_export(seed) -> None:
 
 
 def _init_intel_worker_with_shm(shm_names, frame_size, init_args, map_session_seed=None):
+    from src.sc_h_env import sc_h_env
+
     _init_worker_with_shm(shm_names, frame_size, *init_args)
-    if os.environ.get("TELEM_INTEL_WIDGET_CACHE", "0") == "1":
+    if sc_h_env("INTEL_WIDGET_CACHE", "0") == "1":
         from src.indicators.dispatcher import enable_intel_output_cache
         enable_intel_output_cache()
     _enter_intel_worker_export(map_session_seed)
@@ -347,13 +353,15 @@ def _init_worker_with_shm(
 ) -> None:
     """Combined initialiser: set up WORKER_CACHE + attach SHM blocks."""
     import atexit
-    if os.environ.get("TELEM_INTEL_HUD_PRIORITY") == "BELOW_NORMAL":
+    from src.sc_h_env import sc_h_env
+
+    if sc_h_env("INTEL_HUD_PRIORITY") == "BELOW_NORMAL":
         try:
             import psutil
             psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
         except Exception:
             pass
-    trace = os.environ.get("TELEM_HUD_STARTUP_TRACE") == "1"
+    trace = sc_h_env("HUD_STARTUP_TRACE") == "1"
     t_init0 = time.time()
     init_worker(*init_worker_args)
     _init_shm_in_worker(shm_names, frame_size)
@@ -377,9 +385,11 @@ def render_frame_shm_job(job: tuple) -> tuple[int, int]:
     Returns:
         (frame_index, shm_slot_id) — only ~50 bytes through pickle.
     """
+    from src.sc_h_env import sc_h_env
+
     output_index, slot = job[:2]
     index = output_index + (int(job[4]) if len(job) >= 5 else 0)
-    if os.environ.get("TELEM_INTEL_FROZEN_HUD") == "1" and index > 0:
+    if sc_h_env("INTEL_FROZEN_HUD") == "1" and index > 0:
         return output_index, slot
     audit_enabled = len(job) >= 3 and bool(job[2])
     stage_timing_enabled = (not audit_enabled) and len(job) >= 6 and bool(job[5])
@@ -404,7 +414,7 @@ def render_frame_shm_job(job: tuple) -> tuple[int, int]:
     from src.project_preparation import contract as _prepare_contract
     map_misses_before = _prepare_contract.map_misses()
     hud_regions = WORKER_CACHE.get("hud_regions")
-    zero_copy_requested = os.environ.get("TELEM_ZERO_COPY_SHM", "1").strip().lower() not in {
+    zero_copy_requested = (sc_h_env("ZERO_COPY_SHM", "1") or "1").strip().lower() not in {
         "0", "false", "no", "off"
     }
     zero_copy_target = None
@@ -457,19 +467,19 @@ def render_frame_shm_job(job: tuple) -> tuple[int, int]:
 
     paint_bounds = {} if WORKER_CACHE.get("_intel_draw_bounds") else None
     breakdown = {} if audit_enabled else None
-    widget_audit = os.environ.get("TELEM_INTEL_HUD_WIDGET_AUDIT") == "1"
+    widget_audit = sc_h_env("INTEL_HUD_WIDGET_AUDIT") == "1"
     if widget_audit:
         breakdown = {}
     from src.ffmpeg import hud_profile as _hud_profile
     hud_profile = _hud_profile.enabled()
     if hud_profile and breakdown is None:
         breakdown = {}
-    startup_trace = os.environ.get("TELEM_HUD_STARTUP_TRACE") == "1" and index < 4
+    startup_trace = sc_h_env("HUD_STARTUP_TRACE") == "1" and index < 4
     if startup_trace:
         breakdown = {}
         print(f"[HUD FIRST COMPOSE BEGIN] pid={os.getpid()} frame={index} epoch={time.time():.6f}",flush=True)
     # Measurement-only: profile the first compose per worker (opt-in env).
-    start_profile_dir = os.environ.get("TELEM_START_PROFILE_DIR") if startup_trace else None
+    start_profile_dir = sc_h_env("START_PROFILE_DIR") if startup_trace else None
     start_profiler = None
     if start_profile_dir:
         import cProfile
@@ -558,7 +568,7 @@ def render_frame_shm_job(job: tuple) -> tuple[int, int]:
             del img_arr
         del shm_buf
     global _TRACE_FIRST_JOB_DONE
-    if not _TRACE_FIRST_JOB_DONE and os.environ.get("TELEM_HUD_STARTUP_TRACE") == "1":
+    if not _TRACE_FIRST_JOB_DONE and sc_h_env("HUD_STARTUP_TRACE") == "1":
         _TRACE_FIRST_JOB_DONE = True
         print(f"[HUD STARTUP TRACE] worker pid={os.getpid()} first_job frame={index} done={time.time():.3f}", flush=True)
     if audit_enabled:

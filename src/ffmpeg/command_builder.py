@@ -89,16 +89,18 @@ def cuda_visible_window(width: int, height: int, pix_fmt: str = "yuv420p") -> st
 # production path. It is NOT gated by an enable flag.
 #
 # Legacy opt-out (forces the old CPU path: vflip,hflip + software scale/overlay
-# + hevc_nvenc yuv420p): TELEM_NV_ROT180_CPU_FALLBACK=1 (truthy, case/whitespace-
-# insensitive). Unset/""/"0"/"false"/"no" → CUDA fast-path stays active.
+# + hevc_nvenc yuv420p): SC_H_NV_ROT180_CPU_FALLBACK=1 / TELEM_NV_ROT180_CPU_FALLBACK=1
+# (truthy, case/whitespace-insensitive). Unset/""/"0"/"false"/"no" -> CUDA fast-path stays active.
 # rotation 0 / 90 / 270 and non-NVIDIA encoders are unaffected.
-NV_ROT180_CPU_FALLBACK_ENV = "TELEM_NV_ROT180_CPU_FALLBACK"
+NV_ROT180_CPU_FALLBACK_ENV = "SC_H_NV_ROT180_CPU_FALLBACK"
 _NV_ROT180_ON_VALUES = {"1", "true", "yes", "on"}
 
 
 def _env_flag_on(name: str) -> bool:
     """True only when the env var is explicitly in the ON set (default OFF)."""
-    return os.environ.get(name, "").strip().lower() in _NV_ROT180_ON_VALUES
+    from src.sc_h_env import sc_h_env
+
+    return (sc_h_env(name, "") or "").strip().lower() in _NV_ROT180_ON_VALUES
 
 
 def is_nv_rot180_cuda(
@@ -1030,7 +1032,8 @@ intel_codec: str = "hevc",
                 s_stream_w += 1
             if s_stream_h % 2 != 0:
                 s_stream_h += 1
-            use_cpu_scale_5b = os.environ.get("TELEM_INTEL_5B_LEGACY_CPU_SCALE") == "1"
+            from src.sc_h_env import sc_h_env
+            use_cpu_scale_5b = sc_h_env("INTEL_5B_LEGACY_CPU_SCALE") == "1"
             if scale_x != 1.0 or scale_y != 1.0 or stream_w != render_w or stream_h != render_h:
                 if use_cpu_scale_5b:
                     ov_input = (
@@ -1184,9 +1187,10 @@ intel_codec: str = "hevc",
     )
     cmd.extend(gpmf_inputs)
     # NV1: NVIDIA-only filter_complex_threads override.
-    # Set TELEM_NV_FILTER_COMPLEX_THREADS=2 or =4 to A/B test.
+    # Set SC_H_NV_FILTER_COMPLEX_THREADS=2 or =4 (or legacy TELEM_*) to A/B test.
     # Has NO effect for encoder != "nv".
-    _nv_fct_raw = os.environ.get("TELEM_NV_FILTER_COMPLEX_THREADS", "").strip()
+    from src.sc_h_env import sc_h_env
+    _nv_fct_raw = (sc_h_env("NV_FILTER_COMPLEX_THREADS", "") or "").strip()
     _nv_fct: int | None = None
     if encoder == "nv" and _nv_fct_raw:
         try:

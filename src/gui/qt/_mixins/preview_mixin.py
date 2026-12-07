@@ -273,8 +273,8 @@ class PreviewMixin:
             if _tl_d is not None and _idx_d is not None and 0 <= _idx_d < _tl_d.clip_count:
                 _clip_d = _tl_d.clips[_idx_d]
                 if local_ts > _clip_d.duration_s + 1.0:
-                    import os as _os_d
-                    if _os_d.environ.get("TELEM_MULTIFILE_DEBUG", "0") == "1":
+                    from src.sc_h_env import sc_h_env
+                    if sc_h_env("MULTIFILE_DEBUG", "0") == "1":
                         print(
                             f"[MFPreview] frame DISCARD stale pos "
                             f"local_ts={local_ts:.3f}s "
@@ -333,9 +333,9 @@ class PreviewMixin:
         ``_on_media_end()`` deferred via ``QTimer.singleShot``.
         """
         try:
-            import os as _os_c
+            from src.sc_h_env import sc_h_env
             from PySide6.QtMultimedia import QMediaPlayer as _QMP
-            _dbg = _os_c.environ.get("TELEM_MULTIFILE_DEBUG", "0") == "1"
+            _dbg = sc_h_env("MULTIFILE_DEBUG", "0") == "1"
 
             if status in (_QMP.MediaStatus.LoadedMedia, _QMP.MediaStatus.BufferedMedia):
                 # FIX B: new source confirmed loaded — clear transition flag so
@@ -471,7 +471,8 @@ class PreviewMixin:
             new_target = f"{w}x{h}@{dpr:.2f}"
             # Invalidate cached render buffers/charts when preview size changes
             self._chart_data_cache = None
-            if os.environ.get("TELEM_PREVIEW_DEBUG") or os.environ.get("TELEM_RENDER_DEBUG"):
+            from src.sc_h_env import sc_h_env
+            if sc_h_env("PREVIEW_DEBUG") or sc_h_env("RENDER_DEBUG"):
                 print(f"[PreviewInit] event=geometry_changed old_target={old_target} new_target={new_target} rerender={not getattr(self, '_playing', False) and bool(getattr(self, 'video_path', None))}", flush=True)
             if not getattr(self, "_playing", False) and getattr(self, "video_path", None):
                 self._render_preview()

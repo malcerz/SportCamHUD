@@ -59,9 +59,11 @@ class _Unsupported(Exception):
 
 
 def batch_enabled() -> bool:
+    from src.sc_h_env import sc_h_env
+
     return (
         os.environ.get("SPORTCAMHUD_PRESENTATION_BATCH", "1") != "0"
-        and os.environ.get("TELEM_PRESENTATION_INTERP_DEBUG") != "1"
+        and sc_h_env("PRESENTATION_INTERP_DEBUG") != "1"
     )
 
 

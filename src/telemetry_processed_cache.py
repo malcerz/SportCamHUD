@@ -78,7 +78,9 @@ class LazySampleList(list):
 
     def _audit_materialization(self) -> None:
         """Emit one opt-in provenance record before an expensive expansion."""
-        if str(os.environ.get("TELEM_LAZY_MATERIALIZATION_AUDIT", "")).strip().upper() not in {
+        from src.sc_h_env import sc_h_env
+
+        if str(sc_h_env("LAZY_MATERIALIZATION_AUDIT", "") or "").strip().upper() not in {
             "1", "YES", "ON", "TRUE"
         }:
             return

@@ -87,7 +87,7 @@ SampleList = list[Sample]
 
 
 def _epoch_utc(dt: datetime) -> float:
-    """Naive datetimes in TeleM telemetry are UTC."""
+    """Naive datetimes in SportCamHUD telemetry are UTC."""
     return (dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)).timestamp()
 
 

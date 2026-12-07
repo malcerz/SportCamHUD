@@ -1,4 +1,4 @@
-"""NVIDIA Native D3D11/NVENC Export Adapter for TeleM.
+"""NVIDIA Native D3D11/NVENC Export Adapter for SportCamHUD.
 
 Executes single-pass live MP4 export with hardware D3D11VA decode,
 Direct2D / DirectWrite HUD, native GPU map rotation, P010 VideoProcessor,
@@ -2241,7 +2241,8 @@ def preload_sqlite_tiles_to_native(dll: ctypes.CDLL, handle: Any, zoom: int, sty
         from src.export_paths import load_map_tile_cache_dir
         db_path = load_map_tile_cache_dir() / "tilecache.sqlite"
     except Exception:
-        db_path = Path.home() / ".telem_map_tiles" / "tilecache.sqlite"
+        from src.msix_runtime import get_default_map_tile_cache_dir
+        db_path = get_default_map_tile_cache_dir() / "tilecache.sqlite"
     if not db_path.exists():
         return 0
 
@@ -2458,10 +2459,12 @@ def export_nvidia_native_d3d11(
     **kwargs: Any,
 ) -> bool:
     """Execute complete single-pass NVIDIA Native D3D11/NVENC export."""
+    from src.sc_h_env import sc_h_env, sc_h_sync_dll_env
     from src.prepared_hud_frames import HUDNotReady
     if kwargs.get("prepared_hud_provider") is None:
         raise HUDNotReady("NOT READY: NVIDIA wymaga przygotowanego modelu HUD (prepared_hud_provider=None)")
-    override = os.environ.get("TELEM_NVENC_DLL_OVERRIDE")
+    sc_h_sync_dll_env()
+    override = sc_h_env("NVENC_DLL_OVERRIDE")
     active_dll_path = get_native_dll_path()
     active_dll_bytes = active_dll_path.read_bytes() if active_dll_path.exists() else b""
     active_dll_sha = hashlib.sha256(active_dll_bytes).hexdigest()
@@ -2470,13 +2473,13 @@ def export_nvidia_native_d3d11(
         print("[NVIDIA DLL] override active", flush=True)
         print(f"[NVIDIA DLL] path={active_dll_path}", flush=True)
         print(f"[NVIDIA DLL] sha256={active_dll_sha}", flush=True)
-        if os.environ.get("TELEM_NVENC_STRICT_SHA", "0") == "1":
-            EXPECTED_GOOD_SHA = os.environ.get("TELEM_NVENC_EXPECTED_SHA", "d1a7ebee929aa08e445fc198c0aaf96aa2859ee4c128215566733b37d472bcea")
+        if sc_h_env("NVENC_STRICT_SHA", "0") == "1":
+            EXPECTED_GOOD_SHA = sc_h_env("NVENC_EXPECTED_SHA", "d1a7ebee929aa08e445fc198c0aaf96aa2859ee4c128215566733b37d472bcea") or "d1a7ebee929aa08e445fc198c0aaf96aa2859ee4c128215566733b37d472bcea"
             if active_dll_sha.lower() != EXPECTED_GOOD_SHA.lower():
                 print(f"[NVIDIA DLL] FATAL: SHA256 mismatch! Got {active_dll_sha}, expected {EXPECTED_GOOD_SHA}. ABORTING RENDER.", flush=True)
                 raise RuntimeError(f"NVIDIA DLL override SHA256 mismatch: {active_dll_sha}")
 
-    if os.environ.get("TELEM_DUMP_PAYLOAD", "0") == "1":
+    if sc_h_env("DUMP_PAYLOAD", "0") == "1":
         try:
             from src.ffmpeg.nvidia_payload_dump import dump_canonical_payload
             dump_data = dump_canonical_payload(
@@ -2499,10 +2502,10 @@ def export_nvidia_native_d3d11(
                 preview_fps=preview_fps,
                 gui_runtime_snapshot=gui_runtime_snapshot,
             )
-            dump_target = os.environ.get(
-                "TELEM_PAYLOAD_DUMP_PATH",
+            dump_target = sc_h_env(
+                "PAYLOAD_DUMP_PATH",
                 "scratch/nvidia_payload_diff/runtime_export_payload.json",
-            )
+            ) or "scratch/nvidia_payload_diff/runtime_export_payload.json"
             p_dt = Path(dump_target)
             p_dt.parent.mkdir(parents=True, exist_ok=True)
             p_dt.write_text(json.dumps(dump_data, indent=2), encoding="utf-8")
@@ -2831,7 +2834,7 @@ def export_nvidia_native_d3d11(
         chart_samples_dict["heart_rate"] = hr_samples
         chart_samples_dict["fit_heart_rate_text"] = hr_samples
 
-    if os.environ.get("TELEM_PAYLOAD_BISECT_MODE") in ("exact_good330", "clean_child_exact_good330"):
+    if sc_h_env("PAYLOAD_BISECT_MODE") in ("exact_good330", "clean_child_exact_good330"):
         cad_samples = [st.cadence_rpm for st in states[::chart_step]]
         hr_samples = [st.heart_rate_bpm for st in states[::chart_step]]
         chart_samples_dict["cadence"] = cad_samples
@@ -2840,7 +2843,7 @@ def export_nvidia_native_d3d11(
         chart_samples_dict["fit_heart_rate_text"] = hr_samples
     route_points = provider.cache.static.gps_track or []
 
-    if os.environ.get("TELEM_PAYLOAD_BISECT_MODE") in ("exact_good330", "clean_child_exact_good330"):
+    if sc_h_env("PAYLOAD_BISECT_MODE") in ("exact_good330", "clean_child_exact_good330"):
         actual_state_count = len(states)
         actual_cadence_count = len(chart_samples_dict["cadence"])
         actual_hr_count = len(chart_samples_dict["heart_rate"])
@@ -3071,7 +3074,10 @@ def export_nvidia_native_d3d11(
     # Production-GUI provenance snapshot.  This is intentionally opt-in at
     # the GUI dispatch boundary, so direct Python/harness calls cannot produce
     # evidence that looks like a real Render-button export.
-    if gui_runtime_snapshot and gui_runtime_snapshot.get("origin") == "TeleM GUI Render button":
+    if gui_runtime_snapshot and gui_runtime_snapshot.get("origin") in (
+        "SportCamHUD GUI Render button",
+        "TeleM GUI Render button",
+    ):
         def _sha256(path_value: Any) -> Optional[str]:
             if not path_value:
                 return None

@@ -187,8 +187,10 @@ def resolve_nvidia_preset(gui_quality: str, log: bool = True) -> dict:
                 "preset_num": 7, "source": "explicit", "log_line": "[NVIDIA PRESET] gui=Max Quality preset=P7 source=explicit"}
 
     # Quality position (Jakość / P5 / Quality)
+    from src.sc_h_env import sc_h_env
+
     gui_label = "Quality"
-    env_val = os.environ.get("TELEM_NVIDIA_QUALITY_PRESET")
+    env_val = sc_h_env("NVIDIA_QUALITY_PRESET")
 
     if env_val is None:
         preset = "P5"
@@ -522,8 +524,11 @@ def is_nvidia_native_available() -> Tuple[bool, str]:
         return False, f"Brak biblioteki {dll_path.name} ({dll_path})"
 
     try:
+        from src.sc_h_env import sc_h_sync_dll_env
+
         activate_vendor_dll_directory("nvidia")
         log_runtime_diagnostic("nvidia", dll_path)
+        sc_h_sync_dll_env()
         dll = ctypes.CDLL(str(dll_path))
         if not hasattr(dll, "telem_nvenc_create"):
             return False, "Biblioteka DLL nie posiada wymaganego eksportu telem_nvenc_create."
@@ -1548,8 +1553,10 @@ def load_native_pipeline(dll_path: Optional[Path] = None) -> ctypes.CDLL:
             return _LOADED_DLL
 
     from src.runtime_paths import activate_vendor_dll_directory, log_runtime_diagnostic
+    from src.sc_h_env import sc_h_sync_dll_env
     activate_vendor_dll_directory("nvidia")
     log_runtime_diagnostic("nvidia", target)
+    sc_h_sync_dll_env()
 
     dll = ctypes.CDLL(target_resolved)
     dll._target_path = target_resolved

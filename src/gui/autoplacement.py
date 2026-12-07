@@ -1,4 +1,4 @@
-"""Indicator auto-placement helper module for TeleM.
+"""Indicator auto-placement helper module for SportCamHUD.
 
 Provides collision-free placement for newly created indicators without
 modifying existing layout positions or shifting existing active widgets.

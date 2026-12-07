@@ -1,4 +1,4 @@
-"""TeleM ``Przechył`` / Lean indicator — animated rotating graphic.
+"""SportCamHUD ``Przechył`` / Lean indicator — animated rotating graphic.
 
 This is a SEPARATE indicator type from BAR/Ruler.  It is NOT a linear bar: it
 rotates a graphic (bike icon or a beam) around its centre according to a roll
