@@ -48,9 +48,12 @@ EXPECTED_SHA256 = {
     # map style, HLG preserve (HEVC Main10) and HLG->SDR, tone-mapped HLG export-preview tap.
     # P10.52B rebuild from native/d3d11_amf_pipeline (src 1cfa47f0e26f): HLG_PRESERVE HUD = HLG code values
     # (BT.2020 matrix), same as CPU/Generic/NVIDIA; previous pin bbca75fb in release runtime-p10-48.
-    "runtime/amd/bin/telem_amd_native.dll": "87ecec8505a11acc02c4a4b680919c1bdf5fcb337a109b4c37b1262669625ebd",
-    # Intel Native D3D11/oneVPL with runtime output size (1080p/720p via GPU VP scaling), 2026-11-09.
-    "runtime/intel/bin/telem_intel_native.dll": "fcf2e4450b7c8db60ea72d9e5911449f4fbc95fc2efe058b4904880dc8417106",
+    # P10.58D rebuild (src c4abd57f76a3): SDR exact compute path (one GPU rotation, BT.709 HUD/VUI);
+    # previous pin 87ecec85 in release amd-native-1cfa47f0e26f.
+    "runtime/amd/bin/telem_amd_native.dll": "b3004eec457a08643b5b41d8e630bbce1429e2f52bdc215b74e3282fd38f6272",
+    # Intel Native D3D11/oneVPL, P10.58G: HEVC Main 8-bit SDR (NV12), Main10 SDR/HLG (P010), SDR GPU preview;
+    # previous pin fcf2e445 (2026-11-09, runtime output size) superseded.
+    "runtime/intel/bin/telem_intel_native.dll": "7cc71ac2b9f09a67c9f0d69aed1c1bb12eea565e719d4903c4c27924a22c96c9",
 }
 FORBIDDEN_SHA256 = {
     "b158f173a09a50ad5e3dcf3240ce2e4fe8bb5daaa529300232b8bf074aa6ce49",  # Intel DLL with hardcoded 4K output (1080p selection encoded 3840x2160)
