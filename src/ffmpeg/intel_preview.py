@@ -68,15 +68,19 @@ class IntelPreviewChannel:
             self._on_frame(raw, width, height, ticket)
 
 
-def p010_preview_bgra(data, width, height, tap_w=960, tap_h=540, *, hlg=True):
+def p010_preview_bgra(data, width, height, tap_w=960, tap_h=540, *, hlg=True, full_range=False):
     # View the original allocation: no 16 MB + 8 MB plane slices/copies.
     y = np.frombuffer(data, dtype=np.uint16, count=width*height).reshape(height, width)
     uv = np.frombuffer(data, dtype=np.uint16, offset=width*height*2).reshape(height//2, width//2, 2)
     y = cv2.resize(y, (tap_w, tap_h), interpolation=cv2.INTER_AREA).astype(np.float32) / 64
     # Resize two-channel UV together, retaining each U/V pair.
     uv = cv2.resize(uv, (tap_w, tap_h), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 64
-    yy = (y - 64) / 876
-    cb, cr = (uv[..., 0]-512)/896, (uv[..., 1]-512)/896
+    if not hlg and full_range:
+        yy = y / 1023.0
+        cb, cr = (uv[..., 0] - 512.0) / 1023.0, (uv[..., 1] - 512.0) / 1023.0
+    else:
+        yy = (y - 64) / 876
+        cb, cr = (uv[..., 0]-512)/896, (uv[..., 1]-512)/896
     kr, kb = (0.2627, 0.0593) if hlg else (0.2126, 0.0722)
     r = yy + (2-2*kr)*cr
     b = yy + (2-2*kb)*cb

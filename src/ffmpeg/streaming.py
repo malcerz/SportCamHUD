@@ -1224,6 +1224,122 @@ def stream_overlay_to_ffmpeg(
     # adapter or encoder does not qualify, the CPU x265 path runs unchanged.
     generic_plan = None
     fallback_reason = "none"
+    intel_resolution = None
+    intel_selection = None
+    intel_fallback_color_tags = None
+    intel_fallback_sdr_source = False
+    _intel_routed_to_generic_reason = ""
+
+    if encoder == "intel":
+        # INTEL_FORCE & shared Intel Native colour/routing validation BEFORE execution.
+        from src.ffmpeg.intel_native_exporter import (
+            _load_native_intel_dll,
+            _set_last_intel_export_stats,
+            is_intel_native_available,
+            validate_intel_codec,
+        )
+        from src.ffmpeg.intel_color import (
+            INTEL_COLOR_SIGNAL_SDR_BT709,
+            IntelColorUnsupported,
+            can_generic_d3d11_handle_intel,
+            native_color_caps,
+            plan_intel_native_color,
+            probe_intel_clips,
+        )
+        from src.ffmpeg import resolution_route as rr
+        from src.runtime_paths import get_intel_native_dll
+
+        _set_last_intel_export_stats({})
+        intel_resolution = resolve_intel_force(ffmpeg_exe=ffmpeg_exe)
+        codec = validate_intel_codec(os.environ.get("TELEM_INTEL_CODEC") or codec, ffmpeg_exe)
+        intel_resolution.selected_codec = codec
+        intel_resolution.selected_encoder = "h264_qsv" if codec == "h264" else ("av1_qsv" if codec == "av1" else "hevc_qsv")
+        intel_resolution.encode_path = f"QSV-{codec.upper()}"
+        intel_selection = intel_device_selection(intel_resolution)
+        if active_process_holder is not None:
+            active_process_holder["requested_backend"] = "intel"
+            if intel_selection.adapter_name:
+                active_process_holder["actual_adapter"] = intel_selection.adapter_name
+
+        _check_clips = (
+            [str(input_files)] if isinstance(input_files, (str, Path))
+            else ([str(p) for p in input_files if p] if isinstance(input_files, (list, tuple)) else [])
+        )
+        _check_cuts = layout.get("cut_regions", [])
+        _eff_rot = int((container_rotation if container_rotation != 0 else rotation_degrees) or 0) % 360
+        _native_req = os.environ.get("TELEM_INTEL_NATIVE_D3D11", "1").strip().lower() not in ("0", "false", "no", "off")
+        if _check_clips and all(os.path.exists(p) for p in _check_clips):
+            _clip_colors = probe_intel_clips(_check_clips, ffmpeg_exe)
+            if _clip_colors:
+                intel_fallback_sdr_source = _clip_colors[0].kind in ("sdr8", "sdr10")
+                if intel_fallback_sdr_source:
+                    _fr = bool(_clip_colors[0].full_range)
+                    intel_fallback_color_tags = [
+                        "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+                        "-color_range", "pc" if _fr else "tv",
+                    ]
+                else:
+                    intel_fallback_color_tags = [
+                        "-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc",
+                        "-color_range", "pc" if _clip_colors[0].full_range is not False else "tv",
+                    ]
+            _native_avail, _avail_reason = is_intel_native_available()
+            _color_caps = native_color_caps(_load_native_intel_dll()) if _native_avail else 0
+            _ffprobe = str(Path(ffmpeg_exe).with_name("ffprobe.exe" if os.name == "nt" else "ffprobe"))
+            if not os.path.exists(_ffprobe):
+                _ffprobe = "ffprobe"
+            _vis_sizes = [rr.visible_size(_ffprobe, p) for p in _check_clips]
+            from src.ffmpeg.command_builder import RESOLUTION_MAP
+            _tgt_res = RESOLUTION_MAP.get(str(resolution_name or "").strip().lower())
+            _chk_out = _tgt_res if _tgt_res is not None else (render_w, render_h)
+            _size_ok = (
+                bool(_vis_sizes)
+                and all(s is not None for s in _vis_sizes)
+                and rr.intel_native_supported(_vis_sizes, _chk_out)
+            )
+            _native_color_err = ""
+            try:
+                _cplan = plan_intel_native_color(
+                    codec, _clip_colors, _color_caps, dll_name=get_intel_native_dll().name,
+                )
+            except IntelColorUnsupported as _exc:
+                _native_color_err = str(_exc)
+                _cplan = None
+            _native_unsupported_reasons = []
+            if _check_cuts:
+                _native_unsupported_reasons.append(f"cut_regions ({len(_check_cuts)} cięć)")
+            if not _size_ok:
+                _native_unsupported_reasons.append(f"rozmiar źródło/wyjście ({_vis_sizes} -> {render_w}x{render_h})")
+            if not _native_avail and _native_req:
+                _native_unsupported_reasons.append(f"Intel Native DLL niedostępne: {_avail_reason}")
+            if _native_color_err and _native_req:
+                _native_unsupported_reasons.append(_native_color_err)
+
+            if _native_unsupported_reasons and _native_req:
+                _gen_ok, _gen_why = can_generic_d3d11_handle_intel(codec, _clip_colors, rotation_deg=_eff_rot)
+                if _gen_ok and render_w >= 64 and render_h >= 64 and render_w % 2 == 0 and render_h % 2 == 0:
+                    _intel_routed_to_generic_reason = "; ".join(_native_unsupported_reasons)
+                    _msg = (
+                        f"[INTEL -> GENERIC FALLBACK] encoder=generic_d3d11 codec={codec} "
+                        f"adapter={intel_selection.adapter_name or 'intel'!r} reason={_intel_routed_to_generic_reason}"
+                    )
+                    print(_msg, flush=True)
+                    if export_log_path:
+                        from src.export_log import append_export_log
+                        append_export_log(export_log_path, _msg)
+                    _set_last_intel_export_stats({
+                        "requested_backend": "intel",
+                        "actual_backend": "generic_d3d11",
+                        "actual_encoder": "hevc_qsv",
+                        "actual_adapter": intel_selection.adapter_name or "intel",
+                        "fallback_reason": _intel_routed_to_generic_reason,
+                        "codec": codec,
+                    })
+                    encoder = "generic"
+                    kwargs["generic_adapter"] = intel_selection.adapter_name or "intel"
+                elif _native_color_err:
+                    raise IntelColorUnsupported(_native_color_err + (f" {_gen_why}" if _gen_why else ""))
+
     requested_generic = encoder == "generic"
     if requested_generic:
         from src.ffmpeg.generic_d3d11_exporter import GenericFallback, plan_generic_export
@@ -1262,7 +1378,7 @@ def stream_overlay_to_ffmpeg(
                 active_process_holder["actual_backend"] = "generic_d3d11"
                 active_process_holder["actual_encoder"] = generic_plan.encoder
                 active_process_holder["actual_adapter"] = generic_plan.adapter_name
-                active_process_holder["fallback_reason"] = "none"
+                active_process_holder["fallback_reason"] = _intel_routed_to_generic_reason or "none"
             monitor = kwargs.get("_adlx_power_monitor")
             adapter = generic_plan.selection.get("adapter") or {}
             if monitor is not None and adapter.get("vendor_id") == 0x1002 and generic_plan.encoder in ("hevc_amf", "amf_native"):
@@ -1271,7 +1387,7 @@ def stream_overlay_to_ffmpeg(
                 except Exception as exc:
                     print(f"[ADLX] monitor start failed: {exc}", flush=True)
         except GenericFallback as exc:
-            if os.environ.get("TELEM_GENERIC_ALLOW_CPU_FALLBACK", "1").strip() == "0":
+            if _intel_routed_to_generic_reason or os.environ.get("TELEM_GENERIC_ALLOW_CPU_FALLBACK", "1").strip() == "0":
                 print(f"[GENERIC] CPU fallback forbidden: {exc}", flush=True)
                 raise
             from src.ffmpeg.encoder_profile import resolve_encoder_profile
@@ -1316,21 +1432,18 @@ def stream_overlay_to_ffmpeg(
             encoder = "cpu"
 
     if encoder == "intel":
-        # INTEL_FORCE: strictly require a usable Intel GPU + QSV.  No silent
-        # cross-GPU fallback (NVIDIA/AMD/CUDA/NVENC/AMF) and no silent CPU
-        # fallback.  On failure resolve_intel_force raises IntelBackendError,
-        # which intentionally stops the Intel backend initialisation.
+        # Reuse pre-validated Intel backend/codec resolution if not skipped in mocked paths.
         from src.ffmpeg.intel_native_exporter import validate_intel_codec, _set_last_intel_export_stats
-        _set_last_intel_export_stats({})
-        intel_resolution = resolve_intel_force(ffmpeg_exe=ffmpeg_exe)
-        codec = validate_intel_codec(os.environ.get("TELEM_INTEL_CODEC") or codec, ffmpeg_exe)
-        # Preserve the user's requested output through the FFmpeg fallback.
-        intel_resolution.selected_codec = codec
-        intel_resolution.selected_encoder = "h264_qsv" if codec == "h264" else ("av1_qsv" if codec == "av1" else "hevc_qsv")
-        intel_resolution.encode_path = f"QSV-{codec.upper()}"
-        intel_selection = intel_device_selection(intel_resolution)
-        if active_process_holder is not None and intel_selection.adapter_name:
-            active_process_holder["actual_adapter"] = intel_selection.adapter_name
+        if intel_resolution is None:
+            _set_last_intel_export_stats({})
+            intel_resolution = resolve_intel_force(ffmpeg_exe=ffmpeg_exe)
+            codec = validate_intel_codec(os.environ.get("TELEM_INTEL_CODEC") or codec, ffmpeg_exe)
+            intel_resolution.selected_codec = codec
+            intel_resolution.selected_encoder = "h264_qsv" if codec == "h264" else ("av1_qsv" if codec == "av1" else "hevc_qsv")
+            intel_resolution.encode_path = f"QSV-{codec.upper()}"
+            intel_selection = intel_device_selection(intel_resolution)
+            if active_process_holder is not None and intel_selection.adapter_name:
+                active_process_holder["actual_adapter"] = intel_selection.adapter_name
 
     # HUD diagnostics: one-time section for the final layout of this export (no per-indicator
     # submission is reported by these backends, so statuses are CONFIGURED/SKIPPED only).
@@ -1602,12 +1715,9 @@ def stream_overlay_to_ffmpeg(
 
         fallback_reason = None
 
-        if codec == "hevc_sdr":
-            fallback_reason = "HEVC 8-bit SDR uses FFmpeg QSV; native VP currently outputs HEVC Main10"
-            print(f"[INTEL_NATIVE_FALLBACK_REASON] {fallback_reason}", flush=True)
-        elif cut_regions:
+        if cut_regions:
             # The native DLL decodes sequentially (no seek ABI): honour the cuts
-            # through the FFmpeg QSV hardware pipeline instead of dropping them.
+            # through Generic/FFmpeg QSV hardware pipeline instead of dropping them.
             fallback_reason = "Intel Native does not support cut regions; using FFmpeg QSV with the cuts applied"
             print(f"[INTEL_NATIVE_FALLBACK_REASON] {fallback_reason}", flush=True)
         elif not native_requested:
@@ -1695,7 +1805,17 @@ def stream_overlay_to_ffmpeg(
                 raise
 
         print(f"[INTEL_FFMPEG_FALLBACK_ENTERED] entered=YES reason={fallback_reason}", flush=True)
+        from src.ffmpeg.intel_native_exporter import _set_last_intel_export_stats
+        _set_last_intel_export_stats({
+            "requested_backend": "intel",
+            "actual_backend": "ffmpeg_qsv",
+            "actual_encoder": intel_resolution.selected_encoder,
+            "actual_adapter": intel_selection.adapter_name or "intel",
+            "fallback_reason": fallback_reason or "unknown",
+            "codec": codec,
+        })
         if active_process_holder is not None:
+            active_process_holder["actual_backend"] = "ffmpeg_qsv"
             active_process_holder["actual_encoder"] = intel_resolution.selected_encoder
             if fallback_reason:
                 active_process_holder["fallback_reason"] = fallback_reason
@@ -2114,7 +2234,7 @@ def stream_overlay_to_ffmpeg(
             for p in input_files:
                 escaped_p = str(Path(p).resolve()).replace("'", "'\\''")
                 f.write(f"file '{escaped_p}'\n")
-        use_noautorotate = (container_rotation != 0 or cpu_rot180_metadata or effective_rotation in (90, 180, 270)) and encoder != "intel"
+        use_noautorotate = (container_rotation != 0 or cpu_rot180_metadata or effective_rotation in (90, 180, 270)) and not (encoder == "intel" and intel_cpu_software_decode)
         if use_noautorotate:
             input_args.append("-noautorotate")
         input_args.extend(["-f", "concat", "-safe", "0", "-i", str(concat_txt)])
@@ -2122,7 +2242,7 @@ def stream_overlay_to_ffmpeg(
         input_file = input_files[0] if isinstance(input_files, list) else input_files
         if cpu_start_frame:
             input_args.extend(["-ss", f"{cpu_start_frame / target_fps:.9f}"])
-        use_noautorotate = (container_rotation != 0 or cpu_rot180_metadata or effective_rotation in (90, 180, 270)) and encoder != "intel"
+        use_noautorotate = (container_rotation != 0 or cpu_rot180_metadata or effective_rotation in (90, 180, 270)) and not (encoder == "intel" and intel_cpu_software_decode)
         if use_noautorotate:
             # ETAP 5D rotation contract: the Intel pipeline relies on FFmpeg
             # autorotate (display matrix applied at decode) and does NOT bake
@@ -2237,6 +2357,8 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
         nvidia_preview_fps=_nv_prev_fps,
         nvidia_preview_w=_nv_prev_w,
         nvidia_preview_h=_nv_prev_h,
+        intel_color_tags=intel_fallback_color_tags,
+        intel_sdr_source=intel_fallback_sdr_source,
     )
     if encoder == "cpu" and os.environ.get("TELEM_CPU_HARNESS_TRACE") == "1":
         cmd[cmd.index("-loglevel") + 1] = "verbose"

@@ -732,6 +732,8 @@ intel_codec: str = "hevc",
     nvidia_preview_w: int = 960,
     nvidia_preview_h: int = 540,
     cpu_kept_segments: list | None = None,
+    intel_color_tags: list[str] | None = None,
+    intel_sdr_source: bool = False,
 ) -> tuple[list[str], str]:
     if overlay_w is not None:
         canvas_w = overlay_w
@@ -839,17 +841,19 @@ intel_codec: str = "hevc",
         else:
             base_filter = f"[0:v]format={cpu_format}[base]"
     elif encoder == "intel":
-        # CPU_REFERENCE must make the QSV -> system-memory boundary explicit.
-        # Without this, the current FFmpeg rejects QSV frames at scale/overlay
-        # negotiation (and the HUD writer can remain blocked behind the failed
-        # filter graph).
+        # CPU_REFERENCE / FFmpeg QSV fallback: make QSV -> system-memory boundary
+        # explicit. With -hwaccel qsv + -noautorotate, apply rotation physically
+        # after hwdownload so 180° clips never come out upside-down under upright HUD.
         cpu_format = _resolve_intel_cpu_format(intel_cpu_download_format)
-        # ETAP 5D: no manual rotation transforms -- see the software-decode
-        # branch comment (autorotate contract).
+        rot_filter = (
+            ",vflip,hflip" if effective_rotation == 180
+            else (",transpose=1" if effective_rotation == 90
+                  else (",transpose=2" if effective_rotation == 270 else ""))
+        )
         if target_res:
-            base_filter = f"[0:v]hwdownload,format={cpu_format},scale={render_w}:{render_h}:flags=lanczos[base]"
+            base_filter = f"[0:v]hwdownload,format={cpu_format}{rot_filter},scale={render_w}:{render_h}:flags=lanczos[base]"
         else:
-            base_filter = f"[0:v]hwdownload,format={cpu_format}[base]"
+            base_filter = f"[0:v]hwdownload,format={cpu_format}{rot_filter}[base]"
     elif cpu_rot180_metadata:
         base_filter = (f"[0:v]scale={render_w}:{render_h}:flags=lanczos[base]"
                        if target_res else "[0:v]null[base]")
@@ -1103,8 +1107,8 @@ intel_codec: str = "hevc",
         if not intel_gpu_resident and not intel_gpu_compositor:
             if not sdr_output:
                 filter_complex = re.sub(r"(overlay=[^;\[]+)", r"\1:format=yuv420p10", filter_complex)
-            if sdr_output and intel_cpu_download_format == "p010le":
-                # Tone-map the base before compositing the SDR HUD.
+            if sdr_output and intel_cpu_download_format == "p010le" and not intel_sdr_source:
+                # Tone-map HLG base before compositing the SDR HUD.
                 filter_complex = filter_complex.replace("[base];", "[hdrbase];", 1)
                 filter_complex = filter_complex.replace(
                     ";[1:v]", ";[hdrbase]zscale=t=linear:npl=100,format=gbrpf32le,"
@@ -1281,7 +1285,9 @@ intel_codec: str = "hevc",
             cmd.extend(["-look_ahead", "0"])
             cmd.extend(["-profile:v", "main" if sdr_output else "main10"])
         cmd.extend(["-pix_fmt", pix_fmt])
-        if pix_fmt == "p010le":
+        if intel_color_tags:
+            cmd.extend(intel_color_tags)
+        elif pix_fmt == "p010le" and not intel_sdr_source:
             cmd.extend([
                 "-color_primaries", "bt2020",
                 "-color_trc", "arib-std-b67",

@@ -6,6 +6,7 @@
 #include <d3d11.h>
 #include <d3d11_1.h>
 #include <d3d11_4.h>
+#include <d3dcompiler.h>
 #include <dxgi1_2.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +30,31 @@ static enum AVPixelFormat get_hw_format(AVCodecContext *ctx, const enum AVPixelF
     const enum AVPixelFormat *p;
     for (p = pix_fmts; *p != -1; p++) {
         if (*p == AV_PIX_FMT_D3D11) {
+            return *p;
+        }
+    }
+    return AV_PIX_FMT_NONE;
+}
+
+static enum AVPixelFormat get_hw_format_sdr(AVCodecContext *ctx, const enum AVPixelFormat *pix_fmts) {
+    const enum AVPixelFormat *p;
+    for (p = pix_fmts; *p != -1; p++) {
+        if (*p == AV_PIX_FMT_D3D11) {
+            if (ctx && !ctx->hw_frames_ctx && ctx->hw_device_ctx) {
+                AVBufferRef* frames_ref = NULL;
+                if (avcodec_get_hw_frames_parameters(ctx, ctx->hw_device_ctx, AV_PIX_FMT_D3D11, &frames_ref) >= 0 && frames_ref) {
+                    AVHWFramesContext* hw_frames = (AVHWFramesContext*)frames_ref->data;
+                    if (hw_frames && hw_frames->hwctx) {
+                        AVD3D11VAFramesContext* d3d_frames = (AVD3D11VAFramesContext*)hw_frames->hwctx;
+                        d3d_frames->BindFlags |= D3D11_BIND_DECODER | D3D11_BIND_SHADER_RESOURCE;
+                    }
+                    if (av_hwframe_ctx_init(frames_ref) >= 0) {
+                        ctx->hw_frames_ctx = frames_ref;
+                    } else {
+                        av_buffer_unref(&frames_ref);
+                    }
+                }
+            }
             return *p;
         }
     }
@@ -194,6 +220,79 @@ static void yuv420p10le_to_p010_native(
         width, height
     );
 }
+
+static void yuv420p_to_nv12_pitch(
+    const uint8_t* src_y, int src_y_stride,
+    const uint8_t* src_u, int src_u_stride,
+    const uint8_t* src_v, int src_v_stride,
+    uint8_t* dst_nv12_base, int dst_row_pitch_bytes,
+    int width, int height
+) {
+    for (int y = 0; y < height; y++) {
+        memcpy(dst_nv12_base + (size_t)y * dst_row_pitch_bytes,
+               src_y + (size_t)y * src_y_stride, (size_t)width);
+    }
+    uint8_t* dst_uv_base = dst_nv12_base + (size_t)height * dst_row_pitch_bytes;
+    int uv_width = width / 2;
+    int uv_height = height / 2;
+    for (int y = 0; y < uv_height; y++) {
+        const uint8_t* su = src_u + (size_t)y * src_u_stride;
+        const uint8_t* sv = src_v + (size_t)y * src_v_stride;
+        uint8_t* duv = dst_uv_base + (size_t)y * dst_row_pitch_bytes;
+        for (int x = 0; x < uv_width; x++) {
+            duv[2 * x + 0] = su[x];
+            duv[2 * x + 1] = sv[x];
+        }
+    }
+}
+
+// =========================================================================
+// P10.58G Additive Colour ABI & SDR Exact Shader Helpers
+// =========================================================================
+#define INTEL_COLOR_SIGNAL_LEGACY     0u
+#define INTEL_COLOR_SIGNAL_SDR_BT709  1u
+#define INTEL_COLOR_SIGNAL_HLG_BT2020 2u
+
+#define INTEL_COLOR_CAP_CONFIG        (1u << 0)
+#define INTEL_COLOR_CAP_SDR8_BT709    (1u << 1)
+#define INTEL_COLOR_CAP_SDR10_BT709   (1u << 2)
+#define INTEL_COLOR_CAP_SDR10_TO_SDR8 (1u << 3)
+#define INTEL_COLOR_CAP_SDR8_TO_SDR10 (1u << 4)
+#define INTEL_COLOR_CAP_HLG10_BT2020  (1u << 5)
+#define INTEL_COLOR_CAP_RANGE         (1u << 6)
+#define INTEL_COLOR_CAP_PREVIEW_SDR   (1u << 7)
+
+typedef struct {
+    uint32_t struct_size;
+    uint32_t signal;
+    uint32_t full_range;
+    uint32_t source_bit_depth;
+    uint32_t output_bit_depth;
+    uint32_t reserved[3];
+} IntelColorConfig;
+
+typedef struct {
+    uint32_t struct_size;
+    uint32_t explicit_config;
+    uint32_t signal;
+    uint32_t full_range;
+    uint32_t source_bit_depth;
+    uint32_t output_bit_depth;
+    uint32_t decode_format;
+    uint32_t output_format;
+    uint32_t vui_primaries;
+    uint32_t vui_transfer;
+    uint32_t vui_matrix;
+    uint32_t vui_full_range;
+    uint32_t compositor_mode;
+    uint32_t rotation_deg;
+    uint32_t preview_mode;
+    uint32_t reserved[1];
+} IntelColorInfo;
+
+static IntelColorConfig g_requested_color = {0};
+static bool g_requested_color_valid = false;
+static IntelColorInfo g_last_color_info = {0};
 
 // Codec Identifiers
 typedef enum {
@@ -411,6 +510,30 @@ typedef struct {
 } CachedVPOutView;
 
 typedef struct {
+    ID3D11Texture2D* pTex;
+    int slice_idx;
+    ID3D11ShaderResourceView* pSrvY;
+    ID3D11ShaderResourceView* pSrvUV;
+} CachedSdrDecodeSRV;
+
+typedef struct {
+    ID3D11Texture2D* pTex;
+    ID3D11RenderTargetView* pRtvY;
+    ID3D11RenderTargetView* pRtvUV;
+} CachedSdrEncRTV;
+
+typedef struct {
+    float kY[4];
+    float kCb[4];
+    float kCr[4];
+    float rng[4];
+    float io[4];
+    float dims[4];
+    float texdims[4];
+    float flags[4];
+} SdrShaderParams;
+
+typedef struct {
     // D3D11 Resources (Device B: Video Processor / oneVPL Compositor)
     ID3D11Device* pDevice;
     ID3D11DeviceContext* pContext;
@@ -560,6 +683,48 @@ typedef struct {
     volatile LONG producer_in_d3d11;
     volatile LONG consumer_in_d3d11;
     bool logged_thread_ids;
+
+    // P10.58G SDR Exact Shader Pipeline & Preview
+    IntelColorConfig color_cfg;
+    bool color_explicit;
+    bool sdr_shader_active;
+    bool sdr_dec_srv_requested;
+    IntelColorInfo color_info;
+    ID3D11VertexShader* pSdrVS;
+    ID3D11PixelShader* pSdrPSY;
+    ID3D11PixelShader* pSdrPSUV;
+    ID3D11Buffer* pSdrCB;
+    ID3D11SamplerState* pSdrSampler;
+    ID3D11ShaderResourceView* pSdrHudSRV;
+    ID3D11ShaderResourceView* pSdrBaseSRV[2];
+    ID3D11Texture2D* pSdrInputCopy;
+    ID3D11ShaderResourceView* pSdrInputCopySRV[2];
+    uint32_t sdr_input_copy_w;
+    uint32_t sdr_input_copy_h;
+    uint32_t sdr_input_copy_fmt;
+    CachedSdrDecodeSRV cached_sdr_dec_srvs[MAX_CACHED_DECODE_VIEWS];
+    int num_cached_sdr_dec_srvs;
+    CachedSdrEncRTV cached_sdr_enc_rtvs[MAX_CACHED_SURFACE_VIEWS];
+    int num_cached_sdr_enc_rtvs;
+    ID3D11Texture2D* pSdrOutTex;
+    ID3D11RenderTargetView* pSdrOutRtvY;
+    ID3D11RenderTargetView* pSdrOutRtvUV;
+    ID3D11ShaderResourceView* pSdrOutSrvY;
+    ID3D11ShaderResourceView* pSdrOutSrvUV;
+    // SDR GPU preview tap
+    ID3D11PixelShader* pSdrPvPS;
+    ID3D11Buffer* pSdrPvCB;
+    ID3D11Texture2D* pSdrPvRT;
+    ID3D11RenderTargetView* pSdrPvRTV;
+    ID3D11Texture2D* pSdrPvStaging;
+    ID3D11Texture2D* pSdrPvSrcCopy;
+    ID3D11ShaderResourceView* pSdrPvSrcCopySRV[2];
+    CachedSdrDecodeSRV cached_sdr_pv_srvs[MAX_CACHED_SURFACE_VIEWS];
+    int num_cached_sdr_pv_srvs;
+    uint32_t sdr_pv_src_w;
+    uint32_t sdr_pv_src_h;
+    uint32_t sdr_pv_src_fmt;
+    bool sdr_pv_pending;
 } IntelNativeContext;
 
 static IntelNativeContext g_pipe = {0};
@@ -599,6 +764,18 @@ static DWORD WINAPI decode_producer_thread_func(LPVOID lpParam) {
             }
             ctx->num_cached_decode_views = 0;
             ctx->current_dec_input_view = NULL;
+            for (int i = 0; i < ctx->num_cached_sdr_dec_srvs; i++) {
+                if (ctx->cached_sdr_dec_srvs[i].pSrvY) {
+                    ID3D11ShaderResourceView_Release(ctx->cached_sdr_dec_srvs[i].pSrvY);
+                    ctx->cached_sdr_dec_srvs[i].pSrvY = NULL;
+                }
+                if (ctx->cached_sdr_dec_srvs[i].pSrvUV) {
+                    ID3D11ShaderResourceView_Release(ctx->cached_sdr_dec_srvs[i].pSrvUV);
+                    ctx->cached_sdr_dec_srvs[i].pSrvUV = NULL;
+                }
+                ctx->cached_sdr_dec_srvs[i].pTex = NULL;
+            }
+            ctx->num_cached_sdr_dec_srvs = 0;
 
             if (ctx->dec_ctx) {
                 avcodec_send_packet(ctx->dec_ctx, NULL);
@@ -643,7 +820,7 @@ static DWORD WINAPI decode_producer_thread_func(LPVOID lpParam) {
             avcodec_parameters_to_context(ctx->dec_ctx, st->codecpar);
             if (ctx->hw_decode_active && ctx->hw_device_ctx) {
                 ctx->dec_ctx->hw_device_ctx = av_buffer_ref(ctx->hw_device_ctx);
-                ctx->dec_ctx->get_format = get_hw_format;
+                ctx->dec_ctx->get_format = ctx->sdr_shader_active ? get_hw_format_sdr : get_hw_format;
                 ctx->dec_ctx->extra_hw_frames = 8;
             } else {
                 const char* env_th = getenv("TELEM_INTEL_DECODER_THREADS");
@@ -875,13 +1052,24 @@ static DWORD WINAPI decode_producer_thread_func(LPVOID lpParam) {
 
                         if (SUCCEEDED(hr) && map.pData) {
                             QueryPerformanceCounter(&c0);
-                            yuv420p10le_to_p010_pitch(
-                                (const uint16_t*)ctx->frame->data[0], ctx->frame->linesize[0],
-                                (const uint16_t*)ctx->frame->data[1], ctx->frame->linesize[1],
-                                (const uint16_t*)ctx->frame->data[2], ctx->frame->linesize[2],
-                                (uint8_t*)map.pData, map.RowPitch,
-                                BASE_W, BASE_H
-                            );
+                            if (ctx->sdr_shader_active && ctx->color_cfg.source_bit_depth == 8 &&
+                                (ctx->frame->format == AV_PIX_FMT_YUV420P || ctx->frame->format == AV_PIX_FMT_YUVJ420P)) {
+                                yuv420p_to_nv12_pitch(
+                                    (const uint8_t*)ctx->frame->data[0], ctx->frame->linesize[0],
+                                    (const uint8_t*)ctx->frame->data[1], ctx->frame->linesize[1],
+                                    (const uint8_t*)ctx->frame->data[2], ctx->frame->linesize[2],
+                                    (uint8_t*)map.pData, map.RowPitch,
+                                    BASE_W, BASE_H
+                                );
+                            } else {
+                                yuv420p10le_to_p010_pitch(
+                                    (const uint16_t*)ctx->frame->data[0], ctx->frame->linesize[0],
+                                    (const uint16_t*)ctx->frame->data[1], ctx->frame->linesize[1],
+                                    (const uint16_t*)ctx->frame->data[2], ctx->frame->linesize[2],
+                                    (uint8_t*)map.pData, map.RowPitch,
+                                    BASE_W, BASE_H
+                                );
+                            }
                             QueryPerformanceCounter(&c1);
                             ctx->stats.total_p010_pure_convert_ms += get_time_ms(c0, c1, freq);
 
@@ -960,6 +1148,720 @@ static DWORD WINAPI decode_producer_thread_func(LPVOID lpParam) {
     return 0;
 }
 
+// =========================================================================
+// P10.58G SDR Exact Compositor + Preview Shaders & Additive Color ABI
+// =========================================================================
+static const char* kSdrVsHlsl =
+    "struct VSOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; };\n"
+    "VSOut VSMain(uint id : SV_VertexID) {\n"
+    "    VSOut o;\n"
+    "    float2 uv = float2((id << 1) & 2, id & 2);\n"
+    "    o.pos = float4(uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), 0.0f, 1.0f);\n"
+    "    o.uv = uv;\n"
+    "    return o;\n"
+    "}\n";
+
+static const char* kSdrCompHlsl =
+    "cbuffer SdrCB : register(b0) {\n"
+    "    float4 kY;\n"
+    "    float4 kCb;\n"
+    "    float4 kCr;\n"
+    "    float4 rng;\n"
+    "    float4 io;\n"
+    "    float4 dims;\n"
+    "    float4 texdims;\n"
+    "    float4 flags;\n"
+    "};\n"
+    "Texture2DArray<float> InputY : register(t0);\n"
+    "Texture2DArray<float2> InputUV : register(t1);\n"
+    "Texture2D<float4> HudTex : register(t2);\n"
+    "SamplerState SamLinear : register(s0);\n"
+    "struct VSOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; };\n"
+    "float Rnd(float x) { return floor(x + 0.5f); }\n"
+    "int2 SrcPx(int2 p, int w, int h) {\n"
+    "    return (flags.y > 0.5f) ? int2(w - 1 - p.x, h - 1 - p.y) : p;\n"
+    "}\n"
+    "float2 SrcUv(float2 uv_out) {\n"
+    "    return (flags.y > 0.5f) ? (float2(1.0f, 1.0f) - uv_out) : uv_out;\n"
+    "}\n"
+    "float ConvY(float sy) {\n"
+    "    bool s10 = (io.x > 512.0f);\n"
+    "    bool d10 = (io.y > 512.0f);\n"
+    "    float v = sy;\n"
+    "    if (!s10 && d10) {\n"
+    "        v = (flags.x > 0.5f) ? (sy * (1023.0f / 255.0f)) : (sy * 4.0f);\n"
+    "    } else if (s10 && !d10) {\n"
+    "        v = (flags.x > 0.5f) ? (sy * (255.0f / 1023.0f)) : (sy * 0.25f);\n"
+    "    }\n"
+    "    return clamp(Rnd(v), 0.0f, io.y);\n"
+    "}\n"
+    "float2 ConvUV(float2 suv) {\n"
+    "    bool s10 = (io.x > 512.0f);\n"
+    "    bool d10 = (io.y > 512.0f);\n"
+    "    float2 v = suv;\n"
+    "    if (!s10 && d10) {\n"
+    "        if (flags.x > 0.5f) v = float2(512.0f, 512.0f) + (suv - 128.0f) * (1023.0f / 255.0f);\n"
+    "        else v = suv * 4.0f;\n"
+    "    } else if (s10 && !d10) {\n"
+    "        if (flags.x > 0.5f) v = float2(128.0f, 128.0f) + (suv - 512.0f) * (255.0f / 1023.0f);\n"
+    "        else v = suv * 0.25f;\n"
+    "    }\n"
+    "    return clamp(float2(Rnd(v.x), Rnd(v.y)), 0.0f, io.y);\n"
+    "}\n"
+    "float4 HudAt(int2 p) {\n"
+    "    if (abs(dims.z - dims.x) < 0.5f && abs(dims.w - dims.y) < 0.5f) {\n"
+    "        int2 cp = clamp(p, int2(0, 0), int2((int)dims.z - 1, (int)dims.w - 1));\n"
+    "        return HudTex.Load(int3(cp, 0));\n"
+    "    }\n"
+    "    float2 huv = (float2(p) + 0.5f) / dims.xy;\n"
+    "    return HudTex.SampleLevel(SamLinear, huv, 0);\n"
+    "}\n"
+    "float PS_Y(VSOut i) : SV_Target {\n"
+    "    int2 p = int2(i.pos.xy);\n"
+    "    float sy;\n"
+    "    if (flags.z > 0.5f) {\n"
+    "        int2 sp = SrcPx(p, (int)texdims.x, (int)texdims.y);\n"
+    "        sy = InputY.Load(int4(sp, 0, 0)) * io.z;\n"
+    "    } else {\n"
+    "        float2 uv_s = SrcUv((float2(p) + 0.5f) / dims.xy) * (texdims.xy / texdims.zw);\n"
+    "        sy = InputY.SampleLevel(SamLinear, float3(uv_s, 0.0f), 0) * io.z;\n"
+    "    }\n"
+    "    float yb = ConvY(sy);\n"
+    "    float4 h = HudAt(p);\n"
+    "    float a8 = Rnd(saturate(h.a) * 255.0f);\n"
+    "    if (a8 <= 0.0f) return yb * io.w;\n"
+    "    float a = a8 / 255.0f;\n"
+    "    float yh = rng.x + rng.y * dot(saturate(h.rgb), kY.xyz);\n"
+    "    float yf = (a8 >= 254.5f) ? yh : (yh * a + yb * (1.0f - a));\n"
+    "    float yq = clamp(Rnd(yf), 0.0f, io.y);\n"
+    "    return yq * io.w;\n"
+    "}\n"
+    "float2 PS_UV(VSOut i) : SV_Target {\n"
+    "    int2 c = int2(i.pos.xy);\n"
+    "    float2 suv;\n"
+    "    if (flags.z > 0.5f) {\n"
+    "        int2 sc = SrcPx(c, (int)(texdims.x * 0.5f), (int)(texdims.y * 0.5f));\n"
+    "        suv = InputUV.Load(int4(sc, 0, 0)) * io.z;\n"
+    "    } else {\n"
+    "        float2 uv_s = SrcUv((float2(c) + 0.5f) / (dims.xy * 0.5f)) * ((texdims.xy * 0.5f) / (texdims.zw * 0.5f));\n"
+    "        suv = InputUV.SampleLevel(SamLinear, float3(uv_s, 0.0f), 0) * io.z;\n"
+    "    }\n"
+    "    float2 bb = ConvUV(suv);\n"
+    "    int2 p0 = c * 2;\n"
+    "    float4 h00 = HudAt(p0);\n"
+    "    float4 h10 = HudAt(p0 + int2(1, 0));\n"
+    "    float4 h01 = HudAt(p0 + int2(0, 1));\n"
+    "    float4 h11 = HudAt(p0 + int2(1, 1));\n"
+    "    float a00 = Rnd(saturate(h00.a) * 255.0f) / 255.0f;\n"
+    "    float a10 = Rnd(saturate(h10.a) * 255.0f) / 255.0f;\n"
+    "    float a01 = Rnd(saturate(h01.a) * 255.0f) / 255.0f;\n"
+    "    float a11 = Rnd(saturate(h11.a) * 255.0f) / 255.0f;\n"
+    "    float asum = a00 + a10 + a01 + a11;\n"
+    "    if (asum <= 0.0f) return bb * io.w;\n"
+    "    float a = asum * 0.25f;\n"
+    "    float3 rgb = (saturate(h00.rgb) * a00 + saturate(h10.rgb) * a10 +\n"
+    "                  saturate(h01.rgb) * a01 + saturate(h11.rgb) * a11) / max(asum, 1e-6f);\n"
+    "    float yh = dot(rgb, kY.xyz);\n"
+    "    float cb = (rgb.b - yh) * kCb.x;\n"
+    "    float cr = (rgb.r - yh) * kCb.y;\n"
+    "    float2 ch = float2(rng.z + rng.w * cb, rng.z + rng.w * cr);\n"
+    "    float2 cf = (a >= 0.999f) ? ch : (ch * a + bb * (1.0f - a));\n"
+    "    float2 cq = clamp(float2(Rnd(cf.x), Rnd(cf.y)), 0.0f, io.y);\n"
+    "    return cq * io.w;\n"
+    "}\n";
+
+static const char* kSdrPreviewPsHlsl =
+    "cbuffer SdrCB : register(b0) {\n"
+    "    float4 kY;\n"
+    "    float4 kCb;\n"
+    "    float4 kCr;\n"
+    "    float4 rng;\n"
+    "    float4 io;\n"
+    "    float4 dims;\n"
+    "    float4 texdims;\n"
+    "    float4 flags;\n"
+    "};\n"
+    "Texture2DArray<float> InputY : register(t0);\n"
+    "Texture2DArray<float2> InputUV : register(t1);\n"
+    "SamplerState SamLinear : register(s0);\n"
+    "struct VSOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; };\n"
+    "float4 PS_PV_SDR(VSOut i) : SV_Target {\n"
+    "    float2 uv_out = (float2(i.pos.xy)) / dims.xy;\n"
+    "    float2 uv_flip = (flags.y > 0.5f) ? (float2(1.0f, 1.0f) - uv_out) : uv_out;\n"
+    "    float2 uv_y = uv_flip * (texdims.xy / texdims.zw);\n"
+    "    float2 uv_c = uv_flip * ((texdims.xy * 0.5f) / (texdims.zw * 0.5f));\n"
+    "    float yc = InputY.SampleLevel(SamLinear, float3(uv_y, 0.0f), 0) * io.z;\n"
+    "    float2 uvc = InputUV.SampleLevel(SamLinear, float3(uv_c, 0.0f), 0) * io.z;\n"
+    "    float y = (yc - rng.x) / rng.y;\n"
+    "    float cb = (uvc.x - rng.z) / rng.w;\n"
+    "    float cr = (uvc.y - rng.z) / rng.w;\n"
+    "    float r = y + kCr.x * cr;\n"
+    "    float g = y - kCr.z * cb - kCr.w * cr;\n"
+    "    float b = y + kCr.y * cb;\n"
+    "    return float4(saturate(float3(r, g, b)), 1.0f);\n"
+    "}\n";
+
+typedef HRESULT (WINAPI *PFN_D3DCompile_local)(
+    LPCVOID pSrcData, SIZE_T SrcDataSize, LPCSTR pSourceName,
+    const D3D_SHADER_MACRO* pDefines, ID3DInclude* pInclude,
+    LPCSTR pEntrypoint, LPCSTR pTarget, UINT Flags1, UINT Flags2,
+    ID3DBlob** ppCode, ID3DBlob** ppErrorMsgs
+);
+
+static HRESULT intel_d3d_compile(const char* src, const char* name, const char* entry, const char* target, ID3DBlob** out_blob) {
+    static PFN_D3DCompile_local pD3DCompileFn = NULL;
+    if (!pD3DCompileFn) {
+        HMODULE hComp = LoadLibraryA("d3dcompiler_47.dll");
+        if (hComp) {
+            pD3DCompileFn = (PFN_D3DCompile_local)GetProcAddress(hComp, "D3DCompile");
+        }
+    }
+    if (!pD3DCompileFn || !src || !out_blob) return E_FAIL;
+    ID3DBlob* err = NULL;
+    HRESULT hr = pD3DCompileFn(src, strlen(src), name, NULL, NULL, entry, target, 1u << 15 /* D3DCOMPILE_OPTIMIZATION_LEVEL3 */, 0, out_blob, &err);
+    if (FAILED(hr) && err) {
+        printf("[STREAM INTEL SDR] D3DCompile(%s:%s) FAILED: %s\n", name ? name : "?", entry ? entry : "?",
+               (const char*)err->lpVtbl->GetBufferPointer(err));
+        fflush(stdout);
+    }
+    if (err) err->lpVtbl->Release(err);
+    return hr;
+}
+
+static void sdr_fill_shader_params(
+    SdrShaderParams* sp,
+    int src_bits, int out_bits, int full_range, int rot180,
+    int out_w, int out_h, int hud_w, int hud_h,
+    int src_w, int src_h, int tex_w, int tex_h
+) {
+    memset(sp, 0, sizeof(*sp));
+    sp->kY[0] = 0.2126f;
+    sp->kY[1] = 0.7152f;
+    sp->kY[2] = 0.0722f;
+    sp->kCb[0] = 1.0f / 1.8556f;
+    sp->kCb[1] = 1.0f / 1.5748f;
+    sp->kCr[0] = 1.5748f;
+    sp->kCr[1] = 1.8556f;
+    sp->kCr[2] = (0.0722f / 0.7152f) * 1.8556f;
+    sp->kCr[3] = (0.2126f / 0.7152f) * 1.5748f;
+
+    bool o10 = (out_bits == 10);
+    bool s10 = (src_bits == 10);
+    float out_max = o10 ? 1023.0f : 255.0f;
+    if (full_range) {
+        sp->rng[0] = 0.0f;
+        sp->rng[1] = out_max;
+        sp->rng[2] = o10 ? 512.0f : 128.0f;
+        sp->rng[3] = out_max;
+    } else {
+        sp->rng[0] = o10 ? 64.0f : 16.0f;
+        sp->rng[1] = o10 ? 876.0f : 219.0f;
+        sp->rng[2] = o10 ? 512.0f : 128.0f;
+        sp->rng[3] = o10 ? 896.0f : 224.0f;
+    }
+    sp->io[0] = s10 ? 1023.0f : 255.0f;
+    sp->io[1] = out_max;
+    sp->io[2] = s10 ? (65535.0f / 64.0f) : 255.0f;
+    sp->io[3] = o10 ? (64.0f / 65535.0f) : (1.0f / 255.0f);
+
+    sp->dims[0] = (float)out_w;
+    sp->dims[1] = (float)out_h;
+    sp->dims[2] = (float)hud_w;
+    sp->dims[3] = (float)hud_h;
+    sp->texdims[0] = (float)src_w;
+    sp->texdims[1] = (float)src_h;
+    sp->texdims[2] = (float)tex_w;
+    sp->texdims[3] = (float)tex_h;
+
+    sp->flags[0] = full_range ? 1.0f : 0.0f;
+    sp->flags[1] = rot180 ? 1.0f : 0.0f;
+    sp->flags[2] = (src_w == out_w && src_h == out_h) ? 1.0f : 0.0f;
+    sp->flags[3] = s10 ? 1.0f : 0.0f;
+}
+
+static int sdr_compile_device_shaders(
+    ID3D11Device* pDev,
+    ID3D11VertexShader** out_vs,
+    ID3D11PixelShader** out_psy,
+    ID3D11PixelShader** out_psuv,
+    ID3D11PixelShader** out_pvps,
+    ID3D11Buffer** out_cb,
+    ID3D11Buffer** out_pvcb,
+    ID3D11SamplerState** out_sam
+) {
+    ID3DBlob *bvs = NULL, *by = NULL, *buv = NULL, *bpv = NULL;
+    HRESULT hr = intel_d3d_compile(kSdrVsHlsl, "sdr_vs", "VSMain", "vs_4_0", &bvs);
+    if (SUCCEEDED(hr)) hr = intel_d3d_compile(kSdrCompHlsl, "sdr_comp_y", "PS_Y", "ps_4_0", &by);
+    if (SUCCEEDED(hr)) hr = intel_d3d_compile(kSdrCompHlsl, "sdr_comp_uv", "PS_UV", "ps_4_0", &buv);
+    if (SUCCEEDED(hr) && out_pvps) hr = intel_d3d_compile(kSdrPreviewPsHlsl, "sdr_pv", "PS_PV_SDR", "ps_4_0", &bpv);
+
+    if (SUCCEEDED(hr)) hr = ID3D11Device_CreateVertexShader(pDev, bvs->lpVtbl->GetBufferPointer(bvs), bvs->lpVtbl->GetBufferSize(bvs), NULL, out_vs);
+    if (SUCCEEDED(hr)) hr = ID3D11Device_CreatePixelShader(pDev, by->lpVtbl->GetBufferPointer(by), by->lpVtbl->GetBufferSize(by), NULL, out_psy);
+    if (SUCCEEDED(hr)) hr = ID3D11Device_CreatePixelShader(pDev, buv->lpVtbl->GetBufferPointer(buv), buv->lpVtbl->GetBufferSize(buv), NULL, out_psuv);
+    if (SUCCEEDED(hr) && out_pvps && bpv) hr = ID3D11Device_CreatePixelShader(pDev, bpv->lpVtbl->GetBufferPointer(bpv), bpv->lpVtbl->GetBufferSize(bpv), NULL, out_pvps);
+
+    if (bvs) bvs->lpVtbl->Release(bvs);
+    if (by) by->lpVtbl->Release(by);
+    if (buv) buv->lpVtbl->Release(buv);
+    if (bpv) bpv->lpVtbl->Release(bpv);
+    if (FAILED(hr)) return -1;
+
+    D3D11_BUFFER_DESC bd = {0};
+    bd.ByteWidth = sizeof(SdrShaderParams);
+    bd.Usage = D3D11_USAGE_DEFAULT;
+    bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    hr = ID3D11Device_CreateBuffer(pDev, &bd, NULL, out_cb);
+    if (FAILED(hr)) return -2;
+    if (out_pvcb) {
+        hr = ID3D11Device_CreateBuffer(pDev, &bd, NULL, out_pvcb);
+        if (FAILED(hr)) return -3;
+    }
+
+    D3D11_SAMPLER_DESC sd = {0};
+    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+    sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    sd.MaxLOD = D3D11_FLOAT32_MAX;
+    hr = ID3D11Device_CreateSamplerState(pDev, &sd, out_sam);
+    if (FAILED(hr)) return -4;
+    return 0;
+}
+
+static HRESULT sdr_create_yuv_srvs(ID3D11Device* pDev, ID3D11Texture2D* pTex, int slice_idx, int bits10, ID3D11ShaderResourceView** outY, ID3D11ShaderResourceView** outUV) {
+    D3D11_SHADER_RESOURCE_VIEW_DESC d = {0};
+    d.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
+    d.Texture2DArray.MostDetailedMip = 0;
+    d.Texture2DArray.MipLevels = 1;
+    d.Texture2DArray.FirstArraySlice = (UINT)slice_idx;
+    d.Texture2DArray.ArraySize = 1;
+    d.Format = bits10 ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R8_UNORM;
+    HRESULT hr = ID3D11Device_CreateShaderResourceView(pDev, (ID3D11Resource*)pTex, &d, outY);
+    if (FAILED(hr)) return hr;
+    d.Format = bits10 ? DXGI_FORMAT_R16G16_UNORM : DXGI_FORMAT_R8G8_UNORM;
+    hr = ID3D11Device_CreateShaderResourceView(pDev, (ID3D11Resource*)pTex, &d, outUV);
+    if (FAILED(hr) && *outY) {
+        ID3D11ShaderResourceView_Release(*outY);
+        *outY = NULL;
+    }
+    return hr;
+}
+
+static HRESULT sdr_create_yuv_rtvs(ID3D11Device* pDev, ID3D11Texture2D* pTex, int bits10, ID3D11RenderTargetView** outY, ID3D11RenderTargetView** outUV) {
+    D3D11_TEXTURE2D_DESC tdesc = {0};
+    ID3D11Texture2D_GetDesc(pTex, &tdesc);
+    D3D11_RENDER_TARGET_VIEW_DESC d = {0};
+    if (tdesc.ArraySize > 1) {
+        d.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2DARRAY;
+        d.Texture2DArray.MipSlice = 0;
+        d.Texture2DArray.FirstArraySlice = 0;
+        d.Texture2DArray.ArraySize = 1;
+    } else {
+        d.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+        d.Texture2D.MipSlice = 0;
+    }
+    d.Format = bits10 ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R8_UNORM;
+    HRESULT hr = ID3D11Device_CreateRenderTargetView(pDev, (ID3D11Resource*)pTex, &d, outY);
+    if (FAILED(hr)) return hr;
+    d.Format = bits10 ? DXGI_FORMAT_R16G16_UNORM : DXGI_FORMAT_R8G8_UNORM;
+    hr = ID3D11Device_CreateRenderTargetView(pDev, (ID3D11Resource*)pTex, &d, outUV);
+    if (FAILED(hr) && *outY) {
+        ID3D11RenderTargetView_Release(*outY);
+        *outY = NULL;
+    }
+    return hr;
+}
+
+static void sdr_draw_composite_pass(
+    ID3D11DeviceContext* pCtx,
+    ID3D11VertexShader* pVS,
+    ID3D11PixelShader* pPSY,
+    ID3D11PixelShader* pPSUV,
+    ID3D11Buffer* pCB,
+    ID3D11SamplerState* pSampler,
+    const SdrShaderParams* sp,
+    ID3D11ShaderResourceView* pSrvY,
+    ID3D11ShaderResourceView* pSrvUV,
+    ID3D11ShaderResourceView* pSrvHud,
+    ID3D11RenderTargetView* pRtvY,
+    ID3D11RenderTargetView* pRtvUV,
+    int out_w, int out_h
+) {
+    ID3D11DeviceContext_UpdateSubresource(pCtx, (ID3D11Resource*)pCB, 0, NULL, sp, 0, 0);
+    ID3D11DeviceContext_IASetInputLayout(pCtx, NULL);
+    ID3D11DeviceContext_IASetPrimitiveTopology(pCtx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ID3D11DeviceContext_VSSetShader(pCtx, pVS, NULL, 0);
+    ID3D11DeviceContext_PSSetConstantBuffers(pCtx, 0, 1, &pCB);
+    ID3D11DeviceContext_PSSetSamplers(pCtx, 0, 1, &pSampler);
+    ID3D11ShaderResourceView* srvs[3] = { pSrvY, pSrvUV, pSrvHud };
+    ID3D11DeviceContext_PSSetShaderResources(pCtx, 0, 3, srvs);
+
+    D3D11_VIEWPORT vpY = { 0.0f, 0.0f, (float)out_w, (float)out_h, 0.0f, 1.0f };
+    ID3D11DeviceContext_RSSetViewports(pCtx, 1, &vpY);
+    ID3D11DeviceContext_OMSetRenderTargets(pCtx, 1, &pRtvY, NULL);
+    ID3D11DeviceContext_PSSetShader(pCtx, pPSY, NULL, 0);
+    ID3D11DeviceContext_Draw(pCtx, 3, 0);
+
+    D3D11_VIEWPORT vpUV = { 0.0f, 0.0f, (float)(out_w / 2), (float)(out_h / 2), 0.0f, 1.0f };
+    ID3D11DeviceContext_RSSetViewports(pCtx, 1, &vpUV);
+    ID3D11DeviceContext_OMSetRenderTargets(pCtx, 1, &pRtvUV, NULL);
+    ID3D11DeviceContext_PSSetShader(pCtx, pPSUV, NULL, 0);
+    ID3D11DeviceContext_Draw(pCtx, 3, 0);
+
+    ID3D11RenderTargetView* nullRtv = NULL;
+    ID3D11ShaderResourceView* nullSrvs[3] = { NULL, NULL, NULL };
+    ID3D11DeviceContext_OMSetRenderTargets(pCtx, 1, &nullRtv, NULL);
+    ID3D11DeviceContext_PSSetShaderResources(pCtx, 0, 3, nullSrvs);
+}
+
+static void sdr_release_resources(IntelNativeContext* ctx) {
+    if (!ctx) return;
+    for (int i = 0; i < ctx->num_cached_sdr_dec_srvs; i++) {
+        if (ctx->cached_sdr_dec_srvs[i].pSrvY) { ID3D11ShaderResourceView_Release(ctx->cached_sdr_dec_srvs[i].pSrvY); ctx->cached_sdr_dec_srvs[i].pSrvY = NULL; }
+        if (ctx->cached_sdr_dec_srvs[i].pSrvUV) { ID3D11ShaderResourceView_Release(ctx->cached_sdr_dec_srvs[i].pSrvUV); ctx->cached_sdr_dec_srvs[i].pSrvUV = NULL; }
+        ctx->cached_sdr_dec_srvs[i].pTex = NULL;
+    }
+    ctx->num_cached_sdr_dec_srvs = 0;
+
+    for (int i = 0; i < ctx->num_cached_sdr_enc_rtvs; i++) {
+        if (ctx->cached_sdr_enc_rtvs[i].pRtvY) { ID3D11RenderTargetView_Release(ctx->cached_sdr_enc_rtvs[i].pRtvY); ctx->cached_sdr_enc_rtvs[i].pRtvY = NULL; }
+        if (ctx->cached_sdr_enc_rtvs[i].pRtvUV) { ID3D11RenderTargetView_Release(ctx->cached_sdr_enc_rtvs[i].pRtvUV); ctx->cached_sdr_enc_rtvs[i].pRtvUV = NULL; }
+        ctx->cached_sdr_enc_rtvs[i].pTex = NULL;
+    }
+    ctx->num_cached_sdr_enc_rtvs = 0;
+
+    for (int i = 0; i < ctx->num_cached_sdr_pv_srvs; i++) {
+        if (ctx->cached_sdr_pv_srvs[i].pSrvY) { ID3D11ShaderResourceView_Release(ctx->cached_sdr_pv_srvs[i].pSrvY); ctx->cached_sdr_pv_srvs[i].pSrvY = NULL; }
+        if (ctx->cached_sdr_pv_srvs[i].pSrvUV) { ID3D11ShaderResourceView_Release(ctx->cached_sdr_pv_srvs[i].pSrvUV); ctx->cached_sdr_pv_srvs[i].pSrvUV = NULL; }
+        ctx->cached_sdr_pv_srvs[i].pTex = NULL;
+    }
+    ctx->num_cached_sdr_pv_srvs = 0;
+
+    for (int i = 0; i < 2; i++) {
+        if (ctx->pSdrBaseSRV[i]) { ID3D11ShaderResourceView_Release(ctx->pSdrBaseSRV[i]); ctx->pSdrBaseSRV[i] = NULL; }
+        if (ctx->pSdrInputCopySRV[i]) { ID3D11ShaderResourceView_Release(ctx->pSdrInputCopySRV[i]); ctx->pSdrInputCopySRV[i] = NULL; }
+        if (ctx->pSdrPvSrcCopySRV[i]) { ID3D11ShaderResourceView_Release(ctx->pSdrPvSrcCopySRV[i]); ctx->pSdrPvSrcCopySRV[i] = NULL; }
+    }
+    if (ctx->pSdrHudSRV) { ID3D11ShaderResourceView_Release(ctx->pSdrHudSRV); ctx->pSdrHudSRV = NULL; }
+    if (ctx->pSdrInputCopy) { ID3D11Texture2D_Release(ctx->pSdrInputCopy); ctx->pSdrInputCopy = NULL; }
+    if (ctx->pSdrOutRtvY) { ID3D11RenderTargetView_Release(ctx->pSdrOutRtvY); ctx->pSdrOutRtvY = NULL; }
+    if (ctx->pSdrOutRtvUV) { ID3D11RenderTargetView_Release(ctx->pSdrOutRtvUV); ctx->pSdrOutRtvUV = NULL; }
+    if (ctx->pSdrOutSrvY) { ID3D11ShaderResourceView_Release(ctx->pSdrOutSrvY); ctx->pSdrOutSrvY = NULL; }
+    if (ctx->pSdrOutSrvUV) { ID3D11ShaderResourceView_Release(ctx->pSdrOutSrvUV); ctx->pSdrOutSrvUV = NULL; }
+    if (ctx->pSdrOutTex) { ID3D11Texture2D_Release(ctx->pSdrOutTex); ctx->pSdrOutTex = NULL; }
+    if (ctx->pSdrPvRTV) { ID3D11RenderTargetView_Release(ctx->pSdrPvRTV); ctx->pSdrPvRTV = NULL; }
+    if (ctx->pSdrPvRT) { ID3D11Texture2D_Release(ctx->pSdrPvRT); ctx->pSdrPvRT = NULL; }
+    if (ctx->pSdrPvStaging) { ID3D11Texture2D_Release(ctx->pSdrPvStaging); ctx->pSdrPvStaging = NULL; }
+    if (ctx->pSdrPvSrcCopy) { ID3D11Texture2D_Release(ctx->pSdrPvSrcCopy); ctx->pSdrPvSrcCopy = NULL; }
+    if (ctx->pSdrSampler) { ID3D11SamplerState_Release(ctx->pSdrSampler); ctx->pSdrSampler = NULL; }
+    if (ctx->pSdrPvCB) { ID3D11Buffer_Release(ctx->pSdrPvCB); ctx->pSdrPvCB = NULL; }
+    if (ctx->pSdrCB) { ID3D11Buffer_Release(ctx->pSdrCB); ctx->pSdrCB = NULL; }
+    if (ctx->pSdrPvPS) { ID3D11PixelShader_Release(ctx->pSdrPvPS); ctx->pSdrPvPS = NULL; }
+    if (ctx->pSdrPSUV) { ID3D11PixelShader_Release(ctx->pSdrPSUV); ctx->pSdrPSUV = NULL; }
+    if (ctx->pSdrPSY) { ID3D11PixelShader_Release(ctx->pSdrPSY); ctx->pSdrPSY = NULL; }
+    if (ctx->pSdrVS) { ID3D11VertexShader_Release(ctx->pSdrVS); ctx->pSdrVS = NULL; }
+    ctx->sdr_pv_pending = false;
+}
+
+__declspec(dllexport) uint32_t intel_native_get_color_caps(void) {
+    return INTEL_COLOR_CAP_CONFIG | INTEL_COLOR_CAP_SDR8_BT709 | INTEL_COLOR_CAP_SDR10_BT709 |
+           INTEL_COLOR_CAP_SDR10_TO_SDR8 | INTEL_COLOR_CAP_SDR8_TO_SDR10 |
+           INTEL_COLOR_CAP_HLG10_BT2020 | INTEL_COLOR_CAP_RANGE | INTEL_COLOR_CAP_PREVIEW_SDR;
+}
+
+__declspec(dllexport) int intel_native_set_color_config(const IntelColorConfig* cfg) {
+    if (!cfg) {
+        memset(&g_requested_color, 0, sizeof(g_requested_color));
+        g_requested_color_valid = false;
+        return 0;
+    }
+    if (cfg->struct_size < sizeof(IntelColorConfig)) return -1;
+    if (cfg->signal != INTEL_COLOR_SIGNAL_SDR_BT709 && cfg->signal != INTEL_COLOR_SIGNAL_HLG_BT2020) return -2;
+    if (cfg->source_bit_depth != 8u && cfg->source_bit_depth != 10u) return -3;
+    if (cfg->output_bit_depth != 8u && cfg->output_bit_depth != 10u) return -4;
+    if (cfg->signal == INTEL_COLOR_SIGNAL_HLG_BT2020 && (cfg->source_bit_depth != 10u || cfg->output_bit_depth != 10u)) return -5;
+    g_requested_color = *cfg;
+    g_requested_color_valid = true;
+    return 0;
+}
+
+__declspec(dllexport) int intel_native_get_color_info(IntelColorInfo* out_info) {
+    if (!out_info) return -1;
+    const IntelColorInfo* src = (g_pipe.initialized || g_pipe.pipeline_open) ? &g_pipe.color_info : &g_last_color_info;
+    uint32_t sz = out_info->struct_size;
+    if (sz == 0 || sz > sizeof(IntelColorInfo)) sz = (uint32_t)sizeof(IntelColorInfo);
+    memcpy(out_info, src, sz);
+    out_info->struct_size = sz;
+    return 0;
+}
+
+__declspec(dllexport) int intel_native_get_preview_bgra(uint8_t* out_bgra, size_t max_bytes, int rotate_180) {
+    const UINT pw = 960, ph = 540;
+    if (!g_pipe.initialized || !g_pipe.sdr_shader_active) return -10;
+    if (!g_pipe.pPreviewFinalTex || !out_bgra || max_bytes < (size_t)pw * ph * 4) return -1;
+
+    HRESULT hr;
+    if (g_pipe.sdr_pv_pending) {
+        D3D11_MAPPED_SUBRESOURCE mapped = {0};
+        hr = ID3D11DeviceContext_Map(g_pipe.pContext, (ID3D11Resource*)g_pipe.pSdrPvStaging, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
+        if (hr == DXGI_ERROR_WAS_STILL_DRAWING) return 1;
+        if (FAILED(hr) || !mapped.pData) { g_pipe.sdr_pv_pending = false; return -11; }
+        for (UINT r = 0; r < ph; r++) {
+            memcpy(out_bgra + (size_t)r * pw * 4, (const uint8_t*)mapped.pData + (size_t)r * mapped.RowPitch, (size_t)pw * 4);
+        }
+        ID3D11DeviceContext_Unmap(g_pipe.pContext, (ID3D11Resource*)g_pipe.pSdrPvStaging, 0);
+        g_pipe.sdr_pv_pending = false;
+        return 0;
+    }
+
+    if (!g_pipe.pSdrPvRT) {
+        D3D11_TEXTURE2D_DESC td = {0};
+        td.Width = pw; td.Height = ph; td.MipLevels = 1; td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_B8G8R8A8_UNORM; td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_RENDER_TARGET;
+        hr = ID3D11Device_CreateTexture2D(g_pipe.pDevice, &td, NULL, &g_pipe.pSdrPvRT);
+        if (FAILED(hr)) return -2;
+        hr = ID3D11Device_CreateRenderTargetView(g_pipe.pDevice, (ID3D11Resource*)g_pipe.pSdrPvRT, NULL, &g_pipe.pSdrPvRTV);
+        if (FAILED(hr)) return -3;
+        td.Usage = D3D11_USAGE_STAGING; td.BindFlags = 0; td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        hr = ID3D11Device_CreateTexture2D(g_pipe.pDevice, &td, NULL, &g_pipe.pSdrPvStaging);
+        if (FAILED(hr)) return -4;
+    }
+
+    D3D11_TEXTURE2D_DESC srcDesc = {0};
+    ID3D11Texture2D_GetDesc(g_pipe.pPreviewFinalTex, &srcDesc);
+    int out_bits = (g_pipe.color_cfg.output_bit_depth == 8u) ? 8 : 10;
+    int bits10 = (srcDesc.Format == DXGI_FORMAT_P010) ? 1 : 0;
+
+    ID3D11ShaderResourceView* pSrvY = NULL;
+    ID3D11ShaderResourceView* pSrvUV = NULL;
+    if (srcDesc.BindFlags & D3D11_BIND_SHADER_RESOURCE) {
+        for (int i = 0; i < g_pipe.num_cached_sdr_pv_srvs; i++) {
+            if (g_pipe.cached_sdr_pv_srvs[i].pTex == g_pipe.pPreviewFinalTex) {
+                pSrvY = g_pipe.cached_sdr_pv_srvs[i].pSrvY;
+                pSrvUV = g_pipe.cached_sdr_pv_srvs[i].pSrvUV;
+                break;
+            }
+        }
+        if (!pSrvY && g_pipe.num_cached_sdr_pv_srvs < MAX_CACHED_SURFACE_VIEWS) {
+            if (SUCCEEDED(sdr_create_yuv_srvs(g_pipe.pDevice, g_pipe.pPreviewFinalTex, 0, bits10, &pSrvY, &pSrvUV))) {
+                g_pipe.cached_sdr_pv_srvs[g_pipe.num_cached_sdr_pv_srvs].pTex = g_pipe.pPreviewFinalTex;
+                g_pipe.cached_sdr_pv_srvs[g_pipe.num_cached_sdr_pv_srvs].pSrvY = pSrvY;
+                g_pipe.cached_sdr_pv_srvs[g_pipe.num_cached_sdr_pv_srvs].pSrvUV = pSrvUV;
+                g_pipe.num_cached_sdr_pv_srvs++;
+            }
+        }
+    }
+    if (!pSrvY) {
+        if (!g_pipe.pSdrPvSrcCopy || g_pipe.sdr_pv_src_w != srcDesc.Width || g_pipe.sdr_pv_src_h != srcDesc.Height || g_pipe.sdr_pv_src_fmt != (uint32_t)srcDesc.Format) {
+            for (int i = 0; i < 2; i++) {
+                if (g_pipe.pSdrPvSrcCopySRV[i]) { ID3D11ShaderResourceView_Release(g_pipe.pSdrPvSrcCopySRV[i]); g_pipe.pSdrPvSrcCopySRV[i] = NULL; }
+            }
+            if (g_pipe.pSdrPvSrcCopy) { ID3D11Texture2D_Release(g_pipe.pSdrPvSrcCopy); g_pipe.pSdrPvSrcCopy = NULL; }
+            D3D11_TEXTURE2D_DESC cd = srcDesc;
+            cd.ArraySize = 1; cd.MipLevels = 1; cd.Usage = D3D11_USAGE_DEFAULT;
+            cd.BindFlags = D3D11_BIND_SHADER_RESOURCE; cd.CPUAccessFlags = 0; cd.MiscFlags = 0;
+            hr = ID3D11Device_CreateTexture2D(g_pipe.pDevice, &cd, NULL, &g_pipe.pSdrPvSrcCopy);
+            if (FAILED(hr)) return -5;
+            hr = sdr_create_yuv_srvs(g_pipe.pDevice, g_pipe.pSdrPvSrcCopy, 0, bits10, &g_pipe.pSdrPvSrcCopySRV[0], &g_pipe.pSdrPvSrcCopySRV[1]);
+            if (FAILED(hr)) return -6;
+            g_pipe.sdr_pv_src_w = srcDesc.Width;
+            g_pipe.sdr_pv_src_h = srcDesc.Height;
+            g_pipe.sdr_pv_src_fmt = (uint32_t)srcDesc.Format;
+        }
+        ID3D11DeviceContext_CopySubresourceRegion(g_pipe.pContext, (ID3D11Resource*)g_pipe.pSdrPvSrcCopy, 0, 0, 0, 0,
+                                                  (ID3D11Resource*)g_pipe.pPreviewFinalTex, 0, NULL);
+        pSrvY = g_pipe.pSdrPvSrcCopySRV[0];
+        pSrvUV = g_pipe.pSdrPvSrcCopySRV[1];
+    }
+
+    SdrShaderParams sp;
+    sdr_fill_shader_params(&sp, out_bits, out_bits, (int)g_pipe.color_cfg.full_range, rotate_180 ? 1 : 0,
+                           (int)pw, (int)ph, HUD_W, HUD_H,
+                           OUT_W, OUT_H, (int)srcDesc.Width, (int)srcDesc.Height);
+    g_pipe.color_info.rotation_deg = rotate_180 ? 180u : 0u;
+    g_last_color_info.rotation_deg = g_pipe.color_info.rotation_deg;
+
+    ID3D11DeviceContext_UpdateSubresource(g_pipe.pContext, (ID3D11Resource*)g_pipe.pSdrPvCB, 0, NULL, &sp, 0, 0);
+    ID3D11DeviceContext_IASetInputLayout(g_pipe.pContext, NULL);
+    ID3D11DeviceContext_IASetPrimitiveTopology(g_pipe.pContext, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ID3D11DeviceContext_VSSetShader(g_pipe.pContext, g_pipe.pSdrVS, NULL, 0);
+    ID3D11DeviceContext_PSSetShader(g_pipe.pContext, g_pipe.pSdrPvPS, NULL, 0);
+    ID3D11DeviceContext_PSSetConstantBuffers(g_pipe.pContext, 0, 1, &g_pipe.pSdrPvCB);
+    ID3D11DeviceContext_PSSetSamplers(g_pipe.pContext, 0, 1, &g_pipe.pSdrSampler);
+    ID3D11ShaderResourceView* srvs[2] = { pSrvY, pSrvUV };
+    ID3D11DeviceContext_PSSetShaderResources(g_pipe.pContext, 0, 2, srvs);
+    D3D11_VIEWPORT vp = { 0.0f, 0.0f, (float)pw, (float)ph, 0.0f, 1.0f };
+    ID3D11DeviceContext_RSSetViewports(g_pipe.pContext, 1, &vp);
+    ID3D11DeviceContext_OMSetRenderTargets(g_pipe.pContext, 1, &g_pipe.pSdrPvRTV, NULL);
+    ID3D11DeviceContext_Draw(g_pipe.pContext, 3, 0);
+
+    ID3D11RenderTargetView* nullRtv = NULL;
+    ID3D11ShaderResourceView* nullSrvs[2] = { NULL, NULL };
+    ID3D11DeviceContext_OMSetRenderTargets(g_pipe.pContext, 1, &nullRtv, NULL);
+    ID3D11DeviceContext_PSSetShaderResources(g_pipe.pContext, 0, 2, nullSrvs);
+
+    ID3D11DeviceContext_CopyResource(g_pipe.pContext, (ID3D11Resource*)g_pipe.pSdrPvStaging, (ID3D11Resource*)g_pipe.pSdrPvRT);
+    g_pipe.sdr_pv_pending = true;
+    return 1;
+}
+
+__declspec(dllexport) int intel_native_sdr_test_composite(
+    const uint8_t* src_buf, int src_stride_bytes,
+    int src_w, int src_h,
+    const uint8_t* hud_rgba, int hud_stride_bytes,
+    int hud_w, int hud_h,
+    int out_w, int out_h,
+    int src_bit_depth, int out_bit_depth,
+    int full_range, int rotation_deg,
+    uint8_t* out_buf, int out_stride_bytes,
+    uint8_t* out_preview_bgra, int preview_w, int preview_h, int preview_rotate_180
+) {
+    if (!src_buf || !hud_rgba || !out_buf) return -1;
+    if ((src_bit_depth != 8 && src_bit_depth != 10) || (out_bit_depth != 8 && out_bit_depth != 10)) return -2;
+    if (src_w <= 0 || src_h <= 0 || hud_w <= 0 || hud_h <= 0 || out_w <= 0 || out_h <= 0) return -3;
+    if ((src_w & 1) || (src_h & 1) || (out_w & 1) || (out_h & 1)) return -4;
+
+    IDXGIFactory1* pFactory = NULL;
+    if (FAILED(CreateDXGIFactory1(&IID_IDXGIFactory1, (void**)&pFactory))) return -5;
+    IDXGIAdapter1* pIntel = NULL;
+    for (UINT i = 0; ; i++) {
+        IDXGIAdapter1* pAd = NULL;
+        if (IDXGIFactory1_EnumAdapters1(pFactory, i, &pAd) == DXGI_ERROR_NOT_FOUND) break;
+        DXGI_ADAPTER_DESC1 desc = {0};
+        IDXGIAdapter1_GetDesc1(pAd, &desc);
+        if (desc.VendorId == 0x8086 && !pIntel) pIntel = pAd;
+        else IDXGIAdapter1_Release(pAd);
+    }
+    IDXGIFactory1_Release(pFactory);
+    if (!pIntel) return -6;
+
+    ID3D11Device* pDev = NULL;
+    ID3D11DeviceContext* pCtx = NULL;
+    D3D_FEATURE_LEVEL fls[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
+    D3D_FEATURE_LEVEL chosen = D3D_FEATURE_LEVEL_11_0;
+    HRESULT hr = D3D11CreateDevice((IDXGIAdapter*)pIntel, D3D_DRIVER_TYPE_UNKNOWN, NULL, 0,
+                                   fls, 2, D3D11_SDK_VERSION, &pDev, &chosen, &pCtx);
+    IDXGIAdapter1_Release(pIntel);
+    if (FAILED(hr) || !pDev || !pCtx) return -7;
+
+    int rc = 0;
+    ID3D11VertexShader* pVS = NULL;
+    ID3D11PixelShader *pPSY = NULL, *pPSUV = NULL, *pPvPS = NULL;
+    ID3D11Buffer *pCB = NULL, *pPvCB = NULL;
+    ID3D11SamplerState* pSam = NULL;
+    ID3D11Texture2D *pSrc = NULL, *pHud = NULL, *pOut = NULL, *pStg = NULL, *pPvRT = NULL, *pPvStg = NULL;
+    ID3D11ShaderResourceView *pSrcSrvY = NULL, *pSrcSrvUV = NULL, *pHudSrv = NULL, *pOutSrvY = NULL, *pOutSrvUV = NULL;
+    ID3D11RenderTargetView *pOutRtvY = NULL, *pOutRtvUV = NULL, *pPvRtv = NULL;
+
+    if (sdr_compile_device_shaders(pDev, &pVS, &pPSY, &pPSUV, &pPvPS, &pCB, &pPvCB, &pSam) != 0) { rc = -8; goto done; }
+
+    D3D11_TEXTURE2D_DESC td = {0};
+    td.Width = (UINT)src_w; td.Height = (UINT)src_h; td.MipLevels = 1; td.ArraySize = 1; td.SampleDesc.Count = 1;
+    td.Format = (src_bit_depth == 10) ? DXGI_FORMAT_P010 : DXGI_FORMAT_NV12;
+    td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA initSrc = { src_buf, (UINT)src_stride_bytes, 0 };
+    if (FAILED(ID3D11Device_CreateTexture2D(pDev, &td, &initSrc, &pSrc))) { rc = -9; goto done; }
+    if (FAILED(sdr_create_yuv_srvs(pDev, pSrc, 0, src_bit_depth == 10, &pSrcSrvY, &pSrcSrvUV))) { rc = -10; goto done; }
+
+    td.Width = (UINT)hud_w; td.Height = (UINT)hud_h;
+    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA initHud = { hud_rgba, (UINT)hud_stride_bytes, 0 };
+    if (FAILED(ID3D11Device_CreateTexture2D(pDev, &td, &initHud, &pHud))) { rc = -11; goto done; }
+    if (FAILED(ID3D11Device_CreateShaderResourceView(pDev, (ID3D11Resource*)pHud, NULL, &pHudSrv))) { rc = -12; goto done; }
+
+    td.Width = (UINT)out_w; td.Height = (UINT)out_h;
+    td.Format = (out_bit_depth == 10) ? DXGI_FORMAT_P010 : DXGI_FORMAT_NV12;
+    td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    if (FAILED(ID3D11Device_CreateTexture2D(pDev, &td, NULL, &pOut))) { rc = -13; goto done; }
+    if (FAILED(sdr_create_yuv_rtvs(pDev, pOut, out_bit_depth == 10, &pOutRtvY, &pOutRtvUV))) { rc = -14; goto done; }
+
+    td.Usage = D3D11_USAGE_STAGING; td.BindFlags = 0; td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    if (FAILED(ID3D11Device_CreateTexture2D(pDev, &td, NULL, &pStg))) { rc = -15; goto done; }
+
+    SdrShaderParams sp;
+    sdr_fill_shader_params(&sp, src_bit_depth, out_bit_depth, full_range ? 1 : 0, (rotation_deg == 180) ? 1 : 0,
+                           out_w, out_h, hud_w, hud_h, src_w, src_h, src_w, src_h);
+    sdr_draw_composite_pass(pCtx, pVS, pPSY, pPSUV, pCB, pSam, &sp,
+                            pSrcSrvY, pSrcSrvUV, pHudSrv, pOutRtvY, pOutRtvUV, out_w, out_h);
+
+    ID3D11DeviceContext_CopyResource(pCtx, (ID3D11Resource*)pStg, (ID3D11Resource*)pOut);
+    D3D11_MAPPED_SUBRESOURCE map = {0};
+    if (FAILED(ID3D11DeviceContext_Map(pCtx, (ID3D11Resource*)pStg, 0, D3D11_MAP_READ, 0, &map))) { rc = -16; goto done; }
+    int row_bytes = out_w * (out_bit_depth == 10 ? 2 : 1);
+    int total_rows = out_h + out_h / 2;
+    for (int r = 0; r < total_rows; r++) {
+        memcpy(out_buf + (size_t)r * out_stride_bytes, (const uint8_t*)map.pData + (size_t)r * map.RowPitch, (size_t)row_bytes);
+    }
+    ID3D11DeviceContext_Unmap(pCtx, (ID3D11Resource*)pStg, 0);
+
+    if (out_preview_bgra && preview_w > 0 && preview_h > 0) {
+        D3D11_TEXTURE2D_DESC ptd = {0};
+        ptd.Width = (UINT)preview_w; ptd.Height = (UINT)preview_h; ptd.MipLevels = 1; ptd.ArraySize = 1;
+        ptd.Format = DXGI_FORMAT_B8G8R8A8_UNORM; ptd.SampleDesc.Count = 1;
+        ptd.Usage = D3D11_USAGE_DEFAULT; ptd.BindFlags = D3D11_BIND_RENDER_TARGET;
+        if (FAILED(ID3D11Device_CreateTexture2D(pDev, &ptd, NULL, &pPvRT))) { rc = -17; goto done; }
+        if (FAILED(ID3D11Device_CreateRenderTargetView(pDev, (ID3D11Resource*)pPvRT, NULL, &pPvRtv))) { rc = -18; goto done; }
+        ptd.Usage = D3D11_USAGE_STAGING; ptd.BindFlags = 0; ptd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        if (FAILED(ID3D11Device_CreateTexture2D(pDev, &ptd, NULL, &pPvStg))) { rc = -19; goto done; }
+        if (FAILED(sdr_create_yuv_srvs(pDev, pOut, 0, out_bit_depth == 10, &pOutSrvY, &pOutSrvUV))) { rc = -20; goto done; }
+
+        SdrShaderParams psp;
+        sdr_fill_shader_params(&psp, out_bit_depth, out_bit_depth, full_range ? 1 : 0, preview_rotate_180 ? 1 : 0,
+                               preview_w, preview_h, hud_w, hud_h, out_w, out_h, out_w, out_h);
+        ID3D11DeviceContext_UpdateSubresource(pCtx, (ID3D11Resource*)pPvCB, 0, NULL, &psp, 0, 0);
+        ID3D11DeviceContext_IASetInputLayout(pCtx, NULL);
+        ID3D11DeviceContext_IASetPrimitiveTopology(pCtx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ID3D11DeviceContext_VSSetShader(pCtx, pVS, NULL, 0);
+        ID3D11DeviceContext_PSSetShader(pCtx, pPvPS, NULL, 0);
+        ID3D11DeviceContext_PSSetConstantBuffers(pCtx, 0, 1, &pPvCB);
+        ID3D11DeviceContext_PSSetSamplers(pCtx, 0, 1, &pSam);
+        ID3D11ShaderResourceView* psrvs[2] = { pOutSrvY, pOutSrvUV };
+        ID3D11DeviceContext_PSSetShaderResources(pCtx, 0, 2, psrvs);
+        D3D11_VIEWPORT pvp = { 0.0f, 0.0f, (float)preview_w, (float)preview_h, 0.0f, 1.0f };
+        ID3D11DeviceContext_RSSetViewports(pCtx, 1, &pvp);
+        ID3D11DeviceContext_OMSetRenderTargets(pCtx, 1, &pPvRtv, NULL);
+        ID3D11DeviceContext_Draw(pCtx, 3, 0);
+        ID3D11RenderTargetView* nullRtv = NULL;
+        ID3D11ShaderResourceView* nullSrvs[2] = { NULL, NULL };
+        ID3D11DeviceContext_OMSetRenderTargets(pCtx, 1, &nullRtv, NULL);
+        ID3D11DeviceContext_PSSetShaderResources(pCtx, 0, 2, nullSrvs);
+        ID3D11DeviceContext_CopyResource(pCtx, (ID3D11Resource*)pPvStg, (ID3D11Resource*)pPvRT);
+        if (SUCCEEDED(ID3D11DeviceContext_Map(pCtx, (ID3D11Resource*)pPvStg, 0, D3D11_MAP_READ, 0, &map))) {
+            for (int r = 0; r < preview_h; r++) {
+                memcpy(out_preview_bgra + (size_t)r * preview_w * 4, (const uint8_t*)map.pData + (size_t)r * map.RowPitch, (size_t)preview_w * 4);
+            }
+            ID3D11DeviceContext_Unmap(pCtx, (ID3D11Resource*)pPvStg, 0);
+        } else {
+            rc = -21;
+        }
+    }
+
+done:
+    if (pOutSrvY) ID3D11ShaderResourceView_Release(pOutSrvY);
+    if (pOutSrvUV) ID3D11ShaderResourceView_Release(pOutSrvUV);
+    if (pPvRtv) ID3D11RenderTargetView_Release(pPvRtv);
+    if (pPvStg) ID3D11Texture2D_Release(pPvStg);
+    if (pPvRT) ID3D11Texture2D_Release(pPvRT);
+    if (pStg) ID3D11Texture2D_Release(pStg);
+    if (pOutRtvY) ID3D11RenderTargetView_Release(pOutRtvY);
+    if (pOutRtvUV) ID3D11RenderTargetView_Release(pOutRtvUV);
+    if (pOut) ID3D11Texture2D_Release(pOut);
+    if (pHudSrv) ID3D11ShaderResourceView_Release(pHudSrv);
+    if (pHud) ID3D11Texture2D_Release(pHud);
+    if (pSrcSrvY) ID3D11ShaderResourceView_Release(pSrcSrvY);
+    if (pSrcSrvUV) ID3D11ShaderResourceView_Release(pSrcSrvUV);
+    if (pSrc) ID3D11Texture2D_Release(pSrc);
+    if (pSam) ID3D11SamplerState_Release(pSam);
+    if (pPvCB) ID3D11Buffer_Release(pPvCB);
+    if (pCB) ID3D11Buffer_Release(pCB);
+    if (pPvPS) ID3D11PixelShader_Release(pPvPS);
+    if (pPSUV) ID3D11PixelShader_Release(pPSUV);
+    if (pPSY) ID3D11PixelShader_Release(pPSY);
+    if (pVS) ID3D11VertexShader_Release(pVS);
+    if (pCtx) { ID3D11DeviceContext_ClearState(pCtx); ID3D11DeviceContext_Flush(pCtx); ID3D11DeviceContext_Release(pCtx); }
+    if (pDev) ID3D11Device_Release(pDev);
+    return rc;
+}
+
 // 7C/8A D3D11 Init with Codec Selection
 __declspec(dllexport) int intel_native_set_output_size(int w, int h) {
     // Downscale-only (input is BASE_W x BASE_H); even 4:2:0 dimensions.
@@ -976,11 +1878,32 @@ __declspec(dllexport) int intel_native_get_output_size(int* w, int* h) {
 __declspec(dllexport) int intel_d3d11_vp_init_ex(int codec_id) {
     if (g_pipe.initialized) return 0;
     memset(&g_pipe, 0, sizeof(g_pipe));
+    g_pipe.color_explicit = g_requested_color_valid;
+    if (g_requested_color_valid) {
+        g_pipe.color_cfg = g_requested_color;
+        g_requested_color_valid = false;
+    } else {
+        g_pipe.color_cfg.struct_size = (uint32_t)sizeof(IntelColorConfig);
+        if (codec_id == INTEL_CODEC_H264) {
+            g_pipe.color_cfg.signal = INTEL_COLOR_SIGNAL_SDR_BT709;
+            g_pipe.color_cfg.full_range = 0u;
+            g_pipe.color_cfg.source_bit_depth = 8u;
+            g_pipe.color_cfg.output_bit_depth = 8u;
+        } else {
+            g_pipe.color_cfg.signal = INTEL_COLOR_SIGNAL_HLG_BT2020;
+            g_pipe.color_cfg.full_range = 1u;
+            g_pipe.color_cfg.source_bit_depth = 10u;
+            g_pipe.color_cfg.output_bit_depth = 10u;
+        }
+    }
+    // Use exact shader compositor whenever an explicit BT.709 SDR config is armed;
+    // keep legacy VP HLG/H264 behavior untouched when no SDR config is active.
+    g_pipe.sdr_shader_active = (g_pipe.color_explicit && g_pipe.color_cfg.signal == INTEL_COLOR_SIGNAL_SDR_BT709);
     g_out_w = g_requested_out_w > 0 ? g_requested_out_w : BASE_W;
     g_out_h = g_requested_out_h > 0 ? g_requested_out_h : BASE_H;
     g_requested_out_w = 0; g_requested_out_h = 0;   // one-shot: never leaks into a later init
     printf("[STREAM INTEL] OUTPUT_SIZE: input=%dx%d output=%dx%d (%s)\n", BASE_W, BASE_H, g_out_w, g_out_h,
-           (g_out_w == BASE_W && g_out_h == BASE_H) ? "native 1:1" : "D3D11 VP GPU scaling");
+           (g_out_w == BASE_W && g_out_h == BASE_H) ? "native 1:1" : (g_pipe.sdr_shader_active ? "SDR shader GPU scaling" : "D3D11 VP GPU scaling"));
     g_pipe.codec_id = codec_id;
     QueryPerformanceFrequency(&g_pipe.freq);
 
@@ -1024,7 +1947,7 @@ __declspec(dllexport) int intel_d3d11_vp_init_ex(int codec_id) {
     }
 
     const char* env_dual = getenv("TELEM_INTEL_DUAL_DEVICE");
-    g_pipe.use_dual_device = (env_dual && strcmp(env_dual, "1") == 0) ? true : false;
+    g_pipe.use_dual_device = (!g_pipe.sdr_shader_active && env_dual && strcmp(env_dual, "1") == 0) ? true : false;
 
     if (g_pipe.use_dual_device) {
         LARGE_INTEGER t_dev_start, t_dev_end;
@@ -1075,108 +1998,146 @@ __declspec(dllexport) int intel_d3d11_vp_init_ex(int codec_id) {
     ID3D11Device_QueryInterface(g_pipe.pDevice, &IID_ID3D11VideoDevice, (void**)&g_pipe.pVideoDevice);
     ID3D11DeviceContext_QueryInterface(g_pipe.pContext, &IID_ID3D11VideoContext, (void**)&g_pipe.pVideoContext);
 
-    D3D11_VIDEO_PROCESSOR_CONTENT_DESC cpDesc = {0};
-    cpDesc.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
-    cpDesc.InputWidth = BASE_W;
-    cpDesc.InputHeight = BASE_H;
-    cpDesc.OutputWidth = OUT_W;
-    cpDesc.OutputHeight = OUT_H;
-    cpDesc.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL;
-
-    ID3D11VideoDevice_CreateVideoProcessorEnumerator(g_pipe.pVideoDevice, &cpDesc, &g_pipe.pEnum);
-    ID3D11VideoDevice_CreateVideoProcessor(g_pipe.pVideoDevice, g_pipe.pEnum, 0, &g_pipe.pVP);
-
-    // Textures
-    D3D11_TEXTURE2D_DESC texDesc = {0};
-    texDesc.Width = BASE_W;
-    texDesc.Height = BASE_H;
-    texDesc.MipLevels = 1;
-    texDesc.ArraySize = 1;
-    texDesc.Format = DXGI_FORMAT_P010;
-    texDesc.SampleDesc.Count = 1;
-    texDesc.Usage = D3D11_USAGE_DEFAULT;
-    texDesc.BindFlags = D3D11_BIND_DECODER | D3D11_BIND_SHADER_RESOURCE;
-    ID3D11Device_CreateTexture2D(g_pipe.pDevice, &texDesc, NULL, &g_pipe.pBaseTex);
-
-    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivDesc = {0};
-    ivDesc.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
-    ID3D11VideoDevice_CreateVideoProcessorInputView(g_pipe.pVideoDevice, (ID3D11Resource*)g_pipe.pBaseTex, g_pipe.pEnum, &ivDesc, &g_pipe.pBaseInputView);
-
-    texDesc.Width = HUD_W;
-    texDesc.Height = HUD_H;
-    texDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    texDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-    ID3D11Device_CreateTexture2D(g_pipe.pDevice, &texDesc, NULL, &g_pipe.pHudTex);
-    ID3D11VideoDevice_CreateVideoProcessorInputView(g_pipe.pVideoDevice, (ID3D11Resource*)g_pipe.pHudTex, g_pipe.pEnum, &ivDesc, &g_pipe.pHudInputView);
-
-    // VP Output format: DXGI_FORMAT_NV12 for H.264 (8-bit), DXGI_FORMAT_P010 for AV1 (10-bit)
-    DXGI_FORMAT out_fmt = (codec_id == INTEL_CODEC_H264) ? DXGI_FORMAT_NV12 : DXGI_FORMAT_P010;
-    texDesc.Width = OUT_W;
-    texDesc.Height = OUT_H;
-    texDesc.Format = out_fmt;
-    texDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-
-    const char* env_vp_ring = getenv("TELEM_INTEL_VP_RING_DEPTH");
-    int vp_depth = (env_vp_ring && atoi(env_vp_ring) > 0) ? atoi(env_vp_ring) : 4;
-    if (vp_depth > MAX_VP_RING_SIZE) vp_depth = MAX_VP_RING_SIZE;
-    g_pipe.vp_ring_size = vp_depth;
-    g_pipe.vp_ring_head = 0;
-
-    D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC ovDesc = {0};
-    ovDesc.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
-
-    for (int i = 0; i < g_pipe.vp_ring_size; i++) {
-        ID3D11Device_CreateTexture2D(g_pipe.pDevice, &texDesc, NULL, &g_pipe.pVPOutTexRing[i]);
-        ID3D11VideoDevice_CreateVideoProcessorOutputView(g_pipe.pVideoDevice, (ID3D11Resource*)g_pipe.pVPOutTexRing[i], g_pipe.pEnum, &ovDesc, &g_pipe.pVPOutViewRing[i]);
-    }
-    g_pipe.pVPOutTex = g_pipe.pVPOutTexRing[0];
-    g_pipe.pVPOutView = g_pipe.pVPOutViewRing[0];
-
-    // Stream rects
-    RECT srcBaseRect = { 0, 0, BASE_W, BASE_H };
-    RECT dstBaseRect = { 0, 0, OUT_W, OUT_H };
-    ID3D11VideoContext_VideoProcessorSetStreamFrameFormat(g_pipe.pVideoContext, g_pipe.pVP, 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
-    ID3D11VideoContext_VideoProcessorSetStreamSourceRect(g_pipe.pVideoContext, g_pipe.pVP, 0, TRUE, &srcBaseRect);
-    ID3D11VideoContext_VideoProcessorSetStreamDestRect(g_pipe.pVideoContext, g_pipe.pVP, 0, TRUE, &dstBaseRect);
-    ID3D11VideoContext_VideoProcessorSetStreamAlpha(g_pipe.pVideoContext, g_pipe.pVP, 0, TRUE, 1.0f);
-    ID3D11VideoContext_VideoProcessorSetStreamAutoProcessingMode(g_pipe.pVideoContext, g_pipe.pVP, 0, FALSE);
-
-    RECT srcHudRect = { 0, 0, HUD_W, HUD_H };
-    RECT dstHudRect = { 0, 0, OUT_W, OUT_H };
-    ID3D11VideoContext_VideoProcessorSetStreamFrameFormat(g_pipe.pVideoContext, g_pipe.pVP, 1, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
-    ID3D11VideoContext_VideoProcessorSetStreamSourceRect(g_pipe.pVideoContext, g_pipe.pVP, 1, TRUE, &srcHudRect);
-    ID3D11VideoContext_VideoProcessorSetStreamDestRect(g_pipe.pVideoContext, g_pipe.pVP, 1, TRUE, &dstHudRect);
-    ID3D11VideoContext_VideoProcessorSetStreamAlpha(g_pipe.pVideoContext, g_pipe.pVP, 1, TRUE, 1.0f);
-    ID3D11VideoContext_VideoProcessorSetStreamAutoProcessingMode(g_pipe.pVideoContext, g_pipe.pVP, 1, FALSE);
-
-    D3D11_VIDEO_COLOR color = {0};
-    color.YCbCr.Y = 0.0625f;
-    color.YCbCr.Cb = 0.5f;
-    color.YCbCr.Cr = 0.5f;
-    color.YCbCr.A = 1.0f;
-    ID3D11VideoContext_VideoProcessorSetOutputBackgroundColor(g_pipe.pVideoContext, g_pipe.pVP, FALSE, &color);
-
-    // Stream Color Spaces & Tone Mapping (ITU-R BT.2100 HLG BT.2020 -> ITU-R BT.709 SDR)
-    static const GUID IID_ID3D11VideoContext1_local = { 0xA7F026DA, 0xA5F8, 0x4AC8, { 0x86, 0xFB, 0xD2, 0x0E, 0xD8, 0xD1, 0x6E, 0x86 } };
-    ID3D11VideoContext1* pVideoContext1 = NULL;
-    hr = ID3D11DeviceContext_QueryInterface(g_pipe.pContext, &IID_ID3D11VideoContext1_local, (void**)&pVideoContext1);
-    if (SUCCEEDED(hr) && pVideoContext1) {
-        if (codec_id == INTEL_CODEC_H264) {
-            // Stream 0: Base video is HLG BT.2020 P010 (DXGI_COLOR_SPACE_YCBCR_STUDIO_GHLG_TOPLEFT_P2020 = 18)
-            ID3D11VideoContext1_VideoProcessorSetStreamColorSpace1(pVideoContext1, g_pipe.pVP, 0, (DXGI_COLOR_SPACE_TYPE)18);
-            // Stream 1: HUD is sRGB RGBA (DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709 = 0)
-            ID3D11VideoContext1_VideoProcessorSetStreamColorSpace1(pVideoContext1, g_pipe.pVP, 1, (DXGI_COLOR_SPACE_TYPE)0);
-            // Output: BT.709 Studio Swing NV12 (DXGI_COLOR_SPACE_YCBCR_STUDIO_G709_LEFT_P709 = 9)
-            ID3D11VideoContext1_VideoProcessorSetOutputColorSpace1(pVideoContext1, g_pipe.pVP, (DXGI_COLOR_SPACE_TYPE)9);
-        } else {
-            // Stream 0: HLG BT.2020 P010
-            ID3D11VideoContext1_VideoProcessorSetStreamColorSpace1(pVideoContext1, g_pipe.pVP, 0, (DXGI_COLOR_SPACE_TYPE)18);
-            // Stream 1: HUD sRGB RGBA
-            ID3D11VideoContext1_VideoProcessorSetStreamColorSpace1(pVideoContext1, g_pipe.pVP, 1, (DXGI_COLOR_SPACE_TYPE)0);
-            // Output: HLG BT.2020 P010 (DXGI_COLOR_SPACE_YCBCR_STUDIO_GHLG_TOPLEFT_P2020 = 18)
-            ID3D11VideoContext1_VideoProcessorSetOutputColorSpace1(pVideoContext1, g_pipe.pVP, (DXGI_COLOR_SPACE_TYPE)18);
+    if (g_pipe.sdr_shader_active) {
+        int sdr_src_bits = (g_pipe.color_cfg.source_bit_depth == 8u) ? 8 : 10;
+        int sdr_out_bits = (g_pipe.color_cfg.output_bit_depth == 8u) ? 8 : 10;
+        if (sdr_compile_device_shaders(g_pipe.pDevice, &g_pipe.pSdrVS, &g_pipe.pSdrPSY, &g_pipe.pSdrPSUV,
+                                       &g_pipe.pSdrPvPS, &g_pipe.pSdrCB, &g_pipe.pSdrPvCB, &g_pipe.pSdrSampler) != 0) {
+            return -8;
         }
-        ID3D11VideoContext1_Release(pVideoContext1);
+        D3D11_TEXTURE2D_DESC texDesc = {0};
+        texDesc.Width = BASE_W;
+        texDesc.Height = BASE_H;
+        texDesc.MipLevels = 1;
+        texDesc.ArraySize = 1;
+        texDesc.Format = (sdr_src_bits == 8) ? DXGI_FORMAT_NV12 : DXGI_FORMAT_P010;
+        texDesc.SampleDesc.Count = 1;
+        texDesc.Usage = D3D11_USAGE_DEFAULT;
+        texDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(ID3D11Device_CreateTexture2D(g_pipe.pDevice, &texDesc, NULL, &g_pipe.pBaseTex))) return -9;
+        if (FAILED(sdr_create_yuv_srvs(g_pipe.pDevice, g_pipe.pBaseTex, 0, sdr_src_bits == 10, &g_pipe.pSdrBaseSRV[0], &g_pipe.pSdrBaseSRV[1]))) return -10;
+
+        texDesc.Width = HUD_W;
+        texDesc.Height = HUD_H;
+        texDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        texDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(ID3D11Device_CreateTexture2D(g_pipe.pDevice, &texDesc, NULL, &g_pipe.pHudTex))) return -11;
+        if (FAILED(ID3D11Device_CreateShaderResourceView(g_pipe.pDevice, (ID3D11Resource*)g_pipe.pHudTex, NULL, &g_pipe.pSdrHudSRV))) return -12;
+
+        texDesc.Width = OUT_W;
+        texDesc.Height = OUT_H;
+        texDesc.Format = (sdr_out_bits == 8) ? DXGI_FORMAT_NV12 : DXGI_FORMAT_P010;
+        texDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(ID3D11Device_CreateTexture2D(g_pipe.pDevice, &texDesc, NULL, &g_pipe.pSdrOutTex))) return -13;
+        if (FAILED(sdr_create_yuv_rtvs(g_pipe.pDevice, g_pipe.pSdrOutTex, sdr_out_bits == 10, &g_pipe.pSdrOutRtvY, &g_pipe.pSdrOutRtvUV))) return -14;
+
+        printf("[STREAM INTEL SDR] Exact BT.709 Shader Pipeline ready: src=%d-bit out=%d-bit range=%s %dx%d->%dx%d\n",
+               sdr_src_bits, sdr_out_bits, g_pipe.color_cfg.full_range ? "Full" : "Limited",
+               BASE_W, BASE_H, OUT_W, OUT_H);
+    } else {
+        D3D11_VIDEO_PROCESSOR_CONTENT_DESC cpDesc = {0};
+        cpDesc.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
+        cpDesc.InputWidth = BASE_W;
+        cpDesc.InputHeight = BASE_H;
+        cpDesc.OutputWidth = OUT_W;
+        cpDesc.OutputHeight = OUT_H;
+        cpDesc.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL;
+
+        ID3D11VideoDevice_CreateVideoProcessorEnumerator(g_pipe.pVideoDevice, &cpDesc, &g_pipe.pEnum);
+        ID3D11VideoDevice_CreateVideoProcessor(g_pipe.pVideoDevice, g_pipe.pEnum, 0, &g_pipe.pVP);
+
+        // Textures
+        D3D11_TEXTURE2D_DESC texDesc = {0};
+        texDesc.Width = BASE_W;
+        texDesc.Height = BASE_H;
+        texDesc.MipLevels = 1;
+        texDesc.ArraySize = 1;
+        texDesc.Format = DXGI_FORMAT_P010;
+        texDesc.SampleDesc.Count = 1;
+        texDesc.Usage = D3D11_USAGE_DEFAULT;
+        texDesc.BindFlags = D3D11_BIND_DECODER | D3D11_BIND_SHADER_RESOURCE;
+        ID3D11Device_CreateTexture2D(g_pipe.pDevice, &texDesc, NULL, &g_pipe.pBaseTex);
+
+        D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivDesc = {0};
+        ivDesc.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
+        ID3D11VideoDevice_CreateVideoProcessorInputView(g_pipe.pVideoDevice, (ID3D11Resource*)g_pipe.pBaseTex, g_pipe.pEnum, &ivDesc, &g_pipe.pBaseInputView);
+
+        texDesc.Width = HUD_W;
+        texDesc.Height = HUD_H;
+        texDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        texDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        ID3D11Device_CreateTexture2D(g_pipe.pDevice, &texDesc, NULL, &g_pipe.pHudTex);
+        ID3D11VideoDevice_CreateVideoProcessorInputView(g_pipe.pVideoDevice, (ID3D11Resource*)g_pipe.pHudTex, g_pipe.pEnum, &ivDesc, &g_pipe.pHudInputView);
+
+        // VP Output format: DXGI_FORMAT_NV12 for H.264 (8-bit), DXGI_FORMAT_P010 for AV1 (10-bit)
+        DXGI_FORMAT out_fmt = (codec_id == INTEL_CODEC_H264) ? DXGI_FORMAT_NV12 : DXGI_FORMAT_P010;
+        texDesc.Width = OUT_W;
+        texDesc.Height = OUT_H;
+        texDesc.Format = out_fmt;
+        texDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+
+        const char* env_vp_ring = getenv("TELEM_INTEL_VP_RING_DEPTH");
+        int vp_depth = (env_vp_ring && atoi(env_vp_ring) > 0) ? atoi(env_vp_ring) : 4;
+        if (vp_depth > MAX_VP_RING_SIZE) vp_depth = MAX_VP_RING_SIZE;
+        g_pipe.vp_ring_size = vp_depth;
+        g_pipe.vp_ring_head = 0;
+
+        D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC ovDesc = {0};
+        ovDesc.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
+
+        for (int i = 0; i < g_pipe.vp_ring_size; i++) {
+            ID3D11Device_CreateTexture2D(g_pipe.pDevice, &texDesc, NULL, &g_pipe.pVPOutTexRing[i]);
+            ID3D11VideoDevice_CreateVideoProcessorOutputView(g_pipe.pVideoDevice, (ID3D11Resource*)g_pipe.pVPOutTexRing[i], g_pipe.pEnum, &ovDesc, &g_pipe.pVPOutViewRing[i]);
+        }
+        g_pipe.pVPOutTex = g_pipe.pVPOutTexRing[0];
+        g_pipe.pVPOutView = g_pipe.pVPOutViewRing[0];
+
+        // Stream rects
+        RECT srcBaseRect = { 0, 0, BASE_W, BASE_H };
+        RECT dstBaseRect = { 0, 0, OUT_W, OUT_H };
+        ID3D11VideoContext_VideoProcessorSetStreamFrameFormat(g_pipe.pVideoContext, g_pipe.pVP, 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
+        ID3D11VideoContext_VideoProcessorSetStreamSourceRect(g_pipe.pVideoContext, g_pipe.pVP, 0, TRUE, &srcBaseRect);
+        ID3D11VideoContext_VideoProcessorSetStreamDestRect(g_pipe.pVideoContext, g_pipe.pVP, 0, TRUE, &dstBaseRect);
+        ID3D11VideoContext_VideoProcessorSetStreamAlpha(g_pipe.pVideoContext, g_pipe.pVP, 0, TRUE, 1.0f);
+        ID3D11VideoContext_VideoProcessorSetStreamAutoProcessingMode(g_pipe.pVideoContext, g_pipe.pVP, 0, FALSE);
+
+        RECT srcHudRect = { 0, 0, HUD_W, HUD_H };
+        RECT dstHudRect = { 0, 0, OUT_W, OUT_H };
+        ID3D11VideoContext_VideoProcessorSetStreamFrameFormat(g_pipe.pVideoContext, g_pipe.pVP, 1, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
+        ID3D11VideoContext_VideoProcessorSetStreamSourceRect(g_pipe.pVideoContext, g_pipe.pVP, 1, TRUE, &srcHudRect);
+        ID3D11VideoContext_VideoProcessorSetStreamDestRect(g_pipe.pVideoContext, g_pipe.pVP, 1, TRUE, &dstHudRect);
+        ID3D11VideoContext_VideoProcessorSetStreamAlpha(g_pipe.pVideoContext, g_pipe.pVP, 1, TRUE, 1.0f);
+        ID3D11VideoContext_VideoProcessorSetStreamAutoProcessingMode(g_pipe.pVideoContext, g_pipe.pVP, 1, FALSE);
+
+        D3D11_VIDEO_COLOR color = {0};
+        color.YCbCr.Y = 0.0625f;
+        color.YCbCr.Cb = 0.5f;
+        color.YCbCr.Cr = 0.5f;
+        color.YCbCr.A = 1.0f;
+        ID3D11VideoContext_VideoProcessorSetOutputBackgroundColor(g_pipe.pVideoContext, g_pipe.pVP, FALSE, &color);
+
+        // Stream Color Spaces & Tone Mapping (ITU-R BT.2100 HLG BT.2020 -> ITU-R BT.709 SDR)
+        static const GUID IID_ID3D11VideoContext1_local = { 0xA7F026DA, 0xA5F8, 0x4AC8, { 0x86, 0xFB, 0xD2, 0x0E, 0xD8, 0xD1, 0x6E, 0x86 } };
+        ID3D11VideoContext1* pVideoContext1 = NULL;
+        hr = ID3D11DeviceContext_QueryInterface(g_pipe.pContext, &IID_ID3D11VideoContext1_local, (void**)&pVideoContext1);
+        if (SUCCEEDED(hr) && pVideoContext1) {
+            if (codec_id == INTEL_CODEC_H264) {
+                // Stream 0: Base video is HLG BT.2020 P010 (DXGI_COLOR_SPACE_YCBCR_STUDIO_GHLG_TOPLEFT_P2020 = 18)
+                ID3D11VideoContext1_VideoProcessorSetStreamColorSpace1(pVideoContext1, g_pipe.pVP, 0, (DXGI_COLOR_SPACE_TYPE)18);
+                // Stream 1: HUD is sRGB RGBA (DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709 = 0)
+                ID3D11VideoContext1_VideoProcessorSetStreamColorSpace1(pVideoContext1, g_pipe.pVP, 1, (DXGI_COLOR_SPACE_TYPE)0);
+                // Output: BT.709 Studio Swing NV12 (DXGI_COLOR_SPACE_YCBCR_STUDIO_G709_LEFT_P709 = 9)
+                ID3D11VideoContext1_VideoProcessorSetOutputColorSpace1(pVideoContext1, g_pipe.pVP, (DXGI_COLOR_SPACE_TYPE)9);
+            } else {
+                // Stream 0: HLG BT.2020 P010
+                ID3D11VideoContext1_VideoProcessorSetStreamColorSpace1(pVideoContext1, g_pipe.pVP, 0, (DXGI_COLOR_SPACE_TYPE)18);
+                // Stream 1: HUD sRGB RGBA
+                ID3D11VideoContext1_VideoProcessorSetStreamColorSpace1(pVideoContext1, g_pipe.pVP, 1, (DXGI_COLOR_SPACE_TYPE)0);
+                // Output: HLG BT.2020 P010 (DXGI_COLOR_SPACE_YCBCR_STUDIO_GHLG_TOPLEFT_P2020 = 18)
+                ID3D11VideoContext1_VideoProcessorSetOutputColorSpace1(pVideoContext1, g_pipe.pVP, (DXGI_COLOR_SPACE_TYPE)18);
+            }
+            ID3D11VideoContext1_Release(pVideoContext1);
+        }
     }
 
     g_pipe.initialized = true;
@@ -1240,6 +2201,7 @@ __declspec(dllexport) void intel_d3d11_vp_release_preview(void) {
 
 __declspec(dllexport) void intel_d3d11_vp_cleanup(void) {
     intel_d3d11_vp_release_preview();
+    sdr_release_resources(&g_pipe);
     if (g_pipe.pPreviewFinalTex) { ID3D11Texture2D_Release(g_pipe.pPreviewFinalTex); g_pipe.pPreviewFinalTex = NULL; }
     // 1D.1 Staged Ring release (before pHudTex/pHudInputView)
     for (int i = 0; i < 2; i++) {
@@ -1737,15 +2699,27 @@ __declspec(dllexport) int intel_native_pipeline_init_multi_ex(
     vsi.Header.BufferId = MFX_EXTBUFF_VIDEO_SIGNAL_INFO;
     vsi.Header.BufferSz = sizeof(vsi);
     vsi.VideoFormat = 5;
-    vsi.VideoFullRange = (codec_id == INTEL_CODEC_H264) ? 0 : 1; // 0 = Studio range TV (16..235) for H.264 SDR, 1 = Full range PC for HEVC/AV1 HDR
-    vsi.ColourDescriptionPresent = 1;
-    vsi.ColourPrimaries = (codec_id == INTEL_CODEC_H264) ? 1 : 9; // 1 = BT.709 for H.264 SDR, 9 = BT.2020 for HEVC/AV1 HDR
-    vsi.TransferCharacteristics = (codec_id == INTEL_CODEC_H264) ? 1 : 18; // 1 = BT.709, 18 = HLG
-    vsi.MatrixCoefficients = (codec_id == INTEL_CODEC_H264) ? 1 : 9;
+    if (g_pipe.sdr_shader_active) {
+        vsi.VideoFullRange = g_pipe.color_cfg.full_range ? 1 : 0;
+        vsi.ColourDescriptionPresent = 1;
+        vsi.ColourPrimaries = 1;          // BT.709
+        vsi.TransferCharacteristics = 1;  // BT.709
+        vsi.MatrixCoefficients = 1;       // BT.709
+    } else {
+        vsi.VideoFullRange = (codec_id == INTEL_CODEC_H264) ? 0 : 1; // 0 = Studio range TV (16..235) for H.264 SDR, 1 = Full range PC for HEVC/AV1 HDR
+        vsi.ColourDescriptionPresent = 1;
+        vsi.ColourPrimaries = (codec_id == INTEL_CODEC_H264) ? 1 : 9; // 1 = BT.709 for H.264 SDR, 9 = BT.2020 for HEVC/AV1 HDR
+        vsi.TransferCharacteristics = (codec_id == INTEL_CODEC_H264) ? 1 : 18; // 1 = BT.709, 18 = HLG
+        vsi.MatrixCoefficients = (codec_id == INTEL_CODEC_H264) ? 1 : 9;
+    }
 
     mfxExtBuffer* extBuffers[1] = { (mfxExtBuffer*)&vsi };
     initPar.ExtParam = extBuffers;
     initPar.NumExtParam = 1;
+
+    int eff_out_bits = g_pipe.sdr_shader_active
+        ? ((g_pipe.color_cfg.output_bit_depth == 8u) ? 8 : 10)
+        : ((codec_id == INTEL_CODEC_H264) ? 8 : 10);
 
     if (codec_id == INTEL_CODEC_H264) {
         initPar.mfx.CodecId = MFX_CODEC_AVC;
@@ -1756,24 +2730,40 @@ __declspec(dllexport) int intel_native_pipeline_init_multi_ex(
         initPar.mfx.FrameInfo.BitDepthLuma = 8;
         initPar.mfx.FrameInfo.BitDepthChroma = 8;
         initPar.mfx.FrameInfo.Shift = 0;
+        eff_out_bits = 8;
     } else if (codec_id == INTEL_CODEC_HEVC) {
         initPar.mfx.CodecId = MFX_CODEC_HEVC;
-        initPar.mfx.CodecProfile = MFX_PROFILE_HEVC_MAIN10;
         initPar.mfx.CodecLevel = 0;
-        initPar.mfx.FrameInfo.FourCC = MFX_FOURCC_P010;
         initPar.mfx.FrameInfo.ChromaFormat = MFX_CHROMAFORMAT_YUV420;
-        initPar.mfx.FrameInfo.BitDepthLuma = 10;
-        initPar.mfx.FrameInfo.BitDepthChroma = 10;
-        initPar.mfx.FrameInfo.Shift = 1;
+        if (eff_out_bits == 8) {
+            initPar.mfx.CodecProfile = MFX_PROFILE_HEVC_MAIN;
+            initPar.mfx.FrameInfo.FourCC = MFX_FOURCC_NV12;
+            initPar.mfx.FrameInfo.BitDepthLuma = 8;
+            initPar.mfx.FrameInfo.BitDepthChroma = 8;
+            initPar.mfx.FrameInfo.Shift = 0;
+        } else {
+            initPar.mfx.CodecProfile = MFX_PROFILE_HEVC_MAIN10;
+            initPar.mfx.FrameInfo.FourCC = MFX_FOURCC_P010;
+            initPar.mfx.FrameInfo.BitDepthLuma = 10;
+            initPar.mfx.FrameInfo.BitDepthChroma = 10;
+            initPar.mfx.FrameInfo.Shift = 1;
+        }
     } else {
         initPar.mfx.CodecId = MFX_CODEC_AV1;
         initPar.mfx.CodecProfile = MFX_PROFILE_AV1_MAIN;
         initPar.mfx.CodecLevel = 0;
-        initPar.mfx.FrameInfo.FourCC = MFX_FOURCC_P010;
         initPar.mfx.FrameInfo.ChromaFormat = MFX_CHROMAFORMAT_YUV420;
-        initPar.mfx.FrameInfo.BitDepthLuma = 10;
-        initPar.mfx.FrameInfo.BitDepthChroma = 10;
-        initPar.mfx.FrameInfo.Shift = 1;
+        if (eff_out_bits == 8) {
+            initPar.mfx.FrameInfo.FourCC = MFX_FOURCC_NV12;
+            initPar.mfx.FrameInfo.BitDepthLuma = 8;
+            initPar.mfx.FrameInfo.BitDepthChroma = 8;
+            initPar.mfx.FrameInfo.Shift = 0;
+        } else {
+            initPar.mfx.FrameInfo.FourCC = MFX_FOURCC_P010;
+            initPar.mfx.FrameInfo.BitDepthLuma = 10;
+            initPar.mfx.FrameInfo.BitDepthChroma = 10;
+            initPar.mfx.FrameInfo.Shift = 1;
+        }
     }
 
     memset(&g_encoder_info, 0, sizeof(g_encoder_info));
@@ -1896,28 +2886,45 @@ __declspec(dllexport) int intel_native_pipeline_init_multi_ex(
     const char* env_hw_dec = getenv("TELEM_INTEL_HEVC_HW_DECODE");
     bool allow_hw_decode = (env_hw_dec == NULL || strcmp(env_hw_dec, "0") != 0);
     bool is_hevc = (st->codecpar->codec_id == AV_CODEC_ID_HEVC);
+    bool is_h264 = (st->codecpar->codec_id == AV_CODEC_ID_H264);
+    bool hw_dec_eligible = is_hevc || (g_pipe.sdr_shader_active && is_h264);
 
     g_pipe.hw_decode_active = false;
     g_pipe.hw_device_ctx = NULL;
 
-    if (allow_hw_decode && is_hevc) {
+    if (allow_hw_decode && hw_dec_eligible) {
         AVBufferRef* hw_device_ctx = av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_D3D11VA);
         if (hw_device_ctx) {
             AVHWDeviceContext* dev_ctx = (AVHWDeviceContext*)hw_device_ctx->data;
             AVD3D11VADeviceContext* d3d11va_ctx = (AVD3D11VADeviceContext*)dev_ctx->hwctx;
             d3d11va_ctx->device = g_pipe.pDevice;
             ID3D11Device_AddRef(g_pipe.pDevice);
-            d3d11va_ctx->BindFlags = D3D11_BIND_DECODER;
+            d3d11va_ctx->BindFlags = g_pipe.sdr_shader_active
+                ? (D3D11_BIND_DECODER | D3D11_BIND_SHADER_RESOURCE)
+                : D3D11_BIND_DECODER;
             int ret_hw = av_hwdevice_ctx_init(hw_device_ctx);
-            if (ret_hw >= 0) {
+            if (ret_hw < 0 && g_pipe.sdr_shader_active) {
+                av_buffer_unref(&hw_device_ctx);
+                hw_device_ctx = av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_D3D11VA);
+                if (hw_device_ctx) {
+                    dev_ctx = (AVHWDeviceContext*)hw_device_ctx->data;
+                    d3d11va_ctx = (AVD3D11VADeviceContext*)dev_ctx->hwctx;
+                    d3d11va_ctx->device = g_pipe.pDevice;
+                    ID3D11Device_AddRef(g_pipe.pDevice);
+                    d3d11va_ctx->BindFlags = D3D11_BIND_DECODER;
+                    ret_hw = av_hwdevice_ctx_init(hw_device_ctx);
+                }
+            }
+            if (ret_hw >= 0 && hw_device_ctx) {
                 g_pipe.hw_device_ctx = hw_device_ctx;
                 g_pipe.dec_ctx->hw_device_ctx = av_buffer_ref(hw_device_ctx);
-                g_pipe.dec_ctx->get_format = get_hw_format;
+                g_pipe.dec_ctx->get_format = g_pipe.sdr_shader_active ? get_hw_format_sdr : get_hw_format;
                 g_pipe.dec_ctx->extra_hw_frames = 8;
                 g_pipe.hw_decode_active = true;
-                printf("[STREAM INTEL] D3D11VA Hardware HEVC Decoder active on production D3D11 device.\n");
+                printf("[STREAM INTEL] D3D11VA Hardware %s Decoder active on production D3D11 device.\n",
+                       is_hevc ? "HEVC" : "H264");
             } else {
-                av_buffer_unref(&hw_device_ctx);
+                if (hw_device_ctx) av_buffer_unref(&hw_device_ctx);
                 g_pipe.stats.decoder_fallback_count++;
                 printf("[STREAM INTEL] WARNING: av_hwdevice_ctx_init failed (%d), falling back to SW decode.\n", ret_hw);
             }
@@ -1932,21 +2939,49 @@ __declspec(dllexport) int intel_native_pipeline_init_multi_ex(
         g_pipe.dec_ctx->thread_count = (env_dec_th && atoi(env_dec_th) > 0) ? atoi(env_dec_th) : 0;
     }
     if (avcodec_open2(g_pipe.dec_ctx, dec, NULL) < 0) {
-        if (g_pipe.hw_decode_active) {
-            printf("[STREAM INTEL] WARNING: avcodec_open2 with HW accel failed, falling back to SW decode.\n");
-            g_pipe.stats.decoder_fallback_count++;
-            g_pipe.hw_decode_active = false;
-            if (g_pipe.dec_ctx->hw_device_ctx) {
-                av_buffer_unref(&g_pipe.dec_ctx->hw_device_ctx);
+        if (g_pipe.hw_decode_active && g_pipe.dec_ctx->get_format == get_hw_format_sdr) {
+            printf("[STREAM INTEL] Retrying D3D11VA open with default BindFlags.\n");
+            avcodec_free_context(&g_pipe.dec_ctx);
+            g_pipe.dec_ctx = avcodec_alloc_context3(dec);
+            avcodec_parameters_to_context(g_pipe.dec_ctx, st->codecpar);
+            g_pipe.dec_ctx->hw_device_ctx = av_buffer_ref(g_pipe.hw_device_ctx);
+            g_pipe.dec_ctx->get_format = get_hw_format;
+            g_pipe.dec_ctx->extra_hw_frames = 8;
+        }
+        if (avcodec_open2(g_pipe.dec_ctx, dec, NULL) < 0) {
+            if (g_pipe.hw_decode_active) {
+                printf("[STREAM INTEL] WARNING: avcodec_open2 with HW accel failed, falling back to SW decode.\n");
+                g_pipe.stats.decoder_fallback_count++;
+                g_pipe.hw_decode_active = false;
+                if (g_pipe.dec_ctx->hw_device_ctx) {
+                    av_buffer_unref(&g_pipe.dec_ctx->hw_device_ctx);
+                }
+                g_pipe.dec_ctx->get_format = NULL;
+                const char* env_dec_th = getenv("TELEM_INTEL_DECODER_THREADS");
+                g_pipe.dec_ctx->thread_count = (env_dec_th && atoi(env_dec_th) > 0) ? atoi(env_dec_th) : 0;
+                if (avcodec_open2(g_pipe.dec_ctx, dec, NULL) < 0) return -22;
+            } else {
+                return -22;
             }
-            g_pipe.dec_ctx->get_format = NULL;
-            const char* env_dec_th = getenv("TELEM_INTEL_DECODER_THREADS");
-            g_pipe.dec_ctx->thread_count = (env_dec_th && atoi(env_dec_th) > 0) ? atoi(env_dec_th) : 0;
-            if (avcodec_open2(g_pipe.dec_ctx, dec, NULL) < 0) return -22;
-        } else {
-            return -22;
         }
     }
+
+    memset(&g_pipe.color_info, 0, sizeof(g_pipe.color_info));
+    g_pipe.color_info.struct_size = (uint32_t)sizeof(IntelColorInfo);
+    g_pipe.color_info.explicit_config = g_pipe.color_explicit ? 1u : 0u;
+    g_pipe.color_info.signal = g_pipe.color_cfg.signal;
+    g_pipe.color_info.full_range = g_pipe.color_cfg.full_range ? 1u : 0u;
+    g_pipe.color_info.source_bit_depth = g_pipe.color_cfg.source_bit_depth;
+    g_pipe.color_info.output_bit_depth = (uint32_t)eff_out_bits;
+    g_pipe.color_info.decode_format = (g_pipe.color_cfg.source_bit_depth == 8u) ? (uint32_t)DXGI_FORMAT_NV12 : (uint32_t)DXGI_FORMAT_P010;
+    g_pipe.color_info.output_format = (eff_out_bits == 8) ? (uint32_t)DXGI_FORMAT_NV12 : (uint32_t)DXGI_FORMAT_P010;
+    g_pipe.color_info.vui_primaries = vsi.ColourPrimaries;
+    g_pipe.color_info.vui_transfer = vsi.TransferCharacteristics;
+    g_pipe.color_info.vui_matrix = vsi.MatrixCoefficients;
+    g_pipe.color_info.vui_full_range = vsi.VideoFullRange;
+    g_pipe.color_info.compositor_mode = g_pipe.sdr_shader_active ? 1u : 0u;
+    g_pipe.color_info.preview_mode = g_pipe.sdr_shader_active ? 1u : 0u;
+    g_last_color_info = g_pipe.color_info;
 
     g_pipe.pkt = av_packet_alloc();
     g_pipe.frame = av_frame_alloc();
@@ -2064,7 +3099,7 @@ __declspec(dllexport) int intel_native_pipeline_init_multi_ex(
         sDesc.Height = BASE_H;
         sDesc.MipLevels = 1;
         sDesc.ArraySize = 1;
-        sDesc.Format = DXGI_FORMAT_P010;
+        sDesc.Format = (g_pipe.sdr_shader_active && g_pipe.color_cfg.source_bit_depth == 8u) ? DXGI_FORMAT_NV12 : DXGI_FORMAT_P010;
         sDesc.SampleDesc.Count = 1;
         sDesc.Usage = D3D11_USAGE_STAGING;
         sDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
@@ -2230,23 +3265,31 @@ __declspec(dllexport) int intel_native_pipeline_step_regions(
         }
     }
 
+    ID3D11ShaderResourceView* sdr_src_srv_y = NULL;
+    ID3D11ShaderResourceView* sdr_src_srv_uv = NULL;
+    int sdr_src_bits = (g_pipe.color_cfg.source_bit_depth == 8u) ? 8 : 10;
+    UINT sdr_tex_w = BASE_W;
+    UINT sdr_tex_h = BASE_H;
+
     QueryPerformanceCounter(&t0);
     if (g_pipe.hw_decode_active) {
         AVFrame* src_frame = g_pipe.decode_ring[read_slot].pAvFrame;
         if (src_frame && src_frame->format == AV_PIX_FMT_D3D11 && src_frame->data[0]) {
             ID3D11Texture2D* pDecTex = (ID3D11Texture2D*)src_frame->data[0];
             int slice_idx = (int)(intptr_t)src_frame->data[1];
+            D3D11_TEXTURE2D_DESC ddesc = {0};
+            ID3D11Texture2D_GetDesc(pDecTex, &ddesc);
 
             // 2A Decoder Texture Contract & Shareability Inspection (once on first decoded surface)
             if (!g_pipe.decoder_contract_inspected) {
-                D3D11_TEXTURE2D_DESC ddesc = {0};
-                ID3D11Texture2D_GetDesc(pDecTex, &ddesc);
                 g_pipe.stats.decoder_texture_width = (int)ddesc.Width;
                 g_pipe.stats.decoder_texture_height = (int)ddesc.Height;
                 g_pipe.stats.decoder_texture_format = (int)ddesc.Format;
                 g_pipe.stats.decoder_texture_bind_flags = (int)ddesc.BindFlags;
                 g_pipe.stats.decoder_texture_misc_flags = (int)ddesc.MiscFlags;
                 g_pipe.stats.decoder_texture_array_size = (int)ddesc.ArraySize;
+                g_pipe.color_info.decode_format = (uint32_t)ddesc.Format;
+                g_last_color_info.decode_format = (uint32_t)ddesc.Format;
 
                 IDXGIResource* pRes = NULL;
                 static const GUID IID_IDXGIResource_local = {0x035f3ab4, 0x480e, 0x4e5b, {0xb3, 0x3d, 0x1d, 0x73, 0x32, 0x52, 0xb6, 0xda}};
@@ -2277,35 +3320,86 @@ __declspec(dllexport) int intel_native_pipeline_step_regions(
                        (unsigned long)g_pipe.stats.decoder_shared_handle_hr);
             }
 
-            ID3D11VideoProcessorInputView* pDecInputView = NULL;
-            for (int i = 0; i < g_pipe.num_cached_decode_views; i++) {
-                if (g_pipe.cached_decode_views[i].pTex == pDecTex &&
-                    g_pipe.cached_decode_views[i].slice_idx == slice_idx) {
-                    pDecInputView = g_pipe.cached_decode_views[i].pInputView;
-                    break;
+            if (g_pipe.sdr_shader_active) {
+                sdr_tex_w = ddesc.Width;
+                sdr_tex_h = ddesc.Height;
+                sdr_src_bits = (ddesc.Format == DXGI_FORMAT_P010) ? 10 : 8;
+                if (ddesc.BindFlags & D3D11_BIND_SHADER_RESOURCE) {
+                    for (int i = 0; i < g_pipe.num_cached_sdr_dec_srvs; i++) {
+                        if (g_pipe.cached_sdr_dec_srvs[i].pTex == pDecTex &&
+                            g_pipe.cached_sdr_dec_srvs[i].slice_idx == slice_idx) {
+                            sdr_src_srv_y = g_pipe.cached_sdr_dec_srvs[i].pSrvY;
+                            sdr_src_srv_uv = g_pipe.cached_sdr_dec_srvs[i].pSrvUV;
+                            break;
+                        }
+                    }
+                    if (!sdr_src_srv_y && g_pipe.num_cached_sdr_dec_srvs < MAX_CACHED_DECODE_VIEWS) {
+                        if (SUCCEEDED(sdr_create_yuv_srvs(g_pipe.pDevice, pDecTex, slice_idx, sdr_src_bits == 10, &sdr_src_srv_y, &sdr_src_srv_uv))) {
+                            g_pipe.cached_sdr_dec_srvs[g_pipe.num_cached_sdr_dec_srvs].pTex = pDecTex;
+                            g_pipe.cached_sdr_dec_srvs[g_pipe.num_cached_sdr_dec_srvs].slice_idx = slice_idx;
+                            g_pipe.cached_sdr_dec_srvs[g_pipe.num_cached_sdr_dec_srvs].pSrvY = sdr_src_srv_y;
+                            g_pipe.cached_sdr_dec_srvs[g_pipe.num_cached_sdr_dec_srvs].pSrvUV = sdr_src_srv_uv;
+                            g_pipe.num_cached_sdr_dec_srvs++;
+                        }
+                    }
                 }
-            }
-            if (!pDecInputView && g_pipe.num_cached_decode_views < MAX_CACHED_DECODE_VIEWS) {
-                D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivDesc = {0};
-                ivDesc.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
-                ivDesc.FourCC = 0;
-                ivDesc.Texture2D.MipSlice = 0;
-                ivDesc.Texture2D.ArraySlice = (UINT)slice_idx;
-                HRESULT hr_iv = ID3D11VideoDevice_CreateVideoProcessorInputView(
-                    g_pipe.pVideoDevice,
-                    (ID3D11Resource*)pDecTex,
-                    g_pipe.pEnum,
-                    &ivDesc,
-                    &pDecInputView
-                );
-                if (SUCCEEDED(hr_iv) && pDecInputView) {
-                    g_pipe.cached_decode_views[g_pipe.num_cached_decode_views].pTex = pDecTex;
-                    g_pipe.cached_decode_views[g_pipe.num_cached_decode_views].slice_idx = slice_idx;
-                    g_pipe.cached_decode_views[g_pipe.num_cached_decode_views].pInputView = pDecInputView;
-                    g_pipe.num_cached_decode_views++;
+                if (!sdr_src_srv_y) {
+                    if (!g_pipe.pSdrInputCopy || g_pipe.sdr_input_copy_w != ddesc.Width ||
+                        g_pipe.sdr_input_copy_h != ddesc.Height || g_pipe.sdr_input_copy_fmt != (uint32_t)ddesc.Format) {
+                        for (int i = 0; i < 2; i++) {
+                            if (g_pipe.pSdrInputCopySRV[i]) { ID3D11ShaderResourceView_Release(g_pipe.pSdrInputCopySRV[i]); g_pipe.pSdrInputCopySRV[i] = NULL; }
+                        }
+                        if (g_pipe.pSdrInputCopy) { ID3D11Texture2D_Release(g_pipe.pSdrInputCopy); g_pipe.pSdrInputCopy = NULL; }
+                        D3D11_TEXTURE2D_DESC cdesc = ddesc;
+                        cdesc.ArraySize = 1; cdesc.MipLevels = 1; cdesc.Usage = D3D11_USAGE_DEFAULT;
+                        cdesc.BindFlags = D3D11_BIND_SHADER_RESOURCE; cdesc.CPUAccessFlags = 0; cdesc.MiscFlags = 0;
+                        if (SUCCEEDED(ID3D11Device_CreateTexture2D(g_pipe.pDevice, &cdesc, NULL, &g_pipe.pSdrInputCopy))) {
+                            sdr_create_yuv_srvs(g_pipe.pDevice, g_pipe.pSdrInputCopy, 0, sdr_src_bits == 10,
+                                                &g_pipe.pSdrInputCopySRV[0], &g_pipe.pSdrInputCopySRV[1]);
+                            g_pipe.sdr_input_copy_w = ddesc.Width;
+                            g_pipe.sdr_input_copy_h = ddesc.Height;
+                            g_pipe.sdr_input_copy_fmt = (uint32_t)ddesc.Format;
+                        }
+                    }
+                    if (g_pipe.pSdrInputCopy && g_pipe.pSdrInputCopySRV[0]) {
+                        ID3D11DeviceContext_CopySubresourceRegion(g_pipe.pContext, (ID3D11Resource*)g_pipe.pSdrInputCopy, 0, 0, 0, 0,
+                                                                  (ID3D11Resource*)pDecTex, (UINT)slice_idx, NULL);
+                        g_pipe.stats.decode_to_vp_gpu_copy_count++;
+                        sdr_src_srv_y = g_pipe.pSdrInputCopySRV[0];
+                        sdr_src_srv_uv = g_pipe.pSdrInputCopySRV[1];
+                    }
                 }
+            } else {
+                ID3D11VideoProcessorInputView* pDecInputView = NULL;
+                for (int i = 0; i < g_pipe.num_cached_decode_views; i++) {
+                    if (g_pipe.cached_decode_views[i].pTex == pDecTex &&
+                        g_pipe.cached_decode_views[i].slice_idx == slice_idx) {
+                        pDecInputView = g_pipe.cached_decode_views[i].pInputView;
+                        break;
+                    }
+                }
+                if (!pDecInputView && g_pipe.num_cached_decode_views < MAX_CACHED_DECODE_VIEWS) {
+                    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivDesc = {0};
+                    ivDesc.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
+                    ivDesc.FourCC = 0;
+                    ivDesc.Texture2D.MipSlice = 0;
+                    ivDesc.Texture2D.ArraySlice = (UINT)slice_idx;
+                    HRESULT hr_iv = ID3D11VideoDevice_CreateVideoProcessorInputView(
+                        g_pipe.pVideoDevice,
+                        (ID3D11Resource*)pDecTex,
+                        g_pipe.pEnum,
+                        &ivDesc,
+                        &pDecInputView
+                    );
+                    if (SUCCEEDED(hr_iv) && pDecInputView) {
+                        g_pipe.cached_decode_views[g_pipe.num_cached_decode_views].pTex = pDecTex;
+                        g_pipe.cached_decode_views[g_pipe.num_cached_decode_views].slice_idx = slice_idx;
+                        g_pipe.cached_decode_views[g_pipe.num_cached_decode_views].pInputView = pDecInputView;
+                        g_pipe.num_cached_decode_views++;
+                    }
+                }
+                g_pipe.current_dec_input_view = pDecInputView;
             }
-            g_pipe.current_dec_input_view = pDecInputView;
         }
     } else if (g_pipe.use_dual_device && g_pipe.decode_ring[read_slot].pKeyedMutexB) {
         // Dual Device: Acquire KeyedMutex on Device B (Key 1 = Consumer Read)
@@ -2326,13 +3420,24 @@ __declspec(dllexport) int intel_native_pipeline_step_regions(
 
             if (SUCCEEDED(hr) && map.pData) {
                 QueryPerformanceCounter(&c0);
-                yuv420p10le_to_p010_pitch(
-                    (const uint16_t*)src_frame->data[0], src_frame->linesize[0],
-                    (const uint16_t*)src_frame->data[1], src_frame->linesize[1],
-                    (const uint16_t*)src_frame->data[2], src_frame->linesize[2],
-                    (uint8_t*)map.pData, map.RowPitch,
-                    BASE_W, BASE_H
-                );
+                if (g_pipe.sdr_shader_active && g_pipe.color_cfg.source_bit_depth == 8u &&
+                    (src_frame->format == AV_PIX_FMT_YUV420P || src_frame->format == AV_PIX_FMT_YUVJ420P)) {
+                    yuv420p_to_nv12_pitch(
+                        (const uint8_t*)src_frame->data[0], src_frame->linesize[0],
+                        (const uint8_t*)src_frame->data[1], src_frame->linesize[1],
+                        (const uint8_t*)src_frame->data[2], src_frame->linesize[2],
+                        (uint8_t*)map.pData, map.RowPitch,
+                        BASE_W, BASE_H
+                    );
+                } else {
+                    yuv420p10le_to_p010_pitch(
+                        (const uint16_t*)src_frame->data[0], src_frame->linesize[0],
+                        (const uint16_t*)src_frame->data[1], src_frame->linesize[1],
+                        (const uint16_t*)src_frame->data[2], src_frame->linesize[2],
+                        (uint8_t*)map.pData, map.RowPitch,
+                        BASE_W, BASE_H
+                    );
+                }
                 QueryPerformanceCounter(&c1);
                 g_pipe.stats.total_p010_pure_convert_ms += get_time_ms(c0, c1, freq);
 
@@ -2361,8 +3466,12 @@ __declspec(dllexport) int intel_native_pipeline_step_regions(
             (ID3D11Resource*)g_pipe.pBaseTex,
             0, NULL,
             g_pipe.decode_ring[read_slot].p010_data,
-            BASE_W * 2, 0
+            BASE_W * ((g_pipe.sdr_shader_active && g_pipe.color_cfg.source_bit_depth == 8u) ? 1 : 2), 0
         );
+    }
+    if (g_pipe.sdr_shader_active && !sdr_src_srv_y) {
+        sdr_src_srv_y = g_pipe.pSdrBaseSRV[0];
+        sdr_src_srv_uv = g_pipe.pSdrBaseSRV[1];
     }
     QueryPerformanceCounter(&t1);
     g_pipe.stats.total_upload_base_ms += get_time_ms(t0, t1, freq);
@@ -2530,75 +3639,149 @@ __declspec(dllexport) int intel_native_pipeline_step_regions(
     pmfxSurface->FrameInterface->GetNativeHandle(pmfxSurface, &hSurfRes, &rType);
     ID3D11Texture2D* pEncTex = (ID3D11Texture2D*)hSurfRes;
 
-    int vp_slot = g_pipe.vp_ring_head;
-    g_pipe.vp_ring_head = (g_pipe.vp_ring_head + 1) % g_pipe.vp_ring_size;
-    ID3D11VideoProcessorOutputView* pTargetOutView = g_pipe.pVPOutViewRing[vp_slot];
-    ID3D11Texture2D* pCurVPOutTex = g_pipe.pVPOutTexRing[vp_slot];
+    ID3D11VideoProcessorOutputView* pTargetOutView = NULL;
+    ID3D11Texture2D* pCurVPOutTex = NULL;
     bool direct_view_used = false;
+    double cur_vp_sub_start = 0.0, cur_vp_sub_end = 0.0;
 
-    if (g_pipe.use_direct_vp_surface && pEncTex) {
-        if (!g_pipe.stats.direct_vp_first_fail_hr && g_pipe.stats.decoded_frames == 0) {
-            D3D11_TEXTURE2D_DESC edesc = {0};
+    if (g_pipe.sdr_shader_active) {
+        int sdr_out_bits = (g_pipe.color_cfg.output_bit_depth == 8u) ? 8 : 10;
+        D3D11_TEXTURE2D_DESC edesc = {0};
+        if (pEncTex) {
             ID3D11Texture2D_GetDesc(pEncTex, &edesc);
-            printf("[ENCODER TEX CONTRACT] W=%u H=%u Format=%d Bind=0x%X Misc=0x%X ArraySize=%u rType=%d MemId=%p\n",
-                   edesc.Width, edesc.Height, edesc.Format, edesc.BindFlags, edesc.MiscFlags, edesc.ArraySize,
-                   (int)rType, pmfxSurface->Data.MemId);
-        }
-        ID3D11VideoProcessorOutputView* pDirectView = NULL;
-        for (int i = 0; i < g_pipe.num_cached_out_views; i++) {
-            if (g_pipe.cached_out_views[i].pTex == pEncTex) {
-                pDirectView = g_pipe.cached_out_views[i].pVPOutView;
-                break;
+            if (g_pipe.stats.decoded_frames == 0) {
+                printf("[ENCODER TEX CONTRACT SDR] W=%u H=%u Format=%d Bind=0x%X Misc=0x%X ArraySize=%u rType=%d MemId=%p\n",
+                       edesc.Width, edesc.Height, edesc.Format, edesc.BindFlags, edesc.MiscFlags, edesc.ArraySize,
+                       (int)rType, pmfxSurface->Data.MemId);
             }
         }
-        if (!pDirectView && g_pipe.num_cached_out_views < MAX_CACHED_SURFACE_VIEWS) {
-            D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC ovDesc = {0};
-            ovDesc.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
-            HRESULT hr_view = ID3D11VideoDevice_CreateVideoProcessorOutputView(
-                g_pipe.pVideoDevice,
-                (ID3D11Resource*)pEncTex,
-                g_pipe.pEnum,
-                &ovDesc,
-                &pDirectView
-            );
-            if (SUCCEEDED(hr_view) && pDirectView) {
-                g_pipe.cached_out_views[g_pipe.num_cached_out_views].pTex = pEncTex;
-                g_pipe.cached_out_views[g_pipe.num_cached_out_views].pVPOutView = pDirectView;
-                g_pipe.num_cached_out_views++;
-            } else {
-                // 1D.1 Diagnostic: capture HRESULT of first failure
-                if (g_pipe.stats.direct_vp_first_fail_hr == 0) {
-                    g_pipe.stats.direct_vp_first_fail_hr = (int)(DWORD)hr_view;
-                    printf("[STREAM INTEL] DIRECT_VP_SURFACE: CreateVideoProcessorOutputView FAILED"
-                           " hr=0x%08lX frame=%d (will use CopyResource fallback)\n",
-                           (unsigned long)(DWORD)hr_view, g_pipe.stats.decoded_frames);
+        ID3D11RenderTargetView *pEncRtvY = NULL, *pEncRtvUV = NULL;
+        if (pEncTex) {
+            for (int i = 0; i < g_pipe.num_cached_sdr_enc_rtvs; i++) {
+                if (g_pipe.cached_sdr_enc_rtvs[i].pTex == pEncTex) {
+                    pEncRtvY = g_pipe.cached_sdr_enc_rtvs[i].pRtvY;
+                    pEncRtvUV = g_pipe.cached_sdr_enc_rtvs[i].pRtvUV;
+                    break;
+                }
+            }
+            if (!pEncRtvY && g_pipe.num_cached_sdr_enc_rtvs < MAX_CACHED_SURFACE_VIEWS) {
+                HRESULT hr_rtv = sdr_create_yuv_rtvs(g_pipe.pDevice, pEncTex, sdr_out_bits == 10, &pEncRtvY, &pEncRtvUV);
+                if (SUCCEEDED(hr_rtv) && pEncRtvY && pEncRtvUV) {
+                    g_pipe.cached_sdr_enc_rtvs[g_pipe.num_cached_sdr_enc_rtvs].pTex = pEncTex;
+                    g_pipe.cached_sdr_enc_rtvs[g_pipe.num_cached_sdr_enc_rtvs].pRtvY = pEncRtvY;
+                    g_pipe.cached_sdr_enc_rtvs[g_pipe.num_cached_sdr_enc_rtvs].pRtvUV = pEncRtvUV;
+                    g_pipe.num_cached_sdr_enc_rtvs++;
+                } else if (g_pipe.stats.direct_vp_first_fail_hr == 0) {
+                    g_pipe.stats.direct_vp_first_fail_hr = (int)(DWORD)hr_rtv;
+                    printf("[STREAM INTEL SDR] Direct encoder RTV failed hr=0x%08lX frame=%d (CopySubresourceRegion fallback)\n",
+                           (unsigned long)(DWORD)hr_rtv, g_pipe.stats.decoded_frames);
                 }
             }
         }
-        if (pDirectView) {
-            pTargetOutView = pDirectView;
+        QueryPerformanceCounter(&t0);
+        cur_vp_sub_start = get_global_time_ms(t0, g_pipe.t_pipe_global_zero, freq);
+        SdrShaderParams sp;
+        sdr_fill_shader_params(&sp, sdr_src_bits, sdr_out_bits, (int)g_pipe.color_cfg.full_range, 0,
+                               OUT_W, OUT_H, HUD_W, HUD_H, BASE_W, BASE_H, (int)sdr_tex_w, (int)sdr_tex_h);
+        if (pEncRtvY && pEncRtvUV) {
+            sdr_draw_composite_pass(g_pipe.pContext, g_pipe.pSdrVS, g_pipe.pSdrPSY, g_pipe.pSdrPSUV,
+                                    g_pipe.pSdrCB, g_pipe.pSdrSampler, &sp,
+                                    sdr_src_srv_y, sdr_src_srv_uv, g_pipe.pSdrHudSRV,
+                                    pEncRtvY, pEncRtvUV, OUT_W, OUT_H);
+            direct_view_used = true;
+        } else {
+            sdr_draw_composite_pass(g_pipe.pContext, g_pipe.pSdrVS, g_pipe.pSdrPSY, g_pipe.pSdrPSUV,
+                                    g_pipe.pSdrCB, g_pipe.pSdrSampler, &sp,
+                                    sdr_src_srv_y, sdr_src_srv_uv, g_pipe.pSdrHudSRV,
+                                    g_pipe.pSdrOutRtvY, g_pipe.pSdrOutRtvUV, OUT_W, OUT_H);
+            if (pEncTex && g_pipe.pSdrOutTex) {
+                LARGE_INTEGER cp0, cp1;
+                QueryPerformanceCounter(&cp0);
+                if ((int)edesc.Width == OUT_W && (int)edesc.Height == OUT_H) {
+                    ID3D11DeviceContext_CopyResource(g_pipe.pContext, (ID3D11Resource*)pEncTex, (ID3D11Resource*)g_pipe.pSdrOutTex);
+                } else {
+                    D3D11_BOX box = { 0, 0, 0, (UINT)OUT_W, (UINT)OUT_H, 1 };
+                    ID3D11DeviceContext_CopySubresourceRegion(g_pipe.pContext, (ID3D11Resource*)pEncTex, 0, 0, 0, 0,
+                                                              (ID3D11Resource*)g_pipe.pSdrOutTex, 0, &box);
+                }
+                QueryPerformanceCounter(&cp1);
+                g_pipe.stats.total_dma_copy_ms += get_time_ms(cp0, cp1, freq);
+                g_pipe.stats.vp_to_encoder_gpu_copy_count++;
+            }
             direct_view_used = true;
         }
-    }
-
-    // 6. VideoProcessorBlt directly to target output view
-    QueryPerformanceCounter(&t0);
-    double cur_vp_sub_start = get_global_time_ms(t0, g_pipe.t_pipe_global_zero, freq);
-    D3D11_VIDEO_PROCESSOR_STREAM streams[2] = {0};
-    streams[0].Enable = TRUE;
-    if (g_pipe.hw_decode_active && g_pipe.current_dec_input_view) {
-        streams[0].pInputSurface = g_pipe.current_dec_input_view;
-    } else if (g_pipe.use_dual_device && g_pipe.decode_ring[read_slot].pBaseInputViewB) {
-        streams[0].pInputSurface = g_pipe.decode_ring[read_slot].pBaseInputViewB;
+        QueryPerformanceCounter(&t1);
+        cur_vp_sub_end = get_global_time_ms(t1, g_pipe.t_pipe_global_zero, freq);
+        g_pipe.stats.total_blt_ms += get_time_ms(t0, t1, freq);
     } else {
-        streams[0].pInputSurface = g_pipe.pBaseInputView;
+        int vp_slot = g_pipe.vp_ring_head;
+        g_pipe.vp_ring_head = (g_pipe.vp_ring_head + 1) % g_pipe.vp_ring_size;
+        pTargetOutView = g_pipe.pVPOutViewRing[vp_slot];
+        pCurVPOutTex = g_pipe.pVPOutTexRing[vp_slot];
+
+        if (g_pipe.use_direct_vp_surface && pEncTex) {
+            if (!g_pipe.stats.direct_vp_first_fail_hr && g_pipe.stats.decoded_frames == 0) {
+                D3D11_TEXTURE2D_DESC edesc = {0};
+                ID3D11Texture2D_GetDesc(pEncTex, &edesc);
+                printf("[ENCODER TEX CONTRACT] W=%u H=%u Format=%d Bind=0x%X Misc=0x%X ArraySize=%u rType=%d MemId=%p\n",
+                       edesc.Width, edesc.Height, edesc.Format, edesc.BindFlags, edesc.MiscFlags, edesc.ArraySize,
+                       (int)rType, pmfxSurface->Data.MemId);
+            }
+            ID3D11VideoProcessorOutputView* pDirectView = NULL;
+            for (int i = 0; i < g_pipe.num_cached_out_views; i++) {
+                if (g_pipe.cached_out_views[i].pTex == pEncTex) {
+                    pDirectView = g_pipe.cached_out_views[i].pVPOutView;
+                    break;
+                }
+            }
+            if (!pDirectView && g_pipe.num_cached_out_views < MAX_CACHED_SURFACE_VIEWS) {
+                D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC ovDesc = {0};
+                ovDesc.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
+                HRESULT hr_view = ID3D11VideoDevice_CreateVideoProcessorOutputView(
+                    g_pipe.pVideoDevice,
+                    (ID3D11Resource*)pEncTex,
+                    g_pipe.pEnum,
+                    &ovDesc,
+                    &pDirectView
+                );
+                if (SUCCEEDED(hr_view) && pDirectView) {
+                    g_pipe.cached_out_views[g_pipe.num_cached_out_views].pTex = pEncTex;
+                    g_pipe.cached_out_views[g_pipe.num_cached_out_views].pVPOutView = pDirectView;
+                    g_pipe.num_cached_out_views++;
+                } else {
+                    if (g_pipe.stats.direct_vp_first_fail_hr == 0) {
+                        g_pipe.stats.direct_vp_first_fail_hr = (int)(DWORD)hr_view;
+                        printf("[STREAM INTEL] DIRECT_VP_SURFACE: CreateVideoProcessorOutputView FAILED"
+                               " hr=0x%08lX frame=%d (will use CopyResource fallback)\n",
+                               (unsigned long)(DWORD)hr_view, g_pipe.stats.decoded_frames);
+                    }
+                }
+            }
+            if (pDirectView) {
+                pTargetOutView = pDirectView;
+                direct_view_used = true;
+            }
+        }
+
+        // 6. VideoProcessorBlt directly to target output view
+        QueryPerformanceCounter(&t0);
+        cur_vp_sub_start = get_global_time_ms(t0, g_pipe.t_pipe_global_zero, freq);
+        D3D11_VIDEO_PROCESSOR_STREAM streams[2] = {0};
+        streams[0].Enable = TRUE;
+        if (g_pipe.hw_decode_active && g_pipe.current_dec_input_view) {
+            streams[0].pInputSurface = g_pipe.current_dec_input_view;
+        } else if (g_pipe.use_dual_device && g_pipe.decode_ring[read_slot].pBaseInputViewB) {
+            streams[0].pInputSurface = g_pipe.decode_ring[read_slot].pBaseInputViewB;
+        } else {
+            streams[0].pInputSurface = g_pipe.pBaseInputView;
+        }
+        streams[1].Enable = TRUE;
+        streams[1].pInputSurface = g_pipe.pHudInputView;
+        ID3D11VideoContext_VideoProcessorBlt(g_pipe.pVideoContext, g_pipe.pVP, pTargetOutView, 0, 2, streams);
+        QueryPerformanceCounter(&t1);
+        cur_vp_sub_end = get_global_time_ms(t1, g_pipe.t_pipe_global_zero, freq);
+        g_pipe.stats.total_blt_ms += get_time_ms(t0, t1, freq);
     }
-    streams[1].Enable = TRUE;
-    streams[1].pInputSurface = g_pipe.pHudInputView;
-    ID3D11VideoContext_VideoProcessorBlt(g_pipe.pVideoContext, g_pipe.pVP, pTargetOutView, 0, 2, streams);
-    QueryPerformanceCounter(&t1);
-    double cur_vp_sub_end = get_global_time_ms(t1, g_pipe.t_pipe_global_zero, freq);
-    g_pipe.stats.total_blt_ms += get_time_ms(t0, t1, freq);
 
     if (g_pipe.hw_decode_active) {
         if (g_pipe.decode_ring[read_slot].pAvFrame) {
@@ -2878,10 +4061,10 @@ __declspec(dllexport) int intel_native_pipeline_finish(void) {
     }
 
     g_pipe.stats.hevc_hw_decode_active = g_pipe.hw_decode_active ? 1 : 0;
-    g_pipe.stats.d3d11_hevc_main10_active = g_pipe.hw_decode_active ? 1 : 0;
+    g_pipe.stats.d3d11_hevc_main10_active = (g_pipe.hw_decode_active && (!g_pipe.sdr_shader_active || g_pipe.color_cfg.output_bit_depth == 10u)) ? 1 : 0;
     g_pipe.stats.hevc_hw_encode_active = (g_pipe.codec_id == INTEL_CODEC_HEVC) ? 1 : 0;
-    g_pipe.stats.decoder_surface_count = g_pipe.num_cached_decode_views;
-    g_pipe.stats.encoder_surface_count = g_pipe.num_cached_out_views;
+    g_pipe.stats.decoder_surface_count = g_pipe.sdr_shader_active ? g_pipe.num_cached_sdr_dec_srvs : g_pipe.num_cached_decode_views;
+    g_pipe.stats.encoder_surface_count = g_pipe.sdr_shader_active ? g_pipe.num_cached_sdr_enc_rtvs : g_pipe.num_cached_out_views;
     g_pipe.stats.queue_depth = g_pipe.decode_queued_count;
     g_pipe.stats.device_lost_count = 0;
     if (g_pipe.stats.hud_full_bytes > 0) {
@@ -2926,6 +4109,7 @@ __declspec(dllexport) int intel_native_pipeline_finish(void) {
     g_pipe.stats.total_producer_d3d11_window_ms = g_pipe.total_producer_d3d11_ms;
 
     // FIRST: Release child D3D11 views BEFORE destroying their parent surfaces/contexts
+    sdr_release_resources(&g_pipe);
     for (int i = 0; i < g_pipe.num_cached_decode_views; i++) {
         if (g_pipe.cached_decode_views[i].pInputView) {
             ID3D11VideoProcessorInputView_Release(g_pipe.cached_decode_views[i].pInputView);

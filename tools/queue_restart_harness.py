@@ -23,6 +23,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+try:
+    from src.ffmpeg.generic_d3d11 import load_generic_dll
+    load_generic_dll()
+except Exception as e:
+    print(f"[HARNESS] load_generic_dll preload notice: {e}", flush=True)
+
 
 def _boot(work: Path):
     # APPDATA (queue, preferences) AND LOCALAPPDATA (session layout, logs, caches) -> WORK_DIR.
@@ -56,13 +62,22 @@ def cmd_enqueue(a) -> int:
     app, ctrl, win, rt = _boot(work)
     from src.gui.export_queue import ExportJob
     layout = json.loads(Path(a.layout).read_text(encoding="utf-8"))
-    out = work / f"out_{len(list((work).glob('out_*.mp4'))) + 1}.mp4"
+    out_idx = max(len(list(work.glob("out_*.mp4"))), len(rt._export_queue.get_jobs())) + 1
+    out = work / f"out_{out_idx}.mp4"
     fit = a.fit if not a.missing_fit else str(work / "does_not_exist.fit")
+    if getattr(a, "cut", None):
+        cuts = [tuple(float(x) for x in item.split(":")) for item in a.cut]
+        layout["cut_regions"] = cuts
     opts = {
         "encoder": a.encoder, "nvidia_backend": a.backend, "nvidia_codec": "hevc_main10", "nvidia_quality": "P1",
+        "intel_codec": getattr(a, "intel_codec", "hevc") or "hevc",
+        "generic_adapter": getattr(a, "generic_adapter", "") or "",
         "resolution": "source", "rotation": "auto", "update_rate": "Full", "bitrate": a.bitrate, "render_mode": "gpu",
         "hud_preview": bool(a.preview), "max_frames": a.frames, "start_frame": a.start, "output": str(out),
     }
+    if getattr(a, "cut", None):
+        from src.export_ranges import snapshot_into_options
+        snapshot_into_options(opts, layout["cut_regions"], duration_s=None)
     job = ExportJob(video_paths=a.video, fit_path=fit or "", layout=copy.deepcopy(layout), options=opts, output_path=str(out))
     rt._export_queue.add_job(job)
     print(f"[HARNESS] enqueued {job.job_id} videos={a.video} fit={fit} out={out}", flush=True)
@@ -129,6 +144,9 @@ def main() -> int:
     e.add_argument("--start", type=int, default=0)
     e.add_argument("--encoder", default="nv")
     e.add_argument("--backend", default="native_d3d11")
+    e.add_argument("--intel-codec", default="hevc")
+    e.add_argument("--generic-adapter", default="")
+    e.add_argument("--cut", action="append", default=[], help="exclude region START:END in seconds")
     e.add_argument("--missing-fit", action="store_true")
     e.add_argument("--bitrate", default="40M")
     e.add_argument("--preview", action="store_true", help="live render preview on (as in the GUI default)")

@@ -2500,13 +2500,25 @@ active_process_holder=getattr(self, "render_process_holder", {}),
                 renderer="AMD Native D3D11 (AMF)", submission_reported=False,
             )
 
-        holder_metrics = (getattr(self, "render_process_holder", None) or {}).get("stream_metrics") or {}
+        holder = getattr(self, "render_process_holder", None) or {}
+        holder_metrics = holder.get("stream_metrics") or {}
         resolved_frames = int(holder_metrics.get("frames_rendered") or stream_frames or 0)
         ret_stats = {
             "total_overlay_frames": resolved_frames,
             "frames_rendered": resolved_frames,
             "png_duration": 0,
         }
+        for _hk in (
+            "requested_backend",
+            "actual_backend",
+            "actual_encoder",
+            "actual_adapter",
+            "fallback_reason",
+            "actual_surface_format",
+            "color_info",
+        ):
+            if holder.get(_hk) is not None:
+                ret_stats[_hk] = holder[_hk]
         for _mk in (
             "pipeline_fps",
             "real_export_fps",

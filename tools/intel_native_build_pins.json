@@ -3,12 +3,12 @@
   "description": "Pinned inputs of the production Intel Native DLL (runtime/intel/bin/telem_intel_native.dll). tools/build_intel_native.py rebuilds it bit-identically from these inputs and verifies the result against runtime/runtime_manifest.json. The DLL itself is not stored in Git (*.dll is ignored); see Raporty/RAPORT_INTEL_NATIVE_PORTABLE_FINAL.md.",
   "source": {
     "path": "src/native/intel/d3d11_intel_pipeline/telem_intel_native.c",
-    "sha256": "36791f97eb4599cdf189a5eb6d5e4cec23fadfea2cbb85bc48ca897db28ae521"
+    "sha256": "495b11f36cf3bd98ec52f8f2300e0fb88577c576ea9f619177c9edf70a477794"
   },
   "output": {
     "runtime_path": "intel/bin/telem_intel_native.dll",
-    "sha256": "fcf2e4450b7c8db60ea72d9e5911449f4fbc95fc2efe058b4904880dc8417106",
-    "size": 254976,
+    "sha256": "7cc71ac2b9f09a67c9f0d69aed1c1bb12eea565e719d4903c4c27924a22c96c9",
+    "size": 281600,
     "source_date_epoch": 1794224867,
     "note": "source_date_epoch is the PE TimeDateStamp of the released DLL (2026-11-09 11:47:47 UTC); lld writes SOURCE_DATE_EPOCH into the COFF header and the debug directory, which makes the link deterministic."
   },

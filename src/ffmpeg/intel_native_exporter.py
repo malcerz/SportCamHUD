@@ -1035,15 +1035,24 @@ def _load_native_intel_dll() -> ctypes.CDLL:
 
         lib.intel_native_get_encoder_info.restype = ctypes.c_int
 
-    if hasattr(lib, "intel_native_set_output_size"):
-
-        lib.intel_native_set_output_size.argtypes = [ctypes.c_int, ctypes.c_int]
-
-        lib.intel_native_set_output_size.restype = ctypes.c_int
-
-        lib.intel_native_get_output_size.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
-
-        lib.intel_native_get_output_size.restype = ctypes.c_int
+    if hasattr(lib, "intel_native_set_output_size"):
+        lib.intel_native_set_output_size.argtypes = [ctypes.c_int, ctypes.c_int]
+        lib.intel_native_set_output_size.restype = ctypes.c_int
+        lib.intel_native_get_output_size.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
+        lib.intel_native_get_output_size.restype = ctypes.c_int
+    from src.ffmpeg.intel_color import IntelColorConfig, IntelColorInfo
+    if hasattr(lib, "intel_native_get_color_caps"):
+        lib.intel_native_get_color_caps.argtypes = []
+        lib.intel_native_get_color_caps.restype = ctypes.c_uint32
+    if hasattr(lib, "intel_native_set_color_config"):
+        lib.intel_native_set_color_config.argtypes = [ctypes.POINTER(IntelColorConfig)]
+        lib.intel_native_set_color_config.restype = ctypes.c_int
+    if hasattr(lib, "intel_native_get_color_info"):
+        lib.intel_native_get_color_info.argtypes = [ctypes.POINTER(IntelColorInfo)]
+        lib.intel_native_get_color_info.restype = ctypes.c_int
+    if hasattr(lib, "intel_native_get_preview_bgra"):
+        lib.intel_native_get_preview_bgra.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int]
+        lib.intel_native_get_preview_bgra.restype = ctypes.c_int
 
 
 
@@ -3453,10 +3462,6 @@ def export_intel_native_d3d11(
 
     codec = validate_intel_codec(os.environ.get("TELEM_INTEL_CODEC") or codec, ffmpeg_exe)
 
-    if codec == "hevc_sdr":
-
-        raise ValueError("Intel native HEVC uses Main10; select the FFmpeg QSV path for HEVC 8-bit SDR")
-
     layout = copy.deepcopy(layout)
 
     if layout.get("cut_regions"):
@@ -3481,12 +3486,13 @@ def export_intel_native_d3d11(
 
 
 
-    env_max_frames = os.environ.get("TELEM_MAX_FRAMES")
-
-    if env_max_frames and env_max_frames.isdigit() and int(env_max_frames) > 0:
-
-        total_frames = min(total_frames, int(env_max_frames))
-
+    req_max_frames = kwargs.get("max_frames")
+    if req_max_frames is not None and int(req_max_frames) > 0:
+        total_frames = min(total_frames, int(req_max_frames))
+        duration_s = total_frames / target_fps
+    env_max_frames = os.environ.get("TELEM_MAX_FRAMES")
+    if env_max_frames and env_max_frames.isdigit() and int(env_max_frames) > 0:
+        total_frames = min(total_frames, int(env_max_frames))
         duration_s = total_frames / target_fps
 
 
@@ -3670,95 +3676,90 @@ def export_intel_native_d3d11(
 
 
 
-    # 2. Resolve Codec (0 = AV1, 1 = H.264, 2 = HEVC)
-
-    env_codec = os.environ.get("TELEM_INTEL_CODEC", "").strip().lower()
-
-    codec_str = env_codec if env_codec else str(codec).strip().lower()
-
-    if codec_str in ("h264", "h264_qsv", "avc", "h264_nv12"):
-
-        codec_id = 1
-
-        codec_name = "H264"
-
-        temp_ext = ".h264"
-
-    elif codec_str in ("hevc", "hevc_qsv", "h265"):
-
-        codec_id = 2
-
-        codec_name = "HEVC"
-
-        temp_ext = ".hevc"
-
-    else:
-
-        codec_id = 0
-
-        codec_name = "AV1"
-
-        temp_ext = ".ivf"
-
-
-
-    # Export safety gate against runtime capabilities (Phase 9)
-
-    caps = query_intel_capabilities()
-
-    if codec_name == "AV1" and not (caps.get("AV1_AVAILABLE") and caps.get("AV1_10BIT")):
-
-        print(
-
-            "[STREAM INTEL] UNSUPPORTED_CODEC_RENDER_START=BLOCKED codec=av1 reason=hardware_capability",
-
-            flush=True,
-
-        )
-
-        raise RuntimeError(
-
-            "UNSUPPORTED_CODEC_RENDER_START=BLOCKED: AV1 10-bit hardware encode is not available "
-
-            "on this Intel GPU/driver/runtime."
-
-        )
-
-    elif codec_name == "HEVC" and not (caps.get("HEVC_AVAILABLE") and caps.get("HEVC_10BIT")):
-
-        print(
-
-            "[STREAM INTEL] UNSUPPORTED_CODEC_RENDER_START=BLOCKED codec=hevc reason=hardware_capability",
-
-            flush=True,
-
-        )
-
-        raise RuntimeError(
-
-            "UNSUPPORTED_CODEC_RENDER_START=BLOCKED: HEVC 10-bit hardware encode is not available "
-
-            "on this Intel GPU/driver/runtime."
-
-        )
-
-    elif codec_name == "H264" and not (caps.get("H264_AVAILABLE") and caps.get("H264_8BIT")):
-
-        print(
-
-            "[STREAM INTEL] UNSUPPORTED_CODEC_RENDER_START=BLOCKED codec=h264 reason=hardware_capability",
-
-            flush=True,
-
-        )
-
-        raise RuntimeError(
-
-            "UNSUPPORTED_CODEC_RENDER_START=BLOCKED: H.264 8-bit hardware encode is not available "
-
-            "on this Intel GPU/driver/runtime."
-
-        )
+    # 2. Resolve Codec (0 = AV1, 1 = H.264, 2 = HEVC)
+    env_codec = os.environ.get("TELEM_INTEL_CODEC", "").strip().lower()
+    codec_str = env_codec if env_codec else str(codec).strip().lower().removesuffix("_qsv")
+    if codec_str in ("h264", "h264_qsv", "avc", "h264_nv12"):
+        codec_id = 1
+        codec_name = "H264"
+        req_codec_key = "h264"
+        temp_ext = ".h264"
+    elif codec_str == "hevc_sdr":
+        codec_id = 2
+        codec_name = "HEVC"
+        req_codec_key = "hevc_sdr"
+        temp_ext = ".hevc"
+    elif codec_str in ("hevc", "hevc_qsv", "h265"):
+        codec_id = 2
+        codec_name = "HEVC"
+        req_codec_key = "hevc"
+        temp_ext = ".hevc"
+    else:
+        codec_id = 0
+        codec_name = "AV1"
+        req_codec_key = "av1"
+        temp_ext = ".ivf"
+
+    # Export safety gate against runtime capabilities (Phase 9)
+    caps = query_intel_capabilities()
+    if codec_name == "AV1" and not (caps.get("AV1_AVAILABLE") and caps.get("AV1_10BIT")):
+        print(
+            "[STREAM INTEL] UNSUPPORTED_CODEC_RENDER_START=BLOCKED codec=av1 reason=hardware_capability",
+            flush=True,
+        )
+        raise RuntimeError(
+            "UNSUPPORTED_CODEC_RENDER_START=BLOCKED: AV1 10-bit hardware encode is not available "
+            "on this Intel GPU/driver/runtime."
+        )
+    elif req_codec_key == "hevc_sdr" and not (caps.get("HEVC_AVAILABLE") and caps.get("HEVC_8BIT")):
+        print(
+            "[STREAM INTEL] UNSUPPORTED_CODEC_RENDER_START=BLOCKED codec=hevc_sdr reason=hardware_capability",
+            flush=True,
+        )
+        raise RuntimeError(
+            "UNSUPPORTED_CODEC_RENDER_START=BLOCKED: HEVC 8-bit SDR hardware encode is not available "
+            "on this Intel GPU/driver/runtime."
+        )
+    elif req_codec_key == "hevc" and not (caps.get("HEVC_AVAILABLE") and caps.get("HEVC_10BIT")):
+        print(
+            "[STREAM INTEL] UNSUPPORTED_CODEC_RENDER_START=BLOCKED codec=hevc reason=hardware_capability",
+            flush=True,
+        )
+        raise RuntimeError(
+            "UNSUPPORTED_CODEC_RENDER_START=BLOCKED: HEVC 10-bit hardware encode is not available "
+            "on this Intel GPU/driver/runtime."
+        )
+    elif codec_name == "H264" and not (caps.get("H264_AVAILABLE") and caps.get("H264_8BIT")):
+        print(
+            "[STREAM INTEL] UNSUPPORTED_CODEC_RENDER_START=BLOCKED codec=h264 reason=hardware_capability",
+            flush=True,
+        )
+        raise RuntimeError(
+            "UNSUPPORTED_CODEC_RENDER_START=BLOCKED: H.264 8-bit hardware encode is not available "
+            "on this Intel GPU/driver/runtime."
+        )
+    from src.ffmpeg.intel_color import (
+        INTEL_COLOR_SIGNAL_SDR_BT709,
+        IntelColorConfig,
+        native_color_caps,
+        plan_intel_native_color,
+        probe_intel_clips,
+        query_native_color_info,
+        verify_intel_color_applied,
+    )
+    from src.runtime_paths import get_intel_native_dll
+    native_lib_probe = _load_native_intel_dll()
+    clip_color_infos = probe_intel_clips(native_clip_paths, ffmpeg_exe)
+    color_plan = plan_intel_native_color(
+        req_codec_key,
+        clip_color_infos,
+        native_color_caps(native_lib_probe),
+        dll_name=get_intel_native_dll().name,
+    )
+    render_print(f"[INTEL COLOR PLAN] {color_plan.label} (explicit={color_plan.explicit})", flush=True)
+    if export_log_path:
+        from src.export_log import append_export_log
+        append_export_log(export_log_path, f"[INTEL COLOR PLAN] {color_plan.label} (explicit={color_plan.explicit})")
 
 
 
@@ -3808,36 +3809,23 @@ def export_intel_native_d3d11(
 
     fps_str = "30000/1001" if abs(target_fps - 29.97) < 0.01 or abs(target_fps - 29.97003) < 0.01 else f"{target_fps}"
 
-    if codec_id == 1:
-
-        color_args = [
-
-            "-color_primaries", "bt709",
-
-            "-color_trc", "bt709",
-
-            "-colorspace", "bt709",
-
-            "-color_range", "tv",
-
-        ]
-
-    else:
-
-        color_args = [
-
-            "-color_primaries", "bt2020",
-
-            "-color_trc", "arib-std-b67",
-
-            "-colorspace", "bt2020nc",
-
-            "-color_range", "pc",
-
-        ]
-
-        if codec_id == 2:
-
+    if codec_id == 1 or color_plan.signal == INTEL_COLOR_SIGNAL_SDR_BT709:
+        color_args = [
+            "-color_primaries", "bt709",
+            "-color_trc", "bt709",
+            "-colorspace", "bt709",
+            "-color_range", "pc" if color_plan.full_range else "tv",
+        ]
+        if codec_id == 2:
+            color_args.extend(["-tag:v", "hvc1"])
+    else:
+        color_args = [
+            "-color_primaries", "bt2020",
+            "-color_trc", "arib-std-b67",
+            "-colorspace", "bt2020nc",
+            "-color_range", "pc",
+        ]
+        if codec_id == 2:
             color_args.extend(["-tag:v", "hvc1"])
 
 
@@ -4312,49 +4300,52 @@ def export_intel_native_d3d11(
 
         raise RuntimeError("Intel native VBR configuration rejected")
 
-    if hasattr(native_lib, "intel_native_set_output_size"):
-
-        if native_lib.intel_native_set_output_size(native_out_w, native_out_h) != 0:
-
-            raise RuntimeError(f"Intel Native: rozdzielczość {native_out_w}×{native_out_h} odrzucona przez natywny pipeline")
-
-    c_clip_paths = (ctypes.c_char_p * len(native_clip_paths))(*[str(Path(p).resolve()).encode("utf-8") for p in native_clip_paths])
-
-    render_print(f"[INTEL START STAGE] native_init_begin qpc_s={time.perf_counter():.9f}", flush=True)
-
-    init_res = native_lib.intel_native_pipeline_init_multi_ex(
-
-        c_clip_paths,
-
-        len(native_clip_paths),
-
-        bitstream_target.encode("utf-8"),
-
-        target_kbps,
-
-        max_kbps,
-
-        total_frames,
-
-        codec_id,
-
-    )
-
-    render_print(f"[INTEL START STAGE] native_init_end qpc_s={time.perf_counter():.9f}", flush=True)
-
-    if init_res != 0:
-
-        render_print(f"[STREAM INTEL] ERROR: intel_native_pipeline_init_multi_ex failed with code {init_res} for codec {codec_name}", flush=True)
-
-        if init_res == -11:
-
-            render_print("[STREAM INTEL] -11 = native encoder initialization failed twice; inspect preceding [INTEL VBR] oneVPL status diagnostics. This wrapper code alone cannot diagnose a driver failure.", flush=True)
-
-        return False
-
-    cleanup.callback(native_lib.intel_native_pipeline_finish)
-
-    verify_intel_native_output_size(native_lib, native_out_w, native_out_h, export_log_path)
+    if hasattr(native_lib, "intel_native_set_output_size"):
+        if native_lib.intel_native_set_output_size(native_out_w, native_out_h) != 0:
+            raise RuntimeError(f"Intel Native: rozdzielczość {native_out_w}×{native_out_h} odrzucona przez natywny pipeline")
+    if hasattr(native_lib, "intel_native_set_color_config"):
+        if color_plan.explicit:
+            c_cfg = IntelColorConfig(
+                struct_size=ctypes.sizeof(IntelColorConfig),
+                signal=color_plan.signal,
+                full_range=1 if color_plan.full_range else 0,
+                source_bit_depth=color_plan.source_bits,
+                output_bit_depth=color_plan.output_bits,
+            )
+            if native_lib.intel_native_set_color_config(ctypes.byref(c_cfg)) != 0:
+                raise RuntimeError(f"Intel Native: konfiguracja koloru odrzucona: {color_plan.label}")
+        else:
+            native_lib.intel_native_set_color_config(None)
+    c_clip_paths = (ctypes.c_char_p * len(native_clip_paths))(*[str(Path(p).resolve()).encode("utf-8") for p in native_clip_paths])
+    render_print(f"[INTEL START STAGE] native_init_begin qpc_s={time.perf_counter():.9f}", flush=True)
+    init_res = native_lib.intel_native_pipeline_init_multi_ex(
+        c_clip_paths,
+        len(native_clip_paths),
+        bitstream_target.encode("utf-8"),
+        target_kbps,
+        max_kbps,
+        total_frames,
+        codec_id,
+    )
+    render_print(f"[INTEL START STAGE] native_init_end qpc_s={time.perf_counter():.9f}", flush=True)
+    if init_res != 0:
+        render_print(f"[STREAM INTEL] ERROR: intel_native_pipeline_init_multi_ex failed with code {init_res} for codec {codec_name}", flush=True)
+        if init_res == -11:
+            render_print("[STREAM INTEL] -11 = native encoder initialization failed twice; inspect preceding [INTEL VBR] oneVPL status diagnostics. This wrapper code alone cannot diagnose a driver failure.", flush=True)
+        return False
+    cleanup.callback(native_lib.intel_native_pipeline_finish)
+    verify_intel_native_output_size(native_lib, native_out_w, native_out_h, export_log_path)
+    applied_color_info = query_native_color_info(native_lib)
+    color_mismatches = verify_intel_color_applied(color_plan, applied_color_info)
+    if color_mismatches:
+        raise RuntimeError("Intel Native: niezgodna konfiguracja koloru DLL: " + ", ".join(color_mismatches))
+    if applied_color_info is not None:
+        render_print(f"[INTEL COLOR APPLIED] {json.dumps(applied_color_info, sort_keys=True)}", flush=True)
+    if active_process_holder is not None:
+        active_process_holder["actual_backend"] = "intel_native"
+        active_process_holder["actual_encoder"] = f"onevpl_{color_plan.codec_key}"
+        active_process_holder["actual_surface_format"] = "NV12" if color_plan.output_bits == 8 else "P010"
+        active_process_holder["color_info"] = applied_color_info
 
     accepted = IntelEncoderInfo()
 
@@ -5049,148 +5040,91 @@ def export_intel_native_d3d11(
 
     preview_channel = preview_tap_cb if hasattr(preview_tap_cb, "try_acquire") else None
 
-    req_p010_bytes = 960 * 540 * 3
-
-    release_preview = getattr(native_lib, "intel_d3d11_vp_release_preview", None)
-
-    if release_preview is not None:
-
-        release_preview.argtypes = []
-
-        release_preview.restype = None
-
-    if preview_tap_cb is not None:
-
-        from src.ffmpeg.intel_preview import p010_preview_bgra
-
-        scaled_tap = getattr(native_lib, "intel_d3d11_vp_get_preview_frame", None)
-
-        if scaled_tap is not None:
-
-            scaled_tap.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
-
-            scaled_tap.restype = ctypes.c_int
-
-        preview_queue = queue.Queue(maxsize=1)
-
-        preview_stop = threading.Event()
-
-        tap_w, tap_h = 960, 540
-
-        # Allocate only when enabled; no full-frame CPU fallback.
-
-
-
-        def _preview_pump():
-
-            native_convert = getattr(native_lib,"intel_preview_p010_to_bgra",None) if codec == "hevc" else None
-
-            native_bgra = None
-
-            if native_convert:
-
-                native_convert.argtypes=[ctypes.c_char_p,ctypes.c_void_p]
-
-                native_convert.restype=ctypes.c_int
-
-            while not preview_stop.is_set():
-
-                try:
-
-                    payload = preview_queue.get(timeout=0.2)
-
-                except Exception:
-
-                    if preview_channel is not None and not preview_channel.is_enabled():
-
-                        native_bgra = None
-
-                    continue
-
-                try:
-
-                    if isinstance(payload, tuple) and len(payload) == 6:
-
-                        p010_bytes, pts, pts_sec, read_w, read_h, ticket = payload
-
-                        if preview_channel is not None and not preview_channel.valid(ticket):
-
-                            continue
-
-                        if p010_bytes:
-
-                            if native_bgra is None:
-
-                                native_bgra = (ctypes.c_ubyte * (tap_w*tap_h*4))()
-
-                            convert_start = time.perf_counter()
-
-                            if native_convert and (read_w,read_h)==(tap_w,tap_h) and native_convert(p010_bytes,native_bgra)==0:
-
-                                bgra=np.ctypeslib.as_array(native_bgra).reshape(tap_h,tap_w,4)
-
-                            else:
-
-                                bgra = p010_preview_bgra(p010_bytes, read_w, read_h, tap_w, tap_h, hlg=(codec == "hevc"))
-
-                            convert_end = time.perf_counter()
-
-                            if effective_rotation % 360 == 180:
-
-                                # 180 degrees = reversed pixel order; one contiguous
-
-                                # copy, byte-identical to flipping rows and columns.
-
-                                bgra_bytes = np.ascontiguousarray(bgra).view(np.uint32).reshape(-1)[::-1].tobytes()
-
-                            else:
-
-                                bgra_bytes = bgra.tobytes()
-
-                            rotate_end = time.perf_counter()
-
-                            preview_convert_ms.append((convert_end-convert_start)*1000)
-
-                            preview_profile["rotate_ms"].append((rotate_end-convert_end)*1000)
-
-                            if preview_channel is not None:
-
-                                preview_channel.deliver(ticket, bgra_bytes, tap_w, tap_h)
-
-                            else:
-
-                                preview_tap_cb(bgra_bytes, tap_w, tap_h)
-
-                            preview_profile["deliver_ms"].append((time.perf_counter()-rotate_end)*1000)
-
-                            if os.environ.get("TELEM_INTEL_ACCEPTANCE_DIR"):
-
-                                render_print(f"[INTEL PREVIEW DELIVER] pts_sec={pts_sec:.6f} qpc_s={time.perf_counter():.6f}",flush=True)
-
-                            audit_dir = os.environ.get("TELEM_INTEL_TAP_AUDIT_DIR")
-
-                            if audit_dir:
-
-                                import cv2
-
-                                audit = Path(audit_dir)
-
-                                audit.mkdir(parents=True, exist_ok=True)
-
-                                # Capture beginning plus one frame per movie quartile.
-
-                                bucket = min(3, int(pts_sec * target_fps * 4 / total_frames))
-
-                                dest = audit / f"tap_q{bucket}.png"
-
-                                if not dest.exists():
-
-                                    cv2.imwrite(str(dest), np.frombuffer(bgra_bytes, dtype=np.uint8).reshape(tap_h, tap_w, 4))
-
-                                    (audit / f"tap_q{bucket}.p010").write_bytes(p010_bytes)
-
-                                    (audit / f"tap_q{bucket}.json").write_text(json.dumps({"pts":pts,"pts_sec":pts_sec,"frame_index":round(pts_sec*target_fps),"readback_width":read_w,"readback_height":read_h,"rotation":effective_rotation,"display":"BT2100 HLG to SDR BT709, 203 nit reference white; highlights clipped"}),encoding="utf-8")
-
+    req_p010_bytes = 960 * 540 * 3
+    req_bgra_bytes = 960 * 540 * 4
+    sdr_bgra_tap = getattr(native_lib, "intel_native_get_preview_bgra", None) if (color_plan.explicit and not color_plan.hlg) else None
+    release_preview = getattr(native_lib, "intel_d3d11_vp_release_preview", None)
+    if release_preview is not None:
+        release_preview.argtypes = []
+        release_preview.restype = None
+    if preview_tap_cb is not None:
+        from src.ffmpeg.intel_preview import p010_preview_bgra
+        scaled_tap = getattr(native_lib, "intel_d3d11_vp_get_preview_frame", None)
+        if scaled_tap is not None:
+            scaled_tap.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+            scaled_tap.restype = ctypes.c_int
+        preview_queue = queue.Queue(maxsize=1)
+        preview_stop = threading.Event()
+        tap_w, tap_h = 960, 540
+        # Allocate only when enabled; no full-frame CPU fallback.
+
+        def _preview_pump():
+            native_convert = getattr(native_lib,"intel_preview_p010_to_bgra",None) if (codec == "hevc" and color_plan.hlg) else None
+            native_bgra = None
+            if native_convert:
+                native_convert.argtypes=[ctypes.c_char_p,ctypes.c_void_p]
+                native_convert.restype=ctypes.c_int
+            while not preview_stop.is_set():
+                try:
+                    payload = preview_queue.get(timeout=0.2)
+                except Exception:
+                    if preview_channel is not None and not preview_channel.is_enabled():
+                        native_bgra = None
+                    continue
+                try:
+                    if isinstance(payload, tuple) and len(payload) in (6, 7):
+                        p010_bytes, pts, pts_sec, read_w, read_h, ticket = payload[:6]
+                        is_bgra = bool(payload[6]) if len(payload) >= 7 else False
+                        if preview_channel is not None and not preview_channel.valid(ticket):
+                            continue
+                        if p010_bytes:
+                            convert_start = time.perf_counter()
+                            if is_bgra:
+                                bgra_bytes = p010_bytes
+                                convert_end = convert_start
+                                rotate_end = convert_start
+                            else:
+                                if native_bgra is None:
+                                    native_bgra = (ctypes.c_ubyte * (tap_w*tap_h*4))()
+                                if native_convert and (read_w,read_h)==(tap_w,tap_h) and native_convert(p010_bytes,native_bgra)==0:
+                                    bgra=np.ctypeslib.as_array(native_bgra).reshape(tap_h,tap_w,4)
+                                else:
+                                    bgra = p010_preview_bgra(p010_bytes, read_w, read_h, tap_w, tap_h, hlg=color_plan.hlg, full_range=color_plan.full_range)
+                                convert_end = time.perf_counter()
+                                if effective_rotation % 360 == 180:
+                                    # 180 degrees = reversed pixel order; one contiguous
+                                    # copy, byte-identical to flipping rows and columns.
+                                    bgra_bytes = np.ascontiguousarray(bgra).view(np.uint32).reshape(-1)[::-1].tobytes()
+                                else:
+                                    bgra_bytes = bgra.tobytes()
+                                rotate_end = time.perf_counter()
+                            preview_convert_ms.append((convert_end-convert_start)*1000)
+                            preview_profile["rotate_ms"].append((rotate_end-convert_end)*1000)
+                            if preview_channel is not None:
+                                preview_channel.deliver(ticket, bgra_bytes, tap_w, tap_h)
+                            else:
+                                preview_tap_cb(bgra_bytes, tap_w, tap_h)
+                            preview_profile["deliver_ms"].append((time.perf_counter()-rotate_end)*1000)
+                            if os.environ.get("TELEM_INTEL_ACCEPTANCE_DIR"):
+                                render_print(f"[INTEL PREVIEW DELIVER] pts_sec={pts_sec:.6f} qpc_s={time.perf_counter():.6f}",flush=True)
+                            audit_dir = os.environ.get("TELEM_INTEL_TAP_AUDIT_DIR")
+                            if audit_dir:
+                                import cv2
+                                audit = Path(audit_dir)
+                                audit.mkdir(parents=True, exist_ok=True)
+                                # Capture beginning plus one frame per movie quartile.
+                                bucket = min(3, int(pts_sec * target_fps * 4 / total_frames))
+                                dest = audit / f"tap_q{bucket}.png"
+                                if not dest.exists():
+                                    cv2.imwrite(str(dest), np.frombuffer(bgra_bytes, dtype=np.uint8).reshape(tap_h, tap_w, 4))
+                                    if not is_bgra:
+                                        (audit / f"tap_q{bucket}.p010").write_bytes(p010_bytes)
+                                    disp_desc = (
+                                        f"BT.709 SDR {'full' if color_plan.full_range else 'limited'} -> sRGB"
+                                        if not color_plan.hlg
+                                        else "BT2100 HLG to SDR BT709, 203 nit reference white; highlights clipped"
+                                    )
+                                    (audit / f"tap_q{bucket}.json").write_text(json.dumps({"pts":pts,"pts_sec":pts_sec,"frame_index":round(pts_sec*target_fps),"readback_width":read_w,"readback_height":read_h,"rotation":effective_rotation,"display":disp_desc}),encoding="utf-8")
                             continue
 
                 except Exception as exc:
@@ -5894,35 +5828,26 @@ def export_intel_native_d3d11(
 
                             try:
 
-                                if scaled_tap is None:
-
-                                    raise RuntimeError("small asynchronous GPU tap ABI unavailable; preview skipped")
-
-                                if p010_readback_buf is None:
-
-                                    p010_readback_buf = (ctypes.c_char * req_p010_bytes)()
-
-                                was_pending = preview_pending_meta is not None
-
-                                if not was_pending:
-
-                                    preview_pending_meta = (frames_rendered, int(out_pts.value), float(out_pts_sec.value))
-
-                                preview_resources_active = True
-
-                                rc_vp = scaled_tap(p010_readback_buf, req_p010_bytes)
-
-                                call_ms = (time.perf_counter() - t_tap_0) * 1000.0
-
-                                key = "poll_pending_ms" if was_pending and rc_vp == 1 else ("poll_ready_ms" if was_pending else "submit_ms")
-
-                                preview_profile[key].append(call_ms)
-
-                                if rc_vp == 0:
-
-                                    tap_frame, tap_pts, tap_pts_sec = preview_pending_meta
-
-                                    preview_queue.put_nowait((ctypes.string_at(p010_readback_buf, req_p010_bytes), tap_pts, tap_pts_sec, tap_w, tap_h, preview_ticket))
+                                if sdr_bgra_tap is None and scaled_tap is None:
+                                    raise RuntimeError("small asynchronous GPU tap ABI unavailable; preview skipped")
+                                tap_is_bgra = sdr_bgra_tap is not None
+                                tap_bytes = req_bgra_bytes if tap_is_bgra else req_p010_bytes
+                                if p010_readback_buf is None or len(p010_readback_buf) != tap_bytes:
+                                    p010_readback_buf = (ctypes.c_char * tap_bytes)()
+                                was_pending = preview_pending_meta is not None
+                                if not was_pending:
+                                    preview_pending_meta = (frames_rendered, int(out_pts.value), float(out_pts_sec.value))
+                                preview_resources_active = True
+                                if tap_is_bgra:
+                                    rc_vp = sdr_bgra_tap(p010_readback_buf, tap_bytes, 1 if (effective_rotation % 360 == 180) else 0)
+                                else:
+                                    rc_vp = scaled_tap(p010_readback_buf, tap_bytes)
+                                call_ms = (time.perf_counter() - t_tap_0) * 1000.0
+                                key = "poll_pending_ms" if was_pending and rc_vp == 1 else ("poll_ready_ms" if was_pending else "submit_ms")
+                                preview_profile[key].append(call_ms)
+                                if rc_vp == 0:
+                                    tap_frame, tap_pts, tap_pts_sec = preview_pending_meta
+                                    preview_queue.put_nowait((ctypes.string_at(p010_readback_buf, tap_bytes), tap_pts, tap_pts_sec, tap_w, tap_h, preview_ticket, tap_is_bgra))
 
                                     preview_capture_ms.append((time.perf_counter()-t_tap_0)*1000)
 
@@ -7012,15 +6937,20 @@ def export_intel_native_d3d11(
 
     accepted_config = {name: getattr(accepted, name) for name, _ in IntelEncoderInfo._fields_ if not name.startswith("reserved_")}
 
-    _last_intel_export_stats = {
-
-        "rate_control": "VBR",
-
-        "is_cqp": False,
-
-        "encoder_accepted": accepted_config,
-
-        "codec": "av1" if codec_id == 0 else ("h264" if codec_id == 1 else "hevc"),
+    _last_intel_export_stats = {
+        "rate_control": "VBR",
+        "is_cqp": False,
+        "encoder_accepted": accepted_config,
+        "codec": color_plan.codec_key,
+        "actual_backend": "intel_native",
+        "actual_encoder": f"onevpl_{color_plan.codec_key}",
+        "color_signal": "sdr_bt709" if not color_plan.hlg else "hlg_bt2020",
+        "color_range": "pc" if color_plan.full_range else "tv",
+        "source_bit_depth": color_plan.source_bits,
+        "output_bit_depth": color_plan.output_bits,
+        "actual_surface_format": "NV12" if color_plan.output_bits == 8 else "P010",
+        "color_info": applied_color_info,
+        "preview_mode": "sdr_gpu_bgra" if sdr_bgra_tap is not None else "vp_p010_bgra",
 
         "real_export_fps": render_fps,
 

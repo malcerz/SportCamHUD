@@ -3005,15 +3005,38 @@ class RenderTab(QWidget):
             ffprobe = getattr(ctrl, "ffprobe_path", None) or "ffprobe"
             sizes = [rr.visible_size(ffprobe, p) for p in paths]
             if not sizes or any(s is None for s in sizes):
-                return                                          # unknown size: keep the user's backend, the exporter validates
-            decision = rr.decide(resolved, str(options.get("nvidia_backend") or "native_d3d11"), sizes,
-                                 str(options.get("resolution") or "source"), codec=str(options.get("intel_codec") or ""))
+                return ""                                       # unknown size: keep the user's backend, the exporter validates
+            clips = None
+            cuts = options.get("cut_regions")
+            if not cuts and ctrl is not None:
+                cuts = list(getattr(ctrl, "_cut_regions", ()) or ())
+            if not cuts and job is not None:
+                cuts = (getattr(job, "layout", None) or {}).get("cut_regions")
+            cut_regions = list(cuts or ())
+            if resolved == "intel" and paths and all(os.path.exists(p) for p in paths):
+                try:
+                    from src.ffmpeg.intel_color import probe_intel_clips
+                    ffmpeg_exe = getattr(ctrl, "ffmpeg_path", None) or ffprobe
+                    clips = probe_intel_clips(paths, ffmpeg_exe)
+                except Exception:
+                    clips = None
+            decision = rr.decide(
+                resolved,
+                str(options.get("nvidia_backend") or "native_d3d11"),
+                sizes,
+                str(options.get("resolution") or "source"),
+                codec=str(options.get("intel_codec") or ""),
+                clips=clips,
+                cut_regions=cut_regions,
+            )
             if decision.error:
                 print(f"[RESOLUTION ROUTE] refused before export: {decision.reason}", flush=True)
                 return decision.error
             if not decision.changed:
                 return ""
             options["encoder"] = decision.encoder
+            if resolved == "intel" and decision.encoder == "generic" and not options.get("generic_adapter"):
+                options["generic_adapter"] = "intel"
             options["_resolution_route_notice"] = decision.notice
             vendor = "Intel QSV" if resolved == "intel" else "NVIDIA"
             print(f"[RESOLUTION ROUTE] requested={selected} -> actual={decision.encoder} ({decision.reason}); hardware decode/encode stays on {vendor}", flush=True)
@@ -10241,11 +10264,34 @@ class RenderTab(QWidget):
 
         if c in ("h264", "hevc_sdr"):
 
-            self.lbl_intel_codec_info.setText(tr("Format: SDR 8-bit (BT.709 tone-mapped)"))
+            self.lbl_intel_codec_info.setText(tr("Format: SDR 8-bit (BT.709)"))
 
             self.lbl_intel_codec_info.setStyleSheet("color: #aaffaa; font-size: 11px; font-weight: normal;")
 
-        elif c in ("hevc", "av1"):
+        elif c == "hevc":
+
+            info_txt = tr("Format: HDR 10-bit (HLG / BT.2020) lub SDR 10-bit (BT.709)")
+            style_css = "color: #72b0ff; font-size: 11px; font-weight: normal;"
+            ctrl = getattr(self, "_controller", None)
+            paths = list(getattr(ctrl, "video_paths", None) or []) if ctrl is not None else []
+            if not paths and getattr(ctrl, "video_path", None):
+                paths = [str(ctrl.video_path)]
+            if paths and os.path.exists(str(paths[0])):
+                try:
+                    from src.ffmpeg.hdr_color import KIND_SDR10, KIND_SDR8, probe_video_color
+                    ff = getattr(ctrl, "ffmpeg_path", None) or getattr(ctrl, "ffprobe_path", None)
+                    vci = probe_video_color(str(paths[0]), ff)
+                    if vci.kind in (KIND_SDR8, KIND_SDR10):
+                        rng = "Full" if vci.full_range else "Limited"
+                        info_txt = tr(f"Format: SDR 10-bit (BT.709 {rng})")
+                        style_css = "color: #aaffaa; font-size: 11px; font-weight: normal;"
+                except Exception:
+                    pass
+            self.lbl_intel_codec_info.setText(info_txt)
+
+            self.lbl_intel_codec_info.setStyleSheet(style_css)
+
+        elif c == "av1":
 
             self.lbl_intel_codec_info.setText(tr("Format: HDR 10-bit (HLG / BT.2020)"))
 

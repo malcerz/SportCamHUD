@@ -33,16 +33,17 @@ def test_routing_never_changes_av1_or_h264_codec(codec, label, sources, res):
     assert d.error and label in d.error and "nie zostanie zmieniony" in d.error
 
 
-@pytest.mark.parametrize("codec", ["av1", "h264", "hevc"])
+@pytest.mark.parametrize("codec", ["av1", "h264", "hevc", "hevc_sdr"])
 @pytest.mark.parametrize("res", ["1080p", "720p", "4k", "source"])
 def test_native_keeps_every_codec_for_4k_source(codec, res):
     d = rr.decide("intel", "", [UHD], res, codec=codec)
     assert d.encoder == "intel" and not d.changed and not d.error
 
 
-def test_hevc_sdr_is_never_routed():
+def test_hevc_sdr_non_4k_routes_to_generic():
     d = rr.decide("intel", "", [FHD], "1080p", codec="hevc_sdr")
-    assert d.encoder == "intel" and not d.changed and not d.error
+    assert d.encoder == "generic" and d.changed and not d.error
+    assert "Generic D3D11" in d.notice and "HEVC 8-bit SDR" in d.notice
 
 
 def _fake_dll(with_size_api: bool):
