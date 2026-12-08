@@ -156,14 +156,14 @@
       "vendor": "nvidia"
     },
     {
-      "path": "nvidia/bin/telem_nvenc_p400.dll",
-      "sha256": "82a5f0a4fbb8294d8cc90dc278ca58939fd5e60b464d43670ba7f8580bd352f8",
-      "size": 1778688,
-      "source_commit": "65ffbbc60916044299c7fac9963a07ed950e014e",
-      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/nvidia-native-pascal-82a5f0a4/telem-nvenc-p400-win-x64.zip",
-      "purpose": "NVIDIA Native D3D11 + NVENC pipeline for Pascal (compute capability <= 6.x, NVENC API 13.0, 648-byte TelemFrameState ABI, hardware-verified on Quadro P400; P10.54K straight-alpha HUD composite; P10.54M explicit SDR8/SDR10/HLG10 colour path via shader composite, without AV1_SIGNAL; P10.57E telem_nvenc_set_gauge_needle_style: Pillow speed-gauge needle tip and centre marker).",
+      "path": "nvidia/bin/sc_h_nvenc_p400.dll",
+      "sha256": "f0ff449ebdcd2884c813a677ce1f2919bd4e8e32f28a65a45a062698db8f1ca0",
+      "size": 1780736,
+      "source_commit": "1fae1d9f82c0eb1910688cb9ac5fe1c27500414b",
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/sc-h-nvenc-p400-p10-59d3-f0ff449e/sc-h-nvenc-p400-win-x64.zip",
+      "purpose": "NVIDIA Native D3D11 + NVENC pipeline for Pascal (compute capability <= 6.x, NVENC API 13.0, 648-byte ScHFrameState ABI, 32 sc_h_nvenc_* exports, hardware-verified on Quadro P400; P10.54K straight-alpha HUD composite; P10.54M explicit SDR8/SDR10/HLG10 colour path via shader composite, caps=0xDF without AV1_SIGNAL; P10.57E/P10.59D3 sc_h_nvenc_set_gauge_needle_style & scaled marker rim: Pillow speed-gauge needle tip and centre marker).",
       "required": false,
-      "origin": "native/d3d11_nvenc_pipeline (llvm-mingw-20261006 clang 23.1.3, NVENC API 13.0)",
+      "origin": "src/native/nvidia/d3d11_nvenc_pascal (tools/build_nvenc_p400_cull.py, llvm-mingw-20261006 clang 23.1.3, NVENC API 13.0)",
       "vendor": "nvidia"
     }
   ],
