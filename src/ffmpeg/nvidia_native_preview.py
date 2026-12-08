@@ -19,10 +19,10 @@ from PySide6.QtGui import QImage, QPixmap
 
 from src.ffmpeg.nvidia_config import (
     load_native_pipeline,
-    TelemNvencConfig,
-    TelemEncoderConfig,
-    TelemFrameState,
-    TelemIndicatorDesc,
+    ScHNvencConfig,
+    ScHEncoderConfig,
+    ScHFrameState,
+    ScHIndicatorDesc,
     telemetry_array_for_dll,
 )
 from src.ffmpeg.nvidia_native_exporter import (
@@ -80,11 +80,11 @@ class NvidiaNativePreviewRenderer:
         if self._initialized and self.handle:
             return True
 
-        self.handle = self.dll.telem_nvenc_create()
+        self.handle = self.dll.sc_h_nvenc_create()
         if not self.handle:
             return False
 
-        enc_cfg = TelemEncoderConfig(
+        enc_cfg = ScHEncoderConfig(
             codec=0,
             quality_mode=0,
             bit_depth=10,
@@ -104,7 +104,7 @@ class NvidiaNativePreviewRenderer:
         )
 
         fps_num, fps_den = parse_rational_fps(self.target_fps)
-        cfg = TelemNvencConfig(
+        cfg = ScHNvencConfig(
             width=3840,
             height=2160,
             fps_num=fps_num,
@@ -118,7 +118,7 @@ class NvidiaNativePreviewRenderer:
             encoder_config=enc_cfg,
         )
 
-        if not self.dll.telem_nvenc_configure(self.handle, ctypes.byref(cfg)):
+        if not self.dll.sc_h_nvenc_configure(self.handle, ctypes.byref(cfg)):
             self.close()
             return False
 
@@ -141,8 +141,8 @@ class NvidiaNativePreviewRenderer:
                 print(f"[NVIDIA REF CHARTS] unavailable: {exc}", flush=True)
             upload_ref_text_icons(self.dll, self.handle, inds)
             upload_gauge_needle_styles_to_native(self.dll, self.handle, self.layout, inds)
-            c_inds = (TelemIndicatorDesc * len(inds))(*inds)
-            self.dll.telem_nvenc_set_indicators(self.handle, c_inds, len(inds))
+            c_inds = (ScHIndicatorDesc * len(inds))(*inds)
+            self.dll.sc_h_nvenc_set_indicators(self.handle, c_inds, len(inds))
 
         self._metric_indicators = inds
 
@@ -151,27 +151,27 @@ class NvidiaNativePreviewRenderer:
         if track:
             route_lats = (ctypes.c_double * len(track))(*[float(pt[1]) for pt in track])
             route_lons = (ctypes.c_double * len(track))(*[float(pt[2]) for pt in track])
-            self.dll.telem_nvenc_set_map_route(self.handle, route_lats, route_lons, len(track))
+            self.dll.sc_h_nvenc_set_map_route(self.handle, route_lats, route_lons, len(track))
 
         self._initialized = True
         return True
 
     @_serialized_native
-    def set_telemetry_state(self, state: TelemFrameState) -> None:
+    def set_telemetry_state(self, state: ScHFrameState) -> None:
         if not self.initialize():
             return
         from src.ffmpeg.nvidia_metric_values import upload_metric_values
         upload_metric_values(self.dll, self.handle, self.layout, self.provider, self._metric_indicators,
                              frame=int(state.frame_index))
-        c_state = (TelemFrameState * 1)(state)
-        self.dll.telem_nvenc_set_telemetry(self.handle, telemetry_array_for_dll(self.dll, c_state, 1), 1)
+        c_state = (ScHFrameState * 1)(state)
+        self.dll.sc_h_nvenc_set_telemetry(self.handle, telemetry_array_for_dll(self.dll, c_state, 1), 1)
 
     @_serialized_native
     def render_hud_qimage(self, frame_index: int = 0, target_w: int = 0, target_h: int = 0) -> Optional[QImage]:
         if not self.initialize():
             return None
 
-        res = self.dll.telem_nvenc_render_hud_frame_to_buffer(
+        res = self.dll.sc_h_nvenc_render_hud_frame_to_buffer(
             self.handle,
             frame_index,
             self._c_buf,
@@ -214,7 +214,7 @@ class NvidiaNativePreviewRenderer:
         self._closed = True
         if self.handle:
             try:
-                self.dll.telem_nvenc_destroy(self.handle)
+                self.dll.sc_h_nvenc_destroy(self.handle)
             except Exception:
                 pass
             self.handle = None

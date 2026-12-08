@@ -159,14 +159,14 @@ def is_nvidia_p400_detected() -> bool:
 
 
 # --------------------------------------------------------------------------------------
-# NVIDIA native DLL selection (P1.3): by real GPU architecture, never by "not a P400".
+# NVIDIA native DLL selection (P1.3 / P10.59D2): by real GPU architecture, never by "not a P400".
 #   Pascal and older (compute capability <= 6.x)  -> telem_nvenc_p400.dll   (unchanged Pascal build)
-#   Volta/Turing/Ampere/Ada/Blackwell (>= 7.0)    -> telem_nvenc_native.dll  (separate source + artifact)
+#   Volta/Turing/Ampere/Ada/Blackwell (>= 7.0)    -> sc_h_nvenc_native.dll  (separate source + artifact)
 # A missing/unknown/mixed configuration is reported, the other generation's DLL is never used silently.
 # --------------------------------------------------------------------------------------
 NVIDIA_PASCAL_DLL_NAME = "telem_nvenc_p400.dll"
 NVIDIA_PASCAL_CULL_DLL_NAME = "telem_nvenc_p400_cull.dll"
-NVIDIA_MODERN_DLL_NAME = "telem_nvenc_native.dll"
+NVIDIA_MODERN_DLL_NAME = "sc_h_nvenc_native.dll"
 
 # Production rollout toggle for Quadro P400 route-culled DLL (P1.6).
 # Kept False until final user acceptance; when True (or when SC_H_NVENC_P400_CULL=1 / TELEM_NVENC_P400_CULL=1),
@@ -293,7 +293,7 @@ def classify_nvidia_architecture(gpu: NvidiaGpuInfo) -> str:
 
 
 def resolve_nvidia_native_dll_selection(refresh: bool = False) -> NvidiaDllSelection:
-    """Decide which telem_nvenc DLL belongs to this machine (see the block comment above)."""
+    """Decide which NVIDIA native DLL (sc_h_nvenc_native / telem_nvenc_p400) belongs to this machine."""
     from src.sc_h_env import sc_h_env
 
     bin_dir = get_nvidia_runtime_dir() / "bin"
@@ -314,7 +314,7 @@ def resolve_nvidia_native_dll_selection(refresh: bool = False) -> NvidiaDllSelec
     gpus = detect_nvidia_gpus(refresh)
     if not gpus:
         return NvidiaDllSelection(None, "error", "n/a", "", "no NVIDIA GPU detected",
-                                  "Nie wykryto karty NVIDIA (nvidia-smi / sterownik CUDA niedostępne) - nie można wybrać biblioteki telem_nvenc.")
+                                  "Nie wykryto karty NVIDIA (nvidia-smi / sterownik CUDA niedostępne) - nie można wybrać biblioteki sc_h_nvenc.")
     desc = "; ".join(f"{g.name} (cc {g.compute_cap[0]}.{g.compute_cap[1]})" if g.compute_cap else f"{g.name} (cc ?)" for g in gpus)
     archs = {classify_nvidia_architecture(g) for g in gpus}
     if "unknown" in archs:
@@ -364,7 +364,7 @@ def get_nvidia_native_p400_dll() -> Path:
 
 
 def get_nvidia_native_dll() -> Path:
-    """Return the telem_nvenc DLL for this machine's GPU architecture.
+    """Return the NVIDIA native DLL for this machine's GPU architecture.
 
     Raises NvidiaDllSelectionError (clear message) when the architecture is unknown/mixed or the required DLL is missing.
     """

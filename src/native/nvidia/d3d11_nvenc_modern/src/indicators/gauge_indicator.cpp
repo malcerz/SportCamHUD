@@ -1,6 +1,7 @@
 #include "hud_profile_counters.h"
 #include "gauge_indicator.h"
 #include "diag_skip.h"
+#include "../sc_h_nvenc_env.h"
 #include <algorithm>
 #include <cmath>
 
@@ -8,7 +9,7 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-GaugeIndicator::GaugeIndicator(const TelemIndicatorDesc& desc, FontCache* pFontCache)
+GaugeIndicator::GaugeIndicator(const ScHIndicatorDesc& desc, FontCache* pFontCache)
     : m_key(desc.key)
     , m_style(desc.style.gauge)
     , m_cx(desc.x)
@@ -111,7 +112,7 @@ void GaugeIndicator::DiscardDeviceResources() {
     if (m_pMarkerEdgeBrush) { m_pMarkerEdgeBrush->Release(); m_pMarkerEdgeBrush = nullptr; }
 }
 
-void GaugeIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
+void GaugeIndicator::Render(ID2D1DeviceContext* pD2D, const ScHFrameState& state) {
     if (m_key == "compass") {
         RenderCompass(pD2D, state);
         return;
@@ -273,7 +274,7 @@ void GaugeIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& sta
     }
 }
 
-void GaugeIndicator::RenderCompass(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
+void GaugeIndicator::RenderCompass(ID2D1DeviceContext* pD2D, const ScHFrameState& state) {
     if (!pD2D || !m_pTickBrush || !m_pNeedleBrush || !m_pTextBrush) return;
     if (m_style.ref_compass && m_pRingBrush && m_pDialTickBrush) {
         RenderCompassRef(pD2D, state);
@@ -414,7 +415,7 @@ void GaugeIndicator::RenderCompass(ID2D1DeviceContext* pD2D, const TelemFrameSta
 // out x out px with its centre on pixel out//2; polygons are sampled at pixel
 // centres (+0.5 in D2D), text is placed on pixel corners.
 // ---------------------------------------------------------------------------
-void GaugeIndicator::RenderCompassRef(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
+void GaugeIndicator::RenderCompassRef(ID2D1DeviceContext* pD2D, const ScHFrameState& state) {
     const float out = std::round(m_width);
     const float c_img = std::floor(out * 0.5f);          // dial centre pixel index
     const float paste_x = m_cx - 0.5f - c_img;            // raster top-left on the canvas
@@ -511,19 +512,17 @@ void GaugeIndicator::RenderCompassRef(ID2D1DeviceContext* pD2D, const TelemFrame
     // is recorded in raster coordinates 0..out) and feed the bitmap to the rotation effect instead.
     // Production default (approved 2026-11-06): ~-0.38 ms CPU/frame; differs from the command-list input only by
     // anti-aliasing on the dial edges (max_diff 3/255, Raporty/RAPORT_NVIDIA_COMPASS_SEGBAR_PRODUCTION_DEPLOYMENT.md).
-    // TELEM_NVIDIA_COMPASS_DIAL_BITMAP=0 restores the command-list input (diagnostics). The bitmap lives in this
+    // SC_H_NVIDIA_COMPASS_DIAL_BITMAP=0 restores the command-list input (diagnostics). The bitmap lives in this
     // indicator object: released in DiscardDeviceResources(), rebuilt for every new layout/device/indicator.
     if (m_pDialList && m_pDialRotate && !m_pDialBitmap) {
-        static char dial_mode[4] = {};
-        static const bool dial_read = (GetEnvironmentVariableA("TELEM_NVIDIA_COMPASS_DIAL_BITMAP", dial_mode, 4), true);
-        (void)dial_read;
+        static const std::string dial_mode = sc_h_nvenc_env("SC_H_NVIDIA_COMPASS_DIAL_BITMAP", "TELEM_NVIDIA_COMPASS_DIAL_BITMAP").value_or("");
         ID2D1Image* pOldTarget = nullptr;
         pD2D->GetTarget(&pOldTarget);
         ID2D1Bitmap* pTargetBitmap = nullptr;
         const bool bitmap_target = pOldTarget && SUCCEEDED(pOldTarget->QueryInterface(__uuidof(ID2D1Bitmap), (void**)&pTargetBitmap)) && pTargetBitmap;
         if (pTargetBitmap) pTargetBitmap->Release();
         const UINT32 n = (UINT32)out;
-        if (dial_mode[0] != '0' && bitmap_target && n > 0) {
+        if ((dial_mode.empty() || dial_mode[0] != '0') && bitmap_target && n > 0) {
             D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,
                 D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
             ID2D1Bitmap1* pBmp = nullptr;
@@ -641,7 +640,7 @@ void GaugeIndicator::RenderCompassRef(ID2D1DeviceContext* pD2D, const TelemFrame
 // Supersampled coordinates v map to output px as (v + 0.5) / ss for polygons and
 // v / ss for text, matching PIL drawing at ss followed by a LANCZOS downscale.
 // ---------------------------------------------------------------------------
-void GaugeIndicator::RenderSpeedRef(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
+void GaugeIndicator::RenderSpeedRef(ID2D1DeviceContext* pD2D, const ScHFrameState& state) {
     const float ss = std::max(1.0f, m_style.ss);
     const float out = std::round(m_width);
     const float img_ss = std::floor(m_style.radius_ss * 2.4f);
@@ -824,19 +823,23 @@ void GaugeIndicator::RenderSpeedRef(ID2D1DeviceContext* pD2D, const TelemFrameSt
     }
 
     // 2b. Centre marker (gauge.py show_marker): drawn after the needle, also without a value, no shadow.
-    // PIL draws ellipse [c-r, c+r] at 4x and downsamples: centre c + 1/8 px, radius r + 1/8 px, 1 px grey rim.
+    // PIL draws ellipse [c-r, c+r] at 4x and downsamples: centre c + 1/8 px, radius r + 1/8 px, scaled grey rim.
     if (m_pil_needle && m_pil_marker_r > 0.0f) {
         if (!m_pMarkerBrush) ProfileHudResource([&]() { return pD2D->CreateSolidColorBrush(ColorFromHex(m_pil_marker_color | 0xFF000000u), &m_pMarkerBrush); });
         if (!m_pMarkerEdgeBrush) ProfileHudResource([&]() { return pD2D->CreateSolidColorBrush(D2D1::ColorF(120 / 255.0f, 120 / 255.0f, 120 / 255.0f, 1.0f), &m_pMarkerEdgeBrush); });
         const float mcx = m_style.tile_x + c_out + 0.125f, mcy = m_style.tile_y + c_out + 0.125f;
         const float mr = m_pil_marker_r + 0.125f;
+        const float rim_w = m_pil_marker_outline_w > 0.0f ? m_pil_marker_outline_w : 1.0f;
+        const bool draw_rim = (m_pMarkerEdgeBrush && mr > 1.0f);
+        const float eff_rim_w = draw_rim ? std::min(rim_w, mr) : 0.0f;
         if (m_pMarkerBrush) {
-            D2D1_ELLIPSE dot = D2D1::Ellipse(D2D1::Point2F(mcx, mcy), mr, mr);
+            const float fill_r = draw_rim ? std::max(0.5f, mr - eff_rim_w * 0.5f) : mr;
+            D2D1_ELLIPSE dot = D2D1::Ellipse(D2D1::Point2F(mcx, mcy), fill_r, fill_r);
             pD2D->FillEllipse(&dot, m_pMarkerBrush);
         }
-        if (m_pMarkerEdgeBrush && mr > 1.0f) {
-            D2D1_ELLIPSE rim = D2D1::Ellipse(D2D1::Point2F(mcx, mcy), mr - 0.5f, mr - 0.5f);
-            pD2D->DrawEllipse(&rim, m_pMarkerEdgeBrush, 1.0f);
+        if (draw_rim) {
+            D2D1_ELLIPSE rim = D2D1::Ellipse(D2D1::Point2F(mcx, mcy), mr - eff_rim_w * 0.5f, mr - eff_rim_w * 0.5f);
+            pD2D->DrawEllipse(&rim, m_pMarkerEdgeBrush, eff_rim_w);
         }
     }
 

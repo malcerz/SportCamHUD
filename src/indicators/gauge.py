@@ -160,6 +160,16 @@ def resolve_gauge_marker_radius_px(
     return max(1, int(round(m_val * render_scale)))
 
 
+def resolve_gauge_marker_outline_px(
+    min_dim: int,
+    reference_min_dim: float = 540.0,
+) -> int:
+    """Resolve logical gauge centre marker outline width proportional to canvas min_dim."""
+    ref_dim = max(1.0, float(reference_min_dim))
+    render_scale = max(0.1, float(min_dim) / ref_dim)
+    return max(1, int(round(1.0 * render_scale))) if render_scale > 1.0 else 1
+
+
 def resolve_gauge_needle_render_widths_px(
     logical_width: float | int,
     logical_tip_width: float | int,
@@ -1234,7 +1244,7 @@ def _render_gauge_indicator(
         cfg.get("needle_width", 4), cfg.get("needle_tip_width", 0), min_dim, pixel_profile=pixel_profile
     )
     marker_radius_px = resolve_gauge_marker_radius_px(cfg.get("marker_size", 0), min_dim)
-    marker_outline_px = max(1, int(round(1.0 * render_scale))) if render_scale > 1.0 else 1
+    marker_outline_px = resolve_gauge_marker_outline_px(min_dim)
     needle_rgb = parse_hex_color(cfg.get("needle_color", "#DC3232")) or (220, 50, 50)
     needle_fill = (needle_rgb[0], needle_rgb[1], needle_rgb[2], 255)
     needle_sig = (

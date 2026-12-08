@@ -52,16 +52,16 @@ def main() -> int:
 
         def load_legacy(*a, **kw):
             dll = orig_load(*a, **kw)
-            orig_set = dll.telem_nvenc_set_indicators
+            orig_set = dll.sc_h_nvenc_set_indicators
 
             def set_indicators(handle, arr, count):
-                stride = ctypes.sizeof(nc.TelemIndicatorDesc)
+                stride = ctypes.sizeof(nc.ScHIndicatorDesc)
                 raw = ctypes.string_at(ctypes.addressof(arr), stride * count)
                 packed = b"".join(raw[i * stride:i * stride + 800] for i in range(count))
                 buf = ctypes.create_string_buffer(packed, len(packed))
-                return orig_set(handle, ctypes.cast(buf, ctypes.POINTER(nc.TelemIndicatorDesc)), count)
+                return orig_set(handle, ctypes.cast(buf, ctypes.POINTER(nc.ScHIndicatorDesc)), count)
 
-            dll.telem_nvenc_set_indicators = set_indicators
+            dll.sc_h_nvenc_set_indicators = set_indicators
             return dll
 
         nc.load_native_pipeline = load_legacy

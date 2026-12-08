@@ -2,7 +2,7 @@
 
 Draws white and red patches with alpha 0/25/50/75/100% through the production D2D HUD target, composites
 them over a constant background with the real VideoProcessorBlt and reads the output surface back before
-NVENC (DLL export ``telem_nvenc_debug_alpha_probe``, P10.54J+). Each patch is evaluated against ideal
+NVENC (DLL export ``sc_h_nvenc_debug_alpha_probe``, P10.54J+). Each patch is evaluated against ideal
 straight-alpha blending, linear in the output code values:  Y_ideal(a) = Y_bg + a * (Y_100 - Y_bg).
 
 usage: nvidia_alpha_probe.py OUT_JSON [--dll PATH] [--bit-depth 10|8] [--bg-y10 N]
@@ -22,29 +22,29 @@ ALPHAS = (0.0, 0.25, 0.5, 0.75, 1.0)
 
 
 def run(dll, bit_depth: int, bg_y10: int, unpremultiply: int) -> dict:
-    from src.ffmpeg.nvidia_config import TelemEncoderConfig, TelemNvencConfig, query_native_adapter
-    handle = dll.telem_nvenc_create()
+    from src.ffmpeg.nvidia_config import ScHEncoderConfig, ScHNvencConfig, query_native_adapter
+    handle = dll.sc_h_nvenc_create()
     if not handle:
-        raise RuntimeError("telem_nvenc_create failed")
+        raise RuntimeError("sc_h_nvenc_create failed")
     try:
-        enc = TelemEncoderConfig(codec=0, quality_mode=0, bit_depth=bit_depth, bitrate_bps=40_000_000,
+        enc = ScHEncoderConfig(codec=0, quality_mode=0, bit_depth=bit_depth, bitrate_bps=40_000_000,
                                  max_bitrate_bps=50_000_000, vbv_size_bits=40_000_000, gop_length=250, b_frames=0,
                                  multipass=0, enable_lookahead=0, lookahead_depth=0, enable_aq=0, aq_strength=0,
                                  enable_temporal_aq=0, enable_compression_analysis=0, compression_csv_path="")
-        cfg = TelemNvencConfig(width=3840, height=2160, fps_num=30000, fps_den=1001, ring_size=4, bit_depth=bit_depth,
+        cfg = ScHNvencConfig(width=3840, height=2160, fps_num=30000, fps_den=1001, ring_size=4, bit_depth=bit_depth,
                                preset_p1_to_p7=1, tuning_info=1, async_nvenc=0, enable_debug_layer=0,
                                encoder_config=enc)
-        if not dll.telem_nvenc_configure(handle, ctypes.byref(cfg)):
-            raise RuntimeError("telem_nvenc_configure failed")
+        if not dll.sc_h_nvenc_configure(handle, ctypes.byref(cfg)):
+            raise RuntimeError("sc_h_nvenc_configure failed")
         n = len(ALPHAS)
         out = (ctypes.c_float * (3 + n * 22))()
         alphas = (ctypes.c_float * n)(*ALPHAS)
-        if not dll.telem_nvenc_debug_alpha_probe(handle, alphas, n, bg_y10, unpremultiply, out):
-            raise RuntimeError("telem_nvenc_debug_alpha_probe failed")
+        if not dll.sc_h_nvenc_debug_alpha_probe(handle, alphas, n, bg_y10, unpremultiply, out):
+            raise RuntimeError("sc_h_nvenc_debug_alpha_probe failed")
         vals = list(out)
         adapter = query_native_adapter(dll, handle)
     finally:
-        dll.telem_nvenc_destroy(handle)
+        dll.sc_h_nvenc_destroy(handle)
     bg = vals[0:3]
     patches = []
     o = 3
@@ -74,8 +74,8 @@ def main() -> int:
     args = ap.parse_args()
     from src.ffmpeg.nvidia_config import load_native_pipeline
     dll = load_native_pipeline(args.dll) if args.dll else load_native_pipeline()
-    if not hasattr(dll, "telem_nvenc_debug_alpha_probe"):
-        raise SystemExit("DLL has no telem_nvenc_debug_alpha_probe (pre-P10.54J build)")
+    if not hasattr(dll, "sc_h_nvenc_debug_alpha_probe"):
+        raise SystemExit("DLL has no sc_h_nvenc_debug_alpha_probe (pre-P10.54J build)")
     results = [run(dll, bd, args.bg_y10, up) for bd in (args.bit_depth or [10, 8]) for up in (0, 1)]
     args.out_json.parent.mkdir(parents=True, exist_ok=True)
     args.out_json.write_text(json.dumps(results, indent=1), encoding="utf-8")

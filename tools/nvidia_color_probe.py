@@ -2,7 +2,7 @@
 
 Builds a synthetic decode-format frame (luma ramp over the whole code range incl. sub-black / super-white,
 a Y x Cb x Cr grid incl. out-of-gamut chroma, mid-grey background) and a HUD with opaque and translucent
-sRGB patches, runs ``telem_nvenc_debug_composite_frame`` (P10.54L2+) for each colour case and compares the
+sRGB patches, runs ``sc_h_nvenc_debug_composite_frame`` (P10.54L2+) for each colour case and compares the
 output surface read back before NVENC with the reference math:
 
 * video passthrough: same depth -> identical codes; 10 -> 8 bit -> round(code / 4) for limited range,
@@ -160,19 +160,19 @@ def sample(yp: np.ndarray, uvp: np.ndarray, x: int, y: int, r: int = 16) -> np.n
 def run_case(dll, name: str, spec: tuple, cfg_mod, info_fn, hud: np.ndarray, patches: list,
              real_frames: dict) -> dict:
     signal, full, src_bits, out_bits, codec = spec
-    handle = dll.telem_nvenc_create()
+    handle = dll.sc_h_nvenc_create()
     res: dict = {"case": name, "signal": signal, "full_range": full, "source_bits": src_bits,
                  "output_bits": out_bits, "codec": "AV1" if codec else "HEVC"}
     try:
-        cc = cfg_mod.TelemColorConfig(struct_size=ctypes.sizeof(cfg_mod.TelemColorConfig), signal=signal,
+        cc = cfg_mod.ScHColorConfig(struct_size=ctypes.sizeof(cfg_mod.ScHColorConfig), signal=signal,
                                       full_range=full, source_bit_depth=src_bits)
-        res["set_color_config"] = int(dll.telem_nvenc_set_color_config(handle, ctypes.byref(cc)))
-        enc = cfg_mod.TelemEncoderConfig(codec=codec, quality_mode=0, bit_depth=out_bits, bitrate_bps=40_000_000,
+        res["set_color_config"] = int(dll.sc_h_nvenc_set_color_config(handle, ctypes.byref(cc)))
+        enc = cfg_mod.ScHEncoderConfig(codec=codec, quality_mode=0, bit_depth=out_bits, bitrate_bps=40_000_000,
                                          max_bitrate_bps=50_000_000, vbv_size_bits=40_000_000, gop_length=250)
-        cfg = cfg_mod.TelemNvencConfig(width=W, height=H, fps_num=30000, fps_den=1001, ring_size=4,
+        cfg = cfg_mod.ScHNvencConfig(width=W, height=H, fps_num=30000, fps_den=1001, ring_size=4,
                                        bit_depth=out_bits, preset_p1_to_p7=1, tuning_info=1, async_nvenc=0,
                                        enable_debug_layer=0, encoder_config=enc)
-        res["configure"] = int(dll.telem_nvenc_configure(handle, ctypes.byref(cfg)))
+        res["configure"] = int(dll.sc_h_nvenc_configure(handle, ctypes.byref(cfg)))
         if not (res["set_color_config"] and res["configure"]):
             return res
         res["color_info"] = info_fn(dll, handle)
@@ -181,7 +181,7 @@ def run_case(dll, name: str, spec: tuple, cfg_mod, info_fn, hud: np.ndarray, pat
         out_len = W * H * 3 // 2 * (2 if out_bits == 10 else 1)
         out = ctypes.create_string_buffer(out_len)
         hud_c = np.ascontiguousarray(hud)
-        ok = dll.telem_nvenc_debug_composite_frame(handle, vid, len(vid), hud_c.ctypes.data, hud_c.nbytes, 1,
+        ok = dll.sc_h_nvenc_debug_composite_frame(handle, vid, len(vid), hud_c.ctypes.data, hud_c.nbytes, 1,
                                                    out, out_len)
         res["composite"] = int(ok)
         if not ok:
@@ -233,7 +233,7 @@ def run_case(dll, name: str, spec: tuple, cfg_mod, info_fn, hud: np.ndarray, pat
         if rf is not None:
             ry, ruv, label = rf
             vid = pack_video(ry, ruv, src_bits)
-            ok = dll.telem_nvenc_debug_composite_frame(handle, vid, len(vid), None, 0, 0, out, out_len)
+            ok = dll.sc_h_nvenc_debug_composite_frame(handle, vid, len(vid), None, 0, 0, out, out_len)
             if ok:
                 oy2, ouv2 = unpack_out(out.raw, out_bits)
                 dy2 = oy2 - exp_plane(ry, "y")
@@ -245,7 +245,7 @@ def run_case(dll, name: str, spec: tuple, cfg_mod, info_fn, hud: np.ndarray, pat
                                               "mae": float(np.abs(duv2).mean()), "different": int((duv2 != 0).sum())},
                                      "input_y_minmax": [int(ry.min()), int(ry.max())]}
     finally:
-        dll.telem_nvenc_destroy(handle)
+        dll.sc_h_nvenc_destroy(handle)
     return res
 
 
@@ -287,7 +287,7 @@ def main() -> int:
     dll = cfg_mod.load_native_pipeline(args.dll) if args.dll else cfg_mod.load_native_pipeline()
     caps = cfg_mod.native_color_caps(dll)
     if not caps & cfg_mod.NV_COLOR_CAP_DEBUG_FRAME:
-        raise SystemExit(f"DLL has no telem_nvenc_debug_composite_frame (color caps 0x{caps:X})")
+        raise SystemExit(f"DLL has no sc_h_nvenc_debug_composite_frame (color caps 0x{caps:X})")
     real_frames = {}
     for spec in args.real:
         bits, y, uv, label = load_real(spec)

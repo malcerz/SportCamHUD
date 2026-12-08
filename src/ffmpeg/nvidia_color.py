@@ -10,7 +10,7 @@ A 10-bit file is never assumed to be HLG and an SDR file is never relabelled HLG
 tone mapping, which the NVIDIA Native pipeline does not have, so it is refused (GUI pre-flight and exporter).
 PQ/HDR10, wide-gamut SDR, unknown or inconsistent signalling and mixed segments are refused, never guessed.
 
-The explicit colour ABI (``telem_nvenc_set_color_config``) is probed dynamically via ``telem_nvenc_get_color_caps``
+The explicit colour ABI (``sc_h_nvenc_set_color_config``) is probed dynamically via ``sc_h_nvenc_get_color_caps``
 (Modern DLL from P10.54L2 on; Pascal ``telem_nvenc_p400.dll`` from P10.54M on, without ``AV1_SIGNAL``). Older
 DLLs - including ``telem_nvenc_p400_cull.dll`` or pre-P10.54L2/M builds - report no colour capabilities: for them
 only the legacy path (10-bit HLG full range -> HEVC Main10 HLG, the behaviour they were built and validated for)
@@ -62,7 +62,7 @@ class NvidiaColorUnsupported(HDRExportConfigError):
 
 @dataclass(frozen=True)
 class NvidiaColorPlan:
-    explicit: bool          # True: telem_nvenc_set_color_config is used (Modern DLL P10.54L2+)
+    explicit: bool          # True: sc_h_nvenc_set_color_config is used (Modern DLL P10.54L2+)
     signal: int             # NV_COLOR_SIGNAL_*
     full_range: bool
     source_bits: int        # decode depth (NV12 = 8, P010 = 10)
@@ -154,7 +154,7 @@ def _source_signal(info: VideoColorInfo) -> tuple[int, int, bool]:
 
 
 def plan_nvidia_native_color(codec: Any, clips: Iterable[VideoColorInfo], color_caps: int,
-                             dll_name: str = "telem_nvenc_native.dll") -> NvidiaColorPlan:
+                             dll_name: str = "sc_h_nvenc_native.dll") -> NvidiaColorPlan:
     """Colour plan for all source clips, or NvidiaColorUnsupported (never a silent relabel or fallback)."""
     family, out_bits = requested_output(codec)
     clips = list(clips)
@@ -182,7 +182,7 @@ def plan_nvidia_native_color(codec: Any, clips: Iterable[VideoColorInfo], color_
             return NvidiaColorPlan(False, signal, True, 10, 10, family, first.kind, summary)
         raise NvidiaColorUnsupported(
             f"Załadowana biblioteka NVIDIA ({dll_name}) nie obsługuje jawnej sygnalizacji koloru "
-            "(brak telem_nvenc_get_color_caps, wymagana Modern DLL P10.54L2). Obsługuje wyłącznie HLG 10-bit "
+            "(brak sc_h_nvenc_get_color_caps, wymagana Modern DLL P10.54L2). Obsługuje wyłącznie HLG 10-bit "
             "(full range) → H.265 Main10 HLG; eksport tego materiału/formatu dałby błędne kolory lub oznaczenia: "
             f"{summary}")
     need = NV_COLOR_CAP_RANGE
@@ -208,11 +208,11 @@ def probe_clips(paths: Iterable[Any], ffmpeg_exe: Optional[str] = None) -> list[
 
 
 def verify_applied(plan: NvidiaColorPlan, info: Optional[dict]) -> list[str]:
-    """Differences between the plan and telem_nvenc_get_color_info (empty = consistent)."""
+    """Differences between the plan and sc_h_nvenc_get_color_info (empty = consistent)."""
     if not plan.explicit:
         return []
     if not info:
-        return ["DLL nie zwróciła telem_nvenc_get_color_info"]
+        return ["DLL nie zwróciła sc_h_nvenc_get_color_info"]
     expected = {
         "explicit_config": 1, "signal": plan.signal, "full_range": int(plan.full_range),
         "source_bit_depth": plan.source_bits, "output_bit_depth": plan.output_bits,
@@ -235,6 +235,6 @@ def describe_info(info: Optional[dict]) -> str:
 
 def dll_display_name(dll: Any) -> str:
     try:
-        return Path(getattr(dll, "_target_path", "") or getattr(dll, "_name", "")).name or "telem_nvenc_native.dll"
+        return Path(getattr(dll, "_target_path", "") or getattr(dll, "_name", "")).name or "sc_h_nvenc_native.dll"
     except Exception:
-        return "telem_nvenc_native.dll"
+        return "sc_h_nvenc_native.dll"

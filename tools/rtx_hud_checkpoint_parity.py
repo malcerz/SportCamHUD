@@ -38,7 +38,7 @@ def _module_path(handle):
 
 def cmd_render(args):
     dll = Path(args.dll).resolve()
-    os.environ["TELEM_NVENC_DLL_OVERRIDE"] = str(dll)
+    os.environ["SC_H_NVENC_DLL_OVERRIDE"] = str(dll)
     from src.ffmpeg.nvidia_native_preview import NvidiaNativePreviewRenderer
     from src.prepared_native_hud import native_states
     import numpy as np
@@ -61,7 +61,7 @@ def cmd_render(args):
                     states = native_states(provider, start, args.seq)
                     renderer.initialize()
                     buf = telemetry_array_for_dll(renderer.dll, states, args.seq)
-                    assert renderer.dll.telem_nvenc_set_telemetry(renderer.handle, buf, args.seq)
+                    assert renderer.dll.sc_h_nvenc_set_telemetry(renderer.handle, buf, args.seq)
                     for k in range(args.seq):
                         image = renderer.render_hud_qimage(k).convertToFormat(QImage.Format_RGBA8888)
                         width, height = image.width(), image.height()

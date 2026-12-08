@@ -52,28 +52,28 @@ def run_test():
 
     # Load NVIDIA native DLL
     dll = nc.load_native_pipeline()
-    handle = dll.telem_nvenc_create()
+    handle = dll.sc_h_nvenc_create()
     assert handle, "Failed to create NVIDIA native handle"
 
     fps = float(telem_data.get("fps", 29.97))
     f_idx = int(telem_data.get("frame_idx", 3596))
 
-    cfg = nc.TelemNvencConfig()
+    cfg = nc.ScHNvencConfig()
     cfg.width = 3840
     cfg.height = 2160
     cfg.fps_num = int(round(fps * 1000))
     cfg.fps_den = 1000
     cfg.ring_size = 4
     cfg.bit_depth = 10
-    if hasattr(dll, "telem_nvenc_set_hud_rotation"):
-        dll.telem_nvenc_set_hud_rotation(handle, 0)
-    dll.telem_nvenc_configure(handle, ctypes.byref(cfg))
+    if hasattr(dll, "sc_h_nvenc_set_hud_rotation"):
+        dll.sc_h_nvenc_set_hud_rotation(handle, 0)
+    dll.sc_h_nvenc_configure(handle, ctypes.byref(cfg))
 
     # Set telemetry states table from frozen binary fixture
     states_bytes = states_path.read_bytes()
-    states_count = len(states_bytes) // ctypes.sizeof(nc.TelemFrameState)
-    states_arr = (nc.TelemFrameState * states_count).from_buffer_copy(states_bytes)
-    dll.telem_nvenc_set_telemetry(handle, states_arr, states_count)
+    states_count = len(states_bytes) // ctypes.sizeof(nc.ScHFrameState)
+    states_arr = (nc.ScHFrameState * states_count).from_buffer_copy(states_bytes)
+    dll.sc_h_nvenc_set_telemetry(handle, states_arr, states_count)
 
     # Set chart samples
     if "fit_cadence_text" in chart_samples_dict and "cadence" not in chart_samples_dict:
@@ -86,13 +86,13 @@ def run_test():
         chart_samples_dict["fit_heart_rate_text"] = chart_samples_dict["heart_rate"]
     for name, samples in chart_samples_dict.items():
         c_samples = (ctypes.c_float * len(samples))(*[float(v) for v in samples])
-        dll.telem_nvenc_set_chart_samples(handle, name.encode("ascii"), c_samples, len(samples))
+        dll.sc_h_nvenc_set_chart_samples(handle, name.encode("ascii"), c_samples, len(samples))
 
     # Set GPS route
     if route_points:
         route_lats = (ctypes.c_double * len(route_points))(*[float(pt[1]) for pt in route_points])
         route_lons = (ctypes.c_double * len(route_points))(*[float(pt[2]) for pt in route_points])
-        dll.telem_nvenc_set_map_route(handle, route_lats, route_lons, len(route_points))
+        dll.sc_h_nvenc_set_map_route(handle, route_lats, route_lons, len(route_points))
 
     # Set indicators
     indicators_list = build_canonical_indicators(layout, auto_ranges)
@@ -103,8 +103,8 @@ def run_test():
             dll, handle, map_desc.style.map.zoom,
             (layout.get("indicators", {}).get("track_map", {}) or {}).get("map_style", "satellite")
         )
-    c_inds = (nc.TelemIndicatorDesc * len(indicators_list))(*indicators_list)
-    dll.telem_nvenc_set_indicators(handle, c_inds, len(indicators_list))
+    c_inds = (nc.ScHIndicatorDesc * len(indicators_list))(*indicators_list)
+    dll.sc_h_nvenc_set_indicators(handle, c_inds, len(indicators_list))
 
     buffer_size = 3840 * 2160 * 4
     raw_buf = (ctypes.c_uint8 * buffer_size)()
@@ -112,12 +112,12 @@ def run_test():
 
     # Measure render time
     t0 = time.perf_counter()
-    ok = dll.telem_nvenc_render_hud_frame_to_buffer(
+    ok = dll.sc_h_nvenc_render_hud_frame_to_buffer(
         handle, f_idx, raw_buf, buffer_size,
         ctypes.byref(out_w), ctypes.byref(out_h), ctypes.byref(out_pitch)
     )
     render_time_ms = (time.perf_counter() - t0) * 1000.0
-    dll.telem_nvenc_destroy(handle)
+    dll.sc_h_nvenc_destroy(handle)
 
     assert ok != 0, "Render failed in NVIDIA Native DLL"
 

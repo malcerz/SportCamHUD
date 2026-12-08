@@ -7,36 +7,37 @@
 
 class GaugeIndicator : public IndicatorBase {
 public:
-    GaugeIndicator(const TelemIndicatorDesc& desc, FontCache* pFontCache);
+    GaugeIndicator(const ScHIndicatorDesc& desc, FontCache* pFontCache);
     virtual ~GaugeIndicator();
 
     virtual bool CreateDeviceResources(ID2D1DeviceContext* pD2D, IDWriteFactory* pDWrite) override;
     virtual void DiscardDeviceResources() override;
-    virtual void Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) override;
+    virtual void Render(ID2D1DeviceContext* pD2D, const ScHFrameState& state) override;
 
     virtual const std::string& GetKey() const override { return m_key; }
-    virtual TelemIndicatorType GetType() const override { return TELEM_IND_GAUGE; }
+    virtual ScHIndicatorType GetType() const override { return SC_H_IND_GAUGE; }
     virtual int32_t GetZOrder() const override { return m_z_order; }
 
     void SetCompassHeading(float heading, bool valid) { m_compass_heading = heading; m_compass_valid = valid; }
     // Opt-in needle style of the reference speed gauge (gauge.py: needle_tip_width, show_marker/marker_size/
     // marker_color).  Never called by NVIDIA Native: without this call the needle stays the sharp triangle without
     // a hub.  tip_width_px > 0 -> trapezoid/rectangular needle; marker_radius_px > 0 -> centre dot (ARGB colour).
-    void SetPilNeedleStyle(float tip_width_px, float marker_radius_px, uint32_t marker_argb) {
+    void SetPilNeedleStyle(float tip_width_px, float marker_radius_px, uint32_t marker_argb, float marker_outline_w = 1.0f) {
         m_pil_needle = true;
         m_pil_tip_w = tip_width_px > 0.0f ? tip_width_px : 0.0f;
         m_pil_marker_r = marker_radius_px > 0.0f ? marker_radius_px : 0.0f;
         m_pil_marker_color = marker_argb;
+        m_pil_marker_outline_w = marker_outline_w > 1.0f ? marker_outline_w : 1.0f;
     }
-    void RenderCompass(ID2D1DeviceContext* pD2D, const TelemFrameState& state);
-    void RenderCompassRef(ID2D1DeviceContext* pD2D, const TelemFrameState& state);
-    void RenderSpeedRef(ID2D1DeviceContext* pD2D, const TelemFrameState& state);
+    void RenderCompass(ID2D1DeviceContext* pD2D, const ScHFrameState& state);
+    void RenderCompassRef(ID2D1DeviceContext* pD2D, const ScHFrameState& state);
+    void RenderSpeedRef(ID2D1DeviceContext* pD2D, const ScHFrameState& state);
 
 private:
     float m_compass_heading{0.0f};
     bool m_compass_valid{false};
     std::string             m_key;
-    TelemGaugeStyle         m_style;
+    ScHGaugeStyle         m_style;
     float                   m_cx;
     float                   m_cy;
     float                   m_width;
@@ -76,6 +77,7 @@ private:
     float                   m_pil_tip_w = 0.0f;
     float                   m_pil_marker_r = 0.0f;
     uint32_t                m_pil_marker_color = 0;
+    float                   m_pil_marker_outline_w = 1.0f;
     ID2D1SolidColorBrush*   m_pMarkerBrush = nullptr;
     ID2D1SolidColorBrush*   m_pMarkerEdgeBrush = nullptr;
 };

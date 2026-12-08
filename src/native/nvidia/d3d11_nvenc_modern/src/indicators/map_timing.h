@@ -1,11 +1,11 @@
 #pragma once
-// Diagnostics only: TELEM_NVIDIA_MAP_TIMING=1 accumulates QPC CPU time of the map drawing sections and prints the
+// Diagnostics only: SC_H_NVIDIA_MAP_TIMING (or TELEM_NVIDIA_MAP_TIMING)=1 accumulates QPC CPU time of the map drawing sections and prints the
 // per-frame means when the map device resources are discarded (end of export / renderer close).
-// TELEM_NVIDIA_MAP_TIMING=2 additionally isolates the map's D2D playback: ID2D1DeviceContext::Flush() before the map
+// SC_H_NVIDIA_MAP_TIMING=2 additionally isolates the map's D2D playback: ID2D1DeviceContext::Flush() before the map
 // (drains preceding widgets, not counted) and after it (= map command playback: tessellation, effect graph, driver
 // submission). Mode 2 changes batching and therefore the HUD total, never the pixels. Unset (production): one cached
 // branch per call, no QPC reads.
-#include <windows.h>
+#include "../sc_h_nvenc_env.h"
 #include <cstdio>
 #include <cstdint>
 
@@ -21,8 +21,8 @@ struct MapTiming {
     uint64_t frames = 0, cull_rebuilds = 0, tiles_drawn = 0, route_segments = 0;
     double freq = 1.0;
     MapTiming() {
-        char buf[8] = {};
-        if (GetEnvironmentVariableA("TELEM_NVIDIA_MAP_TIMING", buf, sizeof(buf)) > 0) mode = buf[0] - '0';
+        if (auto val = sc_h_nvenc_env("SC_H_NVIDIA_MAP_TIMING", "TELEM_NVIDIA_MAP_TIMING"); val && !val->empty())
+            mode = (*val)[0] - '0';
         LARGE_INTEGER f; QueryPerformanceFrequency(&f); freq = (double)f.QuadPart;
     }
     double Now() const { LARGE_INTEGER t; QueryPerformanceCounter(&t); return (double)t.QuadPart / freq; }

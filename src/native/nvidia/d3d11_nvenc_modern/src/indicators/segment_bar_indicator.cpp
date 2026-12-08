@@ -1,10 +1,11 @@
 #include "hud_profile_counters.h"
 #include "segment_bar_indicator.h"
 #include "diag_skip.h"
+#include "../sc_h_nvenc_env.h"
 #include <algorithm>
 #include <cmath>
 
-SegmentBarIndicator::SegmentBarIndicator(const TelemIndicatorDesc& desc, FontCache* pFontCache)
+SegmentBarIndicator::SegmentBarIndicator(const ScHIndicatorDesc& desc, FontCache* pFontCache)
     : m_key(desc.key)
     , m_style(desc.style.segment_bar)
     , m_cx(desc.x)
@@ -104,7 +105,7 @@ void SegmentBarIndicator::DiscardDeviceResources() {
     m_refLayer.Reset();
 }
 
-void SegmentBarIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
+void SegmentBarIndicator::Render(ID2D1DeviceContext* pD2D, const ScHFrameState& state) {
     if (!pD2D || !m_pActiveBrush || !m_pInactiveBrush) return;
     if (m_style.ref_seg) {
         RenderRef(pD2D, state);
@@ -209,7 +210,7 @@ void SegmentBarIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState
 // non-anti-aliased rounded rectangles on integer pixel boxes, a (0,0,0,75)
 // shadow offset by 1 px under every inactive segment, gradient colour by scale
 // position, value/label/range texts with PIL anchors clamped to the raster.
-void SegmentBarIndicator::RenderRef(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
+void SegmentBarIndicator::RenderRef(ID2D1DeviceContext* pD2D, const ScHFrameState& state) {
     const int n = std::max(2, (int)m_style.segments);
     const float span = (m_style.max_val - m_style.min_val) > 1e-6f ? (m_style.max_val - m_style.min_val) : 100.0f;
     const bool has_val = state.garmin_battery_str[0] && strcmp(state.garmin_battery_str, "--") != 0;
@@ -225,15 +226,13 @@ void SegmentBarIndicator::RenderRef(ID2D1DeviceContext* pD2D, const TelemFrameSt
     mix((uint64_t)active); mix(has_val ? 1u : 0u);
     for (const wchar_t* p = wVal; *p; ++p) mix((uint64_t)*p);
     // Production default (approved 2026-11-06): the bar itself is pixel-exact; the changed draw history shifts single
-    // anti-aliased pixels (max 1/255) of later rotated widgets (lean). TELEM_NVIDIA_SEGBAR_CACHE=0 draws directly.
-    static char seg_mode[4] = {};
-    static const bool seg_read = (GetEnvironmentVariableA("TELEM_NVIDIA_SEGBAR_CACHE", seg_mode, 4), true);
-    (void)seg_read;
-    if (seg_mode[0] == '0' || !DrawCachedStatic(pD2D, m_refLayer, sig, 'S', [&]() { RenderRefBody(pD2D, state, active, has_val); }))
+    // anti-aliased pixels (max 1/255) of later rotated widgets (lean). SC_H_NVIDIA_SEGBAR_CACHE=0 draws directly.
+    static const std::string seg_mode = sc_h_nvenc_env("SC_H_NVIDIA_SEGBAR_CACHE", "TELEM_NVIDIA_SEGBAR_CACHE").value_or("");
+    if ((!seg_mode.empty() && seg_mode[0] == '0') || !DrawCachedStatic(pD2D, m_refLayer, sig, 'S', [&]() { RenderRefBody(pD2D, state, active, has_val); }))
         RenderRefBody(pD2D, state, active, has_val);
 }
 
-void SegmentBarIndicator::RenderRefBody(ID2D1DeviceContext* pD2D, const TelemFrameState& state, int active, bool has_val) {
+void SegmentBarIndicator::RenderRefBody(ID2D1DeviceContext* pD2D, const ScHFrameState& state, int active, bool has_val) {
     const int n = std::max(2, (int)m_style.segments);
 
     const uint32_t c0 = m_style.active_color_start, c1 = m_style.active_color_end;

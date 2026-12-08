@@ -1,5 +1,6 @@
 #include "indicators/hud_profile_counters.h"
 #include "d3d11_nvenc_pipeline.h"
+#include "sc_h_nvenc_env.h"
 #include <iostream>
 #include <iomanip>
 #include <algorithm>
@@ -15,8 +16,8 @@ static const GUID GUID_MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING = { 0x0
 static const GUID GUID_MF_MT_VIDEO_ROTATION = { 0xC380465D, 0x2271, 0x428C, { 0x9B, 0x83, 0xEC, 0xEA, 0x3B, 0x4A, 0x85, 0xC1 } };
 static const GUID GUID_MFVideoFormat_P010    = { 0x30313050, 0x0000, 0x0010, { 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71 } };
 static const GUID GUID_MFVideoFormat_NV12_L2 = { 0x3231564E, 0x0000, 0x0010, { 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71 } };
-static_assert(sizeof(TelemColorConfig) == 32, "TelemColorConfig ABI is 32 bytes");
-static_assert(sizeof(TelemColorInfo) == 96, "TelemColorInfo ABI is 96 bytes");
+static_assert(sizeof(ScHColorConfig) == 32, "ScHColorConfig ABI is 32 bytes");
+static_assert(sizeof(ScHColorInfo) == 96, "ScHColorInfo ABI is 96 bytes");
 
 
 // Diagnostics are bounded, opt-in and never rotate or overwrite preserved files.
@@ -74,19 +75,19 @@ private:
         if (mutex_) { CloseHandle(mutex_); mutex_ = nullptr; }
     }
     void open() {
-        char flag[8]{};
-        if (GetEnvironmentVariableA("TELEM_NVIDIA_LIFECYCLE_LOG", flag, sizeof(flag)) != 1 || flag[0] != '1') return;
+        auto flag = sc_h_nvenc_env("SC_H_NVIDIA_LIFECYCLE_LOG", "TELEM_NVIDIA_LIFECYCLE_LOG");
+        if (!flag || flag->size() != 1 || (*flag)[0] != '1') return;
         mutex_ = CreateMutexA(nullptr, FALSE, "Local\\SportCamHUD_NvidiaLifecycleLog");
         if (!mutex_) return;
         DWORD wait = WaitForSingleObject(mutex_, 0);
         if (wait != WAIT_OBJECT_0 && wait != WAIT_ABANDONED) return;
         locked_ = true;
-        char value[32768]{};
-        DWORD n = GetEnvironmentVariableA("TELEM_NVIDIA_LIFECYCLE_DIR", value, sizeof(value));
         std::string dir;
-        if (n && n < sizeof(value)) dir.assign(value, n);
-        else {
-            n = GetEnvironmentVariableA("LOCALAPPDATA", value, sizeof(value));
+        if (auto dir_env = sc_h_nvenc_env("SC_H_NVIDIA_LIFECYCLE_DIR", "TELEM_NVIDIA_LIFECYCLE_DIR"); dir_env && !dir_env->empty()) {
+            dir = *dir_env;
+        } else {
+            char value[32768]{};
+            DWORD n = GetEnvironmentVariableA("LOCALAPPDATA", value, sizeof(value));
             if (!n || n >= sizeof(value)) return;
             dir.assign(value, n);
             dir += "\\SportCamHUD";
@@ -96,12 +97,10 @@ private:
         if (!CreateDirectoryA(dir.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) return;
         const uint64_t hard_limit = 256ull * 1024 * 1024;
         uint64_t limit = hard_limit;
-        char max_value[32]{};
-        n = GetEnvironmentVariableA("TELEM_NVIDIA_LIFECYCLE_MAX_BYTES", max_value, sizeof(max_value));
-        if (n && n < sizeof(max_value)) {
+        if (auto max_env = sc_h_nvenc_env("SC_H_NVIDIA_LIFECYCLE_MAX_BYTES", "TELEM_NVIDIA_LIFECYCLE_MAX_BYTES"); max_env && !max_env->empty()) {
             char* end = nullptr;
-            unsigned long long parsed = strtoull(max_value, &end, 10);
-            if (end != max_value && *end == '\0' && parsed > 0) limit = std::min<uint64_t>(hard_limit, parsed);
+            unsigned long long parsed = strtoull(max_env->c_str(), &end, 10);
+            if (end != max_env->c_str() && *end == '\0' && parsed > 0) limit = std::min<uint64_t>(hard_limit, parsed);
         }
         uint64_t used = 0;
         unsigned count = 0;
@@ -133,9 +132,8 @@ private:
 };
 
 static bool IsStage8L4C2MfLogEnabled() {
-    char value[8] = {};
-    DWORD size = GetEnvironmentVariableA("TELEM_STAGE8L4C2_MF_LOG", value, (DWORD)sizeof(value));
-    return size > 0 && size < sizeof(value) && value[0] == '1';
+    auto value = sc_h_nvenc_env("SC_H_STAGE8L4C2_MF_LOG", "TELEM_STAGE8L4C2_MF_LOG");
+    return value && !value->empty() && (*value)[0] == '1';
 }
 
 static void LogMfMediaType(FILE* file, const char* label, IMFMediaType* type) {
@@ -231,7 +229,7 @@ D3D11NvencPipeline::D3D11NvencPipeline()
     memset(&m_stats, 0, sizeof(m_stats));
     memset(&m_stream_config, 0, sizeof(m_stream_config));
     m_stream_config.struct_size = sizeof(m_stream_config);
-    m_stream_config.mode = TELEM_NV_STREAM_RAW;
+    m_stream_config.mode = SC_H_NV_STREAM_RAW;
     m_stream_config.write_header = 1;
     m_stream_config.pts_offset = 0;
 
@@ -275,12 +273,12 @@ D3D11NvencPipeline::~D3D11NvencPipeline() {
     CoUninitialize();
 }
 
-static uint32_t Av1Preset(const TelemNvencConfig& config) {
+static uint32_t Av1Preset(const ScHNvencConfig& config) {
     if (config.preset_p1_to_p7 != 0) return config.preset_p1_to_p7;
     switch (config.encoder_config.quality_mode) {
-        case TELEM_QUALITY_FAST: return 1;
-        case TELEM_QUALITY_QUALITY: return 5;
-        case TELEM_QUALITY_MAX: return 7;
+        case SC_H_QUALITY_FAST: return 1;
+        case SC_H_QUALITY_QUALITY: return 5;
+        case SC_H_QUALITY_MAX: return 7;
         default: return 0;
     }
 }
@@ -298,17 +296,17 @@ static constexpr uint32_t kNvencRingReserve = 4;
 static constexpr uint32_t kNvencRingAlign = 8;
 static constexpr uint32_t kNvencMaxInFlightLookahead = 32; // EncodeFrame() bitstream bound with lookahead/B-frames
 
-static uint32_t HevcPreset(const TelemNvencConfig& config) {
+static uint32_t HevcPreset(const ScHNvencConfig& config) {
     if (config.preset_p1_to_p7 != 0) return config.preset_p1_to_p7;
     switch (config.encoder_config.quality_mode) {
-        case TELEM_QUALITY_FAST: return 1;
-        case TELEM_QUALITY_MAX: return 7;
+        case SC_H_QUALITY_FAST: return 1;
+        case SC_H_QUALITY_MAX: return 7;
         default: return 3;
     }
 }
 
-static bool IsHevcUhq(const TelemNvencConfig& config) {
-    return config.encoder_config.codec != TELEM_CODEC_AV1 && HevcPreset(config) >= 7;
+static bool IsHevcUhq(const ScHNvencConfig& config) {
+    return config.encoder_config.codec != SC_H_CODEC_AV1 && HevcPreset(config) >= 7;
 }
 
 struct HevcUhqPlan {
@@ -317,7 +315,7 @@ struct HevcUhqPlan {
     uint32_t ring;
 };
 
-static HevcUhqPlan PlanHevcUhq(const TelemEncoderConfig& enc) {
+static HevcUhqPlan PlanHevcUhq(const ScHEncoderConfig& enc) {
     HevcUhqPlan plan{};
     plan.b_frames = enc.b_frames ? enc.b_frames : kHevcUhqDefaultBFrames;
     // Every picture NVENC may still hold (lookahead + reorder + current) must fit under the
@@ -367,17 +365,17 @@ bool D3D11NvencPipeline::CheckRingVram(uint32_t ring_size) {
     return false;
 }
 
-bool D3D11NvencPipeline::Configure(const TelemNvencConfig& config) {
+bool D3D11NvencPipeline::Configure(const ScHNvencConfig& config) {
     if (m_is_active) return false;
     m_config = config;
-    char profile[8] = {};
-    m_hud_profile_enabled = GetEnvironmentVariableA("TELEM_NVIDIA_HUD_PROFILE", profile, 8) > 0 && profile[0] == '1';
+    auto profile = sc_h_nvenc_env("SC_H_NVIDIA_HUD_PROFILE", "TELEM_NVIDIA_HUD_PROFILE");
+    m_hud_profile_enabled = profile && !profile->empty() && (*profile)[0] == '1';
     {
-        char timing[512] = {};
         m_hud_timing_path.clear();
-        if (GetEnvironmentVariableA("TELEM_NVIDIA_HUD_TIMING", timing, sizeof(timing)) > 0 && timing[0]) m_hud_timing_path = timing;
-        char per[8] = {};
-        m_hud_timing_per_ind = GetEnvironmentVariableA("TELEM_NVIDIA_HUD_TIMING_PER_IND", per, 8) > 0 && per[0] == '1';
+        if (auto timing = sc_h_nvenc_env("SC_H_NVIDIA_HUD_TIMING", "TELEM_NVIDIA_HUD_TIMING"); timing && !timing->empty())
+            m_hud_timing_path = *timing;
+        auto per = sc_h_nvenc_env("SC_H_NVIDIA_HUD_TIMING_PER_IND", "TELEM_NVIDIA_HUD_TIMING_PER_IND");
+        m_hud_timing_per_ind = per && !per->empty() && (*per)[0] == '1';
     }
 
     // Synchronize bit depth from encoder_config if specified
@@ -408,7 +406,7 @@ bool D3D11NvencPipeline::Configure(const TelemNvencConfig& config) {
     // On Pascal / 2GB GPUs (e.g. Quadro P400), ring_size=8 fits comfortably within 2GB VRAM.
     // Modern RTX GPUs can use larger ring sizes (e.g. 64) for lookahead and B-frames.
     uint32_t min_ring = 8;
-    if (m_config.encoder_config.codec == TELEM_CODEC_AV1) {
+    if (m_config.encoder_config.codec == SC_H_CODEC_AV1) {
         const uint32_t preset = Av1Preset(m_config);
         if (preset == 5) min_ring = 32;
         if (preset == 6 || preset == 7) min_ring = 40;
@@ -828,7 +826,7 @@ bool D3D11NvencPipeline::CreateRingResources() {
 
 bool D3D11NvencPipeline::OpenVideo(const std::wstring& video_path) {
     if (m_is_active) return false;
-    TelemVideoClipDesc desc{};
+    ScHVideoClipDesc desc{};
     wcsncpy_s(desc.path, video_path.c_str(), 511);
     desc.frame_count = 0;
     desc.fps_num = m_config.fps_num;
@@ -838,7 +836,7 @@ bool D3D11NvencPipeline::OpenVideo(const std::wstring& video_path) {
     return SetVideoSequence(&desc, 1);
 }
 
-bool D3D11NvencPipeline::SetVideoSequence(const TelemVideoClipDesc* clips, uint32_t count) {
+bool D3D11NvencPipeline::SetVideoSequence(const ScHVideoClipDesc* clips, uint32_t count) {
     if (m_is_active || !clips || count == 0) return false;
     CloseDecoder();
     m_clips.assign(clips, clips + count);
@@ -1238,13 +1236,13 @@ ID3D11VideoProcessorInputView* D3D11NvencPipeline::AcquireDecoderFrame(int64_t& 
     }
 }
 
-bool D3D11NvencPipeline::SetTelemetry(const TelemFrameState* states, uint32_t count) {
+bool D3D11NvencPipeline::SetTelemetry(const ScHFrameState* states, uint32_t count) {
     if (!states || count == 0) return false;
     m_telemetry_table.assign(states, states + count);
     return true;
 }
 
-bool D3D11NvencPipeline::SetIndicators(const TelemIndicatorDesc* indicators, uint32_t count) {
+bool D3D11NvencPipeline::SetIndicators(const ScHIndicatorDesc* indicators, uint32_t count) {
     if (m_is_active) return false;
     for (auto& ind : m_indicators) {
         ind->DiscardDeviceResources();
@@ -1261,7 +1259,7 @@ bool D3D11NvencPipeline::SetIndicators(const TelemIndicatorDesc* indicators, uin
             WidgetShadowFx fx;
             fx.opacity = std::min(1.0f, desc.fx_opacity);
             fx.blur = std::max(0.0f, desc.fx_blur);
-            int n = std::min((int)desc.fx_steps, (int)TELEM_FX_MAX_STEPS);
+            int n = std::min((int)desc.fx_steps, (int)SC_H_FX_MAX_STEPS);
             for (int s = 0; s < n; ++s) {
                 fx.offsets.push_back(D2D1::Point2F(desc.fx_dx[s], desc.fx_dy[s]));
                 fx.weights.push_back(desc.fx_w[s]);
@@ -1270,37 +1268,42 @@ bool D3D11NvencPipeline::SetIndicators(const TelemIndicatorDesc* indicators, uin
         }
 
         switch (desc.type) {
-            case TELEM_IND_TEXT: {
+            case SC_H_IND_TEXT: {
                 auto textInd = std::make_unique<TextIndicator>(desc, &m_font_cache, &m_icon_cache);
                 auto st = m_chart_statics.find(desc.key);
                 if (st != m_chart_statics.end()) textInd->SetIcon(st->second.rgba.data(), st->second.w, st->second.h, st->second.x, st->second.y);
                 pInd = std::move(textInd);
                 break;
             }
-            case TELEM_IND_TIME_DISPLAY: {
+            case SC_H_IND_TIME_DISPLAY: {
                 auto tdInd = std::make_unique<TimeDisplayIndicator>(desc, &m_font_cache, &m_icon_cache);
                 auto st = m_chart_statics.find(desc.key);
                 if (st != m_chart_statics.end()) tdInd->SetIcon(st->second.rgba.data(), st->second.w, st->second.h);
                 pInd = std::move(tdInd);
                 break;
             }
-            case TELEM_IND_BAR_RULER_H:
-            case TELEM_IND_BAR_RULER_V:
+            case SC_H_IND_BAR_RULER_H:
+            case SC_H_IND_BAR_RULER_V:
                 pInd = std::make_unique<BarIndicator>(desc, &m_font_cache);
                 break;
-            case TELEM_IND_BAR_SEGMENTS:
+            case SC_H_IND_BAR_SEGMENTS:
                 pInd = std::make_unique<SegmentBarIndicator>(desc, &m_font_cache);
                 break;
-            case TELEM_IND_GAUGE: {
+            case SC_H_IND_GAUGE: {
                 auto gaugeInd = std::make_unique<GaugeIndicator>(desc, &m_font_cache);
-                // P10.57D: Pillow needle (tip width, AA grow, centre marker) as in the Generic DLL.
+                // P10.57D/P10.59D2: Pillow needle (tip width, AA grow, centre marker & scaled rim).
                 auto ns = m_gauge_needle_styles.find(desc.key);
-                if (ns != m_gauge_needle_styles.end())
-                    gaugeInd->SetPilNeedleStyle(ns->second.tip_w, ns->second.marker_r, ns->second.marker_argb);
+                if (ns != m_gauge_needle_styles.end()) {
+                    const uint32_t min_dim_u = std::min(m_config.width > 0 ? m_config.width : 3840u,
+                                                        m_config.height > 0 ? m_config.height : 2160u);
+                    const float render_scale = std::max(0.1f, static_cast<float>(min_dim_u) / 540.0f);
+                    const float marker_outline_w = (render_scale > 1.0f) ? std::max(1.0f, std::round(1.0f * render_scale)) : 1.0f;
+                    gaugeInd->SetPilNeedleStyle(ns->second.tip_w, ns->second.marker_r, ns->second.marker_argb, marker_outline_w);
+                }
                 pInd = std::move(gaugeInd);
                 break;
             }
-            case TELEM_IND_CHART: {
+            case SC_H_IND_CHART: {
                 auto chartInd = std::make_unique<ChartIndicator>(desc, &m_font_cache);
                 auto it = m_chart_samples.find(desc.key);
                 if (it == m_chart_samples.end()) {
@@ -1319,10 +1322,10 @@ bool D3D11NvencPipeline::SetIndicators(const TelemIndicatorDesc* indicators, uin
                 pInd = std::move(chartInd);
                 break;
             }
-            case TELEM_IND_LEAN:
+            case SC_H_IND_LEAN:
                 pInd = std::make_unique<LeanIndicator>(desc, &m_font_cache, &m_icon_cache);
                 break;
-            case TELEM_IND_MAP: {
+            case SC_H_IND_MAP: {
                 auto mapInd = std::make_unique<MapIndicator>(desc);
                 if (!m_map_route.empty()) {
                     std::vector<double> lats(m_map_route.size()), lons(m_map_route.size());
@@ -1348,9 +1351,9 @@ bool D3D11NvencPipeline::SetIndicators(const TelemIndicatorDesc* indicators, uin
         if (pInd) {
             uint32_t field = 0;
             switch (desc.type) {
-                case TELEM_IND_GAUGE: field = desc.style.gauge.telemetry_field; break;
-                case TELEM_IND_BAR_RULER_H:
-                case TELEM_IND_BAR_RULER_V: field = desc.style.bar.telemetry_field; break;
+                case SC_H_IND_GAUGE: field = desc.style.gauge.telemetry_field; break;
+                case SC_H_IND_BAR_RULER_H:
+                case SC_H_IND_BAR_RULER_V: field = desc.style.bar.telemetry_field; break;
                 default: break;
             }
             if (field == 2 || field == 6 || field == 7) m_indicator_value_fields[desc.key] = field;
@@ -1383,13 +1386,13 @@ bool D3D11NvencPipeline::SetChartSamples(const char* indicator_key, const float*
         const bool is_x = key_str.back() == 'x';
         const std::string base = key_str.substr(0, key_str.size() - 3);
         for (auto& ind : m_indicators) {
-            if (ind->GetType() == TELEM_IND_CHART && ind->GetKey() == base)
+            if (ind->GetType() == SC_H_IND_CHART && ind->GetKey() == base)
                 static_cast<ChartIndicator*>(ind.get())->SetCursorTrack(is_x, samples, sample_count);
         }
         return true;
     }
     for (auto& ind : m_indicators) {
-        if (ind->GetType() == TELEM_IND_CHART) {
+        if (ind->GetType() == SC_H_IND_CHART) {
             bool match = (ind->GetKey() == key_str);
             if (!match) {
                 if (ind->GetKey() == "fit_cadence_text" && key_str == "cadence") match = true;
@@ -1413,7 +1416,7 @@ bool D3D11NvencPipeline::SetMapRoute(const double* lats, const double* lons, uin
         m_map_route.push_back({ lats[i], lons[i] });
     }
     for (auto& ind : m_indicators) {
-        if (ind->GetType() == TELEM_IND_MAP) {
+        if (ind->GetType() == SC_H_IND_MAP) {
             static_cast<MapIndicator*>(ind.get())->SetRoute(lats, lons, count);
         }
     }
@@ -1426,17 +1429,17 @@ bool D3D11NvencPipeline::PreloadMapTile(int32_t z, int32_t x, int32_t y, const v
     const uint8_t* bytePtr = static_cast<const uint8_t*>(data);
     m_preloaded_tiles[key] = std::vector<uint8_t>(bytePtr, bytePtr + size_bytes);
     for (auto& ind : m_indicators) {
-        if (ind->GetType() == TELEM_IND_MAP) {
+        if (ind->GetType() == SC_H_IND_MAP) {
             static_cast<MapIndicator*>(ind.get())->PreloadTile(z, x, y, data, size_bytes);
         }
     }
     return true;
 }
 
-void D3D11NvencPipeline::GetMapCacheStats(TelemMapCacheStats& out_stats) {
-    out_stats = TelemMapCacheStats{};
+void D3D11NvencPipeline::GetMapCacheStats(ScHMapCacheStats& out_stats) {
+    out_stats = ScHMapCacheStats{};
     for (auto& ind : m_indicators) {
-        if (ind->GetType() == TELEM_IND_MAP) {
+        if (ind->GetType() == SC_H_IND_MAP) {
             static_cast<MapIndicator*>(ind.get())->GetCacheStats(out_stats);
             return;
         }
@@ -1510,7 +1513,7 @@ bool D3D11NvencPipeline::SaveTextureToPng(ID3D11Texture2D* pTex, const wchar_t* 
 bool D3D11NvencPipeline::RenderHudFrameToFile(uint32_t frame_index, const std::wstring& output_png_path) {
     if (!m_pD2DContext || m_ring_hud_textures.empty() || !m_pDevice || !m_pContext) return false;
 
-    TelemFrameState state{};
+    ScHFrameState state{};
     if (frame_index < m_telemetry_table.size()) {
         state = m_telemetry_table[frame_index];
     }
@@ -1522,7 +1525,7 @@ bool D3D11NvencPipeline::RenderHudFrameToFile(uint32_t frame_index, const std::w
 bool D3D11NvencPipeline::RenderHudFrameToBuffer(uint32_t frame_index, void* out_bgra_buffer, uint32_t buffer_size, uint32_t* out_width, uint32_t* out_height, uint32_t* out_pitch) {
     if (!m_pD2DContext || m_ring_hud_textures.empty() || !m_pDevice || !m_pContext || !out_bgra_buffer) return false;
 
-    TelemFrameState state{};
+    ScHFrameState state{};
     if (frame_index < m_telemetry_table.size()) {
         state = m_telemetry_table[frame_index];
     } else if (!m_telemetry_table.empty()) {
@@ -1637,7 +1640,7 @@ void D3D11NvencPipeline::HudTimingWrite() {
     m_gpu_ts.clear();
 }
 
-HRESULT D3D11NvencPipeline::RenderHud(const TelemFrameState& state, int slot) {
+HRESULT D3D11NvencPipeline::RenderHud(const ScHFrameState& state, int slot) {
     if (!m_pD2DContext || slot < 0 || slot >= (int)m_ring_d2d_bitmap_targets.size()) return E_FAIL;
 
     const bool timing = !m_hud_timing_path.empty() && m_pDevice && m_pContext;
@@ -1687,7 +1690,7 @@ HRESULT D3D11NvencPipeline::RenderHud(const TelemFrameState& state, int slot) {
 
     // An empty user layout must leave the cleared HUD entirely transparent.
     for (auto& ind : m_indicators) {
-        if (ind->GetType() == TELEM_IND_GAUGE && ind->GetKey() == "compass") {
+        if (ind->GetType() == SC_H_IND_GAUGE && ind->GetKey() == "compass") {
             const auto course = m_chart_samples.find("compass#heading");
             const auto index = static_cast<size_t>(state.frame_index);
             const float heading = course == m_chart_samples.end() || course->second.empty()
@@ -1695,7 +1698,7 @@ HRESULT D3D11NvencPipeline::RenderHud(const TelemFrameState& state, int slot) {
             static_cast<GaugeIndicator*>(ind.get())->SetCompassHeading(heading, std::isfinite(heading));
         }
         // Reserved per-widget series: independent sources without changing the ABI.
-        TelemFrameState local = state;
+        ScHFrameState local = state;
         auto field = m_indicator_value_fields.find(ind->GetKey());
         auto values = m_chart_samples.find(ind->GetKey() + "#value");
         if (field != m_indicator_value_fields.end() && values != m_chart_samples.end() && !values->second.empty()) {
@@ -1862,7 +1865,7 @@ bool D3D11NvencPipeline::Composite(ID3D11VideoProcessorInputView* pVideoInView, 
 }
 
 NVENCSTATUS D3D11NvencPipeline::ResolveEncoderProfile(GUID& outCodecGuid, GUID& outProfileGuid, GUID& outPresetGuid, NV_ENC_TUNING_INFO& outTuningInfo, NV_ENC_CONFIG& outConfig) {
-    const TelemEncoderConfig& enc = m_config.encoder_config;
+    const ScHEncoderConfig& enc = m_config.encoder_config;
     uint32_t codec = enc.codec;
     uint32_t qmode = enc.quality_mode;
 
@@ -1888,7 +1891,7 @@ NVENCSTATUS D3D11NvencPipeline::ResolveEncoderProfile(GUID& outCodecGuid, GUID& 
     const uint32_t av1Preset = Av1Preset(m_config);
     int av1MaxB = 0;
     bool av1TemporalFilter = false;
-    if (codec == TELEM_CODEC_AV1) {
+    if (codec == SC_H_CODEC_AV1) {
         outCodecGuid = NV_ENC_CODEC_AV1_GUID;
         outProfileGuid = NV_ENC_AV1_PROFILE_MAIN_GUID;
         static const GUID presets[] = {
@@ -1907,8 +1910,8 @@ NVENCSTATUS D3D11NvencPipeline::ResolveEncoderProfile(GUID& outCodecGuid, GUID& 
         outProfileGuid = (bitDepth == 10) ? NV_ENC_HEVC_PROFILE_MAIN10_GUID : NV_ENC_HEVC_PROFILE_MAIN_GUID;
         uint32_t preset_num = m_config.preset_p1_to_p7;
         if (preset_num == 0) {
-            preset_num = (qmode == TELEM_QUALITY_FAST) ? 1 :
-                         (qmode == TELEM_QUALITY_MAX)  ? 7 : 3;
+            preset_num = (qmode == SC_H_QUALITY_FAST) ? 1 :
+                         (qmode == SC_H_QUALITY_MAX)  ? 7 : 3;
         }
 
         switch (preset_num) {
@@ -1940,7 +1943,7 @@ NVENCSTATUS D3D11NvencPipeline::ResolveEncoderProfile(GUID& outCodecGuid, GUID& 
     outConfig.rcParams.vbvBufferSize = vbvBits;
     outConfig.gopLength = (enc.gop_length != 0) ? enc.gop_length : 250;
 
-    if (codec == TELEM_CODEC_AV1) {
+    if (codec == SC_H_CODEC_AV1) {
         NV_ENC_CONFIG_AV1& a1 = outConfig.encodeCodecConfig.av1Config;
         a1.inputBitDepth = (bitDepth == 10) ? NV_ENC_BIT_DEPTH_10 : NV_ENC_BIT_DEPTH_8;
         a1.outputBitDepth = (bitDepth == 10) ? NV_ENC_BIT_DEPTH_10 : NV_ENC_BIT_DEPTH_8;
@@ -2016,8 +2019,8 @@ NVENCSTATUS D3D11NvencPipeline::ResolveEncoderProfile(GUID& outCodecGuid, GUID& 
 
         uint32_t preset_num = m_config.preset_p1_to_p7;
         if (preset_num == 0) {
-            preset_num = (qmode == TELEM_QUALITY_FAST) ? 1 :
-                         (qmode == TELEM_QUALITY_MAX)  ? 7 : 3;
+            preset_num = (qmode == SC_H_QUALITY_FAST) ? 1 :
+                         (qmode == SC_H_QUALITY_MAX)  ? 7 : 3;
         }
 
         if (preset_num <= 3) {
@@ -2054,7 +2057,7 @@ NVENCSTATUS D3D11NvencPipeline::ResolveEncoderProfile(GUID& outCodecGuid, GUID& 
         }
     }
 
-    if (codec != TELEM_CODEC_AV1 && outTuningInfo == NV_ENC_TUNING_INFO_ULTRA_HIGH_QUALITY) {
+    if (codec != SC_H_CODEC_AV1 && outTuningInfo == NV_ENC_TUNING_INFO_ULTRA_HIGH_QUALITY) {
         // P10.56J: P7 UHQ is never downgraded silently. Without lookahead, temporal filter or enough
         // B-frames/ring slots the driver path is unsafe, so refuse with a readable reason instead.
         const HevcUhqPlan uhq = PlanHevcUhq(enc);
@@ -2079,7 +2082,7 @@ NVENCSTATUS D3D11NvencPipeline::ResolveEncoderProfile(GUID& outCodecGuid, GUID& 
             m_encoder_requirement_error = msg;
             return NV_ENC_ERR_UNSUPPORTED_PARAM;
         }
-    } else if (codec != TELEM_CODEC_AV1) {
+    } else if (codec != SC_H_CODEC_AV1) {
         // Hardware capability check: older GPUs (e.g. Pascal P400) do not support HEVC B-frames or temporal AQ.
         // Modern RTX GPUs retain full B-frames, lookahead, and temporal AQ without failing initialization.
         if (getCap(NV_ENC_CAPS_NUM_MAX_BFRAMES) <= 0) {
@@ -2101,7 +2104,7 @@ NVENCSTATUS D3D11NvencPipeline::ResolveEncoderProfile(GUID& outCodecGuid, GUID& 
     return NV_ENC_SUCCESS;
 }
 
-bool D3D11NvencPipeline::StartNvencSession(TelemProgressInfo& failure) {
+bool D3D11NvencPipeline::StartNvencSession(ScHProgressInfo& failure) {
     const auto fail = [&](const char* operation, int code, const char* detail = nullptr) {
         failure.error_code = code;
         snprintf(failure.error_message, sizeof(failure.error_message), "%s: %s (code %d)%s%s",
@@ -2170,7 +2173,7 @@ bool D3D11NvencPipeline::StartNvencSession(TelemProgressInfo& failure) {
         if (!m_encoder_requirement_error.empty()) {
             return fail("ResolveEncoderProfile", status, m_encoder_requirement_error.c_str());
         }
-        if (m_config.encoder_config.codec == TELEM_CODEC_AV1) {
+        if (m_config.encoder_config.codec == SC_H_CODEC_AV1) {
             const uint32_t preset = Av1Preset(m_config);
             if (preset < 1 || preset > 7) {
                 return fail("ResolveEncoderProfile", status, "AV1 preset must be P1-P7");
@@ -2297,7 +2300,7 @@ void D3D11NvencPipeline::EndNvencSession() {
     m_hEncoder = nullptr;
 }
 
-bool D3D11NvencPipeline::EncodeFrame(int ring_slot, uint32_t session_frame_idx, uint32_t global_frame_idx, HANDLE hOutputFile, double& out_submit_time, double& out_bs_time, TelemEncodeDiagInfo* pDiag) {
+bool D3D11NvencPipeline::EncodeFrame(int ring_slot, uint32_t session_frame_idx, uint32_t global_frame_idx, HANDLE hOutputFile, double& out_submit_time, double& out_bs_time, ScHEncodeDiagInfo* pDiag) {
     (void)session_frame_idx;
     double t_sub0 = GetQpcTimeSec();
 
@@ -2344,7 +2347,7 @@ bool D3D11NvencPipeline::EncodeFrame(int ring_slot, uint32_t session_frame_idx, 
     status = m_nvenc.nvEncEncodePicture(m_hEncoder, &picParams);
     const bool accepted = status == NV_ENC_SUCCESS || status == NV_ENC_ERR_NEED_MORE_INPUT;
     // AV1 lookahead and frame reordering can retain the input after submission.
-    const bool keepMapped = accepted && m_config.encoder_config.codec == TELEM_CODEC_AV1;
+    const bool keepMapped = accepted && m_config.encoder_config.codec == SC_H_CODEC_AV1;
     if (!keepMapped) {
         m_nvenc.nvEncUnmapInputResource(m_hEncoder, mapRes.mappedResource);
         if (ring_slot == 0) {
@@ -2403,7 +2406,7 @@ bool D3D11NvencPipeline::EncodeFrame(int ring_slot, uint32_t session_frame_idx, 
     return true;
 }
 
-bool D3D11NvencPipeline::ProcessBitstreamQueue(HANDLE hOutputFile, bool blocking, TelemEncodeDiagInfo* pDiag) {
+bool D3D11NvencPipeline::ProcessBitstreamQueue(HANDLE hOutputFile, bool blocking, ScHEncodeDiagInfo* pDiag) {
     if (!m_hEncoder || m_in_flight_bitstream_buffers.empty() || m_in_flight_bitstream_ownership.empty()) return false;
     void* readyBs = m_in_flight_bitstream_buffers.front();
     const auto& ownership = m_in_flight_bitstream_ownership.front();
@@ -2540,7 +2543,7 @@ bool D3D11NvencPipeline::ProcessBitstreamQueue(HANDLE hOutputFile, bool blocking
         m_in_flight_bitstream_buffers.pop();
         m_in_flight_bitstream_ownership.pop();
         if (hOutputFile != INVALID_HANDLE_VALUE && lockBs.bitstreamSizeInBytes > 0) {
-            if (m_stream_config.mode == TELEM_NV_STREAM_NUT) {
+            if (m_stream_config.mode == SC_H_NV_STREAM_NUT) {
                 if (!WriteNutFrame(hOutputFile, (uint64_t)lockBs.outputTimeStamp, lockBs.pictureType,
                                    static_cast<const uint8_t*>(lockBs.bitstreamBufferPtr), lockBs.bitstreamSizeInBytes)) {
                     m_cancel_requested = true;
@@ -2584,9 +2587,9 @@ bool D3D11NvencPipeline::StartExport(const std::wstring& output_hevc_path, uint3
     {
         // P10.54J: the VideoProcessor blends the HUD stream as straight alpha; the D2D HUD is premultiplied.
         //   default                        premultiplied -> straight GPU pass before every composite
-        //   TELEM_NV_HUD_UNPREMULTIPLY=0   legacy input (translucent pixels multiplied by alpha twice), A/B only
-        const char* mode = getenv("TELEM_NV_HUD_UNPREMULTIPLY");
-        m_hud_unpremultiply = !(mode && mode[0] == '0');
+        //   SC_H_NV_HUD_UNPREMULTIPLY=0    legacy input (translucent pixels multiplied by alpha twice), A/B only
+        auto mode = sc_h_nvenc_env("SC_H_NV_HUD_UNPREMULTIPLY", "TELEM_NV_HUD_UNPREMULTIPLY");
+        m_hud_unpremultiply = !(mode && !mode->empty() && (*mode)[0] == '0');
         if (include_hud && m_hud_unpremultiply && !EnsureUnpremultiplyResources()) m_hud_unpremultiply = false;
         printf("[NV ALPHA] export composite mode=%s\n",
                !include_hud ? "no-hud" : (m_hud_unpremultiply ? "straight (gpu-unpremultiply)" : "premultiplied-legacy"));
@@ -2636,7 +2639,7 @@ void D3D11NvencPipeline::FrameLoopThread(std::wstring output_path, uint32_t star
         }
     }
 
-    TelemProgressInfo initProgress{};
+    ScHProgressInfo initProgress{};
     initProgress.total_frames = frame_count;
     if (!StartNvencSession(initProgress)) {
         EndNvencSession();
@@ -2791,7 +2794,7 @@ void D3D11NvencPipeline::FrameLoopThread(std::wstring output_path, uint32_t star
 
         // 2. Telemetry Lookup
         double ttelem0 = GetQpcTimeSec();
-        TelemFrameState cur_state{};
+        ScHFrameState cur_state{};
         if (!m_telemetry_table.empty()) {
             if (frame_idx < m_telemetry_table.size()) {
                 cur_state = m_telemetry_table[frame_idx];
@@ -2828,10 +2831,10 @@ void D3D11NvencPipeline::FrameLoopThread(std::wstring output_path, uint32_t star
             bool map_drawn = false;
             for (const auto& ind : m_indicators) {
                 auto t = ind->GetType();
-                if (t == TELEM_IND_TEXT || t == TELEM_IND_TIME_DISPLAY) text_calls++;
-                else if (t == TELEM_IND_GAUGE || t == TELEM_IND_BAR_RULER_H || t == TELEM_IND_BAR_RULER_V || t == TELEM_IND_BAR_SEGMENTS) shape_calls++;
-                else if (t == TELEM_IND_CHART) chart_calls++;
-                else if (t == TELEM_IND_MAP) map_drawn = true;
+                if (t == SC_H_IND_TEXT || t == SC_H_IND_TIME_DISPLAY) text_calls++;
+                else if (t == SC_H_IND_GAUGE || t == SC_H_IND_BAR_RULER_H || t == SC_H_IND_BAR_RULER_V || t == SC_H_IND_BAR_SEGMENTS) shape_calls++;
+                else if (t == SC_H_IND_CHART) chart_calls++;
+                else if (t == SC_H_IND_MAP) map_drawn = true;
             }
             double global_time = (m_config.fps_num > 0) ? (frame_idx * (double)m_config.fps_den / (double)m_config.fps_num) : 0.0;
             fprintf(pTimelineFile, "{\"frame_index\":%u,\"pts\":%lld,\"clip_index\":%u,\"global_time\":%.4f,\"number_of_active_indicators\":%u,\"number_of_text_draw_calls\":%u,\"number_of_shape_draw_calls\":%u,\"number_of_chart_draw_calls\":%u,\"map_drawn\":%s,\"d2d_hr\":\"0x%08X\",\"comp_ok\":%s,\"slot\":%d}\n",
@@ -2896,7 +2899,7 @@ void D3D11NvencPipeline::FrameLoopThread(std::wstring output_path, uint32_t star
         }
         // 5 & 6. NVENC Encode & Bitstream
         double submit_sec = 0.0, bs_sec = 0.0;
-        TelemEncodeDiagInfo diag{};
+        ScHEncodeDiagInfo diag{};
         bool enc_ok = EncodeFrame(slot, i, frame_idx, hOutputFile, submit_sec, bs_sec, &diag);
         t_nvenc_total += submit_sec;
         t_bs_total += bs_sec;
@@ -3159,12 +3162,12 @@ void D3D11NvencPipeline::FrameLoopThread(std::wstring output_path, uint32_t star
     m_is_finished = true;
 }
 
-void D3D11NvencPipeline::GetProgress(TelemProgressInfo& out_progress) {
+void D3D11NvencPipeline::GetProgress(ScHProgressInfo& out_progress) {
     std::lock_guard<std::mutex> lock(m_progress_mutex);
     out_progress = m_progress;
 }
 
-void D3D11NvencPipeline::GetStats(TelemPipelineStats& out_stats) {
+void D3D11NvencPipeline::GetStats(ScHPipelineStats& out_stats) {
     std::lock_guard<std::mutex> lock(m_progress_mutex);
     out_stats = m_stats;
 }
@@ -3283,7 +3286,7 @@ uint64_t D3D11NvencPipeline::QueryRam() {
 
 
 
-void D3D11NvencPipeline::GetCompressionStats(TelemCompressionStats& out_stats) {
+void D3D11NvencPipeline::GetCompressionStats(ScHCompressionStats& out_stats) {
     std::lock_guard<std::mutex> lock(m_compression_mutex);
     uint32_t N = m_compression_stats.frames_analyzed;
     if (N > 0) {
@@ -3544,7 +3547,7 @@ void D3D11NvencPipeline::ReleaseWidgetFx() {
 // into an offscreen bitmap (upright HUD coordinates); each trail step draws that
 // bitmap's alpha (blurred for gauges) in black with MAX blending inside a layer
 // whose opacity is the shadow opacity; the bitmap is then drawn 1:1 on top.
-void D3D11NvencPipeline::RenderIndicatorWithFx(IndicatorBase* ind, const TelemFrameState& state) {
+void D3D11NvencPipeline::RenderIndicatorWithFx(IndicatorBase* ind, const ScHFrameState& state) {
     ID2D1DeviceContext* dc = m_pD2DContext;
     WidgetShadowFx& fx = m_widget_fx[ind->GetKey()];
     D2D1_MATRIX_3X2_F prior;
@@ -3676,11 +3679,11 @@ bool D3D11NvencPipeline::SetChartStatic(const char* indicator_key, const uint8_t
     cs.w = width; cs.h = height; cs.x = x; cs.y = y;
     m_chart_statics[indicator_key] = cs;
     for (auto& ind : m_indicators) {
-        if (ind->GetType() == TELEM_IND_CHART && ind->GetKey() == indicator_key)
+        if (ind->GetType() == SC_H_IND_CHART && ind->GetKey() == indicator_key)
             static_cast<ChartIndicator*>(ind.get())->SetStatic(rgba, width, height, x, y);
-        else if (ind->GetType() == TELEM_IND_TEXT && ind->GetKey() == indicator_key)
+        else if (ind->GetType() == SC_H_IND_TEXT && ind->GetKey() == indicator_key)
             static_cast<TextIndicator*>(ind.get())->SetIcon(rgba, width, height, x, y);
-        else if (ind->GetType() == TELEM_IND_TIME_DISPLAY && ind->GetKey() == indicator_key)
+        else if (ind->GetType() == SC_H_IND_TIME_DISPLAY && ind->GetKey() == indicator_key)
             static_cast<TimeDisplayIndicator*>(ind.get())->SetIcon(rgba, width, height);
     }
     return true;
@@ -3909,11 +3912,11 @@ bool D3D11NvencPipeline::DebugAlphaProbe(const float* alphas, uint32_t count, ui
 // ---------------------------------------------------------------------------------------------
 namespace {
 // Preview-tap VideoProcessor decode of the composited output (BT.709 matrix: the VP has no BT.2020 full input).
-DXGI_COLOR_SPACE_TYPE PreviewYuvSpace(const TelemColorConfig& c) {
+DXGI_COLOR_SPACE_TYPE PreviewYuvSpace(const ScHColorConfig& c) {
     return c.full_range ? DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P709 : DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709;
 }
 const char* SignalName(uint32_t s) {
-    return s == TELEM_NV_COLOR_SIGNAL_SDR_BT709 ? "SDR/BT.709" : (s == TELEM_NV_COLOR_SIGNAL_HLG_BT2020 ? "HLG/BT.2020" : "none");
+    return s == SC_H_NV_COLOR_SIGNAL_SDR_BT709 ? "SDR/BT.709" : (s == SC_H_NV_COLOR_SIGNAL_HLG_BT2020 ? "HLG/BT.2020" : "none");
 }
 
 const char kColorCompositeHlsl[] =
@@ -3984,40 +3987,40 @@ DXGI_FORMAT D3D11NvencPipeline::DecodeFormat() const {
     return (m_color_explicit && m_color.source_bit_depth == 8) ? DXGI_FORMAT_NV12 : DXGI_FORMAT_P010;
 }
 
-bool D3D11NvencPipeline::SetColorConfig(const TelemColorConfig& c) {
+bool D3D11NvencPipeline::SetColorConfig(const ScHColorConfig& c) {
     auto reject = [&](const char* why) {
         printf("[NV COLOR ERROR] set_color_config rejected: %s\n", why);
         fflush(stdout);
         return false;
     };
     if (m_is_active) return reject("export running");
-    if (m_configured) return reject("call before telem_nvenc_configure");
-    if (c.struct_size < sizeof(TelemColorConfig)) return reject("struct_size");
-    if (c.signal != TELEM_NV_COLOR_SIGNAL_SDR_BT709 && c.signal != TELEM_NV_COLOR_SIGNAL_HLG_BT2020) return reject("signal");
+    if (m_configured) return reject("call before sc_h_nvenc_configure");
+    if (c.struct_size < sizeof(ScHColorConfig)) return reject("struct_size");
+    if (c.signal != SC_H_NV_COLOR_SIGNAL_SDR_BT709 && c.signal != SC_H_NV_COLOR_SIGNAL_HLG_BT2020) return reject("signal");
     if (c.full_range > 1) return reject("full_range");
     if (c.source_bit_depth != 8 && c.source_bit_depth != 10) return reject("source_bit_depth");
-    if (c.signal == TELEM_NV_COLOR_SIGNAL_HLG_BT2020 && c.source_bit_depth != 10) return reject("HLG requires a 10-bit source");
+    if (c.signal == SC_H_NV_COLOR_SIGNAL_HLG_BT2020 && c.source_bit_depth != 10) return reject("HLG requires a 10-bit source");
     for (uint32_t r : c.reserved) if (r != 0) return reject("reserved fields must be 0");
     m_color = c;
-    m_color.struct_size = sizeof(TelemColorConfig);
+    m_color.struct_size = sizeof(ScHColorConfig);
     m_color_explicit = true;
     return true;
 }
 
 bool D3D11NvencPipeline::ValidateColorSetup() {
-    TelemColorInfo info{};
-    info.struct_size = sizeof(TelemColorInfo);
+    ScHColorInfo info{};
+    info.struct_size = sizeof(ScHColorInfo);
     info.codec = m_config.encoder_config.codec;
     info.output_bit_depth = m_config.bit_depth;
     info.output_format = (uint32_t)OutputFormat();
-    const bool av1 = (m_config.encoder_config.codec == TELEM_CODEC_AV1);
+    const bool av1 = (m_config.encoder_config.codec == SC_H_CODEC_AV1);
     if (!m_color_explicit) {
         // Legacy (pre-P10.54L2 callers): unchanged behaviour, reported as it is.
         info.source_bit_depth = 10;
         info.decode_format = (uint32_t)DXGI_FORMAT_P010;
         info.vp_color_space_video = info.vp_color_space_hud = info.vp_color_space_output = 0xFFFFFFFFu;
         if (av1 || m_config.bit_depth == 10) {
-            info.signal = TELEM_NV_COLOR_SIGNAL_HLG_BT2020;
+            info.signal = SC_H_NV_COLOR_SIGNAL_HLG_BT2020;
             info.full_range = info.vui_full_range = 1;
             info.vui_primaries = NV_ENC_VUI_COLOR_PRIMARIES_BT2020;
             info.vui_transfer = NV_ENC_VUI_TRANSFER_CHARACTERISTIC_ARIB_STD_B67;
@@ -4026,7 +4029,7 @@ bool D3D11NvencPipeline::ValidateColorSetup() {
         m_color_info = info;
         return true;
     }
-    const bool hlg = (m_color.signal == TELEM_NV_COLOR_SIGNAL_HLG_BT2020);
+    const bool hlg = (m_color.signal == SC_H_NV_COLOR_SIGNAL_HLG_BT2020);
     if (m_config.bit_depth != 8 && m_config.bit_depth != 10) {
         printf("[NV COLOR ERROR] unsupported output bit depth %u\n", m_config.bit_depth);
         fflush(stdout);
@@ -4123,7 +4126,7 @@ bool D3D11NvencPipeline::EnsureColorCompositeResources() {
         if (FAILED(hr)) return fail("create shaders", hr);
     }
     if (!m_pCcParamsHud) {
-        const bool hlg = (m_color.signal == TELEM_NV_COLOR_SIGNAL_HLG_BT2020);
+        const bool hlg = (m_color.signal == SC_H_NV_COLOR_SIGNAL_HLG_BT2020);
         const bool full = (m_color.full_range != 0);
         const bool out10 = (m_config.bit_depth == 10);
         const float kr = hlg ? 0.2627f : 0.2126f, kb = hlg ? 0.0593f : 0.0722f, kg = 1.0f - kr - kb;
@@ -4264,8 +4267,8 @@ bool D3D11NvencPipeline::CompositeExplicit(ID3D11VideoProcessorInputView* pVideo
     return true;
 }
 
-bool D3D11NvencPipeline::GetColorInfo(TelemColorInfo& out) const {
-    if (!m_configured || out.struct_size < sizeof(TelemColorInfo)) return false;
+bool D3D11NvencPipeline::GetColorInfo(ScHColorInfo& out) const {
+    if (!m_configured || out.struct_size < sizeof(ScHColorInfo)) return false;
     out = m_color_info;
     return true;
 }
@@ -4410,10 +4413,10 @@ static bool WriteAllHandle(HANDLE hFile, const uint8_t* data, size_t size) {
 
 } // namespace
 
-bool D3D11NvencPipeline::SetStreamConfig(const TelemNvStreamConfig& config) {
+bool D3D11NvencPipeline::SetStreamConfig(const ScHNvStreamConfig& config) {
     if (m_is_active) return false;
-    if (config.struct_size != sizeof(TelemNvStreamConfig)) return false;
-    if (config.mode > TELEM_NV_STREAM_NUT) return false;
+    if (config.struct_size != sizeof(ScHNvStreamConfig)) return false;
+    if (config.mode > SC_H_NV_STREAM_NUT) return false;
     for (int i = 0; i < 4; ++i) {
         if (config.reserved[i] != 0) return false;
     }
@@ -4433,7 +4436,7 @@ bool D3D11NvencPipeline::WriteNutHeaders(HANDLE hOutputFile) {
     const uint32_t fps_num = (m_config.fps_num > 0) ? m_config.fps_num : 30000u;
     const uint32_t fps_den = (m_config.fps_den > 0) ? m_config.fps_den : 1001u;
     const uint8_t* fourcc = reinterpret_cast<const uint8_t*>("HEVC");
-    if (m_config.encoder_config.codec == TELEM_CODEC_AV1) {
+    if (m_config.encoder_config.codec == SC_H_CODEC_AV1) {
         fourcc = reinterpret_cast<const uint8_t*>("AV01");
     } else if (m_config.encoder_config.codec == 2u) {
         fourcc = reinterpret_cast<const uint8_t*>("H264");

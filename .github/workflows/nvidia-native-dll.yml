@@ -2,7 +2,7 @@ name: NVIDIA Native DLL
 
 on:
   push:
-    branches: [fix/nvidia-native-av1-presets]
+    branches: [main]
     paths:
       - .github/workflows/nvidia-native-dll.yml
       - tools/build_nvidia_native.py
@@ -20,14 +20,14 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'malcerz/SportCamHUD' && github.ref == 'refs/heads/fix/nvidia-native-av1-presets'
+    if: github.repository == 'malcerz/SportCamHUD' && github.ref == 'refs/heads/main'
     runs-on: windows-2022
     timeout-minutes: 15
     permissions:
       contents: write
     env:
-      RELEASE_TAG: nvidia-native-av1-ac15fed
-      PACKAGE_NAME: telem-nvenc-native-win-x64.zip
+      RELEASE_TAG: sc-h-nvenc-native-p10-59d2
+      PACKAGE_NAME: sc-h-nvenc-native-win-x64.zip
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -50,7 +50,7 @@ jobs:
       - name: Build and verify against the runtime manifest
         shell: pwsh
         run: |
-          python tools/build_nvidia_native.py --output build/nvidia-dist/telem_nvenc_native.dll --package "build/nvidia-dist/$env:PACKAGE_NAME"
+          python tools/build_nvidia_native.py --output build/nvidia-dist/sc_h_nvenc_native.dll --package "build/nvidia-dist/$env:PACKAGE_NAME"
           if ($LASTEXITCODE -ne 0) { throw 'DLL build failed' }
           @'
           import json, os, sys
@@ -68,8 +68,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'DLL package validation failed' }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: nvidia-native-win-x64
-          path: build/nvidia-dist/telem-nvenc-native-win-x64.zip
+          name: sc-h-nvenc-native-win-x64
+          path: build/nvidia-dist/sc-h-nvenc-native-win-x64.zip
           if-no-files-found: error
       - name: Publish the prerelease asset
         shell: pwsh
@@ -81,5 +81,5 @@ jobs:
             gh release create $env:RELEASE_TAG "build/nvidia-dist/$env:PACKAGE_NAME" --target $env:GITHUB_SHA --title 'NVIDIA Native AV1 DLL (ac15fed)' --notes 'Windows x64 DLL and SHA-256 manifest for fix/nvidia-native-av1-presets.' --prerelease --latest=false
             if ($LASTEXITCODE -ne 0) { throw 'GitHub release creation failed' }
           }
-          python -c "import sys; sys.path.insert(0, 'tools'); import provision_runtime as p; from pathlib import Path; p.provision_nvidia(next(e for e in p.entries() if e['path'] == 'runtime/' + p.NVIDIA_DLL), Path('build/nvidia-release-check/telem_nvenc_native.dll'))"
+          python -c "import sys; sys.path.insert(0, 'tools'); import provision_runtime as p; from pathlib import Path; p.provision_nvidia(next(e for e in p.entries() if e['path'] == 'runtime/' + p.NVIDIA_DLL), Path('build/nvidia-release-check/sc_h_nvenc_native.dll'))"
           if ($LASTEXITCODE -ne 0) { throw 'Published release asset validation failed' }

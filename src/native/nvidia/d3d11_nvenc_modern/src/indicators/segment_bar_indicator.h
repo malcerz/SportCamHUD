@@ -7,17 +7,17 @@
 
 class SegmentBarIndicator : public IndicatorBase {
 public:
-    SegmentBarIndicator(const TelemIndicatorDesc& desc, FontCache* pFontCache);
+    SegmentBarIndicator(const ScHIndicatorDesc& desc, FontCache* pFontCache);
     virtual ~SegmentBarIndicator();
 
     virtual bool CreateDeviceResources(ID2D1DeviceContext* pD2D, IDWriteFactory* pDWrite) override;
     virtual void DiscardDeviceResources() override;
-    void Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) override;
-    void RenderRef(ID2D1DeviceContext* pD2D, const TelemFrameState& state);
-    void RenderRefBody(ID2D1DeviceContext* pD2D, const TelemFrameState& state, int active, bool has_val);
+    void Render(ID2D1DeviceContext* pD2D, const ScHFrameState& state) override;
+    void RenderRef(ID2D1DeviceContext* pD2D, const ScHFrameState& state);
+    void RenderRefBody(ID2D1DeviceContext* pD2D, const ScHFrameState& state, int active, bool has_val);
 
     virtual const std::string& GetKey() const override { return m_key; }
-    virtual TelemIndicatorType GetType() const override { return TELEM_IND_BAR_SEGMENTS; }
+    virtual ScHIndicatorType GetType() const override { return SC_H_IND_BAR_SEGMENTS; }
     virtual int32_t GetZOrder() const override { return m_z_order; }
 
     // Opt-in (reference path only): PIL ImageDraw.rounded_rectangle REPLACES pixels, so an inactive segment
@@ -28,7 +28,7 @@ public:
 private:
     bool                    m_pil_replace = false;
     std::string             m_key;
-    TelemSegmentBarStyle    m_style;
+    ScHSegmentBarStyle    m_style;
     float                   m_cx;
     float                   m_cy;
     float                   m_width;

@@ -19,7 +19,7 @@ inline float PilLineCenter(float v, float w) {
 }
 } // namespace
 
-BarIndicator::BarIndicator(const TelemIndicatorDesc& desc, FontCache* pFontCache)
+BarIndicator::BarIndicator(const ScHIndicatorDesc& desc, FontCache* pFontCache)
     : m_key(desc.key)
     , m_type(desc.type)
     , m_style(desc.style.bar)
@@ -91,17 +91,17 @@ void BarIndicator::DiscardDeviceResources() {
     m_staticLayer.Reset();
 }
 
-void BarIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
+void BarIndicator::Render(ID2D1DeviceContext* pD2D, const ScHFrameState& state) {
     if (!pD2D || !m_pTrackBrush) return;
 
-    if (m_type == TELEM_IND_BAR_RULER_V) {
+    if (m_type == SC_H_IND_BAR_RULER_V) {
         RenderVertical(pD2D, state);
     } else {
         RenderHorizontal(pD2D, state);
     }
 }
 
-void BarIndicator::RenderHorizontal(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
+void BarIndicator::RenderHorizontal(ID2D1DeviceContext* pD2D, const ScHFrameState& state) {
     float x1 = (m_style.track_canvas_x > 0.0f) ? m_style.track_canvas_x : (m_cx - m_width * 0.5f);
     float track_len = (m_style.track_len > 0.0f) ? m_style.track_len : m_width;
     float x2 = x1 + track_len;
@@ -245,13 +245,13 @@ void BarIndicator::RenderHorizontal(ID2D1DeviceContext* pD2D, const TelemFrameSt
     float raw_val = 0.0f;
     const char* val_str = "";
 
-    if (m_key == "fit_distance_text" || m_style.telemetry_field == TELEM_FIELD_DISTANCE) {
+    if (m_key == "fit_distance_text" || m_style.telemetry_field == SC_H_FIELD_DISTANCE) {
         raw_val = state.distance_km;
         val_str = state.distance_str;
-    } else if (m_key == "fit_solar_text" || m_style.telemetry_field == TELEM_FIELD_SOLAR) {
+    } else if (m_key == "fit_solar_text" || m_style.telemetry_field == SC_H_FIELD_SOLAR) {
         raw_val = state.solar_pct;
         val_str = state.solar_str;
-    } else if (m_key == "fit_curVpower_text" || m_style.telemetry_field == TELEM_FIELD_POWER) {
+    } else if (m_key == "fit_curVpower_text" || m_style.telemetry_field == SC_H_FIELD_POWER) {
         raw_val = state.power_w;
         val_str = state.power_str;
     }
@@ -333,7 +333,7 @@ void BarIndicator::RenderHorizontal(ID2D1DeviceContext* pD2D, const TelemFrameSt
     }
 }
 
-void BarIndicator::RenderVertical(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
+void BarIndicator::RenderVertical(ID2D1DeviceContext* pD2D, const ScHFrameState& state) {
     float x = (m_style.track_canvas_x > 0.0f) ? m_style.track_canvas_x : m_cx;
     float y1 = (m_style.track_canvas_y > 0.0f) ? m_style.track_canvas_y : (m_cy - m_height * 0.5f);
     float track_len = (m_style.track_len > 0.0f) ? m_style.track_len : m_height;
@@ -502,14 +502,14 @@ void BarIndicator::RenderVertical(ID2D1DeviceContext* pD2D, const TelemFrameStat
     // 3. Dynamic: Live value marker & value text
     float raw_val = 0.0f;
     const char* val_str = "";
-    if (m_key == "alt_text" || m_style.telemetry_field == TELEM_FIELD_ALTITUDE) {
+    if (m_key == "alt_text" || m_style.telemetry_field == SC_H_FIELD_ALTITUDE) {
         raw_val = state.altitude_m;
         val_str = state.altitude_str;
     } else if (m_key == "fit_temperature_text") {
         // Garmin FIT ambient temperature only; missing FIT data stays "--" (no GPMF fallback)
         raw_val = state.fit_temperature_c;
         val_str = state.has_fit_temperature ? "fit" : "--";
-    } else if (m_style.telemetry_field == TELEM_FIELD_TEMPERATURE) {
+    } else if (m_style.telemetry_field == SC_H_FIELD_TEMPERATURE) {
         raw_val = state.temperature_c;
         val_str = state.temp_str;
     } else {

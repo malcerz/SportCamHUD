@@ -63,22 +63,22 @@ def render_nvidia(layout_path: Path | None = None) -> tuple[np.ndarray, float]:
     ranges = json.loads((FIXTURES / "auto_ranges.json").read_text(encoding="utf-8"))
 
     dll = nc.load_native_pipeline()
-    handle = dll.telem_nvenc_create()
-    assert handle, "telem_nvenc_create failed"
+    handle = dll.sc_h_nvenc_create()
+    assert handle, "sc_h_nvenc_create failed"
     fps = float(telem.get("fps", 29.97))
     f_idx = int(telem.get("frame_idx", 3596))
-    cfg = nc.TelemNvencConfig()
+    cfg = nc.ScHNvencConfig()
     cfg.width, cfg.height = W, H
     cfg.fps_num, cfg.fps_den = int(round(fps * 1000)), 1000
     cfg.ring_size, cfg.bit_depth = 4, 10
-    if hasattr(dll, "telem_nvenc_set_hud_rotation"):
-        dll.telem_nvenc_set_hud_rotation(handle, 0)
-    dll.telem_nvenc_configure(handle, ctypes.byref(cfg))
+    if hasattr(dll, "sc_h_nvenc_set_hud_rotation"):
+        dll.sc_h_nvenc_set_hud_rotation(handle, 0)
+    dll.sc_h_nvenc_configure(handle, ctypes.byref(cfg))
 
     states_bytes = (FIXTURES / "native_states.bin").read_bytes()
-    n = len(states_bytes) // ctypes.sizeof(nc.TelemFrameState)
-    states = (nc.TelemFrameState * n).from_buffer_copy(states_bytes)
-    dll.telem_nvenc_set_telemetry(handle, states, n)
+    n = len(states_bytes) // ctypes.sizeof(nc.ScHFrameState)
+    states = (nc.ScHFrameState * n).from_buffer_copy(states_bytes)
+    dll.sc_h_nvenc_set_telemetry(handle, states, n)
 
     for a, b in (("fit_cadence_text", "cadence"), ("fit_heart_rate_text", "heart_rate")):
         if a in charts and b not in charts:
@@ -87,12 +87,12 @@ def render_nvidia(layout_path: Path | None = None) -> tuple[np.ndarray, float]:
             charts[a] = charts[b]
     for name, samples in charts.items():
         arr = (ctypes.c_float * len(samples))(*[float(v) for v in samples])
-        dll.telem_nvenc_set_chart_samples(handle, name.encode("ascii"), arr, len(samples))
+        dll.sc_h_nvenc_set_chart_samples(handle, name.encode("ascii"), arr, len(samples))
 
     if route:
         lats = (ctypes.c_double * len(route))(*[float(p[1]) for p in route])
         lons = (ctypes.c_double * len(route))(*[float(p[2]) for p in route])
-        dll.telem_nvenc_set_map_route(handle, lats, lons, len(route))
+        dll.sc_h_nvenc_set_map_route(handle, lats, lons, len(route))
 
     inds = build_canonical_indicators(layout, ranges)
     map_desc = build_map_indicator_desc(layout)
@@ -104,19 +104,19 @@ def render_nvidia(layout_path: Path | None = None) -> tuple[np.ndarray, float]:
         )
         preload_map_overlay_to_native(dll, handle, layout)
     upload_ref_text_icons(dll, handle, inds)
-    c_inds = (nc.TelemIndicatorDesc * len(inds))(*inds)
-    dll.telem_nvenc_set_indicators(handle, c_inds, len(inds))
+    c_inds = (nc.ScHIndicatorDesc * len(inds))(*inds)
+    dll.sc_h_nvenc_set_indicators(handle, c_inds, len(inds))
 
     size = W * H * 4
     buf = (ctypes.c_uint8 * size)()
     ow, oh, op = ctypes.c_uint32(), ctypes.c_uint32(), ctypes.c_uint32()
     # Warm-up render (font / brush caches), then timed render.
-    dll.telem_nvenc_render_hud_frame_to_buffer(handle, f_idx, buf, size, ctypes.byref(ow), ctypes.byref(oh), ctypes.byref(op))
+    dll.sc_h_nvenc_render_hud_frame_to_buffer(handle, f_idx, buf, size, ctypes.byref(ow), ctypes.byref(oh), ctypes.byref(op))
     t0 = time.perf_counter()
-    ok = dll.telem_nvenc_render_hud_frame_to_buffer(handle, f_idx, buf, size, ctypes.byref(ow), ctypes.byref(oh), ctypes.byref(op))
+    ok = dll.sc_h_nvenc_render_hud_frame_to_buffer(handle, f_idx, buf, size, ctypes.byref(ow), ctypes.byref(oh), ctypes.byref(op))
     ms = (time.perf_counter() - t0) * 1000.0
-    dll.telem_nvenc_destroy(handle)
-    assert ok, "telem_nvenc_render_hud_frame_to_buffer failed"
+    dll.sc_h_nvenc_destroy(handle)
+    assert ok, "sc_h_nvenc_render_hud_frame_to_buffer failed"
     bgra = np.frombuffer(buf, dtype=np.uint8).reshape((H, W, 4)).copy()
     # The D2D target is premultiplied (the GUI preview reads it as ARGB32_Premultiplied);
     # convert to straight alpha so it matches the PIL golden frame.
@@ -186,16 +186,16 @@ def main() -> int:
 
         def load_legacy(*a, **kw):
             dll = orig_load(*a, **kw)
-            orig_set = dll.telem_nvenc_set_indicators
+            orig_set = dll.sc_h_nvenc_set_indicators
 
             def set_indicators(handle, arr, count):
-                stride = ctypes.sizeof(nc.TelemIndicatorDesc)
+                stride = ctypes.sizeof(nc.ScHIndicatorDesc)
                 raw = ctypes.string_at(ctypes.addressof(arr), stride * count)
                 packed = b"".join(raw[i * stride:i * stride + 800] for i in range(count))
                 buf = ctypes.create_string_buffer(packed, len(packed))
-                return orig_set(handle, ctypes.cast(buf, ctypes.POINTER(nc.TelemIndicatorDesc)), count)
+                return orig_set(handle, ctypes.cast(buf, ctypes.POINTER(nc.ScHIndicatorDesc)), count)
 
-            dll.telem_nvenc_set_indicators = set_indicators
+            dll.sc_h_nvenc_set_indicators = set_indicators
             return dll
 
         nc.load_native_pipeline = load_legacy

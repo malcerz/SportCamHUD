@@ -115,6 +115,7 @@ def test_amd_runtime_isolated(app_root: Path) -> None:
     # Verify no foreign vendor files exist in AMD bin
     forbidden_in_amd = [
         "telem_intel_native.dll",
+        "sc_h_nvenc_native.dll",
         "telem_nvenc_native.dll",
         "avcodec-63.dll",
         "avformat-63.dll",
@@ -141,6 +142,7 @@ def test_intel_runtime_isolated(app_root: Path) -> None:
     forbidden_in_intel = [
         "sc_h_amd_native.dll",
         "telem_amd_native.dll",
+        "sc_h_nvenc_native.dll",
         "telem_nvenc_native.dll",
         "libwinpthread-1.dll",
     ]
@@ -173,6 +175,7 @@ def test_common_runtime_contains_no_vendor_native_dll(app_root: Path) -> None:
         "sc_h_amd_native.dll",
         "telem_amd_native.dll",
         "telem_intel_native.dll",
+        "sc_h_nvenc_native.dll",
         "telem_nvenc_native.dll",
         "telem_nv_native.dll",
     }
@@ -232,14 +235,16 @@ def test_nvidia_loader_uses_only_nvidia_runtime(app_root: Path, monkeypatch: pyt
         assert dll_path.is_file(), f"Selected NVIDIA DLL does not exist on NVIDIA host: {dll_path}"
     else:
         # Without an NVIDIA GPU, automatic selection must refuse with an explicit error (no cross-vendor fallback).
+        monkeypatch.delenv("SC_H_NVENC_DLL_OVERRIDE", raising=False)
+        monkeypatch.delenv("SC_H_NVENC_VARIANT", raising=False)
         monkeypatch.delenv("TELEM_NVENC_DLL_OVERRIDE", raising=False)
         monkeypatch.delenv("TELEM_NVENC_VARIANT", raising=False)
         with pytest.raises(runtime_paths.NvidiaDllSelectionError):
             runtime_paths.get_nvidia_native_dll()
 
         # Explicit variant resolution still resolves strictly inside runtime/nvidia/bin.
-        for variant, expected_name in (("native", "telem_nvenc_native.dll"), ("p400", "telem_nvenc_p400.dll")):
-            monkeypatch.setenv("TELEM_NVENC_VARIANT", variant)
+        for variant, expected_name in (("native", "sc_h_nvenc_native.dll"), ("p400", "telem_nvenc_p400.dll")):
+            monkeypatch.setenv("SC_H_NVENC_VARIANT", variant)
             resolved = runtime_paths.get_nvidia_native_dll()
             norm_res = str(resolved.resolve()).replace("\\", "/")
             assert norm_res.endswith(f"runtime/nvidia/bin/{expected_name}")
@@ -424,7 +429,7 @@ def test_portable_package_mandatory_libraries_contract(app_root: Path, tmp_path:
     for must_report in (
         "missing amd/bin/sc_h_amd_native.dll",
         "missing intel/bin/telem_intel_native.dll",
-        "missing nvidia/bin/telem_nvenc_native.dll",
+        "missing nvidia/bin/sc_h_nvenc_native.dll",
         "missing generic/bin/telem_d3d11_generic.dll",
         "missing common/ffmpeg/ffmpeg.exe",
         "missing common/telemetry/gpmf/sc_h_gpmf_native.pyd",

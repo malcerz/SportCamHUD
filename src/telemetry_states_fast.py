@@ -15,7 +15,7 @@ from typing import Any, Optional, Union
 
 import numpy as np
 
-from src.ffmpeg.nvidia_config import TelemFrameState
+from src.ffmpeg.nvidia_config import ScHFrameState
 from src.telemetry_resolver import battery_presentation_plan
 
 
@@ -102,7 +102,7 @@ def compute_fast_telemetry_states(
     prep_tracker: Optional[Any] = None,
     chunk_size: int = 1000,
 ) -> ctypes.Array:
-    """Precompute all TelemFrameState structures vectorially.
+    """Precompute all ScHFrameState structures vectorially.
 
     Args:
         telemetry: TelemetryDataManager instance.
@@ -113,7 +113,7 @@ def compute_fast_telemetry_states(
         chunk_size: Progress update interval in frames.
 
     Returns:
-        A contiguous ctypes array ``(TelemFrameState * export_frames)()``.
+        A contiguous ctypes array ``(ScHFrameState * export_frames)()``.
     """
     frame_indices = np.arange(export_frames, dtype=np.uint32)
     t_global = frame_indices / fps
@@ -234,7 +234,7 @@ def compute_fast_telemetry_states(
         arr_lon = np.zeros(export_frames, dtype=np.float64)
 
     # 3. Create contiguous C-structs array directly in memory
-    c_states = (TelemFrameState * export_frames)()
+    c_states = (ScHFrameState * export_frames)()
 
     cur_sec_int = -999999
     date_bytes = b""

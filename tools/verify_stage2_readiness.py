@@ -8,7 +8,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 checks = {}
 
 # 1. DLL and runtime_manifest.json hash check
-dll_path = PROJECT_ROOT / "runtime" / "nvidia" / "bin" / "telem_nvenc_native.dll"
+dll_path = PROJECT_ROOT / "runtime" / "nvidia" / "bin" / "sc_h_nvenc_native.dll"
 manifest_path = PROJECT_ROOT / "runtime" / "runtime_manifest.json"
 
 if dll_path.exists():
@@ -16,7 +16,7 @@ if dll_path.exists():
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest_sha = ""
     for entry in manifest.get("nvidia", []):
-        if "telem_nvenc_native.dll" in entry.get("path", ""):
+        if "sc_h_nvenc_native.dll" in entry.get("path", ""):
             manifest_sha = entry.get("sha256", "").lower()
             break
     checks["dll_hash_match"] = {
@@ -25,7 +25,7 @@ if dll_path.exists():
         "match": dll_sha == manifest_sha and bool(dll_sha),
     }
 else:
-    checks["dll_hash_match"] = {"error": "telem_nvenc_native.dll not found"}
+    checks["dll_hash_match"] = {"error": "sc_h_nvenc_native.dll not found"}
 
 # 2. Automatyczny fallback FIT -> GPX -> GPMF
 avail_code = (PROJECT_ROOT / "src" / "indicators" / "availability.py").read_text(encoding="utf-8")

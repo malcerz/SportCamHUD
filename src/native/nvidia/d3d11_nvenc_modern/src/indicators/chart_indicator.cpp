@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-ChartIndicator::ChartIndicator(const TelemIndicatorDesc& desc, FontCache* pFontCache)
+ChartIndicator::ChartIndicator(const ScHIndicatorDesc& desc, FontCache* pFontCache)
     : m_key(desc.key)
     , m_style(desc.style.chart)
     , m_cx(desc.x)
@@ -90,7 +90,7 @@ void ChartIndicator::DiscardDeviceResources() {
     m_pFmtValue = nullptr;
 }
 
-void ChartIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
+void ChartIndicator::Render(ID2D1DeviceContext* pD2D, const ScHFrameState& state) {
     if (!pD2D || !m_pLineBrush || !m_pFillBrush) return;
     if (m_style.ref_chart && m_static_w > 0) {
         RenderRef(pD2D, state);
@@ -163,9 +163,9 @@ void ChartIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& sta
     }
 
     const char* val_str = "";
-    if (m_key == "fit_heart_rate_text" || m_style.telemetry_field == TELEM_FIELD_HEART_RATE) {
+    if (m_key == "fit_heart_rate_text" || m_style.telemetry_field == SC_H_FIELD_HEART_RATE) {
         val_str = state.hr_str;
-    } else if (m_key == "fit_cadence_text" || m_style.telemetry_field == TELEM_FIELD_CADENCE) {
+    } else if (m_key == "fit_cadence_text" || m_style.telemetry_field == SC_H_FIELD_CADENCE) {
         val_str = state.cad_str;
     }
 
@@ -298,7 +298,7 @@ void ChartIndicator::SetStatic(const uint8_t* rgba, uint32_t width, uint32_t hei
 // chart.py split contract: static layer 1:1, cursor = _draw_post_paste_cursor()
 // (a (200,200,200,157) line that REPLACES pixels, width max(2, thickness), then a
 // white dot outlined in the line colour), value text right-aligned on its ink box.
-void ChartIndicator::RenderRef(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
+void ChartIndicator::RenderRef(ID2D1DeviceContext* pD2D, const ScHFrameState& state) {
     if (!m_pStaticBmp && !m_static_pbgra.empty()) {
         NoteHudStaticRebuild();
         D2D1_BITMAP_PROPERTIES bp = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));

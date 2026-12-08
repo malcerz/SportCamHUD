@@ -26,6 +26,8 @@ from src.ffmpeg.displaymatrix import verify_rotation_180_displaymatrix
 
 def test_p400_auto_detection_and_paths():
     """Verify automatic detection of Quadro P400 and RTX variant fallback."""
+    os.environ.pop("SC_H_NVENC_DLL_OVERRIDE", None)
+    os.environ.pop("SC_H_NVENC_VARIANT", None)
     os.environ.pop("TELEM_NVENC_DLL_OVERRIDE", None)
     os.environ.pop("TELEM_NVENC_VARIANT", None)
 
@@ -45,10 +47,10 @@ def test_p400_auto_detection_and_paths():
     assert avail is True, f"Native not available: {msg}"
 
     # Check RTX fallback capability without affecting P400
-    os.environ["TELEM_NVENC_VARIANT"] = "rtx"
+    os.environ["SC_H_NVENC_VARIANT"] = "rtx"
     rtx_dll = get_nvidia_native_dll()
-    assert rtx_dll.name == "telem_nvenc_native.dll"
-    os.environ.pop("TELEM_NVENC_VARIANT", None)
+    assert rtx_dll.name == "sc_h_nvenc_native.dll"
+    os.environ.pop("SC_H_NVENC_VARIANT", None)
 
 
 def test_cuda_fallback_selectable():
@@ -71,6 +73,8 @@ def test_cuda_fallback_selectable():
 
 def test_p400_native_export_and_preview_2fps():
     """Verify 4K HEVC Main10 export, 2 FPS preview tap, audio copy, and displaymatrix on 180-deg clip."""
+    os.environ.pop("SC_H_NVENC_DLL_OVERRIDE", None)
+    os.environ.pop("SC_H_NVENC_VARIANT", None)
     os.environ.pop("TELEM_NVENC_DLL_OVERRIDE", None)
     os.environ.pop("TELEM_NVENC_VARIANT", None)
 
@@ -198,6 +202,8 @@ def test_p400_native_export_and_preview_2fps():
 
 def test_p400_native_export_cancellation():
     """Verify that export cancellation cleanly terminates without zombie processes or file locks."""
+    os.environ.pop("SC_H_NVENC_DLL_OVERRIDE", None)
+    os.environ.pop("SC_H_NVENC_VARIANT", None)
     os.environ.pop("TELEM_NVENC_DLL_OVERRIDE", None)
     os.environ.pop("TELEM_NVENC_VARIANT", None)
 

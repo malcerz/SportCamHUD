@@ -51,11 +51,11 @@ def frame_list(n, stride=0):
 def render(args):
     from user_data_isolation import isolate_user_dirs
     isolate_user_dirs(Path(args.out) / "userdata")
-    os.environ["TELEM_NVENC_DLL_OVERRIDE"] = str(Path(args.dll).resolve())
+    os.environ["SC_H_NVENC_DLL_OVERRIDE"] = str(Path(args.dll).resolve())
     os.environ.pop("TELEM_NVIDIA_DIAG_SKIP", None)
     os.environ.pop("TELEM_NVIDIA_HUD_TIMING", None)
     from src.ffmpeg.nvidia_native_preview import NvidiaNativePreviewRenderer
-    from src.ffmpeg.nvidia_config import telemetry_array_for_dll, TelemIndicatorDesc
+    from src.ffmpeg.nvidia_config import telemetry_array_for_dll, ScHIndicatorDesc
     from src.ffmpeg.nvidia_metric_values import upload_metric_values
     from src.ffmpeg.nvidia_native_exporter import build_canonical_indicators, build_map_indicator_desc
     from src.prepared_native_hud import native_states
@@ -72,9 +72,9 @@ def render(args):
     def open_renderer(layout, rot=1):
         r = NvidiaNativePreviewRenderer(layout, prepared_hud_provider=provider)
         assert r.initialize()
-        r.dll.telem_nvenc_set_hud_rotation(r.handle, rot)
+        r.dll.sc_h_nvenc_set_hud_rotation(r.handle, rot)
         upload_metric_values(r.dll, r.handle, layout, provider, r._metric_indicators, frame=None)
-        assert r.dll.telem_nvenc_set_telemetry(r.handle, telemetry_array_for_dll(r.dll, states, n), n)
+        assert r.dll.sc_h_nvenc_set_telemetry(r.handle, telemetry_array_for_dll(r.dll, states, n), n)
         return r
 
     def grab(r, name, f):
@@ -93,12 +93,12 @@ def render(args):
                 inds = build_canonical_indicators(layouts["H2"], provider.cache.static.auto_ranges)
                 md = build_map_indicator_desc(layouts["H2"])
                 if md: inds.append(md)
-                r.dll.telem_nvenc_set_indicators(r.handle, (TelemIndicatorDesc * len(inds))(*inds), len(inds))
+                r.dll.sc_h_nvenc_set_indicators(r.handle, (ScHIndicatorDesc * len(inds))(*inds), len(inds))
                 upload_metric_values(r.dll, r.handle, layouts["H2"], provider, inds, frame=None)
                 for f in H_FRAMES: grab(r, "H2_style", f)
-                r.dll.telem_nvenc_set_hud_rotation(r.handle, 0)
+                r.dll.sc_h_nvenc_set_hud_rotation(r.handle, 0)
                 for f in H_FRAMES: grab(r, "H3_rot0", f)
-                r.dll.telem_nvenc_set_hud_rotation(r.handle, 1)
+                r.dll.sc_h_nvenc_set_hud_rotation(r.handle, 1)
                 for f in H_FRAMES: grab(r, "H4_rot180", f)
             finally:
                 r.close()

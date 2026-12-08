@@ -34,23 +34,23 @@ def main() -> int:
     route = json.loads((FIXTURES / "route_points.json").read_text(encoding="utf-8"))
     ranges = json.loads((FIXTURES / "auto_ranges.json").read_text(encoding="utf-8"))
     dll = nc.load_native_pipeline()
-    h = dll.telem_nvenc_create()
-    cfg = nc.TelemNvencConfig()
+    h = dll.sc_h_nvenc_create()
+    cfg = nc.ScHNvencConfig()
     cfg.width, cfg.height = W, H
     cfg.fps_num, cfg.fps_den = int(round(float(telem.get("fps", 29.97)) * 1000)), 1000
     cfg.ring_size, cfg.bit_depth = 4, 10
-    dll.telem_nvenc_set_hud_rotation(h, 0)
-    dll.telem_nvenc_configure(h, ctypes.byref(cfg))
+    dll.sc_h_nvenc_set_hud_rotation(h, 0)
+    dll.sc_h_nvenc_configure(h, ctypes.byref(cfg))
     sb = (FIXTURES / "native_states.bin").read_bytes()
-    cnt = len(sb) // ctypes.sizeof(nc.TelemFrameState)
-    dll.telem_nvenc_set_telemetry(h, (nc.TelemFrameState * cnt).from_buffer_copy(sb), cnt)
+    cnt = len(sb) // ctypes.sizeof(nc.ScHFrameState)
+    dll.sc_h_nvenc_set_telemetry(h, (nc.ScHFrameState * cnt).from_buffer_copy(sb), cnt)
     for a, b in (("fit_cadence_text", "cadence"), ("fit_heart_rate_text", "heart_rate")):
         charts.setdefault(b, charts.get(a, []))
         charts.setdefault(a, charts.get(b, []))
     for name, smp in charts.items():
         if smp:
-            dll.telem_nvenc_set_chart_samples(h, name.encode(), (ctypes.c_float * len(smp))(*smp), len(smp))
-    dll.telem_nvenc_set_map_route(h, (ctypes.c_double * len(route))(*[p[1] for p in route]),
+            dll.sc_h_nvenc_set_chart_samples(h, name.encode(), (ctypes.c_float * len(smp))(*smp), len(smp))
+    dll.sc_h_nvenc_set_map_route(h, (ctypes.c_double * len(route))(*[p[1] for p in route]),
                                   (ctypes.c_double * len(route))(*[p[2] for p in route]), len(route))
     inds = build_canonical_indicators(layout, ranges)
     md = build_map_indicator_desc(layout)
@@ -58,19 +58,19 @@ def main() -> int:
         inds.append(md)
         preload_prepared_tiles_to_native(dll, h, md.style.map.zoom, "satellite")
         preload_map_overlay_to_native(dll, h, layout)
-    dll.telem_nvenc_set_indicators(h, (nc.TelemIndicatorDesc * len(inds))(*inds), len(inds))
+    dll.sc_h_nvenc_set_indicators(h, (nc.ScHIndicatorDesc * len(inds))(*inds), len(inds))
     size = W * H * 4
     buf = (ctypes.c_uint8 * size)()
     a, b, c = ctypes.c_uint32(), ctypes.c_uint32(), ctypes.c_uint32()
     f0 = int(telem.get("frame_idx", 3596))
     for i in range(5):
-        dll.telem_nvenc_render_hud_frame_to_buffer(h, f0 + i, buf, size, ctypes.byref(a), ctypes.byref(b), ctypes.byref(c))
+        dll.sc_h_nvenc_render_hud_frame_to_buffer(h, f0 + i, buf, size, ctypes.byref(a), ctypes.byref(b), ctypes.byref(c))
     times = []
     for i in range(n):
         t0 = time.perf_counter()
-        dll.telem_nvenc_render_hud_frame_to_buffer(h, f0 + i, buf, size, ctypes.byref(a), ctypes.byref(b), ctypes.byref(c))
+        dll.sc_h_nvenc_render_hud_frame_to_buffer(h, f0 + i, buf, size, ctypes.byref(a), ctypes.byref(b), ctypes.byref(c))
         times.append((time.perf_counter() - t0) * 1000.0)
-    dll.telem_nvenc_destroy(h)
+    dll.sc_h_nvenc_destroy(h)
     times.sort()
     print(f"frames={n} median_ms={statistics.median(times):.2f} mean_ms={statistics.mean(times):.2f} "
           f"p90_ms={times[int(0.9 * (n - 1))]:.2f} min_ms={times[0]:.2f}")

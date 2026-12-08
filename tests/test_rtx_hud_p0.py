@@ -176,27 +176,27 @@ def test_project_font_fallback_matches_layout_and_native():
     assert _resolve_native_font_family({"font":""},ctrl.layout) == "Arial"
 
 
-@pytest.mark.skipif(os.environ.get("TELEM_RTX_HARDWARE_TEST") != "1", reason="explicit NVIDIA hardware run")
+@pytest.mark.skipif(os.environ.get("SC_H_RTX_HARDWARE_TEST") != "1" and os.environ.get("TELEM_RTX_HARDWARE_TEST") != "1", reason="explicit NVIDIA hardware run")
 def test_actual_native_empty_after_nonempty_is_transparent():
     import src.ffmpeg.nvidia_config as nc
     dll = nc.load_native_pipeline()
-    handle = dll.telem_nvenc_create()
+    handle = dll.sc_h_nvenc_create()
     try:
-        cfg = nc.TelemNvencConfig(width=3840, height=2160, fps_num=30000, fps_den=1001, ring_size=4, bit_depth=10)
-        assert dll.telem_nvenc_configure(handle, ctypes.byref(cfg))
-        state = (nc.TelemFrameState * 1)(nc.TelemFrameState(speed_kmh=25))
-        assert dll.telem_nvenc_set_telemetry(handle, state, 1)
+        cfg = nc.ScHNvencConfig(width=3840, height=2160, fps_num=30000, fps_den=1001, ring_size=4, bit_depth=10)
+        assert dll.sc_h_nvenc_configure(handle, ctypes.byref(cfg))
+        state = (nc.ScHFrameState * 1)(nc.ScHFrameState(speed_kmh=25))
+        assert dll.sc_h_nvenc_set_telemetry(handle, state, 1)
         pixels = (ctypes.c_uint8 * (3840 * 2160 * 4))()
         w, h, pitch = ctypes.c_uint32(), ctypes.c_uint32(), ctypes.c_uint32()
         def render():
-            assert dll.telem_nvenc_render_hud_frame_to_buffer(handle, 0, pixels, len(pixels),
+            assert dll.sc_h_nvenc_render_hud_frame_to_buffer(handle, 0, pixels, len(pixels),
                 ctypes.byref(w), ctypes.byref(h), ctypes.byref(pitch))
             return np.ctypeslib.as_array(pixels)
         ds = build_canonical_indicators({"indicators": {"speed_text": {"size": 16}}})
-        assert dll.telem_nvenc_set_indicators(handle, (nc.TelemIndicatorDesc * len(ds))(*ds), len(ds))
+        assert dll.sc_h_nvenc_set_indicators(handle, (nc.ScHIndicatorDesc * len(ds))(*ds), len(ds))
         assert np.any(render())
-        assert dll.telem_nvenc_set_indicators(handle, None, 0)
+        assert dll.sc_h_nvenc_set_indicators(handle, None, 0)
         assert not np.any(render())
         assert not np.any(render())
     finally:
-        dll.telem_nvenc_destroy(handle)
+        dll.sc_h_nvenc_destroy(handle)

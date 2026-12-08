@@ -47,7 +47,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-NVIDIA_DLL = "nvidia/bin/telem_nvenc_native.dll"
+NVIDIA_DLL = "nvidia/bin/sc_h_nvenc_native.dll"
 
 ROOT = Path(__file__).resolve().parent.parent
 GH_REPO = "malcerz/SportCamHUD"

@@ -2035,7 +2035,7 @@ class RenderMixin:
 
                 child_env = os.environ.copy()
                 child_env["PYTHONPATH"] = str(self.base_dir) + os.pathsep + child_env.get("PYTHONPATH", "")
-                child_env["TELEM_NVENC_DLL_OVERRIDE"] = str(active_dll)
+                child_env["SC_H_NVENC_DLL_OVERRIDE"] = str(active_dll)
 
                 proc = subprocess.Popen(
                     cmd,

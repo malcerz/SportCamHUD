@@ -46,6 +46,7 @@ def is_dead_backup(name: str) -> bool:
 
 LEGACY_FORBIDDEN_FILENAMES = {
     "telem_amd_native.dll",
+    "telem_nvenc_native.dll",
     "telem_gpmf_native.pyd",
     "telem_trackup_rotate.dll",
 }

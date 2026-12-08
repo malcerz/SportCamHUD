@@ -1,5 +1,5 @@
-#ifndef TELEM_NVENC_API_H
-#define TELEM_NVENC_API_H
+#ifndef SC_H_NVENC_API_H
+#define SC_H_NVENC_API_H
 
 #include <stdint.h>
 #include <wchar.h>
@@ -8,16 +8,16 @@
 extern "C" {
 #endif
 
-#ifdef TELEM_NVENC_BUILD_DLL
-    #define TELEM_NVENC_API __declspec(dllexport)
+#ifdef SC_H_NVENC_BUILD_DLL
+    #define SC_H_NVENC_API __declspec(dllexport)
 #else
-    #define TELEM_NVENC_API __declspec(dllimport)
+    #define SC_H_NVENC_API __declspec(dllimport)
 #endif
 
 #pragma pack(push, 1)
 
 // Expanded per-frame telemetry state for all production indicators
-typedef struct TelemFrameState {
+typedef struct ScHFrameState {
     uint32_t frame_index;
     double   timestamp_sec;
     
@@ -71,47 +71,47 @@ typedef struct TelemFrameState {
     // Independent of temperature_c (GPMF): no fallback in either direction.
     float    fit_temperature_c;
     int32_t  has_fit_temperature;   // 0 = no FIT sample -> "--"
-} TelemFrameState;
+} ScHFrameState;
 #ifdef __cplusplus
-// Python (src/ffmpeg/nvidia_config.py TelemFrameState) uploads 656-byte records to telem_nvenc_native.dll.
+// Python (src/ffmpeg/nvidia_config.py ScHFrameState) uploads 656-byte records to sc_h_nvenc_native.dll.
 // Only the legacy Pascal DLLs use 648 bytes; building THIS tree with another size desynchronises every state after the first.
-static_assert(sizeof(TelemFrameState) == 656, "TelemFrameState ABI must stay 656 bytes (see tools/rtx_hud_telemetry_stride_check.py)");
+static_assert(sizeof(ScHFrameState) == 656, "ScHFrameState ABI must stay 656 bytes (see tools/rtx_hud_telemetry_stride_check.py)");
 #endif
 
 // Telemetry field mapping enum
-typedef enum TelemFieldId {
-    TELEM_FIELD_NONE = 0,
-    TELEM_FIELD_TIME_DISPLAY = 1,
-    TELEM_FIELD_SPEED = 2,
-    TELEM_FIELD_HEART_RATE = 3,
-    TELEM_FIELD_CADENCE = 4,
-    TELEM_FIELD_POWER = 5,
-    TELEM_FIELD_DISTANCE = 6,
-    TELEM_FIELD_ALTITUDE = 7,
-    TELEM_FIELD_SOLAR = 8,
-    TELEM_FIELD_GARMIN_BATTERY = 9,
-    TELEM_FIELD_GOPRO_BATTERY = 10,
-    TELEM_FIELD_TEMPERATURE = 11,
-    TELEM_FIELD_ISO = 12,
-    TELEM_FIELD_EXPOSURE = 13,
-    TELEM_FIELD_LEAN = 14
-} TelemFieldId;
+typedef enum ScHFieldId {
+    SC_H_FIELD_NONE = 0,
+    SC_H_FIELD_TIME_DISPLAY = 1,
+    SC_H_FIELD_SPEED = 2,
+    SC_H_FIELD_HEART_RATE = 3,
+    SC_H_FIELD_CADENCE = 4,
+    SC_H_FIELD_POWER = 5,
+    SC_H_FIELD_DISTANCE = 6,
+    SC_H_FIELD_ALTITUDE = 7,
+    SC_H_FIELD_SOLAR = 8,
+    SC_H_FIELD_GARMIN_BATTERY = 9,
+    SC_H_FIELD_GOPRO_BATTERY = 10,
+    SC_H_FIELD_TEMPERATURE = 11,
+    SC_H_FIELD_ISO = 12,
+    SC_H_FIELD_EXPOSURE = 13,
+    SC_H_FIELD_LEAN = 14
+} ScHFieldId;
 
 // Indicator Types
-typedef enum TelemIndicatorType {
-    TELEM_IND_TEXT = 0,
-    TELEM_IND_TIME_DISPLAY = 1,
-    TELEM_IND_BAR_RULER_H = 2,
-    TELEM_IND_BAR_RULER_V = 3,
-    TELEM_IND_BAR_SEGMENTS = 4,
-    TELEM_IND_GAUGE = 5,
-    TELEM_IND_CHART = 6,
-    TELEM_IND_MAP = 7,
-    TELEM_IND_LEAN = 8
-} TelemIndicatorType;
+typedef enum ScHIndicatorType {
+    SC_H_IND_TEXT = 0,
+    SC_H_IND_TIME_DISPLAY = 1,
+    SC_H_IND_BAR_RULER_H = 2,
+    SC_H_IND_BAR_RULER_V = 3,
+    SC_H_IND_BAR_SEGMENTS = 4,
+    SC_H_IND_GAUGE = 5,
+    SC_H_IND_CHART = 6,
+    SC_H_IND_MAP = 7,
+    SC_H_IND_LEAN = 8
+} ScHIndicatorType;
 
 // Styles for individual indicator types
-typedef struct TelemTextStyle {
+typedef struct ScHTextStyle {
     wchar_t  font_family[64];
     float    font_size;
     uint32_t text_color;     // 0xAARRGGBB
@@ -127,16 +127,16 @@ typedef struct TelemTextStyle {
     float    icon_offset_y;  // optical Y offset for icon
     float    text_offset_y;  // optical Y offset for text
     // CPU/Intel reference (text.py) placement in canvas px; the icon raster comes from
-    // telem_nvenc_set_chart_static(key, ...). ref_text == 0 keeps the legacy layout.
+    // sc_h_nvenc_set_chart_static(key, ...). ref_text == 0 keeps the legacy layout.
     int32_t  ref_text;
     float    icon_x;
     float    icon_y;
     float    text_x;
     float    text_y;
     float    stroke;
-} TelemTextStyle;
+} ScHTextStyle;
 
-typedef struct TelemTimeDisplayStyle {
+typedef struct ScHTimeDisplayStyle {
     wchar_t  font_family[64];
     float    global_font_size;
     float    outline_width;
@@ -161,9 +161,9 @@ typedef struct TelemTimeDisplayStyle {
     float    canvas_x;
     float    canvas_y;
     float    line_spacing;
-} TelemTimeDisplayStyle;
+} ScHTimeDisplayStyle;
 
-typedef struct TelemBarStyle {
+typedef struct ScHBarStyle {
     wchar_t  font_family[64];
     float    title_font_size;
     float    range_font_size;
@@ -217,9 +217,9 @@ typedef struct TelemBarStyle {
     float    raster_y1;
     int32_t  title_anchor_v;    // PIL vertical anchor of the title: 'a', 's' or 'm' (0 = legacy)
     wchar_t  value_suffix[16];  // compositor formatting: "%" or " <unit>" appended to the number
-} TelemBarStyle;
+} ScHBarStyle;
 
-typedef struct TelemSegmentBarStyle {
+typedef struct ScHSegmentBarStyle {
     wchar_t  font_family[64];
     float    label_font_size;
     float    value_font_size;
@@ -281,9 +281,9 @@ typedef struct TelemSegmentBarStyle {
     wchar_t  value_suffix[16];
     wchar_t  min_text[16];
     wchar_t  max_text[16];
-} TelemSegmentBarStyle;
+} ScHSegmentBarStyle;
 
-typedef struct TelemGaugeStyle {
+typedef struct ScHGaugeStyle {
     wchar_t  font_family[64];
     float    gauge_font_size;
     float    value_font_size;
@@ -362,9 +362,9 @@ typedef struct TelemGaugeStyle {
     float    needle_s_len;
     float    shadow_fade;
     float    speed_shadow_opacity;
-} TelemGaugeStyle;
+} ScHGaugeStyle;
 
-typedef struct TelemChartStyle {
+typedef struct ScHChartStyle {
     wchar_t  font_family[64];
     float    header_font_size;
     float    axis_font_size;
@@ -393,7 +393,7 @@ typedef struct TelemChartStyle {
     float    value_canvas_x;
     float    value_canvas_y;
     // CPU/Intel reference (chart.py split mode): the static chart layer comes from
-    // telem_nvenc_set_chart_static(); the cursor per provider frame from the
+    // sc_h_nvenc_set_chart_static(); the cursor per provider frame from the
     // "<key>#cx" / "<key>#cy" sample arrays (NaN = no cursor); canvas px.
     int32_t  ref_chart;
     float    plot_top;
@@ -410,9 +410,9 @@ typedef struct TelemChartStyle {
     float    clip_right;
     float    clip_bottom;
     wchar_t  value_suffix[16];
-} TelemChartStyle;
+} ScHChartStyle;
 
-typedef struct TelemMapStyle {
+typedef struct ScHMapStyle {
     wchar_t  font_family[64];
     float    canvas_x;       // center X in pixels
     float    canvas_y;       // center Y in pixels
@@ -435,13 +435,13 @@ typedef struct TelemMapStyle {
     // convention) mapping map-box pixels to the pitched view. has_pitch == 0 = flat.
     int32_t  has_pitch;
     float    pitch_h[9];
-} TelemMapStyle;
+} ScHMapStyle;
 
-// Reserved preload key: telem_nvenc_preload_map_tile(z = TELEM_MAP_OVERLAY_Z, 0, 0, png)
+// Reserved preload key: sc_h_nvenc_preload_map_tile(z = SC_H_MAP_OVERLAY_Z, 0, 0, png)
 // uploads the CPU attribution overlay (map-box sized, screen space, not pitched).
-#define TELEM_MAP_OVERLAY_Z (-1)
+#define SC_H_MAP_OVERLAY_Z (-1)
 
-typedef struct TelemLeanStyle {
+typedef struct ScHLeanStyle {
     wchar_t  font_family[64];
     float    title_font_size;
     float    value_font_size;
@@ -476,11 +476,11 @@ typedef struct TelemLeanStyle {
     float    shadow_dx;
     float    shadow_dy;
     float    shadow_opacity;
-} TelemLeanStyle;
+} ScHLeanStyle;
 
 // Unified descriptor for an active indicator
-typedef struct TelemIndicatorDesc {
-    TelemIndicatorType type;
+typedef struct ScHIndicatorDesc {
+    ScHIndicatorType type;
     char               key[64];
     float              x;        // pixel position
     float              y;        // pixel position
@@ -491,29 +491,29 @@ typedef struct TelemIndicatorDesc {
     int32_t            z_order;
     
     union {
-        TelemTextStyle         text;
-        TelemTimeDisplayStyle  time_display;
-        TelemBarStyle          bar;
-        TelemSegmentBarStyle   segment_bar;
-        TelemGaugeStyle        gauge;
-        TelemChartStyle        chart;
-        TelemMapStyle          map;
-        TelemLeanStyle         lean;
+        ScHTextStyle         text;
+        ScHTimeDisplayStyle  time_display;
+        ScHBarStyle          bar;
+        ScHSegmentBarStyle   segment_bar;
+        ScHGaugeStyle        gauge;
+        ScHChartStyle        chart;
+        ScHMapStyle          map;
+        ScHLeanStyle         lean;
     } style;
     // Widget drop-shadow trail of the CPU/Intel reference (effects.py v2 for bars,
     // gauge.py dial shadow for gauges): max over steps of the widget alpha * fx_w[i],
     // optionally gaussian-blurred, shifted by (fx_dx[i], fx_dy[i]), then * fx_opacity.
     float    fx_opacity;        // 0 = no generic shadow
     float    fx_blur;           // gaussian sigma, 0 = sharp
-    int32_t  fx_steps;          // <= TELEM_FX_MAX_STEPS
+    int32_t  fx_steps;          // <= SC_H_FX_MAX_STEPS
     float    fx_dx[32];
     float    fx_dy[32];
     float    fx_w[32];
-} TelemIndicatorDesc;
-#define TELEM_FX_MAX_STEPS 32
+} ScHIndicatorDesc;
+#define SC_H_FX_MAX_STEPS 32
 
 // Multi-clip video sequence descriptor
-typedef struct TelemVideoClipDesc {
+typedef struct ScHVideoClipDesc {
     wchar_t  path[512];
     uint32_t frame_count;
     double   duration_sec;
@@ -521,21 +521,21 @@ typedef struct TelemVideoClipDesc {
     uint32_t fps_den;
     uint32_t global_start_frame;
     double   global_start_time;
-} TelemVideoClipDesc;
+} ScHVideoClipDesc;
 
 // Codec & Quality Modes (Stage 8K.4)
-typedef enum TelemCodec {
-    TELEM_CODEC_HEVC = 0,
-    TELEM_CODEC_AV1  = 1
-} TelemCodec;
+typedef enum ScHCodec {
+    SC_H_CODEC_HEVC = 0,
+    SC_H_CODEC_AV1  = 1
+} ScHCodec;
 
-typedef enum TelemQualityMode {
-    TELEM_QUALITY_FAST    = 0,
-    TELEM_QUALITY_QUALITY = 1,
-    TELEM_QUALITY_MAX     = 2
-} TelemQualityMode;
+typedef enum ScHQualityMode {
+    SC_H_QUALITY_FAST    = 0,
+    SC_H_QUALITY_QUALITY = 1,
+    SC_H_QUALITY_MAX     = 2
+} ScHQualityMode;
 
-typedef struct TelemEncoderConfig {
+typedef struct ScHEncoderConfig {
     uint32_t codec;              // 0 = HEVC, 1 = AV1
     uint32_t quality_mode;       // 0 = FAST, 1 = QUALITY, 2 = MAX
     uint32_t bit_depth;          // 8 or 10 (default 10)
@@ -552,10 +552,10 @@ typedef struct TelemEncoderConfig {
     uint32_t enable_temporal_aq; // 0 or 1
     uint32_t enable_compression_analysis; // 0 = disabled, 1 = live compression analysis enabled
     wchar_t  compression_csv_path[512];   // Optional path to write per-frame time series CSV directly
-} TelemEncoderConfig;
+} ScHEncoderConfig;
 
 // Pipeline configuration
-typedef struct TelemNvencConfig {
+typedef struct ScHNvencConfig {
     uint32_t width;              // e.g. 3840
     uint32_t height;             // e.g. 2160
     uint32_t fps_num;            // e.g. 30000
@@ -567,11 +567,11 @@ typedef struct TelemNvencConfig {
     int      async_nvenc;        // 0 = sync lock bitstream, 1 = async event-driven
     int      enable_debug_layer; // 0 = off, 1 = D3D11 Debug Layer
 
-    TelemEncoderConfig encoder_config;
-} TelemNvencConfig;
+    ScHEncoderConfig encoder_config;
+} ScHNvencConfig;
 
 // Thread-safe progress reporting
-typedef struct TelemProgressInfo {
+typedef struct ScHProgressInfo {
     uint32_t completed_frames;
     uint32_t total_frames;
     double   elapsed_sec;
@@ -581,10 +581,10 @@ typedef struct TelemProgressInfo {
     int      is_finished;
     int      error_code;
     char     error_message[256];
-} TelemProgressInfo;
+} ScHProgressInfo;
 
 // Full pipeline benchmark and profiling statistics
-typedef struct TelemPipelineStats {
+typedef struct ScHPipelineStats {
     uint32_t completed_frames;
     double   wall_time_sec;
     double   throughput_fps;
@@ -615,40 +615,40 @@ typedef struct TelemPipelineStats {
 
     // Multi-clip transition metric (ms)
     double   clip_switch_ms;
-} TelemPipelineStats;
+} ScHPipelineStats;
 
 // P10.54L2 (additive): explicit colour signal of the export. Depth, matrix, transfer, primaries and range
-// are independent: TelemNvencConfig.bit_depth is the OUTPUT depth (NV12 / P010), this struct describes the
+// are independent: ScHNvencConfig.bit_depth is the OUTPUT depth (NV12 / P010), this struct describes the
 // signal and the SOURCE decode depth. With it the frame is composited by a shader (exact matrix of the signal,
 // range, rounding and 10 -> 8 bit reduction; video codes pass through, no tone mapping) instead of the
-// VideoProcessor blend, which on NVIDIA drivers has no BT.2020 YCbCr output. Without telem_nvenc_set_color_config()
+// VideoProcessor blend, which on NVIDIA drivers has no BT.2020 YCbCr output. Without sc_h_nvenc_set_color_config()
 // the DLL keeps the legacy behaviour (P010 decode, VideoProcessor blend with driver-default colour spaces,
 // HEVC 10-bit and AV1 tagged BT.2020 HLG full range, HEVC 8-bit without colour description).
-#define TELEM_NV_COLOR_SIGNAL_SDR_BT709   1u   // BT.709 primaries / transfer / matrix
-#define TELEM_NV_COLOR_SIGNAL_HLG_BT2020  2u   // BT.2020 primaries, ARIB STD-B67 (HLG), BT.2020 NCL matrix
+#define SC_H_NV_COLOR_SIGNAL_SDR_BT709   1u   // BT.709 primaries / transfer / matrix
+#define SC_H_NV_COLOR_SIGNAL_HLG_BT2020  2u   // BT.2020 primaries, ARIB STD-B67 (HLG), BT.2020 NCL matrix
 
-// telem_nvenc_get_color_caps() bits
-#define TELEM_NV_COLOR_CAP_CONFIG         0x01u  // telem_nvenc_set_color_config / telem_nvenc_get_color_info exist
-#define TELEM_NV_COLOR_CAP_SDR8_BT709     0x02u  // 8-bit source -> NV12 -> HEVC Main, BT.709
-#define TELEM_NV_COLOR_CAP_SDR10_BT709    0x04u  // 10-bit SDR source -> P010 -> HEVC Main10 / AV1 10-bit, BT.709
-#define TELEM_NV_COLOR_CAP_HLG10_BT2020   0x08u  // 10-bit HLG source -> P010 -> HEVC Main10 / AV1 10-bit, BT.2020 HLG
-#define TELEM_NV_COLOR_CAP_SDR10_TO_SDR8  0x10u  // 10-bit SDR source -> NV12 (depth reduction, no tone mapping)
-#define TELEM_NV_COLOR_CAP_AV1_SIGNAL     0x20u  // AV1 sequence header follows the signal (SDR or HLG)
-#define TELEM_NV_COLOR_CAP_RANGE          0x40u  // full / limited range kept from the source and signalled
-#define TELEM_NV_COLOR_CAP_DEBUG_FRAME    0x80u  // telem_nvenc_debug_composite_frame exists
+// sc_h_nvenc_get_color_caps() bits
+#define SC_H_NV_COLOR_CAP_CONFIG         0x01u  // sc_h_nvenc_set_color_config / sc_h_nvenc_get_color_info exist
+#define SC_H_NV_COLOR_CAP_SDR8_BT709     0x02u  // 8-bit source -> NV12 -> HEVC Main, BT.709
+#define SC_H_NV_COLOR_CAP_SDR10_BT709    0x04u  // 10-bit SDR source -> P010 -> HEVC Main10 / AV1 10-bit, BT.709
+#define SC_H_NV_COLOR_CAP_HLG10_BT2020   0x08u  // 10-bit HLG source -> P010 -> HEVC Main10 / AV1 10-bit, BT.2020 HLG
+#define SC_H_NV_COLOR_CAP_SDR10_TO_SDR8  0x10u  // 10-bit SDR source -> NV12 (depth reduction, no tone mapping)
+#define SC_H_NV_COLOR_CAP_AV1_SIGNAL     0x20u  // AV1 sequence header follows the signal (SDR or HLG)
+#define SC_H_NV_COLOR_CAP_RANGE          0x40u  // full / limited range kept from the source and signalled
+#define SC_H_NV_COLOR_CAP_DEBUG_FRAME    0x80u  // sc_h_nvenc_debug_composite_frame exists
 
-typedef struct TelemColorConfig {
-    uint32_t struct_size;        // sizeof(TelemColorConfig) (32); smaller values are rejected
-    uint32_t signal;             // TELEM_NV_COLOR_SIGNAL_*
+typedef struct ScHColorConfig {
+    uint32_t struct_size;        // sizeof(ScHColorConfig) (32); smaller values are rejected
+    uint32_t signal;             // SC_H_NV_COLOR_SIGNAL_*
     uint32_t full_range;         // 0 = limited (tv), 1 = full (pc): range of the source, kept on output
     uint32_t source_bit_depth;   // 8 (NV12 decode) or 10 (P010 decode)
     uint32_t reserved[4];        // must be 0
-} TelemColorConfig;
+} ScHColorConfig;
 
-typedef struct TelemColorInfo {
-    uint32_t struct_size;            // in: sizeof(TelemColorInfo) (96)
-    uint32_t explicit_config;        // 1 = telem_nvenc_set_color_config applied, 0 = legacy behaviour
-    uint32_t signal;                 // TELEM_NV_COLOR_SIGNAL_* (legacy: 2 for 10-bit, 0 for 8-bit)
+typedef struct ScHColorInfo {
+    uint32_t struct_size;            // in: sizeof(ScHColorInfo) (96)
+    uint32_t explicit_config;        // 1 = sc_h_nvenc_set_color_config applied, 0 = legacy behaviour
+    uint32_t signal;                 // SC_H_NV_COLOR_SIGNAL_* (legacy: 2 for 10-bit, 0 for 8-bit)
     uint32_t full_range;             // range signalled in the bitstream
     uint32_t source_bit_depth;       // decode depth
     uint32_t output_bit_depth;       // NV12 = 8, P010 = 10
@@ -661,23 +661,23 @@ typedef struct TelemColorInfo {
     uint32_t vui_transfer;
     uint32_t vui_matrix;
     uint32_t vui_full_range;
-    uint32_t codec;                  // TelemCodec
+    uint32_t codec;                  // ScHCodec
     uint32_t compositor;             // 0 = D3D11 VideoProcessor blend (legacy), 1 = P10.54L2 shader composite
     uint32_t reserved[7];
-} TelemColorInfo;
+} ScHColorInfo;
 
 // Map tile cache statistics
-typedef struct TelemMapCacheStats {
+typedef struct ScHMapCacheStats {
     uint32_t total_tiles;
     uint32_t decoded_tiles;
     uint32_t cache_hits;
     uint32_t cache_misses;
     uint64_t vram_bytes;
     uint64_t peak_vram_bytes;
-} TelemMapCacheStats;
+} ScHMapCacheStats;
 
 // Live Compression Analysis Statistics (Stage 8K.5)
-typedef struct TelemCompressionStats {
+typedef struct ScHCompressionStats {
     uint32_t is_active;              // 1 if compression analysis is enabled, 0 if disabled
     uint32_t is_av1;                 // 1 for AV1 (Quantizer/QIndex), 0 for HEVC (QP)
     uint32_t frames_analyzed;        // Total frames analyzed so far
@@ -714,101 +714,101 @@ typedef struct TelemCompressionStats {
     // Histogram: counts for QP/quantizer values 0..255 (256 bins)
     // HEVC uses range 0..51, AV1 uses base_q_idx / quantizer range 0..255
     uint32_t qp_histogram[256];
-} TelemCompressionStats;
+} ScHCompressionStats;
 
 #pragma pack(pop)
 
-typedef void* HTelemNvenc;
+typedef void* HScHNvenc;
 
 // Lifecycle & Configuration
-TELEM_NVENC_API HTelemNvenc telem_nvenc_create(void);
-TELEM_NVENC_API int         telem_nvenc_configure(HTelemNvenc handle, const TelemNvencConfig* config);
-TELEM_NVENC_API int         telem_nvenc_open_video(HTelemNvenc handle, const wchar_t* video_path);
-TELEM_NVENC_API int         telem_nvenc_set_video_sequence(HTelemNvenc handle, const TelemVideoClipDesc* clips, uint32_t count);
-TELEM_NVENC_API int         telem_nvenc_set_telemetry(HTelemNvenc handle, const TelemFrameState* states, uint32_t count);
-TELEM_NVENC_API int         telem_nvenc_set_indicators(HTelemNvenc handle, const TelemIndicatorDesc* indicators, uint32_t count);
-TELEM_NVENC_API void        telem_nvenc_set_hud_rotation(HTelemNvenc handle, int rotate_180);
-TELEM_NVENC_API int         telem_nvenc_set_chart_samples(HTelemNvenc handle, const char* indicator_key, const float* samples, uint32_t sample_count);
+SC_H_NVENC_API HScHNvenc sc_h_nvenc_create(void);
+SC_H_NVENC_API int         sc_h_nvenc_configure(HScHNvenc handle, const ScHNvencConfig* config);
+SC_H_NVENC_API int         sc_h_nvenc_open_video(HScHNvenc handle, const wchar_t* video_path);
+SC_H_NVENC_API int         sc_h_nvenc_set_video_sequence(HScHNvenc handle, const ScHVideoClipDesc* clips, uint32_t count);
+SC_H_NVENC_API int         sc_h_nvenc_set_telemetry(HScHNvenc handle, const ScHFrameState* states, uint32_t count);
+SC_H_NVENC_API int         sc_h_nvenc_set_indicators(HScHNvenc handle, const ScHIndicatorDesc* indicators, uint32_t count);
+SC_H_NVENC_API void        sc_h_nvenc_set_hud_rotation(HScHNvenc handle, int rotate_180);
+SC_H_NVENC_API int         sc_h_nvenc_set_chart_samples(HScHNvenc handle, const char* indicator_key, const float* samples, uint32_t sample_count);
 // Static widget layer (straight RGBA, w*h*4 bytes) drawn 1:1 with its top-left at (x, y):
 // the reference chart layer for chart widgets, the reference icon for text widgets.
-TELEM_NVENC_API int         telem_nvenc_set_chart_static(HTelemNvenc handle, const char* indicator_key, const void* rgba, uint32_t width, uint32_t height, float x, float y);
+SC_H_NVENC_API int         sc_h_nvenc_set_chart_static(HScHNvenc handle, const char* indicator_key, const void* rgba, uint32_t width, uint32_t height, float x, float y);
 // P10.57D (additive): Pillow needle of a reference speed gauge (gauge.py needle_tip_width / show_marker),
 // the same style the Generic DLL takes through tg_hud_set_gauge_needle_style. Output px; tip 0 = sharp
-// triangle, marker radius 0 = no centre marker. Call before telem_nvenc_set_indicators.
-TELEM_NVENC_API int         telem_nvenc_set_gauge_needle_style(HTelemNvenc handle, const char* indicator_key, float tip_width_px, float marker_radius_px, uint32_t marker_argb);
-TELEM_NVENC_API int         telem_nvenc_set_map_route(HTelemNvenc handle, const double* lats, const double* lons, uint32_t count);
-TELEM_NVENC_API int         telem_nvenc_preload_map_tile(HTelemNvenc handle, int32_t z, int32_t x, int32_t y, const void* data, uint32_t size_bytes);
+// triangle, marker radius 0 = no centre marker. Call before sc_h_nvenc_set_indicators.
+SC_H_NVENC_API int         sc_h_nvenc_set_gauge_needle_style(HScHNvenc handle, const char* indicator_key, float tip_width_px, float marker_radius_px, uint32_t marker_argb);
+SC_H_NVENC_API int         sc_h_nvenc_set_map_route(HScHNvenc handle, const double* lats, const double* lons, uint32_t count);
+SC_H_NVENC_API int         sc_h_nvenc_preload_map_tile(HScHNvenc handle, int32_t z, int32_t x, int32_t y, const void* data, uint32_t size_bytes);
 
 // Visual Parity / Transparent HUD Extraction
-TELEM_NVENC_API int         telem_nvenc_render_hud_frame_to_file(HTelemNvenc handle, uint32_t frame_index, const wchar_t* output_png_path);
-TELEM_NVENC_API int         telem_nvenc_render_hud_frame_to_buffer(HTelemNvenc handle, uint32_t frame_index, void* out_bgra_buffer, uint32_t buffer_size, uint32_t* out_width, uint32_t* out_height, uint32_t* out_pitch);
+SC_H_NVENC_API int         sc_h_nvenc_render_hud_frame_to_file(HScHNvenc handle, uint32_t frame_index, const wchar_t* output_png_path);
+SC_H_NVENC_API int         sc_h_nvenc_render_hud_frame_to_buffer(HScHNvenc handle, uint32_t frame_index, void* out_bgra_buffer, uint32_t buffer_size, uint32_t* out_width, uint32_t* out_height, uint32_t* out_pitch);
 
 // Execution
-TELEM_NVENC_API int         telem_nvenc_start_export(HTelemNvenc handle, const wchar_t* output_hevc_path, uint32_t start_frame, uint32_t frame_count, int include_hud);
-TELEM_NVENC_API void        telem_nvenc_cancel(HTelemNvenc handle);
-TELEM_NVENC_API int         telem_nvenc_wait_completion(HTelemNvenc handle, uint32_t timeout_ms);
+SC_H_NVENC_API int         sc_h_nvenc_start_export(HScHNvenc handle, const wchar_t* output_hevc_path, uint32_t start_frame, uint32_t frame_count, int include_hud);
+SC_H_NVENC_API void        sc_h_nvenc_cancel(HScHNvenc handle);
+SC_H_NVENC_API int         sc_h_nvenc_wait_completion(HScHNvenc handle, uint32_t timeout_ms);
 
 // Monitoring & Statistics
-TELEM_NVENC_API void        telem_nvenc_get_progress(HTelemNvenc handle, TelemProgressInfo* out_progress);
-TELEM_NVENC_API void        telem_nvenc_get_stats(HTelemNvenc handle, TelemPipelineStats* out_stats);
-TELEM_NVENC_API void        telem_nvenc_get_map_cache_stats(HTelemNvenc handle, TelemMapCacheStats* out_stats);
-TELEM_NVENC_API void        telem_nvenc_get_compression_stats(HTelemNvenc handle, TelemCompressionStats* out_stats);
-TELEM_NVENC_API int         telem_nvenc_export_compression_csv(HTelemNvenc handle, const wchar_t* csv_path);
+SC_H_NVENC_API void        sc_h_nvenc_get_progress(HScHNvenc handle, ScHProgressInfo* out_progress);
+SC_H_NVENC_API void        sc_h_nvenc_get_stats(HScHNvenc handle, ScHPipelineStats* out_stats);
+SC_H_NVENC_API void        sc_h_nvenc_get_map_cache_stats(HScHNvenc handle, ScHMapCacheStats* out_stats);
+SC_H_NVENC_API void        sc_h_nvenc_get_compression_stats(HScHNvenc handle, ScHCompressionStats* out_stats);
+SC_H_NVENC_API int         sc_h_nvenc_export_compression_csv(HScHNvenc handle, const wchar_t* csv_path);
 
 // Cleanup
-TELEM_NVENC_API void        telem_nvenc_close_video(HTelemNvenc handle);
-TELEM_NVENC_API void        telem_nvenc_destroy(HTelemNvenc handle);
+SC_H_NVENC_API void        sc_h_nvenc_close_video(HScHNvenc handle);
+SC_H_NVENC_API void        sc_h_nvenc_destroy(HScHNvenc handle);
 
 // Live Render Preview Tap (Stage 8L.4)
-TELEM_NVENC_API int         telem_nvenc_set_preview_tap(HTelemNvenc handle, int enabled, uint32_t width, uint32_t height, double target_fps);
-TELEM_NVENC_API int         telem_nvenc_poll_preview_frame(HTelemNvenc handle, uint8_t* out_bgra, uint32_t buffer_size, uint32_t* out_width, uint32_t* out_height, uint32_t* out_frame_idx, double* out_pts);
+SC_H_NVENC_API int         sc_h_nvenc_set_preview_tap(HScHNvenc handle, int enabled, uint32_t width, uint32_t height, double target_fps);
+SC_H_NVENC_API int         sc_h_nvenc_poll_preview_frame(HScHNvenc handle, uint8_t* out_bgra, uint32_t buffer_size, uint32_t* out_width, uint32_t* out_height, uint32_t* out_frame_idx, double* out_pts);
 
-// P10.54J (additive): DXGI adapter used by the pipeline after telem_nvenc_configure(). Returns 1 on success.
-TELEM_NVENC_API int         telem_nvenc_get_adapter_info(HTelemNvenc handle, wchar_t* out_name, uint32_t name_chars, uint32_t* out_vendor_id, uint32_t* out_device_id, uint64_t* out_luid);
+// P10.54J (additive): DXGI adapter used by the pipeline after sc_h_nvenc_configure(). Returns 1 on success.
+SC_H_NVENC_API int         sc_h_nvenc_get_adapter_info(HScHNvenc handle, wchar_t* out_name, uint32_t name_chars, uint32_t* out_vendor_id, uint32_t* out_device_id, uint64_t* out_luid);
 // P10.54J (additive, diagnostics): draws white and red patches with the given alphas (count <= 16) over a
 // constant background (10-bit luma bg_y10, neutral chroma), runs the production VideoProcessor composite
 // with (unpremultiply=1) or without (0) the premultiplied->straight pass and reads the output before NVENC.
 // out_values: [bg Y,U,V] then per alpha, per row (white, red): HUD BGRA as rendered (4), HUD BGRA fed to
 // the VP (4), output Y,U,V (3) -> 3 + count*22 floats, 10-bit code values (8-bit for NV12 outputs).
-TELEM_NVENC_API int         telem_nvenc_debug_alpha_probe(HTelemNvenc handle, const float* alphas, uint32_t count, uint32_t bg_y10, int32_t unpremultiply, float* out_values);
+SC_H_NVENC_API int         sc_h_nvenc_debug_alpha_probe(HScHNvenc handle, const float* alphas, uint32_t count, uint32_t bg_y10, int32_t unpremultiply, float* out_values);
 
-// P10.54L2 (additive): colour capabilities of this build (TELEM_NV_COLOR_CAP_* bits).
-TELEM_NVENC_API uint32_t    telem_nvenc_get_color_caps(void);
-// P10.54L2 (additive): explicit colour signal; call before telem_nvenc_configure(). Returns 0 for invalid values
+// P10.54L2 (additive): colour capabilities of this build (SC_H_NV_COLOR_CAP_* bits).
+SC_H_NVENC_API uint32_t    sc_h_nvenc_get_color_caps(void);
+// P10.54L2 (additive): explicit colour signal; call before sc_h_nvenc_configure(). Returns 0 for invalid values
 // (unknown signal, HLG from an 8-bit source, non-zero reserved fields) without changing the pipeline.
-TELEM_NVENC_API int         telem_nvenc_set_color_config(HTelemNvenc handle, const TelemColorConfig* config);
-// P10.54L2 (additive): colour setup actually applied after telem_nvenc_configure().
-TELEM_NVENC_API int         telem_nvenc_get_color_info(HTelemNvenc handle, TelemColorInfo* out_info);
+SC_H_NVENC_API int         sc_h_nvenc_set_color_config(HScHNvenc handle, const ScHColorConfig* config);
+// P10.54L2 (additive): colour setup actually applied after sc_h_nvenc_configure().
+SC_H_NVENC_API int         sc_h_nvenc_get_color_info(HScHNvenc handle, ScHColorInfo* out_info);
 // P10.54L2 (additive, diagnostics): production composite of one frame read back before NVENC.
 // video_planes: tightly packed decode-format frame (NV12: W*H luma bytes + W*H/2 interleaved CbCr bytes; P010: the
 // same layout in 16-bit words, code << 6). hud_bgra: W*H*4 bytes or NULL (no HUD stream); hud_premultiplied = 1 runs
 // the production premultiplied -> straight pass first. out_planes receives the output frame in the same packed
-// layout of the OUTPUT format (NV12 / P010). Requires telem_nvenc_configure() and no running export.
-TELEM_NVENC_API int         telem_nvenc_debug_composite_frame(HTelemNvenc handle, const void* video_planes, uint32_t video_bytes, const void* hud_bgra, uint32_t hud_bytes, int32_t hud_premultiplied, void* out_planes, uint32_t out_bytes);
+// layout of the OUTPUT format (NV12 / P010). Requires sc_h_nvenc_configure() and no running export.
+SC_H_NVENC_API int         sc_h_nvenc_debug_composite_frame(HScHNvenc handle, const void* video_planes, uint32_t video_bytes, const void* hud_bgra, uint32_t hud_bytes, int32_t hud_premultiplied, void* out_planes, uint32_t out_bytes);
 
 // P10.56G (additive): timestamped streaming output capabilities and mode.
-#define TELEM_NV_STREAM_CAP_NUT_TIMESTAMPS 0x01u
+#define SC_H_NV_STREAM_CAP_NUT_TIMESTAMPS 0x01u
 
-typedef enum TelemNvStreamMode {
-    TELEM_NV_STREAM_RAW = 0, // Legacy raw Annex-B / OBU stream (no per-packet timestamps)
-    TELEM_NV_STREAM_NUT = 1  // Self-contained NUT container stream carrying exact NVENC outputTimeStamp PTS
-} TelemNvStreamMode;
+typedef enum ScHNvStreamMode {
+    SC_H_NV_STREAM_RAW = 0, // Legacy raw Annex-B / OBU stream (no per-packet timestamps)
+    SC_H_NV_STREAM_NUT = 1  // Self-contained NUT container stream carrying exact NVENC outputTimeStamp PTS
+} ScHNvStreamMode;
 
 #pragma pack(push, 1)
-typedef struct TelemNvStreamConfig {
-    uint32_t struct_size;    // sizeof(TelemNvStreamConfig)
-    uint32_t mode;           // TelemNvStreamMode
+typedef struct ScHNvStreamConfig {
+    uint32_t struct_size;    // sizeof(ScHNvStreamConfig)
+    uint32_t mode;           // ScHNvStreamMode
     uint32_t write_header;   // 1 = emit container headers before packet 0; 0 = continuation segment
     uint32_t pts_offset;     // Base output frame index added to session frame index for inputTimeStamp
     uint32_t reserved[4];    // Must be zero
-} TelemNvStreamConfig;
+} ScHNvStreamConfig;
 #pragma pack(pop)
 
-TELEM_NVENC_API uint32_t    telem_nvenc_get_stream_caps(void);
-TELEM_NVENC_API int         telem_nvenc_set_stream_config(HTelemNvenc handle, const TelemNvStreamConfig* config);
+SC_H_NVENC_API uint32_t    sc_h_nvenc_get_stream_caps(void);
+SC_H_NVENC_API int         sc_h_nvenc_set_stream_config(HScHNvenc handle, const ScHNvStreamConfig* config);
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif // TELEM_NVENC_API_H
+#endif // SC_H_NVENC_API_H

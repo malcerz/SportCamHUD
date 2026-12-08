@@ -5,7 +5,7 @@
 #include <dwrite.h>
 #include <string>
 #include <memory>
-#include "telem_nvenc_api.h"
+#include "sc_h_nvenc_api.h"
 
 // Helper to convert 0xAARRGGBB to D2D1_COLOR_F
 inline D2D1_COLOR_F ColorFromHex(uint32_t c) {
@@ -22,10 +22,10 @@ public:
 
     virtual bool CreateDeviceResources(ID2D1DeviceContext* pD2D, IDWriteFactory* pDWrite) = 0;
     virtual void DiscardDeviceResources() = 0;
-    virtual void Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) = 0;
+    virtual void Render(ID2D1DeviceContext* pD2D, const ScHFrameState& state) = 0;
 
     virtual const std::string& GetKey() const = 0;
-    virtual TelemIndicatorType GetType() const = 0;
+    virtual ScHIndicatorType GetType() const = 0;
     virtual int32_t GetZOrder() const = 0;
     virtual bool GetStraightBounds(D2D1_RECT_F*) const { return false; }
     virtual bool GetAlphaScale(D2D1_RECT_F*, float*) const { return false; }

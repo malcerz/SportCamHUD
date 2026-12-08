@@ -1,6 +1,6 @@
 """
-TeleM NVIDIA Stage 8F — Native C++ Pipeline Runner
-Orchestrates the native telem_nvenc_native.dll for D3D11 + MF + D2D + VP + NVENC 13.1.
+SportCamHUD NVIDIA Stage 8F — Native C++ Pipeline Runner
+Orchestrates the native sc_h_nvenc_native.dll for D3D11 + MF + D2D + VP + NVENC 13.1.
 Python is strictly used for setup, telemetry precomputation, progress monitoring, and teardown.
 """
 
@@ -17,10 +17,10 @@ ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT))
 
 from src.ffmpeg.nvidia_config import (
-    TelemFrameState,
-    TelemNvencConfig,
-    TelemPipelineStats,
-    TelemProgressInfo,
+    ScHFrameState,
+    ScHNvencConfig,
+    ScHPipelineStats,
+    ScHProgressInfo,
     load_native_pipeline,
     telemetry_array_for_dll,
 )
@@ -32,47 +32,47 @@ class NativeNvencPipeline:
         if not dll_path.exists():
             raise FileNotFoundError(f"Native DLL not found at: {dll_path}")
         self.dll = load_native_pipeline(dll_path)
-        self.handle = self.dll.telem_nvenc_create()
+        self.handle = self.dll.sc_h_nvenc_create()
         if not self.handle:
-            raise RuntimeError("Failed to create native telem_nvenc instance")
+            raise RuntimeError("Failed to create native sc_h_nvenc instance")
 
-    def configure(self, config: TelemNvencConfig) -> bool:
-        return bool(self.dll.telem_nvenc_configure(self.handle, ctypes.byref(config)))
+    def configure(self, config: ScHNvencConfig) -> bool:
+        return bool(self.dll.sc_h_nvenc_configure(self.handle, ctypes.byref(config)))
 
     def open_video(self, video_path: str) -> bool:
-        return bool(self.dll.telem_nvenc_open_video(self.handle, video_path))
+        return bool(self.dll.sc_h_nvenc_open_video(self.handle, video_path))
 
     def set_telemetry(self, states_array) -> bool:
         count = len(states_array)
-        states = (TelemFrameState * count)(*states_array)
+        states = (ScHFrameState * count)(*states_array)
         ptr = telemetry_array_for_dll(self.dll, states, count)
-        return bool(self.dll.telem_nvenc_set_telemetry(self.handle, ptr, count))
+        return bool(self.dll.sc_h_nvenc_set_telemetry(self.handle, ptr, count))
 
     def start_export(self, output_path: str, start_frame: int, frame_count: int, include_hud: bool = True) -> bool:
-        return bool(self.dll.telem_nvenc_start_export(self.handle, output_path, start_frame, frame_count, 1 if include_hud else 0))
+        return bool(self.dll.sc_h_nvenc_start_export(self.handle, output_path, start_frame, frame_count, 1 if include_hud else 0))
 
     def cancel(self):
-        self.dll.telem_nvenc_cancel(self.handle)
+        self.dll.sc_h_nvenc_cancel(self.handle)
 
     def wait_completion(self, timeout_ms: int = 0) -> bool:
-        return bool(self.dll.telem_nvenc_wait_completion(self.handle, timeout_ms))
+        return bool(self.dll.sc_h_nvenc_wait_completion(self.handle, timeout_ms))
 
-    def get_progress(self) -> TelemProgressInfo:
-        prog = TelemProgressInfo()
-        self.dll.telem_nvenc_get_progress(self.handle, ctypes.byref(prog))
+    def get_progress(self) -> ScHProgressInfo:
+        prog = ScHProgressInfo()
+        self.dll.sc_h_nvenc_get_progress(self.handle, ctypes.byref(prog))
         return prog
 
-    def get_stats(self) -> TelemPipelineStats:
-        stats = TelemPipelineStats()
-        self.dll.telem_nvenc_get_stats(self.handle, ctypes.byref(stats))
+    def get_stats(self) -> ScHPipelineStats:
+        stats = ScHPipelineStats()
+        self.dll.sc_h_nvenc_get_stats(self.handle, ctypes.byref(stats))
         return stats
 
     def close_video(self):
-        self.dll.telem_nvenc_close_video(self.handle)
+        self.dll.sc_h_nvenc_close_video(self.handle)
 
     def destroy(self):
         if self.handle:
-            self.dll.telem_nvenc_destroy(self.handle)
+            self.dll.sc_h_nvenc_destroy(self.handle)
             self.handle = None
 
     def __del__(self):
@@ -113,7 +113,7 @@ def precompute_telemetry(fit_path: str, total_frames: int = 5395, fps_num: int =
         speed_str = f"{spd:.1f}"
         hr_str = f"{int(round(hr))}"
 
-        state = TelemFrameState(
+        state = ScHFrameState(
             frame_index=f,
             timestamp_sec=t_sec,
             speed_kmh=spd,
@@ -131,7 +131,7 @@ def precompute_telemetry(fit_path: str, total_frames: int = 5395, fps_num: int =
 # ── RUN BENCHMARK FUNCTION ────────────────────────────────────────────────────
 
 def run_pipeline(mode: str, frames: int, out_hevc: str, fit_path: str = None, cancel_after: float = 0.0, debug_layer: bool = False):
-    dll_path = Path(__file__).resolve().parent / "bin" / "telem_nvenc_native.dll"
+    dll_path = Path(__file__).resolve().parent / "bin" / "sc_h_nvenc_native.dll"
     video_path = str(ROOT / "Video" / "GX030120.MP4")
     if not fit_path:
         fit_path = str(ROOT / "Video" / "Popoludniowa_jazda_na_rowerze_solar_battery.fit")
@@ -156,7 +156,7 @@ def run_pipeline(mode: str, frames: int, out_hevc: str, fit_path: str = None, ca
     pipe = NativeNvencPipeline(dll_path)
 
     # 3. Configure
-    config = TelemNvencConfig(
+    config = ScHNvencConfig(
         width=3840,
         height=2160,
         fps_num=30000,
@@ -303,7 +303,7 @@ def run_pipeline(mode: str, frames: int, out_hevc: str, fit_path: str = None, ca
 
 if __name__ == '__main__':
     import json
-    parser = argparse.ArgumentParser(description="TeleM NVIDIA Stage 8F Native Pipeline Runner")
+    parser = argparse.ArgumentParser(description="SportCamHUD NVIDIA Stage 8F Native Pipeline Runner")
     parser.add_argument('--mode', choices=['sync', 'async'], default='sync', help="NVENC bitstream retrieval mode")
     parser.add_argument('--frames', type=int, default=5395, help="Number of frames to export (default 5395)")
     parser.add_argument('--output', type=str, default=None, help="Output HEVC bitstream path")

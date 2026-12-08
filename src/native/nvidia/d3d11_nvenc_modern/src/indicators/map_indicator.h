@@ -28,15 +28,15 @@ inline MercatorPoint LatLonToWorldPixels(double lat, double lon, int zoom) {
 
 class MapIndicator : public IndicatorBase {
 public:
-    MapIndicator(const TelemIndicatorDesc& desc);
+    MapIndicator(const ScHIndicatorDesc& desc);
     virtual ~MapIndicator();
 
     bool CreateDeviceResources(ID2D1DeviceContext* pD2D, IDWriteFactory* pDWrite) override;
     void DiscardDeviceResources() override;
-    void Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) override;
+    void Render(ID2D1DeviceContext* pD2D, const ScHFrameState& state) override;
 
     const std::string& GetKey() const override { return m_key; }
-    TelemIndicatorType GetType() const override { return TELEM_IND_MAP; }
+    ScHIndicatorType GetType() const override { return SC_H_IND_MAP; }
     int32_t GetZOrder() const override { return m_desc.z_order; }
     bool GetStraightBounds(D2D1_RECT_F* rect) const override { return GetFixedBounds(rect); }
     bool GetAlphaScale(D2D1_RECT_F* rect, float* factor) const override {
@@ -59,12 +59,12 @@ public:
 #endif
     void SetRoute(const double* lats, const double* lons, uint32_t count);
     bool PreloadTile(int32_t z, int32_t x, int32_t y, const void* data, uint32_t size_bytes);
-    void GetCacheStats(TelemMapCacheStats& out_stats) const;
+    void GetCacheStats(ScHMapCacheStats& out_stats) const;
 
 private:
     bool DecodeTileToBitmap(int32_t z, int32_t x, int32_t y, const void* data, uint32_t size_bytes);
     void BuildRouteGeometry(ID2D1Factory* pFactory);
-#ifdef TELEM_NVENC_ENABLE_ROUTE_CULL
+#ifdef SC_H_NVENC_ENABLE_ROUTE_CULL
     // P1.3/P1.4: the full route polyline is re-tessellated by Direct2D on every frame (~38 ms at 1.8k points).
     // Only the segments near the visible window can reach the clipped map box, so a geometry restricted
     // to a (cached, enlarged) window around the position is drawn instead. Round joins/caps and no dashes
@@ -76,7 +76,7 @@ private:
     // Canvas coordinates of the source points the homography maps to the 4 box corners (same maths as
     // PitchSourceRadius). Returns false when the preimage is unbounded.
     bool PitchSourceQuad(float cx, float cy, float w, float h, D2D1_POINT_2F out[4]) const;
-    // Tight route windows (TELEM_NV_MAP_ROUTE_CULL = D / Q). Both keep every segment incident to a convex-hull
+    // Tight route windows (SC_H_NV_MAP_ROUTE_CULL = D / Q). Both keep every segment incident to a convex-hull
     // vertex (identical geometry bounds) and every segment that can reach the sampled source region:
     //   D: disc |p - c| <= need_r + slack around a cached centre c (rebuilt when the position moved > slack);
     //   Q: the world-space preimage quad of the box, inflated by `margin`, rebuilt for every new quad.
@@ -84,15 +84,15 @@ private:
     void UpdateRouteCullQuad(ID2D1Factory* pFactory, const D2D1_POINT_2F quad[4], double margin);
     template <class Keep> ID2D1PathGeometry* BuildRouteSubset(ID2D1Factory* pFactory, Keep&& keep, size_t& kept) const;
 #endif
-    void RenderMap(ID2D1DeviceContext* pD2D, const TelemFrameState& state);
-    void DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameState& state, const D2D1_MATRIX_3X2_F& base,
+    void RenderMap(ID2D1DeviceContext* pD2D, const ScHFrameState& state);
+    void DrawMapContent(ID2D1DeviceContext* pD2D, const ScHFrameState& state, const D2D1_MATRIX_3X2_F& base,
                         float cx, float cy, float w, float h, bool overscan);
 
 private:
 #ifdef TG_ENABLE_GPU_HUD
     float m_world_scale = 1.0f;
 #endif
-    TelemIndicatorDesc m_desc;
+    ScHIndicatorDesc m_desc;
     std::string        m_key;
 
     // Direct2D & WIC resources
@@ -107,13 +107,13 @@ private:
     ID2D1Effect*                    m_pPitchFx;   // 3D transform with the pitch homography
     ID2D1Layer*                     m_pLayer;
     ID2D1PathGeometry*              m_pRouteGeometry;
-#ifdef TELEM_NVENC_ENABLE_ROUTE_CULL
+#ifdef SC_H_NVENC_ENABLE_ROUTE_CULL
     ID2D1PathGeometry*              m_pRouteCullGeom = nullptr;
     std::vector<D2D1_POINT_2F>      m_route_pts;          // world-pixel route, the exact floats of m_pRouteGeometry
     std::vector<uint8_t>            m_route_hull_mask;    // 1 for vertices on the 2D convex hull of m_route_pts
     double                          m_cull_cx = 0.0, m_cull_cy = 0.0, m_cull_r = -1.0;
     size_t                          m_cull_kept = 0;
-    // Experiments (TELEM_NV_MAP_EXP, diagnostics only): separate recording context, command-list reuse,
+    // Experiments (SC_H_NV_MAP_EXP, diagnostics only): separate recording context, command-list reuse,
     // route geometry realization.
     ID2D1DeviceContext*             m_pRecDC = nullptr;
     ID2D1CommandList*               m_pLastList = nullptr;

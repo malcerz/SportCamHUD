@@ -33,23 +33,23 @@ from src.ffmpeg.nvidia_config import (
     resolve_nvidia_preset,
     get_native_dll_path,
     load_native_pipeline,
-    TelemVideoClipDesc,
-    TelemFrameState,
+    ScHVideoClipDesc,
+    ScHFrameState,
     telemetry_array_for_dll,
-    TelemIndicatorDesc,
-    TelemIndicatorStyle,
-    TelemTextStyle,
-    TelemTimeDisplayStyle,
-    TelemBarStyle,
-    TelemSegmentBarStyle,
-    TelemGaugeStyle,
-    TelemChartStyle,
-    TelemMapStyle,
-    TelemEncoderConfig,
-    TelemNvencConfig,
-    TelemProgressInfo,
-    TelemPipelineStats,
-    TelemCompressionStats,
+    ScHIndicatorDesc,
+    ScHIndicatorStyle,
+    ScHTextStyle,
+    ScHTimeDisplayStyle,
+    ScHBarStyle,
+    ScHSegmentBarStyle,
+    ScHGaugeStyle,
+    ScHChartStyle,
+    ScHMapStyle,
+    ScHEncoderConfig,
+    ScHNvencConfig,
+    ScHProgressInfo,
+    ScHPipelineStats,
+    ScHCompressionStats,
 )
 from src.indicators.frame_data import compute_indicator_auto_ranges
 from src.indicators.helpers import s
@@ -84,7 +84,7 @@ def _map_render_plan(canvas_w: int, canvas_box_px: int, target_zoom: int) -> dic
     }
 
 
-def _native_layout_key(desc: TelemIndicatorDesc) -> str:
+def _native_layout_key(desc: ScHIndicatorDesc) -> str:
     return bytes(desc.key).split(b"\0", 1)[0].decode("utf-8", errors="replace")
 
 
@@ -114,7 +114,7 @@ def _time_display_master_size(cfg: dict) -> float:
 
 
 def _apply_native_layout_geometry(
-    indicators: List[TelemIndicatorDesc],
+    indicators: List[ScHIndicatorDesc],
     ind_cfg: dict[str, Any],
     canvas_w: int,
     canvas_h: int,
@@ -737,7 +737,7 @@ def _apply_ref_lean_style(desc, cfg: dict, layout: dict, canvas_w: int, canvas_h
 
 
 def _set_widget_shadow_fx(desc, steps: list, opacity: float, blur: float = 0.0) -> None:
-    """steps: [(dx, dy, weight)] -> TelemIndicatorDesc.fx_* (max 32, evenly subsampled)."""
+    """steps: [(dx, dy, weight)] -> ScHIndicatorDesc.fx_* (max 32, evenly subsampled)."""
     steps = [st for st in steps if st[2] > 0.0]
     if not steps or opacity <= 0.0:
         desc.fx_opacity = 0.0
@@ -812,7 +812,7 @@ def _apply_gauge_dial_shadow_fx(desc, cfg: dict) -> None:
 
 def _apply_ref_speed_gauge_style(desc, cfg: dict, layout: dict, canvas_w: int, canvas_h: int) -> None:
     """Speed gauge exactly as gauge.py ``_render_gauge_indicator`` (non-pixel and pixel tick profiles)."""
-    from src.indicators.gauge import resolve_gauge_needle_width_px
+    from src.indicators.gauge import resolve_gauge_needle_render_widths_px
     g = desc.style.gauge
     min_dim = min(canvas_w, canvas_h)
     size_px = s(cfg.get("size", 0.1), min_dim)
@@ -857,7 +857,13 @@ def _apply_ref_speed_gauge_style(desc, cfg: dict, layout: dict, canvas_w: int, c
     g.value_font_size = float(max(8, fs))
     g.needle_r_out = float(max(2, int(radius * float(cfg.get("needle_length", 1.1)) / ss)))
     g.needle_r_in = float(max(1, int(radius * 0.05)))   # gauge.py uses the supersampled radius here
-    g.needle_width = float(resolve_gauge_needle_width_px(cfg.get("needle_width", 4), min_dim, pixel_profile=pixel))
+    draw_base_w, _ = resolve_gauge_needle_render_widths_px(
+        cfg.get("needle_width", 4),
+        cfg.get("needle_tip_width", 0),
+        min_dim,
+        pixel_profile=pixel,
+    )
+    g.needle_width = float(draw_base_w)
     c = out_size // 2
     g.value_cx = float(c + int(round(float(cfg.get("text_offset_x", 0.0) or 0.0) * out_size)))
     g.value_py = float(c + int(radius * 0.15 / ss) + int(round(float(cfg.get("text_offset_y", 0.0) or 0.0) * out_size)))
@@ -1175,15 +1181,17 @@ def _apply_ref_text_geometry(desc, key: str, cfg: dict, def_label: str, canvas_w
 
 
 def upload_gauge_needle_styles_to_native(dll: ctypes.CDLL, handle: Any, layout: dict,
-                                         indicators: List[TelemIndicatorDesc]) -> int:
-    """P10.57D: Pillow needle style (tip width, centre marker) of every reference speed gauge.
+                                         indicators: List[ScHIndicatorDesc],
+                                         min_dim: int = 2160) -> int:
+    """P10.57D/P10.59D2: Pillow needle style (tip width, centre marker) of every reference speed gauge.
 
-    Same values as the Generic DLL (generic_gpu_hud.gauge_needle_style on the 2160 px canonical
+    Same values as the Generic DLL (generic_gpu_hud.gauge_needle_style on the canonical
     canvas). Without it NVIDIA Native drew a sharp, thinner needle and no centre marker while the
-    preview (gauge.py) showed both. Call before telem_nvenc_set_indicators.
+    preview (gauge.py) showed both. Call before sc_h_nvenc_set_indicators.
     """
-    if not hasattr(dll, "telem_nvenc_set_gauge_needle_style"):
-        print("[NVIDIA GAUGE] DLL lacks telem_nvenc_set_gauge_needle_style: speed gauge needle "
+    set_fn = getattr(dll, "sc_h_nvenc_set_gauge_needle_style", None) or getattr(dll, "telem_nvenc_set_gauge_needle_style", None)
+    if set_fn is None:
+        print("[NVIDIA GAUGE] DLL lacks sc_h_nvenc_set_gauge_needle_style: speed gauge needle "
               "tip/centre marker differ from the preview", flush=True)
         return 0
     from src.ffmpeg.generic_gpu_hud import gauge_needle_style
@@ -1195,17 +1203,18 @@ def upload_gauge_needle_styles_to_native(dll: ctypes.CDLL, handle: Any, layout: 
         cfg = (layout.get("indicators", {}) or {}).get(key)
         if not isinstance(cfg, dict) or str(cfg.get("form", "")).lower() != "gauge":
             continue
-        tip_px, marker_r, argb = gauge_needle_style(cfg)
-        if dll.telem_nvenc_set_gauge_needle_style(handle, key.encode("utf-8"), tip_px, marker_r, argb):
+        tip_px, marker_r, argb = gauge_needle_style(cfg, min_dim=min_dim)
+        if set_fn(handle, key.encode("utf-8"), tip_px, marker_r, argb):
             sent += 1
         else:
-            print(f"[NVIDIA GAUGE] telem_nvenc_set_gauge_needle_style failed for {key}", flush=True)
+            print(f"[NVIDIA GAUGE] sc_h_nvenc_set_gauge_needle_style failed for {key}", flush=True)
     return sent
 
 
-def upload_ref_text_icons(dll: ctypes.CDLL, handle: Any, indicators: List[TelemIndicatorDesc]) -> int:
+def upload_ref_text_icons(dll: ctypes.CDLL, handle: Any, indicators: List[ScHIndicatorDesc]) -> int:
     """Reference icons (text.py render_icon) for text widgets; call before set_indicators."""
-    if not hasattr(dll, "telem_nvenc_set_chart_static"):
+    set_static = getattr(dll, "sc_h_nvenc_set_chart_static", None) or getattr(dll, "telem_nvenc_set_chart_static", None)
+    if set_static is None:
         return 0
     n = 0
     for d in indicators:
@@ -1215,13 +1224,13 @@ def upload_ref_text_icons(dll: ctypes.CDLL, handle: Any, indicators: List[TelemI
             continue
         rgba = icon.convert("RGBA")
         x0, y0 = (float(d.style.text.icon_x), float(d.style.text.icon_y)) if d.type == 0 else (0.0, 0.0)
-        dll.telem_nvenc_set_chart_static(handle, key.encode("ascii"), rgba.tobytes("raw", "RGBA"),
-                                         rgba.width, rgba.height, x0, y0)
+        set_static(handle, key.encode("ascii"), rgba.tobytes("raw", "RGBA"),
+                   rgba.width, rgba.height, x0, y0)
         n += 1
     return n
 
 
-def build_canonical_indicators(layout: dict, auto_ranges=None):
+def build_canonical_indicators(layout: dict, auto_ranges=None, canvas_w: int = 3840, canvas_h: int = 2160):
     from src.indicators.contract import metric_template
     result = []
     for key, cfg in (layout.get("indicators") or {}).items():
@@ -1231,17 +1240,16 @@ def build_canonical_indicators(layout: dict, auto_ranges=None):
         one = dict(layout, indicators={canonical: dict({"x": 50.0, "y": 50.0}, **cfg)})
         one.pop("_indicator_availability", None)
         ranges = {canonical: auto_ranges[key]} if auto_ranges and key in auto_ranges else auto_ranges
-        for desc in _build_legacy_indicators(one, ranges):
+        for desc in _build_legacy_indicators(one, ranges, canvas_w=canvas_w, canvas_h=canvas_h):
             desc.key = key.encode("utf-8")[:63]
             result.append(desc)
     return result
 
 
-def _build_legacy_indicators(layout: dict, auto_ranges: Optional[dict] = None) -> List[TelemIndicatorDesc]:
-    canvas_w = 3840
-    canvas_h = 2160
-    min_dim = 2160
-    indicators: List[TelemIndicatorDesc] = []
+def _build_legacy_indicators(layout: dict, auto_ranges: Optional[dict] = None,
+                             canvas_w: int = 3840, canvas_h: int = 2160) -> List[ScHIndicatorDesc]:
+    min_dim = min(canvas_w, canvas_h)
+    indicators: List[ScHIndicatorDesc] = []
     ind_cfg = layout.get("indicators", {})
     outline_raw = int(layout.get("global", {}).get("text_outline", 3))
     outline_w = float(max(0, int(round(outline_raw * min_dim / 1000))))
@@ -1252,7 +1260,7 @@ def _build_legacy_indicators(layout: dict, auto_ranges: Optional[dict] = None) -
     # 1. time_display
     if _is_indicator_active(layout, "time_display"):
         cfg_td = ind_cfg["time_display"]
-        desc = TelemIndicatorDesc()
+        desc = ScHIndicatorDesc()
         desc.type = 1
         desc.key = b"time_display"
         px_x = float(s(cfg_td.get("x", 1.0), canvas_w))
@@ -1309,7 +1317,7 @@ def _build_legacy_indicators(layout: dict, auto_ranges: Optional[dict] = None) -
     for key, field_id, def_lbl, def_icon in text_keys:
         if _is_indicator_active(layout, key):
             cfg = ind_cfg[key]
-            desc = TelemIndicatorDesc()
+            desc = ScHIndicatorDesc()
             desc.type = 0
             desc.key = key.encode("ascii")
             px_x = float(s(cfg.get("x", 0.0), canvas_w)) + float(cfg.get("text_offset_x", 0.0) or 0.0) * canvas_w
@@ -1357,7 +1365,7 @@ def _build_legacy_indicators(layout: dict, auto_ranges: Optional[dict] = None) -
                 if cfg.get("auto_scale") or cfg.get("auto_max"):
                     cfg["max_val"] = max(cfg.get("min_val", amin) + 0.001, amax)
 
-            desc = TelemIndicatorDesc()
+            desc = ScHIndicatorDesc()
             desc.type = 2
             desc.key = key.encode("ascii")
             cx = float(s(cfg.get("x", 50.0), canvas_w))
@@ -1446,7 +1454,7 @@ def _build_legacy_indicators(layout: dict, auto_ranges: Optional[dict] = None) -
                 if cfg.get("auto_scale") or cfg.get("auto_max"):
                     cfg["max_val"] = max(cfg.get("min_val", amin) + 0.001, amax)
 
-            desc = TelemIndicatorDesc()
+            desc = ScHIndicatorDesc()
             desc.type = 3
             desc.key = key.encode("ascii")
             cx = float(s(cfg.get("x", 50.0), canvas_w))
@@ -1522,7 +1530,7 @@ def _build_legacy_indicators(layout: dict, auto_ranges: Optional[dict] = None) -
     # 5. Segment bar: fit_garmin_battery_percent_text
     if _is_indicator_active(layout, "fit_garmin_battery_percent_text"):
         cfg = ind_cfg["fit_garmin_battery_percent_text"]
-        desc = TelemIndicatorDesc()
+        desc = ScHIndicatorDesc()
         desc.type = 4
         desc.key = b"fit_garmin_battery_percent_text"
         cx = float(s(cfg.get("x", 91.92), canvas_w))
@@ -1580,7 +1588,7 @@ def _build_legacy_indicators(layout: dict, auto_ranges: Optional[dict] = None) -
     # 6. Gauge: speed_text
     if _is_indicator_active(layout, "speed_text"):
         cfg = ind_cfg["speed_text"]
-        desc = TelemIndicatorDesc()
+        desc = ScHIndicatorDesc()
         desc.type = 5
         desc.key = b"speed_text"
         cx = float(s(cfg.get("x", 50.0), canvas_w))
@@ -1621,9 +1629,11 @@ def _build_legacy_indicators(layout: dict, auto_ranges: Optional[dict] = None) -
         desc.style.gauge.major_intervals = maj_int
         desc.style.gauge.sub_ticks_count = sub_cnt
         desc.style.gauge.ticks = tot_ticks
-        from src.indicators.gauge import resolve_gauge_needle_width_px
+        from src.indicators.gauge import resolve_gauge_needle_render_widths_px
         pixel_profile = str(cfg.get("tick_profile", "default")).strip().lower() == "pixel"
-        needle_width_px = resolve_gauge_needle_width_px(cfg.get("needle_width", 6.0), min_dim, pixel_profile=pixel_profile)
+        needle_width_px, _ = resolve_gauge_needle_render_widths_px(
+            cfg.get("needle_width", 6.0), cfg.get("needle_tip_width", 0), min_dim, pixel_profile=pixel_profile
+        )
         desc.style.gauge.needle_width = float(needle_width_px)
         desc.style.gauge.needle_length = float(cfg.get("needle_length", 1.0))
         raw_speed_unit = str(cfg.get("unit") or "km/h")
@@ -1645,8 +1655,8 @@ def _build_legacy_indicators(layout: dict, auto_ranges: Optional[dict] = None) -
     # 7. Compass
     if _is_indicator_active(layout, "compass"):
         cfg = ind_cfg["compass"]
-        desc = TelemIndicatorDesc()
-        desc.type = 5  # TELEM_IND_GAUGE
+        desc = ScHIndicatorDesc()
+        desc.type = 5  # SC_H_IND_GAUGE
         desc.key = b"compass"
         cx = float(s(cfg.get("x", 93.5), canvas_w))
         cy = float(s(cfg.get("y", 31.0), canvas_h))
@@ -1681,7 +1691,7 @@ def _build_legacy_indicators(layout: dict, auto_ranges: Optional[dict] = None) -
     for key, field_id, def_lbl, def_unit, d_min, d_max, def_fill in chart_keys:
         if _is_indicator_active(layout, key):
             cfg = ind_cfg[key]
-            desc = TelemIndicatorDesc()
+            desc = ScHIndicatorDesc()
             desc.type = 6
             desc.key = key.encode("ascii")
             cx = float(s(cfg.get("x", 20.0), canvas_w))
@@ -1785,8 +1795,8 @@ def _build_legacy_indicators(layout: dict, auto_ranges: Optional[dict] = None) -
     # 9. Lean indicator
     if _is_indicator_active(layout, "lean_indicator"):
         cfg_lean = ind_cfg["lean_indicator"]
-        desc = TelemIndicatorDesc()
-        desc.type = 8  # TELEM_IND_LEAN
+        desc = ScHIndicatorDesc()
+        desc.type = 8  # SC_H_IND_LEAN
         desc.key = b"lean_indicator"
         cx = float(s(cfg_lean.get("x", 94.33), canvas_w))
         cy = float(s(cfg_lean.get("y", 52.54), canvas_h))
@@ -1830,7 +1840,7 @@ def _build_legacy_indicators(layout: dict, auto_ranges: Optional[dict] = None) -
     return indicators
 
 
-def build_map_indicator_desc(layout: dict, canvas_w: int = 3840, canvas_h: int = 2160) -> Optional[TelemIndicatorDesc]:
+def build_map_indicator_desc(layout: dict, canvas_w: int = 3840, canvas_h: int = 2160) -> Optional[ScHIndicatorDesc]:
     ind_cfg = layout.get("indicators", {})
     if not _is_indicator_active(layout, "track_map"):
         return None
@@ -1840,8 +1850,8 @@ def build_map_indicator_desc(layout: dict, canvas_w: int = 3840, canvas_h: int =
     # native map was drawn half its size right and down of the preview. Idempotent for v2 layouts.
     from src.indicators.compositor import _effective_indicator_cfg
     cfg = _effective_indicator_cfg("track_map", ind_cfg["track_map"])
-    desc = TelemIndicatorDesc()
-    desc.type = 7  # TELEM_IND_MAP
+    desc = ScHIndicatorDesc()
+    desc.type = 7  # SC_H_IND_MAP
     desc.key = b"track_map"
 
     rx = float(s(cfg.get("x", 10.31), canvas_w))
@@ -1984,7 +1994,7 @@ class _RefChartCapture:
 
 
 def apply_ref_charts_to_native(dll: ctypes.CDLL, handle: Any, layout: dict, provider: Any,
-                               indicators: List[TelemIndicatorDesc],
+                               indicators: List[ScHIndicatorDesc],
                                canvas_w: int = 3840, canvas_h: int = 2160) -> int:
     """CPU/Intel reference charts on the native path (chart.py split mode, like AMD).
 
@@ -1992,9 +2002,11 @@ def apply_ref_charts_to_native(dll: ctypes.CDLL, handle: Any, layout: dict, prov
     header label) is rendered by the reference renderer and uploaded; the cursor
     position of every provider frame is computed with chart.py's time math and
     uploaded as "<key>#cx" / "<key>#cy". Per frame the DLL only draws the static
-    bitmap, the cursor and the value text. Must run before telem_nvenc_set_indicators.
+    bitmap, the cursor and the value text. Must run before sc_h_nvenc_set_indicators.
     """
-    if provider is None or not hasattr(dll, "telem_nvenc_set_chart_static"):
+    set_static = getattr(dll, "sc_h_nvenc_set_chart_static", None) or getattr(dll, "telem_nvenc_set_chart_static", None)
+    set_samples = getattr(dll, "sc_h_nvenc_set_chart_samples", None) or getattr(dll, "telem_nvenc_set_chart_samples", None)
+    if provider is None or set_static is None:
         return 0
     descs = {d.key.decode(): d for d in indicators if d.type == 6 and d.key.decode() in _REF_CHART_KEYS}
     if not descs:
@@ -2158,11 +2170,12 @@ def apply_ref_charts_to_native(dll: ctypes.CDLL, handle: Any, layout: dict, prov
                                             fill=(tc[0], tc[1], tc[2], 255), stroke_width=outline, stroke_fill=(0, 0, 0, 255))
                 value_suffix = ""
         data = static.tobytes("raw", "RGBA")
-        dll.telem_nvenc_set_chart_static(handle, key.encode("ascii"), data, static.width, static.height,
-                                         float(static_x), float(static_y))
-        for suffix, arr in (("#cx", cx_track), ("#cy", cy_track)):
-            dll.telem_nvenc_set_chart_samples(handle, (key + suffix).encode("ascii"),
-                                              (ctypes.c_float * n)(*arr), n)
+        set_static(handle, key.encode("ascii"), data, static.width, static.height,
+                   float(static_x), float(static_y))
+        if set_samples is not None:
+            for suffix, arr in (("#cx", cx_track), ("#cy", cy_track)):
+                set_samples(handle, (key + suffix).encode("ascii"),
+                            (ctypes.c_float * n)(*arr), n)
         cs = desc.style.chart
         cs.ref_chart = 1
         cs.plot_top = float(py0 + margin_top + g["plot_y1"])
@@ -2206,7 +2219,7 @@ def preload_map_overlay_to_native(dll: ctypes.CDLL, handle: Any, layout: dict,
         overlay.save(buf, "PNG")
         data = buf.getvalue()
         c_data = (ctypes.c_char * len(data)).from_buffer_copy(data)
-        return bool(dll.telem_nvenc_preload_map_tile(handle, -1, 0, 0, c_data, len(data)))
+        return bool(dll.sc_h_nvenc_preload_map_tile(handle, -1, 0, 0, c_data, len(data)))
     except Exception as exc:
         print(f"[NVIDIA MAP] attribution overlay unavailable: {exc}", flush=True)
         return False
@@ -2229,7 +2242,7 @@ def preload_prepared_tiles_to_native(dll: ctypes.CDLL, handle: Any, zoom: int, s
     count = 0
     for (z, x, y), data in rows:
         c_data = (ctypes.c_char * len(data)).from_buffer_copy(data)
-        if dll.telem_nvenc_preload_map_tile(handle, z, x, y, c_data, len(data)):
+        if dll.sc_h_nvenc_preload_map_tile(handle, z, x, y, c_data, len(data)):
             count += 1
     print(f"[NVIDIA MAP PREPARED] zoom={zoom} tiles={count}/{len(rows)}", flush=True)
     return count
@@ -2254,7 +2267,7 @@ def preload_sqlite_tiles_to_native(dll: ctypes.CDLL, handle: Any, zoom: int, sty
         count = 0
         for z, x, y, data in rows:
             c_data = (ctypes.c_char * len(data)).from_buffer_copy(data)
-            if dll.telem_nvenc_preload_map_tile(handle, z, x, y, c_data, len(data)):
+            if dll.sc_h_nvenc_preload_map_tile(handle, z, x, y, c_data, len(data)):
                 count += 1
         conn.close()
         return count
@@ -2344,7 +2357,7 @@ def _probe_clip_audio_stream(ffprobe_exe: str, clip_path: Path | str) -> bool:
 
 
 def _nvidia_audio_concat_entries(
-    clips_desc: List[TelemVideoClipDesc],
+    clips_desc: List[ScHVideoClipDesc],
     video_timeline: Any = None,
     start_frame: int = 0,
     export_frames: int = 0,
@@ -2390,7 +2403,7 @@ def _nvidia_audio_concat_entries(
 
 def _write_nvidia_audio_concat_plan(
     path: str | Path,
-    clips_desc: List[TelemVideoClipDesc],
+    clips_desc: List[ScHVideoClipDesc],
     video_timeline: Any = None,
     start_frame: int = 0,
     export_frames: int = 0,
@@ -2618,8 +2631,8 @@ def export_nvidia_native_d3d11(
     )
     from src.ffmpeg.nvidia_config import (
         NV_STREAM_MODE_NUT,
-        TelemColorConfig,
-        TelemNvStreamConfig,
+        ScHColorConfig,
+        ScHNvStreamConfig,
         native_color_caps,
         query_native_color_info,
         resolve_native_stream_transport,
@@ -2679,7 +2692,7 @@ def export_nvidia_native_d3d11(
         probed_clips_info[0]["nb_frames"] = hud_source_frames
         probed_clips_info[0]["dur_s"] = hud_source_frames / effective_target_fps
 
-    clips_desc: List[TelemVideoClipDesc] = []
+    clips_desc: List[ScHVideoClipDesc] = []
     global_frame_cursor = 0
     global_time_cursor = 0.0
 
@@ -2690,7 +2703,7 @@ def export_nvidia_native_d3d11(
         clip_num = c_info["clip_fps_num"]
         clip_den = c_info["clip_fps_den"]
 
-        clip_desc = TelemVideoClipDesc(
+        clip_desc = ScHVideoClipDesc(
             path=str(p),
             frame_count=nb_frames,
             duration_sec=dur_s if dur_s > 0 else (nb_frames * clip_den / float(clip_num)),
@@ -2788,7 +2801,7 @@ def export_nvidia_native_d3d11(
         # placed at the SOURCE frame the DLL decodes them with (table[map[o]] = states[o]).
         states = native_states(provider, export_plan.out_start, export_frames)
         apply_time_display_override_to_native_states(states, layout, provider)
-        dll_states = build_state_table(export_plan, states, TelemFrameState)
+        dll_states = build_state_table(export_plan, states, ScHFrameState)
     else:
         states = native_states(provider, 0, required_records)
         apply_time_display_override_to_native_states(states, layout, provider)
@@ -3025,16 +3038,16 @@ def export_nvidia_native_d3d11(
 
     # 6. Load Native Pipeline & Configure
     dll = load_native_pipeline()
-    handle = dll.telem_nvenc_create()
+    handle = dll.sc_h_nvenc_create()
     if not handle:
         proc_mux.kill()
-        raise RuntimeError("telem_nvenc_create failed")
+        raise RuntimeError("sc_h_nvenc_create failed")
 
     target_bps = int(bitrate_mbps * 1_000_000)
     max_bps = int(target_bps * 1.25)
     vbv_bits = target_bps
 
-    enc_cfg = TelemEncoderConfig(
+    enc_cfg = ScHEncoderConfig(
         codec=spec["codec"],
         quality_mode=spec["quality_mode"],
         bit_depth=color_plan.output_bits,   # P10.54L2: 8 (NV12 / HEVC Main) or 10 (P010 / Main10, AV1 10-bit)
@@ -3053,7 +3066,7 @@ def export_nvidia_native_d3d11(
         compression_csv_path=str(compression_csv_path or ""),
     )
 
-    cfg = TelemNvencConfig(
+    cfg = ScHNvencConfig(
         width=3840,
         height=2160,
         fps_num=target_fps_num,
@@ -3195,26 +3208,26 @@ def export_nvidia_native_d3d11(
             except Exception:
                 should_rot180 = False
 
-    if hasattr(dll, "telem_nvenc_set_hud_rotation"):
-        dll.telem_nvenc_set_hud_rotation(handle, 1 if should_rot180 else 0)
+    if hasattr(dll, "sc_h_nvenc_set_hud_rotation"):
+        dll.sc_h_nvenc_set_hud_rotation(handle, 1 if should_rot180 else 0)
         print(f"[NVIDIA NATIVE] Set HUD rotation 180: {bool(should_rot180)}", flush=True)
 
     if color_plan.explicit:
         # P10.54L2: explicit colour ABI (Modern DLL only; never passed to a DLL without the capability).
-        _cc = TelemColorConfig(struct_size=ctypes.sizeof(TelemColorConfig), signal=color_plan.signal,
+        _cc = ScHColorConfig(struct_size=ctypes.sizeof(ScHColorConfig), signal=color_plan.signal,
                                full_range=int(color_plan.full_range), source_bit_depth=color_plan.source_bits)
-        if not dll.telem_nvenc_set_color_config(handle, ctypes.byref(_cc)):
-            dll.telem_nvenc_destroy(handle)
+        if not dll.sc_h_nvenc_set_color_config(handle, ctypes.byref(_cc)):
+            dll.sc_h_nvenc_destroy(handle)
             proc_mux.kill()
             raise NvidiaColorUnsupported(f"Biblioteka NVIDIA odrzuciła konfigurację koloru: {color_plan.label}")
 
-    if not dll.telem_nvenc_configure(handle, ctypes.byref(cfg)):
+    if not dll.sc_h_nvenc_configure(handle, ctypes.byref(cfg)):
         # P10.56J: the DLL reports why a configuration cannot run (e.g. HEVC P7 UHQ VRAM/caps)
         # through the progress record instead of letting the driver fail later.
-        _cfg_progress = TelemProgressInfo()
-        dll.telem_nvenc_get_progress(handle, ctypes.byref(_cfg_progress))
+        _cfg_progress = ScHProgressInfo()
+        dll.sc_h_nvenc_get_progress(handle, ctypes.byref(_cfg_progress))
         _cfg_reason = _cfg_progress.error_message.decode(errors="replace").strip()
-        dll.telem_nvenc_destroy(handle)
+        dll.sc_h_nvenc_destroy(handle)
         proc_mux.kill()
         if _cfg_reason:
             from src.ffmpeg.render_errors import EncoderError
@@ -3236,7 +3249,7 @@ def export_nvidia_native_d3d11(
         from src.export_log import append_export_log
         append_export_log(export_log_path, _applied_msg)
     if _color_problems:
-        dll.telem_nvenc_destroy(handle)
+        dll.sc_h_nvenc_destroy(handle)
         proc_mux.kill()
         raise RuntimeError("NVIDIA Native: zastosowana konfiguracja koloru różni się od planu: "
                            + "; ".join(_color_problems))
@@ -3251,7 +3264,7 @@ def export_nvidia_native_d3d11(
         print(f"[NVIDIA NATIVE] adapter={_adapter_name!r} vendor=0x{_adapter['vendor_id']:04X} "
               f"device=0x{_adapter['device_id']:04X} luid={_adapter['luid']}", flush=True)
     else:
-        print("[NVIDIA NATIVE] adapter=unknown (DLL without telem_nvenc_get_adapter_info)", flush=True)
+        print("[NVIDIA NATIVE] adapter=unknown (DLL without sc_h_nvenc_get_adapter_info)", flush=True)
     if active_process_holder is not None and _adapter_name:
         active_process_holder["actual_adapter"] = _adapter_name
 
@@ -3265,9 +3278,9 @@ def export_nvidia_native_d3d11(
     from src.ffmpeg.nvidia_metric_values import register_layout_fonts
     register_layout_fonts(dll, handle, layout)
 
-    c_clips = (TelemVideoClipDesc * len(clips_desc))(*clips_desc)
-    if not dll.telem_nvenc_set_video_sequence(handle, c_clips, len(clips_desc)):
-        dll.telem_nvenc_destroy(handle)
+    c_clips = (ScHVideoClipDesc * len(clips_desc))(*clips_desc)
+    if not dll.sc_h_nvenc_set_video_sequence(handle, c_clips, len(clips_desc)):
+        dll.sc_h_nvenc_destroy(handle)
         proc_mux.kill()
         raise RuntimeError("SetVideoSequence failed")
 
@@ -3280,17 +3293,17 @@ def export_nvidia_native_d3d11(
     if route_points:
         route_lats = (ctypes.c_double * len(route_points))(*[float(pt[1]) for pt in route_points])
         route_lons = (ctypes.c_double * len(route_points))(*[float(pt[2]) for pt in route_points])
-        dll.telem_nvenc_set_map_route(handle, route_lats, route_lons, len(route_points))
+        dll.sc_h_nvenc_set_map_route(handle, route_lats, route_lons, len(route_points))
 
     if dll_states:
         if isinstance(dll_states, ctypes.Array):
             c_states = dll_states
         else:
-            c_states = (TelemFrameState * len(dll_states))(*dll_states)
-        if not dll.telem_nvenc_set_telemetry(handle, telemetry_array_for_dll(dll, c_states, len(dll_states)), len(dll_states)):
-            dll.telem_nvenc_destroy(handle)
+            c_states = (ScHFrameState * len(dll_states))(*dll_states)
+        if not dll.sc_h_nvenc_set_telemetry(handle, telemetry_array_for_dll(dll, c_states, len(dll_states)), len(dll_states)):
+            dll.sc_h_nvenc_destroy(handle)
             proc_mux.kill()
-            raise RuntimeError(f"telem_nvenc_set_telemetry failed (count={len(dll_states)})")
+            raise RuntimeError(f"sc_h_nvenc_set_telemetry failed (count={len(dll_states)})")
 
     indicators_accepted = True
     if indicators_list:
@@ -3300,8 +3313,8 @@ def export_nvidia_native_d3d11(
             print(f"[NVIDIA REF CHARTS] unavailable: {exc}", flush=True)
         upload_ref_text_icons(dll, handle, indicators_list)
         upload_gauge_needle_styles_to_native(dll, handle, layout, indicators_list)
-        c_inds = (TelemIndicatorDesc * len(indicators_list))(*indicators_list)
-        indicators_accepted = bool(dll.telem_nvenc_set_indicators(handle, c_inds, len(indicators_list)))
+        c_inds = (ScHIndicatorDesc * len(indicators_list))(*indicators_list)
+        indicators_accepted = bool(dll.sc_h_nvenc_set_indicators(handle, c_inds, len(indicators_list)))
 
     # HUD diagnostics: one-time section from the FINAL descriptor list the renderer received.
     from src.export_hud_report import (build_indicator_records, check_availability, export_model_availability,
@@ -3319,7 +3332,7 @@ def export_nvidia_native_d3d11(
     if chart_samples_dict:
         for name, samples in chart_samples_dict.items():
             c_samples = (ctypes.c_float * len(samples))(*[float(v) for v in samples])
-            dll.telem_nvenc_set_chart_samples(handle, name.encode("ascii"), c_samples, len(samples))
+            dll.sc_h_nvenc_set_chart_samples(handle, name.encode("ascii"), c_samples, len(samples))
 
     from src.ffmpeg.nvidia_metric_values import upload_metric_values
     upload_metric_values(dll, handle, layout, provider, indicators_list)
@@ -3327,7 +3340,7 @@ def export_nvidia_native_d3d11(
     # 7. Start Export
     effective_preview_fps = float(preview_fps) if preview_fps and float(preview_fps) > 0 else 2.0
     if enable_preview:
-        res_tap = dll.telem_nvenc_set_preview_tap(
+        res_tap = dll.sc_h_nvenc_set_preview_tap(
             handle, 1, int(preview_width), int(preview_height), ctypes.c_double(effective_preview_fps)
         )
         tap_msg = (
@@ -3344,13 +3357,13 @@ def export_nvidia_native_d3d11(
     # One start_export per contiguous SOURCE segment of the frame plan, all into the same mux pipe
     # (every NVENC session starts with parameter sets + IDR, so the elementary streams concatenate).
     plan_segments = export_plan.segments
-    segment_stats: list = []          # TelemPipelineStats of every finished segment but the last
+    segment_stats: list = []          # ScHPipelineStats of every finished segment but the last
     frames_before = [0]               # OUTPUT frames completed by the finished segments
     segment_failure: Optional[str] = None
 
     def _start_plan_segment(seg_no: int) -> bool:
         seg = plan_segments[seg_no]
-        if seg_no > 0 and not dll.telem_nvenc_set_video_sequence(handle, c_clips, len(clips_desc)):
+        if seg_no > 0 and not dll.sc_h_nvenc_set_video_sequence(handle, c_clips, len(clips_desc)):
             return False  # the frame loop closes the decoder when a segment ends
         out_arg, dup = c_output_arg, None
         if len(plan_segments) > 1:
@@ -3362,17 +3375,17 @@ def export_nvidia_native_d3d11(
                 return False
             out_arg = f"HANDLE:{int(dup.value)}"
         if use_nut_stream:
-            _scfg = TelemNvStreamConfig(
-                struct_size=ctypes.sizeof(TelemNvStreamConfig),
+            _scfg = ScHNvStreamConfig(
+                struct_size=ctypes.sizeof(ScHNvStreamConfig),
                 mode=NV_STREAM_MODE_NUT,
                 write_header=1 if seg_no == 0 else 0,
                 pts_offset=int(frames_before[0]),
             )
-            if not dll.telem_nvenc_set_stream_config(handle, ctypes.byref(_scfg)):
+            if not dll.sc_h_nvenc_set_stream_config(handle, ctypes.byref(_scfg)):
                 if dup is not None:
                     kernel32.CloseHandle(dup)
                 return False
-        started = bool(dll.telem_nvenc_start_export(handle, out_arg, seg.src_start, seg.count, native_include_hud))
+        started = bool(dll.sc_h_nvenc_start_export(handle, out_arg, seg.src_start, seg.count, native_include_hud))
         if not started and dup is not None:
             kernel32.CloseHandle(dup)
         if started:
@@ -3395,8 +3408,8 @@ def export_nvidia_native_d3d11(
     segment_no = 0
     dll_write_started = [False]       # a DLL worker holds a write end of the video pipe
 
-    progress = TelemProgressInfo()
-    live_comp_stats = TelemCompressionStats()
+    progress = ScHProgressInfo()
+    live_comp_stats = ScHCompressionStats()
     last_qp_poll_mono = 0.0
     cancelled = False
 
@@ -3440,10 +3453,10 @@ def export_nvidia_native_d3d11(
             # Check cancellation
             if cancel_event is not None and cancel_event.is_set():
                 cancelled = True
-                dll.telem_nvenc_cancel(handle)
+                dll.sc_h_nvenc_cancel(handle)
                 break
 
-            dll.telem_nvenc_get_progress(handle, ctypes.byref(progress))
+            dll.sc_h_nvenc_get_progress(handle, ctypes.byref(progress))
             if _native_loop_cnt % 10 == 1 or _native_loop_cnt <= 5:
                 print(
                     f"[NATIVE LOOP #{_native_loop_cnt}] done={frames_before[0] + progress.completed_frames}/{export_frames} "
@@ -3454,9 +3467,9 @@ def export_nvidia_native_d3d11(
                 )
             if proc_mux.poll() is not None and not progress.is_finished:
                 # The first snapshot can predate EOF and the DLL's terminal status.
-                dll.telem_nvenc_get_progress(handle, ctypes.byref(progress))
+                dll.sc_h_nvenc_get_progress(handle, ctypes.byref(progress))
                 if not progress.is_finished:
-                    dll.telem_nvenc_cancel(handle)
+                    dll.sc_h_nvenc_cancel(handle)
                 break
             cur_completed = frames_before[0] + progress.completed_frames
             cur_video_time_s = cur_completed * target_fps_den / float(target_fps_num)
@@ -3465,7 +3478,7 @@ def export_nvidia_native_d3d11(
             if enable_compression_analysis and (now_mono - last_qp_poll_mono >= 0.45 or progress.is_finished or _native_loop_cnt <= 3):
                 last_qp_poll_mono = now_mono
                 try:
-                    dll.telem_nvenc_get_compression_stats(handle, ctypes.byref(live_comp_stats))
+                    dll.sc_h_nvenc_get_compression_stats(handle, ctypes.byref(live_comp_stats))
                 except Exception as _qp_exc:
                     print(f"[NVIDIA LIVE QP] poll warning: {_qp_exc}", flush=True)
 
@@ -3507,7 +3520,7 @@ def export_nvidia_native_d3d11(
                 progress_cb(pct, f"Renderowanie ({profile_name}): {cur_completed}/{export_frames}")
 
             if enable_preview and on_preview_frame and preview_c_buf:
-                res_prev = dll.telem_nvenc_poll_preview_frame(
+                res_prev = dll.sc_h_nvenc_poll_preview_frame(
                     handle,
                     preview_c_buf,
                     buf_size,
@@ -3543,8 +3556,8 @@ def export_nvidia_native_d3d11(
 
             if progress.is_finished and not progress.is_cancelled and segment_no + 1 < len(plan_segments):
                 # Segment done: join its frame loop, verify it, then render the next source segment.
-                dll.telem_nvenc_wait_completion(handle, 10000)
-                dll.telem_nvenc_get_progress(handle, ctypes.byref(progress))
+                dll.sc_h_nvenc_wait_completion(handle, 10000)
+                dll.sc_h_nvenc_get_progress(handle, ctypes.byref(progress))
                 seg = plan_segments[segment_no]
                 if progress.error_code != 0 or int(progress.completed_frames) != seg.count:
                     segment_failure = (
@@ -3552,8 +3565,8 @@ def export_nvidia_native_d3d11(
                         f"completed={int(progress.completed_frames)}/{seg.count} err={progress.error_code} "
                         f"'{progress.error_message.decode(errors='ignore')}'")
                     break
-                seg_stats = TelemPipelineStats()
-                dll.telem_nvenc_get_stats(handle, ctypes.byref(seg_stats))
+                seg_stats = ScHPipelineStats()
+                dll.sc_h_nvenc_get_stats(handle, ctypes.byref(seg_stats))
                 segment_stats.append(seg_stats)
                 frames_before[0] += seg.count
                 segment_no += 1
@@ -3564,7 +3577,7 @@ def export_nvidia_native_d3d11(
                 # opens): until then get_progress still shows the finished previous segment.
                 reset_deadline = time.perf_counter() + 15.0
                 while time.perf_counter() < reset_deadline:
-                    dll.telem_nvenc_get_progress(handle, ctypes.byref(progress))
+                    dll.sc_h_nvenc_get_progress(handle, ctypes.byref(progress))
                     if not progress.is_finished or progress.error_code != 0:
                         break
                     if cancel_event is not None and cancel_event.is_set():
@@ -3579,8 +3592,8 @@ def export_nvidia_native_d3d11(
 
         if not cancelled and segment_failure is None and export_plan.cut:
             # A cut export must deliver exactly the planned frames of its last segment too.
-            dll.telem_nvenc_wait_completion(handle, 10000)
-            dll.telem_nvenc_get_progress(handle, ctypes.byref(progress))
+            dll.sc_h_nvenc_wait_completion(handle, 10000)
+            dll.sc_h_nvenc_get_progress(handle, ctypes.byref(progress))
             seg = plan_segments[segment_no]
             if progress.error_code != 0 or int(progress.completed_frames) != seg.count:
                 segment_failure = (
@@ -3606,18 +3619,18 @@ def export_nvidia_native_d3d11(
             )
 
         if not cancelled:
-            dll.telem_nvenc_wait_completion(handle, 10000)
+            dll.sc_h_nvenc_wait_completion(handle, 10000)
         else:
-            dll.telem_nvenc_wait_completion(handle, 1000)
+            dll.sc_h_nvenc_wait_completion(handle, 1000)
 
-        dll.telem_nvenc_get_progress(handle, ctypes.byref(progress))
+        dll.sc_h_nvenc_get_progress(handle, ctypes.byref(progress))
 
         # Collect final compression stats
-        comp_stats = TelemCompressionStats()
-        dll.telem_nvenc_get_compression_stats(handle, ctypes.byref(comp_stats))
+        comp_stats = ScHCompressionStats()
+        dll.sc_h_nvenc_get_compression_stats(handle, ctypes.byref(comp_stats))
 
-        pipe_stats = TelemPipelineStats()
-        dll.telem_nvenc_get_stats(handle, ctypes.byref(pipe_stats))
+        pipe_stats = ScHPipelineStats()
+        dll.sc_h_nvenc_get_stats(handle, ctypes.byref(pipe_stats))
         if segment_stats:
             # The DLL keeps statistics per start_export: report the whole export (frame-weighted).
             parts = [*segment_stats, pipe_stats]
@@ -3654,7 +3667,7 @@ def export_nvidia_native_d3d11(
 
         if compression_csv_path and comp_stats.frames_analyzed > 0:
             csv_path_str = str(Path(compression_csv_path).resolve())
-            dll.telem_nvenc_export_compression_csv(handle, csv_path_str)
+            dll.sc_h_nvenc_export_compression_csv(handle, csv_path_str)
 
         if enable_preview and isinstance(preview_counters, dict):
             for _ in range(10):
@@ -3710,7 +3723,7 @@ def export_nvidia_native_d3d11(
         if h_write_v.value:
             kernel32.CloseHandle(h_write_v)
         if dll_write_started[0] and not progress.is_finished:
-            dll.telem_nvenc_cancel(handle)
+            dll.sc_h_nvenc_cancel(handle)
 
         try:
             try:
@@ -3719,7 +3732,7 @@ def export_nvidia_native_d3d11(
                 proc_mux.kill()
                 proc_mux.wait(timeout=2.0)
         finally:
-            dll.telem_nvenc_destroy(handle)
+            dll.sc_h_nvenc_destroy(handle)
             t_prog.join(timeout=1.0)
             t_err.join(timeout=1.0)
             if audio_concat_path is not None:

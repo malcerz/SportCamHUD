@@ -3,7 +3,7 @@
 #include "time_display_indicator.h"
 #include <vector>
 
-TimeDisplayIndicator::TimeDisplayIndicator(const TelemIndicatorDesc& desc, FontCache* pFontCache, IconCache* pIconCache)
+TimeDisplayIndicator::TimeDisplayIndicator(const ScHIndicatorDesc& desc, FontCache* pFontCache, IconCache* pIconCache)
     : m_key(desc.key)
     , m_style(desc.style.time_display)
     , m_x(desc.x)
@@ -67,7 +67,7 @@ void TimeDisplayIndicator::DiscardDeviceResources() {
     m_textLayer.Reset();
 }
 
-void TimeDisplayIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
+void TimeDisplayIndicator::Render(ID2D1DeviceContext* pD2D, const ScHFrameState& state) {
     if (!pD2D || !m_pBrushOutline) return;
     // The widget only changes when one of its four strings changes (about once per second): draw it once into a
     // device-space bitmap and copy that bitmap in the frames in between (exact, see static_layer_cache.h).
@@ -80,7 +80,7 @@ void TimeDisplayIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameStat
     if (!DrawCachedStatic(pD2D, m_textLayer, sig, 'T', [&]() { RenderBody(pD2D, state); })) RenderBody(pD2D, state);
 }
 
-void TimeDisplayIndicator::RenderBody(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
+void TimeDisplayIndicator::RenderBody(ID2D1DeviceContext* pD2D, const ScHFrameState& state) {
     if (!pD2D || !m_pBrushOutline) return;
 
     // Convert strings

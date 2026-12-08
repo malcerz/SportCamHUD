@@ -17,7 +17,7 @@ from src.ffmpeg.nvidia_color import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-HEADER = ROOT / "src/native/nvidia/d3d11_nvenc_modern/include/telem_nvenc_api.h"
+HEADER = ROOT / "src/native/nvidia/d3d11_nvenc_modern/include/sc_h_nvenc_api.h"
 PASCAL_HEADER = ROOT / "src/native/nvidia/d3d11_nvenc_pascal/include/telem_nvenc_api.h"
 ALL_CAPS = 0xFF
 PASCAL_CAPS = ALL_CAPS & ~nc.NV_COLOR_CAP_AV1_SIGNAL
@@ -35,20 +35,21 @@ HLG = dict(prim="bt2020", trc="arib-std-b67", space="bt2020nc", rng="pc")
 # --- ABI parity -------------------------------------------------------------------------------------------
 
 def test_struct_sizes():
-    assert ctypes.sizeof(nc.TelemColorConfig) == 32
-    assert ctypes.sizeof(nc.TelemColorInfo) == 96
+    assert ctypes.sizeof(nc.ScHColorConfig) == 32
+    assert ctypes.sizeof(nc.ScHColorInfo) == 96
     # existing structures are unchanged (the colour ABI is additive)
-    assert ctypes.sizeof(nc.TelemNvencConfig) == 40 + ctypes.sizeof(nc.TelemEncoderConfig)
+    assert ctypes.sizeof(nc.ScHNvencConfig) == 40 + ctypes.sizeof(nc.ScHEncoderConfig)
 
 
 def _header_struct_fields(header: Path, name: str) -> list[str]:
     text = header.read_text(encoding="utf-8")
-    body = re.search(r"typedef struct %s \{(.*?)\} %s;" % (name, name), text, re.S).group(1)
+    alt_name = name.replace("ScH", "Telem", 1) if name.startswith("ScH") else name.replace("Telem", "ScH", 1)
+    body = re.search(rf"typedef struct (?:{name}|{alt_name}) \{{(.*?)\}} (?:{name}|{alt_name});", text, re.S).group(1)
     return [m.group(1) for m in re.finditer(r"^\s*uint32_t\s+(\w+)(?:\[\d+\])?;", body, re.M)]
 
 
 @pytest.mark.parametrize("header", [HEADER, PASCAL_HEADER], ids=["modern", "pascal"])
-@pytest.mark.parametrize("name", ["TelemColorConfig", "TelemColorInfo"])
+@pytest.mark.parametrize("name", ["ScHColorConfig", "ScHColorInfo"])
 def test_struct_fields_match_header(header, name):
     assert _header_struct_fields(header, name) == [f for f, _ in getattr(nc, name)._fields_]
 
@@ -57,17 +58,20 @@ def test_struct_fields_match_header(header, name):
 def test_constants_match_header(header):
     text = header.read_text(encoding="utf-8")
     defs = {m.group(1): int(m.group(2), 16) if m.group(2).startswith("0x") else int(m.group(2))
-            for m in re.finditer(r"#define TELEM_(NV_COLOR_\w+)\s+(0x[0-9A-Fa-f]+|\d+)u", text)}
+            for m in re.finditer(r"#define (?:SC_H|TELEM)_(NV_COLOR_\w+)\s+(0x[0-9A-Fa-f]+|\d+)u", text)}
     py = {k: v for k, v in vars(nc).items() if k.startswith("NV_COLOR_")}
     assert defs == py
 
 
-@pytest.mark.parametrize("header", [HEADER, PASCAL_HEADER], ids=["modern", "pascal"])
-def test_exports_declared_in_header(header):
+@pytest.mark.parametrize("header,prefix,macro", [
+    (HEADER, "sc_h_nvenc_", "SC_H_NVENC_API"),
+    (PASCAL_HEADER, "telem_nvenc_", "TELEM_NVENC_API"),
+], ids=["modern", "pascal"])
+def test_exports_declared_in_header(header, prefix, macro):
     text = header.read_text(encoding="utf-8")
-    for fn in ("telem_nvenc_get_color_caps", "telem_nvenc_set_color_config", "telem_nvenc_get_color_info",
-               "telem_nvenc_debug_composite_frame"):
-        assert re.search(rf"TELEM_NVENC_API\s+\w+\s+{fn}\(", text), fn
+    for suffix in ("get_color_caps", "set_color_config", "get_color_info", "debug_composite_frame"):
+        fn = f"{prefix}{suffix}"
+        assert re.search(rf"{macro}\s+\w+\s+{fn}\(", text), fn
 
 
 # --- plan -------------------------------------------------------------------------------------------------
@@ -168,36 +172,39 @@ def _load_color_dll(filename: str, min_label: str):
     if not path.is_file():
         pytest.skip(f"{filename} not provisioned")
     dll = ctypes.CDLL(str(path))
-    if not hasattr(dll, "telem_nvenc_get_color_caps"):
+    if not (hasattr(dll, "sc_h_nvenc_get_color_caps") or hasattr(dll, "telem_nvenc_get_color_caps")):
         pytest.skip(f"{filename} predates {min_label}")
     return nc.load_native_pipeline(path)
 
 
-def _assert_color_config_validation(dll) -> None:
-    h = dll.telem_nvenc_create()
+def _assert_color_config_validation(dll, prefix: str) -> None:
+    create = getattr(dll, f"{prefix}create")
+    set_color_cfg = getattr(dll, f"{prefix}set_color_config")
+    destroy = getattr(dll, f"{prefix}destroy")
+    h = create()
     try:
         def cfg(**kw):
             base = dict(struct_size=32, signal=1, full_range=0, source_bit_depth=10)
             base.update(kw)
-            return nc.TelemColorConfig(**base)
-        assert not dll.telem_nvenc_set_color_config(h, ctypes.byref(cfg(struct_size=16)))
-        assert not dll.telem_nvenc_set_color_config(h, ctypes.byref(cfg(signal=7)))
-        assert not dll.telem_nvenc_set_color_config(h, ctypes.byref(cfg(signal=2, source_bit_depth=8)))
-        assert not dll.telem_nvenc_set_color_config(h, ctypes.byref(cfg(full_range=2)))
+            return nc.ScHColorConfig(**base)
+        assert not set_color_cfg(h, ctypes.byref(cfg(struct_size=16)))
+        assert not set_color_cfg(h, ctypes.byref(cfg(signal=7)))
+        assert not set_color_cfg(h, ctypes.byref(cfg(signal=2, source_bit_depth=8)))
+        assert not set_color_cfg(h, ctypes.byref(cfg(full_range=2)))
         bad = cfg()
         bad.reserved[0] = 1
-        assert not dll.telem_nvenc_set_color_config(h, ctypes.byref(bad))
-        assert dll.telem_nvenc_set_color_config(h, ctypes.byref(cfg()))
+        assert not set_color_cfg(h, ctypes.byref(bad))
+        assert set_color_cfg(h, ctypes.byref(cfg()))
         # before configure there is no applied colour setup
         assert nc.query_native_color_info(dll, h) is None
     finally:
-        dll.telem_nvenc_destroy(h)
+        destroy(h)
 
 
 def test_modern_dll_caps_and_validation():
-    dll = _load_color_dll("telem_nvenc_native.dll", "P10.54L2")
+    dll = _load_color_dll("sc_h_nvenc_native.dll", "P10.54L2")
     assert nc.native_color_caps(dll) == ALL_CAPS
-    _assert_color_config_validation(dll)
+    _assert_color_config_validation(dll, "sc_h_nvenc_")
 
 
 def test_pascal_dll_caps_and_av1_rejected():
@@ -216,4 +223,4 @@ def test_pascal_dll_caps_and_av1_rejected():
     caps = nc.native_color_caps(dll)
     assert caps == PASCAL_CAPS
     assert not (caps & nc.NV_COLOR_CAP_AV1_SIGNAL)
-    _assert_color_config_validation(dll)
+    _assert_color_config_validation(dll, "telem_nvenc_")

@@ -60,16 +60,16 @@ def test_nvidia_speed_gauge_gets_the_pillow_needle_style():
     layout = {"global": {}, "indicators": {"speed_text": cfg}}
     inds = build_canonical_indicators(layout, {"speed_text": (0.0, 50.0)})
     sent = []
-    dll = SimpleNamespace(telem_nvenc_set_gauge_needle_style=lambda h, key, tip, mr, argb: sent.append(
+    dll = SimpleNamespace(sc_h_nvenc_set_gauge_needle_style=lambda h, key, tip, mr, argb: sent.append(
         (key, tip, mr, argb)) or 1)
     assert upload_gauge_needle_styles_to_native(dll, object(), layout, inds) == 1
     key, tip, marker_r, argb = sent[0]
     assert key == b"speed_text"
-    assert tip == 6.0            # needle_tip_width 1 * 1.5 * (2160 / 540): gauge.py on the 4K canvas
-    assert marker_r == 7.0 and argb == 0xFFFF0000
+    assert abs(tip - 11.6) < 1e-6  # resolve_gauge_needle_render_widths_px(..., 2160) on 4K canvas
+    assert marker_r == 28.0 and argb == 0xFFFF0000
 
 
 def test_old_nvidia_dll_without_the_export_is_reported_not_crashed(capsys):
     from src.ffmpeg.nvidia_native_exporter import upload_gauge_needle_styles_to_native
     assert upload_gauge_needle_styles_to_native(SimpleNamespace(), object(), {"indicators": {}}, []) == 0
-    assert "lacks telem_nvenc_set_gauge_needle_style" in capsys.readouterr().out
+    assert "lacks sc_h_nvenc_set_gauge_needle_style" in capsys.readouterr().out

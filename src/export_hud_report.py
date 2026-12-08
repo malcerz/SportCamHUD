@@ -8,7 +8,7 @@ Status vocabulary (never RENDERED without real renderer confirmation):
 * CONFIGURED - present and enabled in the layout; the renderer was not asked for a
   per-indicator submission report (backend does not expose one).
 * SUBMITTED  - the renderer received a descriptor for this indicator and accepted the
-  submission call (NVIDIA native: ``telem_nvenc_set_indicators`` return value).
+  submission call (NVIDIA native: ``sc_h_nvenc_set_indicators`` return value).
 * SKIPPED    - not handed to the renderer; ``Reason`` says why.
 * RENDERED   - not emitted by any backend: no renderer exposes per-indicator draw
   confirmation, so this status is intentionally unused.

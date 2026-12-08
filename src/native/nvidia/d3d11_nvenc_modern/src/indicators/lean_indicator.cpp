@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-LeanIndicator::LeanIndicator(const TelemIndicatorDesc& desc, FontCache* pFontCache, IconCache* pIconCache)
+LeanIndicator::LeanIndicator(const ScHIndicatorDesc& desc, FontCache* pFontCache, IconCache* pIconCache)
     : m_key(desc.key)
     , m_style(desc.style.lean)
     , m_cx(desc.x)
@@ -63,7 +63,7 @@ void LeanIndicator::DiscardDeviceResources() {
     if (m_pSilhouette) { m_pSilhouette->Release(); m_pSilhouette = nullptr; }
 }
 
-void LeanIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
+void LeanIndicator::Render(ID2D1DeviceContext* pD2D, const ScHFrameState& state) {
     if (!pD2D || !m_pTextBrush) return;
 
     float calib = m_style.calibration;

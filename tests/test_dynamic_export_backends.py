@@ -263,7 +263,7 @@ def test_case_g_nvidia_codecs_h264_hevc_only(monkeypatch: pytest.MonkeyPatch) ->
     tab._populate_nvidia_codecs(preserve_selection=False)
 
     visible_labels = [tab.cmb_nvidia_codec.itemText(i) for i in range(tab.cmb_nvidia_codec.count())]
-    assert "H.265 — Main10 / HDR (Zalecany)" in visible_labels
+    assert "H.265 — Main10 (10-bit)" in visible_labels
     assert "H.264 — 8-bit SDR" in visible_labels
     assert "H.265 — 8-bit SDR" in visible_labels
     assert not any("AV1" in l for l in visible_labels)
@@ -290,7 +290,7 @@ def test_case_h_nvidia_all_codecs_available(monkeypatch: pytest.MonkeyPatch) -> 
 
     visible_labels = [tab.cmb_nvidia_codec.itemText(i) for i in range(tab.cmb_nvidia_codec.count())]
     assert any("AV1" in l for l in visible_labels)
-    assert "H.265 — Main10 / HDR (Zalecany)" in visible_labels
+    assert "H.265 — Main10 (10-bit)" in visible_labels
     assert "H.264 — 8-bit SDR" in visible_labels
     assert "H.265 — 8-bit SDR" in visible_labels
 

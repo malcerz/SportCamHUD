@@ -5,9 +5,9 @@ import inspect
 import math
 from pathlib import Path
 import numpy as np
-from src.ffmpeg.nvidia_config import TelemFrameState
+from src.ffmpeg.nvidia_config import ScHFrameState
 
-# FIT ambient temperature fed to TelemFrameState.fit_temperature_c. Its per-frame column exists only
+# FIT ambient temperature fed to ScHFrameState.fit_temperature_c. Its per-frame column exists only
 # while the fit_temperature_text indicator is enabled (the only widget that reads it), so it is not
 # part of frame_data.NATIVE_STATE_EXTRA_KEYS (always-kept columns).
 _FIT_TEMPERATURE_KEY = "fit_temperature_text"
@@ -33,7 +33,7 @@ def _frame_accepts_channels(frame) -> bool:
 
 
 def prepare_native_states(provider):
-    states = (TelemFrameState * provider.frames)()
+    states = (ScHFrameState * provider.frames)()
     gps = provider.cache.static.gps_track or []
     indicators = getattr(provider, "data_layout", {}).get("indicators", {})
     map_cfg = indicators.get("track_map")
@@ -142,7 +142,7 @@ def prepare_native_states(provider):
         # map_heading_deg/has_map_heading are the Track-Up MAP course. The modern DLL
         # (metric_values_version >= 2) draws the compass from its own keyed channel
         # "compass#heading" (nvidia_metric_values.py) and never reads this field for it.
-        # Only Pascal telem_nvenc_p400*.dll builds (no such channel) still draw the compass
+        # Only Pascal sc_h_nvenc_p400*.dll builds (no such channel) still draw the compass
         # from this field; for them the compass course is used when no map consumes it.
         heading = raw_value("heading_compass" if compass_only else "map_heading")
         st.has_map_heading = int(heading is not None)
@@ -166,7 +166,7 @@ def derive_native_states(source_provider, provider, speed_changed: bool, alt_cha
     Returns False when there is no source file; readiness then runs prepare_native_states.
     """
     src = getattr(source_provider, "native_states_path", None)
-    size = ctypes.sizeof(TelemFrameState)
+    size = ctypes.sizeof(ScHFrameState)
     frames = int(provider.frames)
     if not src or not Path(src).is_file() or Path(src).stat().st_size < frames * size:
         return False
@@ -181,7 +181,7 @@ def derive_native_states(source_provider, provider, speed_changed: bool, alt_cha
             fields[col] = (num, txt, scale, is_dist)
     if fields:
         names_list = [n for col, (num, txt, _, _) in fields.items() for n in (num, txt)]
-        offsets_list = [getattr(TelemFrameState, n).offset for n in names_list]
+        offsets_list = [getattr(ScHFrameState, n).offset for n in names_list]
         dtype = np.dtype({"names": names_list,
                           "formats": [f for _ in fields for f in ("<f4", "S32")],
                           "offsets": offsets_list,
@@ -213,7 +213,7 @@ def derive_cut_native_states(source_provider, view, indices) -> bool:
     Returns False when the source has no complete states file; the caller then prepares the view.
     """
     src = getattr(source_provider, "native_states_path", None)
-    size = ctypes.sizeof(TelemFrameState)
+    size = ctypes.sizeof(ScHFrameState)
     indices = np.asarray(indices, dtype=np.int64)
     source_frames = int(getattr(source_provider, "frames", 0) or 0)
     if (not src or not Path(src).is_file() or source_frames < 1 or not len(indices)
@@ -224,7 +224,7 @@ def derive_cut_native_states(source_provider, view, indices) -> bool:
     out = np.ascontiguousarray(rows[indices])
     del rows
     head = np.dtype({"names": ["frame_index", "timestamp_sec"], "formats": ["<u4", "<f8"],
-                     "offsets": [TelemFrameState.frame_index.offset, TelemFrameState.timestamp_sec.offset],
+                     "offsets": [ScHFrameState.frame_index.offset, ScHFrameState.timestamp_sec.offset],
                      "itemsize": size})
     fields = out.reshape(-1).view(head)
     order = np.arange(len(indices), dtype=np.int64)
@@ -249,7 +249,7 @@ def native_states_ready(provider, required_frames: int | None = None) -> tuple[b
     frames = int(getattr(provider, "frames", 0) or 0)
     if frames <= 0:
         return False, f"nieprawidłowa liczba klatek w providerze: {frames}"
-    rec_size = ctypes.sizeof(TelemFrameState)
+    rec_size = ctypes.sizeof(ScHFrameState)
     expected_bytes = frames * rec_size
     try:
         actual_bytes = p.stat().st_size
@@ -278,7 +278,7 @@ def native_states(provider, start, count):
             f"model HUD {'po wycięciach (oś klatek wynikowych)' if cut_view else 'pełnego materiału (oś klatek źródłowych)'}, "
             f"path={path}"
         )
-    size = ctypes.sizeof(TelemFrameState)
+    size = ctypes.sizeof(ScHFrameState)
     with Path(path).open("rb") as source:
         source.seek(start * size)
         data = source.read(count * size)
@@ -287,7 +287,7 @@ def native_states(provider, start, count):
             f"NOT READY: niekompletny snapshot NVIDIA "
             f"(odczytano {len(data)} B < wymagane {count * size} B dla {count} klatek, path={path})"
         )
-    return (TelemFrameState * count).from_buffer_copy(data)
+    return (ScHFrameState * count).from_buffer_copy(data)
 
 
 def apply_time_display_override_to_native_states(
@@ -295,7 +295,7 @@ def apply_time_display_override_to_native_states(
     layout: dict | None,
     provider=None,
 ) -> None:
-    """Apply Time Display manual offset/date override in-place on TelemFrameState records.
+    """Apply Time Display manual offset/date override in-place on ScHFrameState records.
 
     Operates strictly in the presentation layer on the already DST-converted
     ``time_display_date`` and ``time_display_time`` strings, matching Pillow /

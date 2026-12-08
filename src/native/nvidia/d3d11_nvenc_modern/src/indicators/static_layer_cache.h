@@ -9,6 +9,7 @@
 // exact when the destination below it is transparent (the HUD surface is cleared every frame).
 // Not eligible (returns false -> caller draws directly): non axis-aligned/non integer-translation transforms.
 #include "hud_profile_counters.h"
+#include "../sc_h_nvenc_env.h"
 #include <d2d1_1.h>
 #include <algorithm>
 #include <cmath>
@@ -46,12 +47,10 @@ inline bool StaticLayerSameXf(const D2D1_MATRIX_3X2_F& a, const D2D1_MATRIX_3X2_
 // Returns true when the static content has been drawn (from cache or after (re)building it).
 template <class F>
 bool DrawCachedStatic(ID2D1DeviceContext* dc, StaticLayer& L, uint64_t sig, char kind, F&& drawStatic) {
-    // Diagnostics / A-B benchmarking: TELEM_NVIDIA_STATIC_CACHE=0 draws every frame directly.
+    // Diagnostics / A-B benchmarking: SC_H_NVIDIA_STATIC_CACHE (or TELEM_NVIDIA_STATIC_CACHE)=0 draws every frame directly.
     // Value "0" = off, "B" = rulers only, "T" = time display only, unset = all.
-    static char mode[8] = {};
-    static const bool read = (GetEnvironmentVariableA("TELEM_NVIDIA_STATIC_CACHE", mode, 8) > 0, true);
-    (void)read;
-    if (mode[0] == '0' || (mode[0] && mode[0] != kind)) return false;
+    static const std::string mode = sc_h_nvenc_env("SC_H_NVIDIA_STATIC_CACHE", "TELEM_NVIDIA_STATIC_CACHE").value_or("");
+    if (!mode.empty() && (mode[0] == '0' || mode[0] != kind)) return false;
     D2D1_MATRIX_3X2_F t;
     dc->GetTransform(&t);
     if (!StaticLayerEligible(t)) return false;

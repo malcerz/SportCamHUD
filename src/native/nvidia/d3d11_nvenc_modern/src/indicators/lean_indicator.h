@@ -8,20 +8,20 @@
 
 class LeanIndicator : public IndicatorBase {
 public:
-    LeanIndicator(const TelemIndicatorDesc& desc, FontCache* pFontCache, IconCache* pIconCache);
+    LeanIndicator(const ScHIndicatorDesc& desc, FontCache* pFontCache, IconCache* pIconCache);
     ~LeanIndicator() override;
 
     bool CreateDeviceResources(ID2D1DeviceContext* pD2D, IDWriteFactory* pDWrite) override;
     void DiscardDeviceResources() override;
-    void Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) override;
+    void Render(ID2D1DeviceContext* pD2D, const ScHFrameState& state) override;
 
     const std::string& GetKey() const override { return m_key; }
-    TelemIndicatorType GetType() const override { return TELEM_IND_LEAN; }
+    ScHIndicatorType GetType() const override { return SC_H_IND_LEAN; }
     int32_t GetZOrder() const override { return m_z_order; }
 
 private:
     std::string             m_key;
-    TelemLeanStyle          m_style;
+    ScHLeanStyle          m_style;
     float                   m_cx;
     float                   m_cy;
     float                   m_width;

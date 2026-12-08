@@ -13,10 +13,10 @@ toolchain for each component.
 | Track-Up rotation | `src/native/generic/trackup_rotate/` | `tools/build_generic_trackup.py` |
 | GPMF | `src/native/common/gpmf/` | `tools/build_gpmf_native.py` |
 
-NVIDIA Modern uses a 656-byte `TelemFrameState`. Pascal uses a 648-byte
-`TelemFrameState`. Each has its own `telem_nvenc_api.h` and `nvEncodeAPI.h`.
+NVIDIA Modern uses a 656-byte `ScHFrameState` (`sc_h_nvenc_api.h`). Pascal uses a 648-byte
+`TelemFrameState` (`telem_nvenc_api.h`). Each has its own API header and `nvEncodeAPI.h`.
 The Pascal CMake target writes `telem_nvenc_p400.dll`. The modern target writes
-`telem_nvenc_native.dll`. The Pascal candidate builder accepts `--toolchain`
+`sc_h_nvenc_native.dll`. The Pascal candidate builder accepts `--toolchain`
 when the pinned LLVM-MinGW is installed outside the checkout.
 
 Generic D3D11 uses the AMF headers from the canonical AMD tree and the opt-in

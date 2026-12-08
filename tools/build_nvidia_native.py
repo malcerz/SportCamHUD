@@ -11,7 +11,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = Path("src/native/nvidia/d3d11_nvenc_modern")
-DLL = "telem_nvenc_native.dll"
+DLL = "sc_h_nvenc_native.dll"
 TOOLCHAIN = "WinLibs 14.2.0posix-19.1.1-12.0.0-ucrt-r2 x86_64"
 SDK = "13.1"
 SDK_SHA256 = "0927c95e3ece8a0b70085c7aec7d7695f7f9e2c242dee0f03be30fcb6274a9ba"
@@ -44,17 +44,17 @@ def main():
     header = ROOT / SOURCE / "include/nvEncodeAPI.h"
     if hashlib.sha256(header.read_bytes()).hexdigest() != SDK_SHA256:
         raise RuntimeError(f"Expected the vendored NVENC SDK {SDK} header")
-    sources = [SOURCE / "src/telem_nvenc_native.cpp", SOURCE / "src/d3d11_nvenc_pipeline.cpp",
+    sources = [SOURCE / "src/sc_h_nvenc_native.cpp", SOURCE / "src/d3d11_nvenc_pipeline.cpp",
                *sorted(p.relative_to(ROOT) for p in (ROOT / SOURCE / "src/indicators").glob("*.cpp"))]
     libs = ["d3d11", "dxgi", "dxguid", "uuid", "d2d1", "dwrite", "mfplat", "mfreadwrite",
             "mfuuid", "ole32", "psapi", "windowscodecs", "gdi32"]
     output = args.output.resolve()
-    with tempfile.TemporaryDirectory(prefix="telem-nvenc-build-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="sc-h-nvenc-build-") as tmp:
         objects = []
         for source in sources:
             obj = Path(tmp) / (source.stem + ".o")
-            subprocess.run([compiler, "-c", "-O2", "-msse4.1", "-std=c++17", "-DTELEM_NVENC_BUILD_DLL",
-                            "-DTELEM_NVENC_ENABLE_ROUTE_CULL=1",
+            subprocess.run([compiler, "-c", "-O2", "-msse4.1", "-std=c++17", "-DSC_H_NVENC_BUILD_DLL",
+                            "-DSC_H_NVENC_ENABLE_ROUTE_CULL=1",
                             *["-I" + (SOURCE / p).as_posix() for p in ("include", "src", "src/indicators")],
                             source.as_posix(), "-o", obj], cwd=ROOT, check=True, timeout=180)
             objects.append(obj)

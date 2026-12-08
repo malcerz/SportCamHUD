@@ -44,7 +44,7 @@ Key features:
 - **Telemetry:** Embedded GoPro GPMF, DJI telemetry streams, `.fit` (ANT+ / Garmin FIT), `.gpx` (with heart rate, cadence, power, temperature extensions), optional Garmin Connect & Strava integration
 
 ### GPU Acceleration Details
-- **NVIDIA Native D3D11:** 4K UHD → 4K UHD hardware decode/composite/encode (`telem_nvenc_native.dll` for Turing/Ampere/Ada/Blackwell, `telem_nvenc_p400.dll` for Pascal). Supports HEVC Main10 and AV1 (on supported GPUs).
+- **NVIDIA Native D3D11:** 4K UHD → 4K UHD hardware decode/composite/encode (`sc_h_nvenc_native.dll` for Turing/Ampere/Ada/Blackwell, `telem_nvenc_p400.dll` for Pascal). Supports HEVC Main10 and AV1 (on supported GPUs).
 - **AMD Native D3D11 / AMF:** Direct3D 11 decoding, GPU HUD composition, and AMF HEVC/H.264 encoding (`sc_h_amd_native.dll`).
 - **Intel Native D3D11 / oneVPL:** Hardware QSV decode/VP scaling/encode (`telem_intel_native.dll`).
 - **Generic D3D11:** Universal adapter-selectable D3D11/FFmpeg pipeline for any compatible NVIDIA, AMD, or Intel GPU, non-4K resolutions, and multi-GPU systems.

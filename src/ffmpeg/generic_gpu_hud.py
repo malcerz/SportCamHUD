@@ -11,7 +11,7 @@ import os
 import time
 from typing import Any, Optional
 
-from src.ffmpeg.nvidia_config import TelemFrameState, TelemIndicatorDesc
+from src.ffmpeg.nvidia_config import ScHFrameState, ScHIndicatorDesc
 from src.ffmpeg.nvidia_metric_values import register_layout_fonts, upload_metric_values
 from src.ffmpeg.nvidia_native_exporter import (
     apply_ref_charts_to_native,
@@ -147,25 +147,27 @@ _REF_CANVAS_MIN_DIM = 2160
 
 
 def gauge_needle_style(cfg: dict, min_dim: int = _REF_CANVAS_MIN_DIM) -> tuple[float, float, int]:
-    """(tip_width_px, marker_radius_px, marker_argb) exactly as gauge.py ``_render_gauge_indicator`` resolves them.
+    """(tip_width_px, marker_radius_px, marker_argb) aligned with gauge.py ``_render_gauge_indicator``.
 
-    tip width 0 = sharp triangle; marker radius 0 = no centre marker.  gauge.py uses ``marker_size`` as pixels
-    (not scaled with the canvas) and draws it only with ``show_marker``.
+    tip width 0 = sharp triangle; marker radius 0 = no centre marker. Uses the shared Pillow
+    geometry resolvers so needle tip width and centre marker radius scale proportionally to the
+    540p preview without double scaling or double AA compensation.
     """
-    from src.indicators.gauge import resolve_gauge_needle_tip_width_px
+    from src.indicators.gauge import resolve_gauge_marker_radius_px, resolve_gauge_needle_render_widths_px
     from src.indicators.helpers import parse_hex_color
     pixel = str(cfg.get("tick_profile", "default")).strip().lower() == "pixel"
-    tip_px = float(resolve_gauge_needle_tip_width_px(cfg.get("needle_tip_width", 0), min_dim, pixel_profile=pixel))
+    _, tip_px = resolve_gauge_needle_render_widths_px(
+        cfg.get("needle_width", 4),
+        cfg.get("needle_tip_width", 0),
+        min_dim,
+        pixel_profile=pixel,
+    )
     marker_r = 0.0
-    try:
-        marker_size = int(cfg.get("marker_size", 0))
-    except (TypeError, ValueError):
-        marker_size = 0
-    if bool(cfg.get("show_marker", False)) and marker_size > 0:
-        marker_r = float(max(1, marker_size))
+    if bool(cfg.get("show_marker", False)):
+        marker_r = float(resolve_gauge_marker_radius_px(cfg.get("marker_size", 0), min_dim))
     rgb = parse_hex_color(cfg.get("marker_color", "#333333")) or (51, 51, 51)
     argb = (255 << 24) | (int(rgb[0]) << 16) | (int(rgb[1]) << 8) | int(rgb[2])
-    return tip_px, marker_r, argb
+    return float(tip_px), marker_r, argb
 
 
 def upload_gauge_needle_styles(lib: Any, layout: dict, indicators_list: list) -> int:
@@ -197,23 +199,28 @@ class _TgHudDllAdapter:
         self._lib = lib
         # Expose callables as instance functions rather than bound methods so helpers
         # (e.g. register_layout_fonts) can assign `.argtypes` / `.restype` freely.
-        self.telem_nvenc_metric_values_version = lambda: int(self._lib.tg_hud_metric_values_version())
-        self.telem_nvenc_add_font = lambda _handle, path: int(self._lib.tg_hud_add_font(path))
-        self.telem_nvenc_set_chart_static = (
+        self.sc_h_nvenc_metric_values_version = lambda: int(self._lib.tg_hud_metric_values_version())
+        self.sc_h_nvenc_add_font = lambda _handle, path: int(self._lib.tg_hud_add_font(path))
+        self.sc_h_nvenc_set_chart_static = (
             lambda _handle, key, rgba, width, height, x, y: int(
                 self._lib.tg_hud_set_chart_static(key, rgba, width, height, x, y)
             )
         )
-        self.telem_nvenc_set_chart_samples = (
+        self.sc_h_nvenc_set_chart_samples = (
             lambda _handle, key, samples, count: int(
                 self._lib.tg_hud_set_chart_samples(key, samples, count)
             )
         )
-        self.telem_nvenc_preload_map_tile = (
+        self.sc_h_nvenc_preload_map_tile = (
             lambda _handle, z, x, y, data, size_bytes: int(
                 self._lib.tg_hud_preload_map_tile(z, x, y, data, size_bytes)
             )
         )
+        self.telem_nvenc_metric_values_version = self.sc_h_nvenc_metric_values_version
+        self.telem_nvenc_add_font = self.sc_h_nvenc_add_font
+        self.telem_nvenc_set_chart_static = self.sc_h_nvenc_set_chart_static
+        self.telem_nvenc_set_chart_samples = self.sc_h_nvenc_set_chart_samples
+        self.telem_nvenc_preload_map_tile = self.sc_h_nvenc_preload_map_tile
 
 
 def build_output_map_indicator_desc(map_layout: dict, output_width: int, output_height: int):
@@ -245,7 +252,7 @@ def preload_persistent_map_tiles(adapter, zoom: int, style: str) -> int:
         if cache._is_expired(style, cached_at, expires_at):
             continue
         payload = (ctypes.c_char * len(data)).from_buffer_copy(data)
-        count += bool(adapter.telem_nvenc_preload_map_tile(None, z, x, y, payload, len(data)))
+        count += bool(adapter.sc_h_nvenc_preload_map_tile(None, z, x, y, payload, len(data)))
     return count
 
 
@@ -311,7 +318,7 @@ def configure_generic_gpu_hud(
             route_count = len(gps_track)
             lib.tg_hud_set_map_route(lats, lons, route_count)
 
-    if not lib.tg_hud_set_telemetry(states, len(states), ctypes.sizeof(TelemFrameState)):
+    if not lib.tg_hud_set_telemetry(states, len(states), ctypes.sizeof(ScHFrameState)):
         raise RuntimeError("tg_hud_set_telemetry failed")
 
     chart_samples_dict: dict[str, list[float]] = {}
@@ -353,8 +360,8 @@ def configure_generic_gpu_hud(
             print(f"[GENERIC GPU HUD] ref charts fallback to D2D chart: {exc}", flush=True)
         ref_icons = upload_ref_text_icons(adapter, None, indicators_list)
         upload_gauge_needle_styles(lib, eff_layout, indicators_list)
-        c_inds = (TelemIndicatorDesc * len(indicators_list))(*indicators_list)
-        if not lib.tg_hud_set_indicators(c_inds, len(indicators_list), ctypes.sizeof(TelemIndicatorDesc)):
+        c_inds = (ScHIndicatorDesc * len(indicators_list))(*indicators_list)
+        if not lib.tg_hud_set_indicators(c_inds, len(indicators_list), ctypes.sizeof(ScHIndicatorDesc)):
             raise RuntimeError("tg_hud_set_indicators failed")
 
     upload_metric_values(adapter, None, eff_layout, provider, indicators_list)

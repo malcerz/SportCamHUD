@@ -3,7 +3,7 @@
 Two frame axes exist and must never be mixed:
 
 * SOURCE frame ``s``  - index on the uncut project timeline (all clips concatenated).
-  The DLL decodes by it (``telem_nvenc_start_export(start_frame=s, ...)``) and reads the
+  The DLL decodes by it (``sc_h_nvenc_start_export(start_frame=s, ...)``) and reads the
   telemetry row ``table[s]`` for the frame it has just decoded.
 * OUTPUT frame ``o``  - index of the frame in the exported MP4 (the timeline left after
   the cuts).  The prepared HUD view (``prepare_export_view``) has exactly one record per

@@ -1,7 +1,7 @@
 """ABI stride check: a multi-state telemetry upload must render exactly like single-state uploads.
 
-For frame k of an N-state upload (`telem_nvenc_set_telemetry(handle, states, N)`, the layout used by every export) the HUD
-must equal the HUD rendered from state k alone. A DLL built against a different TelemFrameState size (648 vs 656 bytes)
+For frame k of an N-state upload (`sc_h_nvenc_set_telemetry(handle, states, N)`, the layout used by every export) the HUD
+must equal the HUD rendered from state k alone. A DLL built against a different ScHFrameState size (648 vs 656 bytes)
 desynchronises every state after the first and fails this check.
 
     python tools/rtx_hud_telemetry_stride_check.py [--dll PATH] [--variants C,O] [--start 26880] [--count 100] [--k 50]
@@ -16,13 +16,13 @@ import numpy as np
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dll", default=str(ROOT / "runtime/nvidia/bin/telem_nvenc_native.dll"))
+    ap.add_argument("--dll", default=str(ROOT / "runtime/nvidia/bin/sc_h_nvenc_native.dll"))
     ap.add_argument("--variants", default="C,F,O")
     ap.add_argument("--start", type=int, default=26880)
     ap.add_argument("--count", type=int, default=100)
     ap.add_argument("--k", type=int, default=50)
     args = ap.parse_args()
-    os.environ["TELEM_NVENC_DLL_OVERRIDE"] = str(Path(args.dll).resolve())
+    os.environ["SC_H_NVENC_DLL_OVERRIDE"] = str(Path(args.dll).resolve())
     from src.ffmpeg.nvidia_native_preview import NvidiaNativePreviewRenderer
     from src.ffmpeg.nvidia_config import telemetry_array_for_dll
     from src.prepared_native_hud import native_states
@@ -44,7 +44,7 @@ def main():
             states = native_states(provider, args.start, args.count)
             renderer.initialize()
             buf = telemetry_array_for_dll(renderer.dll, states, args.count)
-            assert renderer.dll.telem_nvenc_set_telemetry(renderer.handle, buf, args.count)
+            assert renderer.dll.sc_h_nvenc_set_telemetry(renderer.handle, buf, args.count)
             multi = arr(renderer.render_hud_qimage(args.k))
         finally:
             renderer.close()

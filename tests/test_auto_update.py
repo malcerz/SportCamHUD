@@ -308,10 +308,10 @@ def test_release_filtering_ignores_dll_runtime_prerelease_and_draft():
         "draft": False,
         "prerelease": False,
         "assets": [{
-            "name": "telem-nvenc-native-win-x64.zip",
+            "name": "sc-h-nvenc-native-win-x64.zip",
             "size": 1015462,
             "state": "uploaded",
-            "browser_download_url": f"{origin}/releases/download/nvidia-native-ts-75a6616/telem-nvenc-native-win-x64.zip",
+            "browser_download_url": f"{origin}/releases/download/nvidia-native-ts-75a6616/sc-h-nvenc-native-win-x64.zip",
         }],
     }
     st, info, _ = auto_update.parse_release_payload(dll_release, current_version="1.17.1")

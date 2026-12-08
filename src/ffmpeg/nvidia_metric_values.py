@@ -6,13 +6,15 @@ from src.indicators.prepared_metrics import metric_channel_name
 
 
 def upload_metric_values(dll, handle, layout, provider, indicators, frame=None):
-    if not hasattr(dll, "telem_nvenc_metric_values_version"):
+    ver_fn = getattr(dll, "sc_h_nvenc_metric_values_version", None) or getattr(dll, "telem_nvenc_metric_values_version", None)
+    if ver_fn is None:
         # Older vendor-isolated Pascal DLLs keep their existing ABI/behaviour.
         return
+    set_samples_fn = getattr(dll, "sc_h_nvenc_set_chart_samples", None) or getattr(dll, "telem_nvenc_set_chart_samples", None)
     for desc in indicators:
         key = bytes(desc.key).split(b"\0", 1)[0].decode("utf-8")
         cfg = layout.get("indicators", {}).get(key, {})
-        if key == "compass" and dll.telem_nvenc_metric_values_version() >= 2:
+        if key == "compass" and ver_fn() >= 2:
             if frame is not None:
                 heading = provider.frame(frame).get("heading_compass")
                 values = [np.nan if heading is None else heading]
@@ -21,8 +23,8 @@ def upload_metric_values(dll, handle, layout, provider, indicators, frame=None):
                 if values is None:
                     values = [np.nan]
             values = np.ascontiguousarray(values, dtype=np.float32)
-            if not dll.telem_nvenc_set_chart_samples(handle, b"compass#heading",
-                                                     values.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), len(values)):
+            if not set_samples_fn(handle, b"compass#heading",
+                                  values.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), len(values)):
                 raise RuntimeError("Could not upload prepared compass heading")
             continue
         metric = indicator_metric(key, cfg)
@@ -57,19 +59,19 @@ def upload_metric_values(dll, handle, layout, provider, indicators, frame=None):
         if metric == "distance":
             values = values / 1000.0  # prepared values are metres; rulers display km
         values = np.ascontiguousarray(values, dtype=np.float32)
-        if not dll.telem_nvenc_set_chart_samples(handle, (key + "#value").encode("utf-8"),
-                                                 values.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), len(values)):
+        if not set_samples_fn(handle, (key + "#value").encode("utf-8"),
+                              values.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), len(values)):
             raise RuntimeError(f"Could not upload metric channel {key}")
 
 
 def register_layout_fonts(dll, handle, layout):
     """Register resolved files in this pipeline's DirectWrite collection."""
-    if not hasattr(dll, "telem_nvenc_add_font"):
+    add = getattr(dll, "sc_h_nvenc_add_font", None) or getattr(dll, "telem_nvenc_add_font", None)
+    if add is None:
         return
     from src.indicators.helpers import resolve_indicator_font_path
     from src.gui.layout_manager import resolve_font_path
     import os
-    add = dll.telem_nvenc_add_font
     add.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
     add.restype = ctypes.c_int
     default = resolve_font_path(layout.get("global", {}).get("font") or "Arial")

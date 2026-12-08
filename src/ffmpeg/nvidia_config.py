@@ -3,7 +3,7 @@
 Provides:
 - Canonical NvidiaBackend identifiers (Single Source of Truth).
 - Canonical GUI profiles and NVENC preset resolution.
-- Native ctypes bindings and structures for telem_nvenc_native.dll.
+- Native ctypes bindings and structures for sc_h_nvenc_native.dll (Modern) and telem_nvenc_p400.dll (Pascal).
 - Capability detection for NVIDIA Native D3D11 without crashes.
 """
 
@@ -28,8 +28,8 @@ class NvidiaBackend(str, Enum):
 # Canonical Production Profiles
 LOCKED_PROFILES = {
     "HEVC_FAST": {
-        "codec": 0,          # TELEM_CODEC_HEVC
-        "quality_mode": 0,   # TELEM_QMODE_FAST
+        "codec": 0,          # SC_H_CODEC_HEVC
+        "quality_mode": 0,   # SC_H_QMODE_FAST
         "preset_p1_to_p7": 1,
         "ffmpeg_fmt": "hevc",
         "vtag": "hvc1",
@@ -499,9 +499,51 @@ def resolve_nvenc_ffmpeg_params(
 
 
 def get_native_dll_path() -> Path:
-    """Locate the telem_nvenc_native.dll binary using central runtime resolver."""
+    """Locate the active NVIDIA native DLL (sc_h_nvenc_native.dll or telem_nvenc_p400.dll)."""
     from src.runtime_paths import get_nvidia_native_dll
     return get_nvidia_native_dll()
+
+
+def _resolve_expected_nvidia_variant(target: Path, selection: Any = None) -> str:
+    """Determine expected NVIDIA DLL variant ('modern', 'pascal', 'legacy_modern') without guessing ABI solely from one symbol."""
+    name = target.name.lower()
+    if name.startswith("telem_nvenc_p400"):
+        return "pascal"
+    if name == "sc_h_nvenc_native.dll":
+        return "modern"
+    if name == "sc_h_nvenc_native.dll":
+        return "legacy_modern"
+
+    if selection is None:
+        try:
+            from src.runtime_paths import resolve_nvidia_native_dll_selection
+            selection = resolve_nvidia_native_dll_selection()
+        except Exception:
+            selection = None
+
+    if selection is not None:
+        sel_var = getattr(selection, "variant", "")
+        sel_arch = getattr(selection, "arch", "")
+        sel_reason = str(getattr(selection, "reason", "") or "").lower()
+        if sel_var in ("pascal", "pascal-cull") or sel_arch == "pascal" or "=p400" in sel_reason or "=pascal" in sel_reason:
+            return "pascal"
+        if sel_var == "modern" or sel_arch == "modern" or "=native" in sel_reason or "=rtx" in sel_reason or "=modern" in sel_reason:
+            return "modern"
+
+    try:
+        from src.runtime_paths import classify_nvidia_architecture, detect_nvidia_gpus
+        gpus = detect_nvidia_gpus()
+        archs = {classify_nvidia_architecture(g) for g in gpus}
+        if archs == {"pascal"}:
+            return "pascal"
+        if archs == {"modern"}:
+            return "modern"
+    except Exception:
+        pass
+    raise RuntimeError(
+        f"Nie można jednoznacznie określić wariantu ABI dla biblioteki NVIDIA '{target.name}'. "
+        "Użyj kanonicznej nazwy sc_h_nvenc_native.dll / telem_nvenc_p400.dll lub ustaw SC_H_NVENC_VARIANT."
+    )
 
 
 def is_nvidia_native_available() -> Tuple[bool, str]:
@@ -511,13 +553,17 @@ def is_nvidia_native_available() -> Tuple[bool, str]:
 
     from src.runtime_paths import (
         NvidiaDllSelectionError,
-        get_nvidia_native_dll,
+        resolve_nvidia_native_dll_selection,
         activate_vendor_dll_directory,
         log_runtime_diagnostic,
     )
 
     try:
-        dll_path = get_nvidia_native_dll()
+        sel = resolve_nvidia_native_dll_selection()
+        if sel.error:
+            raise NvidiaDllSelectionError(sel.error)
+        assert sel.path is not None
+        dll_path = sel.path
     except NvidiaDllSelectionError as ex:
         return False, str(ex)
     if not dll_path.exists():
@@ -526,12 +572,24 @@ def is_nvidia_native_available() -> Tuple[bool, str]:
     try:
         from src.sc_h_env import sc_h_sync_dll_env
 
+        expected_variant = _resolve_expected_nvidia_variant(dll_path, sel)
         activate_vendor_dll_directory("nvidia")
         log_runtime_diagnostic("nvidia", dll_path)
         sc_h_sync_dll_env()
         dll = ctypes.CDLL(str(dll_path))
-        if not hasattr(dll, "telem_nvenc_create"):
-            return False, "Biblioteka DLL nie posiada wymaganego eksportu telem_nvenc_create."
+        if expected_variant == "pascal":
+            if hasattr(dll, "sc_h_nvenc_create") or hasattr(dll, "telem_nvenc_get_stream_caps") or hasattr(dll, "sc_h_nvenc_get_stream_caps"):
+                return False, f"Niezgodny wariant DLL dla Pascal ({dll_path.name})."
+            if not hasattr(dll, "telem_nvenc_create"):
+                return False, "Biblioteka DLL nie posiada wymaganego eksportu telem_nvenc_create."
+        elif expected_variant == "modern":
+            if hasattr(dll, "telem_nvenc_create") and not hasattr(dll, "sc_h_nvenc_create"):
+                return False, f"Załadowano przestarzałą bibliotekę telem_nvenc zamiast sc_h_nvenc ({dll_path.name})."
+            if not hasattr(dll, "sc_h_nvenc_create"):
+                return False, "Biblioteka DLL nie posiada wymaganego eksportu sc_h_nvenc_create."
+        else:
+            if not hasattr(dll, "telem_nvenc_create"):
+                return False, "Biblioteka DLL nie posiada wymaganego eksportu telem_nvenc_create."
         return True, "Dostępny"
     except Exception as ex:
         return False, f"Błąd ładowania DLL: {ex}"
@@ -777,7 +835,7 @@ def probe_nvidia_native_capabilities(dll_path: Optional[Path] = None) -> dict[st
 # CTYPES STRUCTURES & BINDINGS
 # ==============================================================================
 
-class TelemVideoClipDesc(ctypes.Structure):
+class ScHVideoClipDesc(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("path", ctypes.c_wchar * 512),
@@ -790,7 +848,7 @@ class TelemVideoClipDesc(ctypes.Structure):
     ]
 
 
-class TelemFrameState(ctypes.Structure):
+class ScHFrameState(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("frame_index", ctypes.c_uint32),
@@ -832,7 +890,7 @@ class TelemFrameState(ctypes.Structure):
         ("has_map_heading", ctypes.c_int32),
         ("lean_roll_deg", ctypes.c_float),
         ("lean_str", ctypes.c_char * 32),
-        # Garmin FIT ambient temperature (fit_temperature_text). ABI of telem_nvenc_native.dll
+        # Garmin FIT ambient temperature (fit_temperature_text). ABI of sc_h_nvenc_native.dll
         # (src/native/nvidia/d3d11_nvenc_modern): sizeof == 656. The Pascal telem_nvenc_p400*.dll has no
         # such tail (sizeof == 648) - see telemetry_array_for_dll().
         ("fit_temperature_c", ctypes.c_float),
@@ -840,29 +898,40 @@ class TelemFrameState(ctypes.Structure):
     ]
 
 
-TELEM_FRAME_STATE_LEGACY_SIZE = 648  # src/native/nvidia/d3d11_nvenc_pascal (Pascal telem_nvenc_p400*.dll)
+SC_H_FRAME_STATE_LEGACY_SIZE = 648  # src/native/nvidia/d3d11_nvenc_pascal (Pascal telem_nvenc_p400*.dll)
 
 
 def telemetry_array_for_dll(dll: Any, states: Any, count: int) -> Any:
     """Return a telemetry buffer laid out exactly as ``dll`` expects.
 
-    telem_nvenc_native.dll uses the 656-byte TelemFrameState; the Pascal DLLs were built from the
+    sc_h_nvenc_native.dll uses the 656-byte ScHFrameState; the Pascal DLLs were built from the
     older header (648 bytes, no FIT-temperature tail) and read ``count * 648`` bytes. Passing the
     656-byte array to them would desynchronise every state after the first.
     """
-    target = str(getattr(dll, "_target_path", "") or "").lower()
-    if "telem_nvenc_p400" not in target:
+    frame_size = getattr(dll, "_sc_h_frame_state_size", None)
+    if frame_size is not None:
+        is_pascal = int(frame_size) == SC_H_FRAME_STATE_LEGACY_SIZE
+    else:
+        variant = str(getattr(dll, "_sc_h_variant", "") or "").lower()
+        if variant == "pascal":
+            is_pascal = True
+        elif variant in ("modern", "legacy_modern"):
+            is_pascal = False
+        else:
+            target = str(getattr(dll, "_target_path", "") or "").lower()
+            is_pascal = "telem_nvenc_p400" in target
+    if not is_pascal:
         return states
     import numpy as np
-    full = ctypes.sizeof(TelemFrameState)
+    full = ctypes.sizeof(ScHFrameState)
     raw = np.frombuffer(states, dtype=np.uint8, count=count * full).reshape(count, full)
-    packed = np.ascontiguousarray(raw[:, :TELEM_FRAME_STATE_LEGACY_SIZE])
+    packed = np.ascontiguousarray(raw[:, :SC_H_FRAME_STATE_LEGACY_SIZE])
     legacy = (ctypes.c_char * packed.size)()
     ctypes.memmove(legacy, packed.ctypes.data, packed.size)
     return legacy
 
 
-class TelemTextStyle(ctypes.Structure):
+class ScHTextStyle(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("font_family", ctypes.c_wchar * 64),
@@ -888,7 +957,7 @@ class TelemTextStyle(ctypes.Structure):
     ]
 
 
-class TelemTimeDisplayStyle(ctypes.Structure):
+class ScHTimeDisplayStyle(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("font_family", ctypes.c_wchar * 64),
@@ -918,7 +987,7 @@ class TelemTimeDisplayStyle(ctypes.Structure):
     ]
 
 
-class TelemBarStyle(ctypes.Structure):
+class ScHBarStyle(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("font_family", ctypes.c_wchar * 64),
@@ -975,7 +1044,7 @@ class TelemBarStyle(ctypes.Structure):
     ]
 
 
-class TelemSegmentBarStyle(ctypes.Structure):
+class ScHSegmentBarStyle(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("font_family", ctypes.c_wchar * 64),
@@ -1041,7 +1110,7 @@ class TelemSegmentBarStyle(ctypes.Structure):
     ]
 
 
-class TelemGaugeStyle(ctypes.Structure):
+class ScHGaugeStyle(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("font_family", ctypes.c_wchar * 64),
@@ -1120,7 +1189,7 @@ class TelemGaugeStyle(ctypes.Structure):
     ]
 
 
-class TelemChartStyle(ctypes.Structure):
+class ScHChartStyle(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("font_family", ctypes.c_wchar * 64),
@@ -1168,7 +1237,7 @@ class TelemChartStyle(ctypes.Structure):
     ]
 
 
-class TelemMapStyle(ctypes.Structure):
+class ScHMapStyle(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("font_family", ctypes.c_wchar * 64),
@@ -1194,7 +1263,7 @@ class TelemMapStyle(ctypes.Structure):
     ]
 
 
-class TelemLeanStyle(ctypes.Structure):
+class ScHLeanStyle(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("font_family", ctypes.c_wchar * 64),
@@ -1233,21 +1302,21 @@ class TelemLeanStyle(ctypes.Structure):
     ]
 
 
-class TelemIndicatorStyle(ctypes.Union):
+class ScHIndicatorStyle(ctypes.Union):
     _pack_ = 1
     _fields_ = [
-        ("text", TelemTextStyle),
-        ("time_display", TelemTimeDisplayStyle),
-        ("bar", TelemBarStyle),
-        ("segment_bar", TelemSegmentBarStyle),
-        ("gauge", TelemGaugeStyle),
-        ("chart", TelemChartStyle),
-        ("map", TelemMapStyle),
-        ("lean", TelemLeanStyle),
+        ("text", ScHTextStyle),
+        ("time_display", ScHTimeDisplayStyle),
+        ("bar", ScHBarStyle),
+        ("segment_bar", ScHSegmentBarStyle),
+        ("gauge", ScHGaugeStyle),
+        ("chart", ScHChartStyle),
+        ("map", ScHMapStyle),
+        ("lean", ScHLeanStyle),
     ]
 
 
-class TelemIndicatorDesc(ctypes.Structure):
+class ScHIndicatorDesc(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("type", ctypes.c_int32),
@@ -1259,7 +1328,7 @@ class TelemIndicatorDesc(ctypes.Structure):
         ("rotation", ctypes.c_float),
         ("alpha", ctypes.c_float),
         ("z_order", ctypes.c_int32),
-        ("style", TelemIndicatorStyle),
+        ("style", ScHIndicatorStyle),
         ("fx_opacity", ctypes.c_float),
         ("fx_blur", ctypes.c_float),
         ("fx_steps", ctypes.c_int32),
@@ -1269,7 +1338,7 @@ class TelemIndicatorDesc(ctypes.Structure):
     ]
 
 
-class TelemEncoderConfig(ctypes.Structure):
+class ScHEncoderConfig(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("codec", ctypes.c_uint32),
@@ -1291,7 +1360,7 @@ class TelemEncoderConfig(ctypes.Structure):
     ]
 
 
-class TelemNvencConfig(ctypes.Structure):
+class ScHNvencConfig(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("width", ctypes.c_uint32),
@@ -1304,7 +1373,7 @@ class TelemNvencConfig(ctypes.Structure):
         ("tuning_info", ctypes.c_uint32),
         ("async_nvenc", ctypes.c_int32),
         ("enable_debug_layer", ctypes.c_int32),
-        ("encoder_config", TelemEncoderConfig),
+        ("encoder_config", ScHEncoderConfig),
     ]
 
 
@@ -1321,7 +1390,7 @@ NV_COLOR_CAP_RANGE = 0x40
 NV_COLOR_CAP_DEBUG_FRAME = 0x80
 
 
-class TelemColorConfig(ctypes.Structure):
+class ScHColorConfig(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("struct_size", ctypes.c_uint32),
@@ -1332,7 +1401,7 @@ class TelemColorConfig(ctypes.Structure):
     ]
 
 
-class TelemColorInfo(ctypes.Structure):
+class ScHColorInfo(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("struct_size", ctypes.c_uint32),
@@ -1358,7 +1427,7 @@ class TelemColorInfo(ctypes.Structure):
 
 def native_color_caps(dll: Any) -> int:
     """TELEM_NV_COLOR_CAP_* bits of a loaded NVIDIA Native DLL; 0 for legacy builds without colour caps."""
-    fn = getattr(dll, "telem_nvenc_get_color_caps", None)
+    fn = getattr(dll, "sc_h_nvenc_get_color_caps", None) or getattr(dll, "telem_nvenc_get_color_caps", None)
     if fn is None:
         return 0
     try:
@@ -1369,12 +1438,13 @@ def native_color_caps(dll: Any) -> int:
 
 def query_native_color_info(dll: Any, handle: Any) -> Optional[dict]:
     """Colour setup the configured pipeline applied (None for DLLs without telem_nvenc_get_color_info)."""
-    if not handle or not hasattr(dll, "telem_nvenc_get_color_info"):
+    fn = getattr(dll, "sc_h_nvenc_get_color_info", None) or getattr(dll, "telem_nvenc_get_color_info", None)
+    if not handle or fn is None:
         return None
-    info = TelemColorInfo(struct_size=ctypes.sizeof(TelemColorInfo))
-    if not dll.telem_nvenc_get_color_info(handle, ctypes.byref(info)):
+    info = ScHColorInfo(struct_size=ctypes.sizeof(ScHColorInfo))
+    if not fn(handle, ctypes.byref(info)):
         return None
-    return {name: int(getattr(info, name)) for name, _ in TelemColorInfo._fields_ if name != "reserved"}
+    return {name: int(getattr(info, name)) for name, _ in ScHColorInfo._fields_ if name != "reserved"}
 
 
 # P10.56G (additive): timestamped NUT stream capability and configuration.
@@ -1383,7 +1453,7 @@ NV_STREAM_MODE_RAW = 0
 NV_STREAM_MODE_NUT = 1
 
 
-class TelemNvStreamConfig(ctypes.Structure):
+class ScHNvStreamConfig(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("struct_size", ctypes.c_uint32),
@@ -1400,7 +1470,7 @@ class NvidiaStreamTimestampUnsupported(RuntimeError):
 
 def native_stream_caps(dll: Any) -> int:
     """TELEM_NV_STREAM_CAP_* bits of a loaded NVIDIA Native DLL; 0 for legacy builds."""
-    fn = getattr(dll, "telem_nvenc_get_stream_caps", None)
+    fn = getattr(dll, "sc_h_nvenc_get_stream_caps", None) or getattr(dll, "telem_nvenc_get_stream_caps", None)
     if fn is None:
         return 0
     try:
@@ -1428,12 +1498,12 @@ def resolve_native_stream_transport(dll: Any, dll_path: Path | str, spec: Option
     preset = int((spec or {}).get("preset_p1_to_p7", 0))
     raise NvidiaStreamTimestampUnsupported(
         f"Załadowana biblioteka NVIDIA Native ({Path(dll_path).name or 'unknown'}) nie obsługuje strumienia z prawidłowymi "
-        f"znacznikami czasu PTS/DTS (brak telem_nvenc_get_stream_caps; codec={codec_id}, preset=P{preset}). "
+        f"znacznikami czasu PTS/DTS (brak sc_h_nvenc_get_stream_caps; codec={codec_id}, preset=P{preset}). "
         f"Zaktualizuj runtime NVIDIA Native przed eksportem."
     )
 
 
-class TelemProgressInfo(ctypes.Structure):
+class ScHProgressInfo(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("completed_frames", ctypes.c_uint32),
@@ -1448,7 +1518,7 @@ class TelemProgressInfo(ctypes.Structure):
     ]
 
 
-class TelemPipelineStats(ctypes.Structure):
+class ScHPipelineStats(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("completed_frames", ctypes.c_uint32),
@@ -1476,7 +1546,7 @@ class TelemPipelineStats(ctypes.Structure):
     ]
 
 
-class TelemMapCacheStats(ctypes.Structure):
+class ScHMapCacheStats(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("total_tiles", ctypes.c_uint32),
@@ -1488,7 +1558,7 @@ class TelemMapCacheStats(ctypes.Structure):
     ]
 
 
-class TelemCompressionStats(ctypes.Structure):
+class ScHCompressionStats(ctypes.Structure):
     _pack_ = 1
     _fields_ = [
         ("is_active", ctypes.c_uint32),
@@ -1528,29 +1598,57 @@ _LOADED_DLL: Optional[ctypes.CDLL] = None
 
 def query_native_adapter(dll: ctypes.CDLL, handle: Any) -> Optional[dict]:
     """Adapter the configured native pipeline actually runs on (None for DLLs without the export)."""
-    if not handle or not hasattr(dll, "telem_nvenc_get_adapter_info"):
+    fn = getattr(dll, "sc_h_nvenc_get_adapter_info", None) or getattr(dll, "telem_nvenc_get_adapter_info", None)
+    if not handle or fn is None:
         return None
     name = ctypes.create_unicode_buffer(128)
     vendor, device, luid = ctypes.c_uint32(0), ctypes.c_uint32(0), ctypes.c_uint64(0)
-    if not dll.telem_nvenc_get_adapter_info(handle, name, len(name), ctypes.byref(vendor), ctypes.byref(device),
+    if not fn(handle, name, len(name), ctypes.byref(vendor), ctypes.byref(device),
                                             ctypes.byref(luid)):
         return None
     return {"name": name.value.strip(), "vendor_id": int(vendor.value), "device_id": int(device.value),
             "luid": f"{int(luid.value):016x}"}
 
 
+def _bind_nvidia_symbol(dll: Any, prefix: str, suffix: str, restype: Any, argtypes: list[Any], *, required: bool) -> Any:
+    sym_name = f"{prefix}{suffix}"
+    fn = getattr(dll, sym_name, None)
+    if fn is None:
+        if required:
+            raise RuntimeError(f"Biblioteka NVIDIA nie posiada wymaganego eksportu {sym_name}")
+        return None
+    fn.restype = restype
+    fn.argtypes = argtypes
+    sc_name = f"sc_h_nvenc_{suffix}"
+    if sym_name != sc_name:
+        setattr(dll, sc_name, fn)
+    return fn
+
+
 def load_native_pipeline(dll_path: Optional[Path] = None) -> ctypes.CDLL:
-    """Load and bind telem_nvenc_native.dll with full signature definitions."""
+    """Load and bind sc_h_nvenc_native.dll (Modern) or telem_nvenc_p400.dll (Pascal) with full signatures."""
     global _LOADED_DLL
 
-    target = dll_path or get_native_dll_path()
+    selection = None
+    if dll_path is None:
+        from src.runtime_paths import NvidiaDllSelectionError, resolve_nvidia_native_dll_selection
+        selection = resolve_nvidia_native_dll_selection()
+        if selection.error:
+            raise NvidiaDllSelectionError(selection.error)
+        assert selection.path is not None
+        target = selection.path
+    else:
+        target = Path(dll_path)
+
     if not target.exists():
-        raise FileNotFoundError(f"telem_nvenc_native.dll not found at: {target}")
+        raise FileNotFoundError(f"NVIDIA native DLL not found at: {target}")
 
     target_resolved = str(target.resolve())
     if _LOADED_DLL is not None:
         if getattr(_LOADED_DLL, "_target_path", None) == target_resolved:
             return _LOADED_DLL
+
+    expected_variant = _resolve_expected_nvidia_variant(target, selection)
 
     from src.runtime_paths import activate_vendor_dll_directory, log_runtime_diagnostic
     from src.sc_h_env import sc_h_sync_dll_env
@@ -1561,129 +1659,141 @@ def load_native_pipeline(dll_path: Optional[Path] = None) -> ctypes.CDLL:
     dll = ctypes.CDLL(target_resolved)
     dll._target_path = target_resolved
 
+    if expected_variant == "pascal":
+        if hasattr(dll, "sc_h_nvenc_create") or hasattr(dll, "sc_h_nvenc_get_stream_caps") or hasattr(dll, "telem_nvenc_get_stream_caps"):
+            raise RuntimeError(f"Odrzucono niezgodny wariant DLL dla Pascal (oczekiwano telem_nvenc_p400 ABI 648 B): {target.name}")
+        if not hasattr(dll, "telem_nvenc_create"):
+            raise RuntimeError(f"Biblioteka Pascal {target.name} nie posiada eksportu telem_nvenc_create")
+        prefix = "telem_nvenc_"
+        frame_state_size = SC_H_FRAME_STATE_LEGACY_SIZE
+    elif expected_variant == "modern":
+        if hasattr(dll, "telem_nvenc_create") and not hasattr(dll, "sc_h_nvenc_create"):
+            raise RuntimeError(f"Odrzucono przestarzałą bibliotekę telem_nvenc zamiast sc_h_nvenc: {target.name}")
+        if not hasattr(dll, "sc_h_nvenc_create"):
+            raise RuntimeError(f"Biblioteka NVIDIA Modern {target.name} nie posiada eksportu sc_h_nvenc_create")
+        if not hasattr(dll, "sc_h_nvenc_get_stream_caps"):
+            raise RuntimeError(f"Biblioteka NVIDIA Modern {target.name} nie posiada eksportu sc_h_nvenc_get_stream_caps")
+        prefix = "sc_h_nvenc_"
+        frame_state_size = ctypes.sizeof(ScHFrameState)
+    else:  # legacy_modern (only when explicitly targeted)
+        if not hasattr(dll, "telem_nvenc_create") or not hasattr(dll, "telem_nvenc_get_stream_caps"):
+            raise RuntimeError(f"Biblioteka {target.name} nie spełnia kontraktu legacy Modern (telem_nvenc_*)")
+        prefix = "telem_nvenc_"
+        frame_state_size = ctypes.sizeof(ScHFrameState)
+
+    dll._sc_h_variant = expected_variant
+    dll._sc_h_symbol_prefix = prefix
+    dll._sc_h_frame_state_size = frame_state_size
+
     # Lifecycle & Configuration
-    dll.telem_nvenc_create.restype = ctypes.c_void_p
-    dll.telem_nvenc_create.argtypes = []
-
-    dll.telem_nvenc_configure.restype = ctypes.c_int
-    dll.telem_nvenc_configure.argtypes = [ctypes.c_void_p, ctypes.POINTER(TelemNvencConfig)]
-
-    dll.telem_nvenc_open_video.restype = ctypes.c_int
-    dll.telem_nvenc_open_video.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
-
-    dll.telem_nvenc_set_video_sequence.restype = ctypes.c_int
-    dll.telem_nvenc_set_video_sequence.argtypes = [ctypes.c_void_p, ctypes.POINTER(TelemVideoClipDesc), ctypes.c_uint32]
-
-    dll.telem_nvenc_set_telemetry.restype = ctypes.c_int
-    # c_void_p: the buffer layout depends on the DLL generation (see telemetry_array_for_dll)
-    dll.telem_nvenc_set_telemetry.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]
-
-    dll.telem_nvenc_set_indicators.restype = ctypes.c_int
-    dll.telem_nvenc_set_indicators.argtypes = [ctypes.c_void_p, ctypes.POINTER(TelemIndicatorDesc), ctypes.c_uint32]
-
-    if hasattr(dll, "telem_nvenc_set_hud_rotation"):
-        dll.telem_nvenc_set_hud_rotation.restype = None
-        dll.telem_nvenc_set_hud_rotation.argtypes = [ctypes.c_void_p, ctypes.c_int]
-
-    dll.telem_nvenc_set_chart_samples.restype = ctypes.c_int
-    dll.telem_nvenc_set_chart_samples.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_float), ctypes.c_uint32]
-    if hasattr(dll, "telem_nvenc_get_adapter_info"):   # P10.54J (additive export)
-        dll.telem_nvenc_get_adapter_info.restype = ctypes.c_int
-        dll.telem_nvenc_get_adapter_info.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32,
-                                                     ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32),
-                                                     ctypes.POINTER(ctypes.c_uint64)]
-    if hasattr(dll, "telem_nvenc_debug_alpha_probe"):   # P10.54J diagnostics (additive export)
-        dll.telem_nvenc_debug_alpha_probe.restype = ctypes.c_int
-        dll.telem_nvenc_debug_alpha_probe.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float), ctypes.c_uint32,
-                                                      ctypes.c_uint32, ctypes.c_int32, ctypes.POINTER(ctypes.c_float)]
-    if hasattr(dll, "telem_nvenc_get_color_caps"):   # P10.54L2 (additive exports, Modern DLL only)
-        dll.telem_nvenc_get_color_caps.restype = ctypes.c_uint32
-        dll.telem_nvenc_get_color_caps.argtypes = []
-    if hasattr(dll, "telem_nvenc_set_color_config"):
-        dll.telem_nvenc_set_color_config.restype = ctypes.c_int
-        dll.telem_nvenc_set_color_config.argtypes = [ctypes.c_void_p, ctypes.POINTER(TelemColorConfig)]
-    if hasattr(dll, "telem_nvenc_get_color_info"):
-        dll.telem_nvenc_get_color_info.restype = ctypes.c_int
-        dll.telem_nvenc_get_color_info.argtypes = [ctypes.c_void_p, ctypes.POINTER(TelemColorInfo)]
-    if hasattr(dll, "telem_nvenc_debug_composite_frame"):
-        dll.telem_nvenc_debug_composite_frame.restype = ctypes.c_int
-        dll.telem_nvenc_debug_composite_frame.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32,
-                                                          ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int32,
-                                                          ctypes.c_void_p, ctypes.c_uint32]
-    if hasattr(dll, "telem_nvenc_get_stream_caps"):   # P10.56G (additive exports)
-        dll.telem_nvenc_get_stream_caps.restype = ctypes.c_uint32
-        dll.telem_nvenc_get_stream_caps.argtypes = []
-    if hasattr(dll, "telem_nvenc_set_stream_config"):
-        dll.telem_nvenc_set_stream_config.restype = ctypes.c_int
-        dll.telem_nvenc_set_stream_config.argtypes = [ctypes.c_void_p, ctypes.POINTER(TelemNvStreamConfig)]
-    if hasattr(dll, "telem_nvenc_set_chart_static"):
-        dll.telem_nvenc_set_chart_static.restype = ctypes.c_int
-        dll.telem_nvenc_set_chart_static.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p,
-                                                     ctypes.c_uint32, ctypes.c_uint32, ctypes.c_float, ctypes.c_float]
-    if hasattr(dll, "telem_nvenc_set_gauge_needle_style"):   # P10.57D (additive export)
-        dll.telem_nvenc_set_gauge_needle_style.restype = ctypes.c_int
-        dll.telem_nvenc_set_gauge_needle_style.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_float,
-                                                          ctypes.c_float, ctypes.c_uint32]
-
-    dll.telem_nvenc_set_map_route.restype = ctypes.c_int
-    dll.telem_nvenc_set_map_route.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double), ctypes.c_uint32]
-
-    dll.telem_nvenc_preload_map_tile.restype = ctypes.c_int
-    dll.telem_nvenc_preload_map_tile.argtypes = [ctypes.c_void_p, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32, ctypes.c_void_p, ctypes.c_uint32]
+    _bind_nvidia_symbol(dll, prefix, "create", ctypes.c_void_p, [], required=True)
+    _bind_nvidia_symbol(dll, prefix, "configure", ctypes.c_int, [ctypes.c_void_p, ctypes.POINTER(ScHNvencConfig)], required=True)
+    _bind_nvidia_symbol(dll, prefix, "open_video", ctypes.c_int, [ctypes.c_void_p, ctypes.c_wchar_p], required=True)
+    _bind_nvidia_symbol(dll, prefix, "set_video_sequence", ctypes.c_int, [ctypes.c_void_p, ctypes.POINTER(ScHVideoClipDesc), ctypes.c_uint32], required=True)
+    # c_void_p: buffer layout depends on DLL generation (656 B Modern vs 648 B Pascal, see telemetry_array_for_dll)
+    _bind_nvidia_symbol(dll, prefix, "set_telemetry", ctypes.c_int, [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32], required=True)
+    _bind_nvidia_symbol(dll, prefix, "set_indicators", ctypes.c_int, [ctypes.c_void_p, ctypes.POINTER(ScHIndicatorDesc), ctypes.c_uint32], required=True)
+    _bind_nvidia_symbol(dll, prefix, "set_hud_rotation", None, [ctypes.c_void_p, ctypes.c_int], required=False)
+    _bind_nvidia_symbol(dll, prefix, "set_chart_samples", ctypes.c_int, [ctypes.c_void_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_float), ctypes.c_uint32], required=True)
+    _bind_nvidia_symbol(dll, prefix, "metric_values_version", ctypes.c_int, [], required=False)
+    _bind_nvidia_symbol(dll, prefix, "add_font", ctypes.c_int, [ctypes.c_void_p, ctypes.c_wchar_p], required=False)
+    _bind_nvidia_symbol(
+        dll, prefix, "get_adapter_info", ctypes.c_int,
+        [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint64)],
+        required=False,
+    )
+    _bind_nvidia_symbol(
+        dll, prefix, "debug_alpha_probe", ctypes.c_int,
+        [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float), ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int32, ctypes.POINTER(ctypes.c_float)],
+        required=False,
+    )
+    _bind_nvidia_symbol(dll, prefix, "get_color_caps", ctypes.c_uint32, [], required=False)
+    _bind_nvidia_symbol(dll, prefix, "set_color_config", ctypes.c_int, [ctypes.c_void_p, ctypes.POINTER(ScHColorConfig)], required=False)
+    _bind_nvidia_symbol(dll, prefix, "get_color_info", ctypes.c_int, [ctypes.c_void_p, ctypes.POINTER(ScHColorInfo)], required=False)
+    _bind_nvidia_symbol(
+        dll, prefix, "debug_composite_frame", ctypes.c_int,
+        [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int32, ctypes.c_void_p, ctypes.c_uint32],
+        required=False,
+    )
+    _bind_nvidia_symbol(dll, prefix, "get_stream_caps", ctypes.c_uint32, [], required=(expected_variant != "pascal"))
+    _bind_nvidia_symbol(dll, prefix, "set_stream_config", ctypes.c_int, [ctypes.c_void_p, ctypes.POINTER(ScHNvStreamConfig)], required=(expected_variant != "pascal"))
+    _bind_nvidia_symbol(
+        dll, prefix, "set_chart_static", ctypes.c_int,
+        [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_float, ctypes.c_float],
+        required=False,
+    )
+    _bind_nvidia_symbol(
+        dll, prefix, "set_gauge_needle_style", ctypes.c_int,
+        [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_float, ctypes.c_float, ctypes.c_uint32],
+        required=False,
+    )
+    _bind_nvidia_symbol(
+        dll, prefix, "set_map_route", ctypes.c_int,
+        [ctypes.c_void_p, ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double), ctypes.c_uint32],
+        required=True,
+    )
+    _bind_nvidia_symbol(
+        dll, prefix, "preload_map_tile", ctypes.c_int,
+        [ctypes.c_void_p, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32, ctypes.c_void_p, ctypes.c_uint32],
+        required=True,
+    )
 
     # Visual Parity & Fast Memory Readback
-    dll.telem_nvenc_render_hud_frame_to_file.restype = ctypes.c_int
-    dll.telem_nvenc_render_hud_frame_to_file.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_wchar_p]
-
-    dll.telem_nvenc_render_hud_frame_to_buffer.restype = ctypes.c_int
-    dll.telem_nvenc_render_hud_frame_to_buffer.argtypes = [
-        ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32,
-        ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32)
-    ]
+    _bind_nvidia_symbol(dll, prefix, "render_hud_frame_to_file", ctypes.c_int, [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_wchar_p], required=True)
+    _bind_nvidia_symbol(
+        dll, prefix, "render_hud_frame_to_buffer", ctypes.c_int,
+        [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32)],
+        required=True,
+    )
 
     # Execution & Control
-    dll.telem_nvenc_start_export.restype = ctypes.c_int
-    dll.telem_nvenc_start_export.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int]
-
-    dll.telem_nvenc_cancel.restype = None
-    dll.telem_nvenc_cancel.argtypes = [ctypes.c_void_p]
-
-    dll.telem_nvenc_wait_completion.restype = ctypes.c_int
-    dll.telem_nvenc_wait_completion.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    _bind_nvidia_symbol(dll, prefix, "start_export", ctypes.c_int, [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int], required=True)
+    _bind_nvidia_symbol(dll, prefix, "cancel", None, [ctypes.c_void_p], required=True)
+    _bind_nvidia_symbol(dll, prefix, "wait_completion", ctypes.c_int, [ctypes.c_void_p, ctypes.c_uint32], required=True)
 
     # Monitoring & Stats
-    dll.telem_nvenc_get_progress.restype = None
-    dll.telem_nvenc_get_progress.argtypes = [ctypes.c_void_p, ctypes.POINTER(TelemProgressInfo)]
-
-    dll.telem_nvenc_get_stats.restype = None
-    dll.telem_nvenc_get_stats.argtypes = [ctypes.c_void_p, ctypes.POINTER(TelemPipelineStats)]
-
-    dll.telem_nvenc_get_map_cache_stats.restype = None
-    dll.telem_nvenc_get_map_cache_stats.argtypes = [ctypes.c_void_p, ctypes.POINTER(TelemMapCacheStats)]
-
-    dll.telem_nvenc_get_compression_stats.restype = None
-    dll.telem_nvenc_get_compression_stats.argtypes = [ctypes.c_void_p, ctypes.POINTER(TelemCompressionStats)]
-
-    dll.telem_nvenc_export_compression_csv.restype = ctypes.c_int
-    dll.telem_nvenc_export_compression_csv.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
+    _bind_nvidia_symbol(dll, prefix, "get_progress", None, [ctypes.c_void_p, ctypes.POINTER(ScHProgressInfo)], required=True)
+    _bind_nvidia_symbol(dll, prefix, "get_stats", None, [ctypes.c_void_p, ctypes.POINTER(ScHPipelineStats)], required=True)
+    _bind_nvidia_symbol(dll, prefix, "get_map_cache_stats", None, [ctypes.c_void_p, ctypes.POINTER(ScHMapCacheStats)], required=True)
+    _bind_nvidia_symbol(dll, prefix, "get_compression_stats", None, [ctypes.c_void_p, ctypes.POINTER(ScHCompressionStats)], required=True)
+    _bind_nvidia_symbol(dll, prefix, "export_compression_csv", ctypes.c_int, [ctypes.c_void_p, ctypes.c_wchar_p], required=True)
 
     # Live Render Preview Tap (Stage 8L.4)
-    dll.telem_nvenc_set_preview_tap.restype = ctypes.c_int
-    dll.telem_nvenc_set_preview_tap.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_double]
-
-    dll.telem_nvenc_poll_preview_frame.restype = ctypes.c_int
-    dll.telem_nvenc_poll_preview_frame.argtypes = [
-        ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32,
-        ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32),
-        ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_double)
-    ]
+    _bind_nvidia_symbol(dll, prefix, "set_preview_tap", ctypes.c_int, [ctypes.c_void_p, ctypes.c_int, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_double], required=True)
+    _bind_nvidia_symbol(
+        dll, prefix, "poll_preview_frame", ctypes.c_int,
+        [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_double)],
+        required=True,
+    )
 
     # Cleanup
-    dll.telem_nvenc_close_video.restype = None
-    dll.telem_nvenc_close_video.argtypes = [ctypes.c_void_p]
-
-    dll.telem_nvenc_destroy.restype = None
-    dll.telem_nvenc_destroy.argtypes = [ctypes.c_void_p]
+    _bind_nvidia_symbol(dll, prefix, "close_video", None, [ctypes.c_void_p], required=True)
+    _bind_nvidia_symbol(dll, prefix, "destroy", None, [ctypes.c_void_p], required=True)
 
     _LOADED_DLL = dll
     return dll
+
+
+# Compatibility aliases for existing Python callers/tests importing Telem* symbols
+TELEM_FRAME_STATE_LEGACY_SIZE = SC_H_FRAME_STATE_LEGACY_SIZE
+TelemVideoClipDesc = ScHVideoClipDesc
+TelemFrameState = ScHFrameState
+TelemTextStyle = ScHTextStyle
+TelemTimeDisplayStyle = ScHTimeDisplayStyle
+TelemBarStyle = ScHBarStyle
+TelemSegmentBarStyle = ScHSegmentBarStyle
+TelemGaugeStyle = ScHGaugeStyle
+TelemChartStyle = ScHChartStyle
+TelemMapStyle = ScHMapStyle
+TelemLeanStyle = ScHLeanStyle
+TelemIndicatorStyle = ScHIndicatorStyle
+TelemIndicatorDesc = ScHIndicatorDesc
+TelemEncoderConfig = ScHEncoderConfig
+TelemNvencConfig = ScHNvencConfig
+TelemColorConfig = ScHColorConfig
+TelemColorInfo = ScHColorInfo
+TelemNvStreamConfig = ScHNvStreamConfig
+TelemProgressInfo = ScHProgressInfo
+TelemPipelineStats = ScHPipelineStats
+TelemMapCacheStats = ScHMapCacheStats
+TelemCompressionStats = ScHCompressionStats

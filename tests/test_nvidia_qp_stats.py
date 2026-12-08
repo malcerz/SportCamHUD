@@ -14,9 +14,9 @@ from src.runtime_paths import get_nvidia_native_dll, is_nvidia_p400_detected
 import src.ffmpeg.nvidia_config as nc
 from src.ffmpeg.nvidia_config import (
     load_native_pipeline,
-    TelemNvencConfig,
-    TelemEncoderConfig,
-    TelemCompressionStats,
+    ScHNvencConfig,
+    ScHEncoderConfig,
+    ScHCompressionStats,
 )
 
 
@@ -26,13 +26,13 @@ def test_qp_struct_abi_and_zero_state():
     assert dll_path.exists(), f"DLL not found: {dll_path}"
     dll = load_native_pipeline(dll_path)
 
-    handle = dll.telem_nvenc_create()
+    handle = dll.sc_h_nvenc_create()
     assert handle is not None
 
     try:
         # 1. Before configuration, stats should report is_active=0 and frames_analyzed=0
-        raw_stats = TelemCompressionStats()
-        dll.telem_nvenc_get_compression_stats(handle, ctypes.byref(raw_stats))
+        raw_stats = ScHCompressionStats()
+        dll.sc_h_nvenc_get_compression_stats(handle, ctypes.byref(raw_stats))
         assert raw_stats.frames_analyzed == 0
         assert raw_stats.is_active == 0
         assert raw_stats.min_qp == 0
@@ -41,7 +41,7 @@ def test_qp_struct_abi_and_zero_state():
         assert raw_stats.median_qp == 0.0
 
         # 2. Configure with compression analysis enabled
-        enc_cfg = TelemEncoderConfig(
+        enc_cfg = ScHEncoderConfig(
             codec=0,  # HEVC
             quality_mode=1,
             bit_depth=10,
@@ -59,7 +59,7 @@ def test_qp_struct_abi_and_zero_state():
             enable_compression_analysis=1,
             compression_csv_path="",
         )
-        cfg = TelemNvencConfig(
+        cfg = ScHNvencConfig(
             width=3840,
             height=2160,
             fps_num=30000,
@@ -73,12 +73,12 @@ def test_qp_struct_abi_and_zero_state():
             encoder_config=enc_cfg,
         )
 
-        ok = dll.telem_nvenc_configure(handle, ctypes.byref(cfg))
-        assert ok == 1, "telem_nvenc_configure failed"
+        ok = dll.sc_h_nvenc_configure(handle, ctypes.byref(cfg))
+        assert ok == 1, "sc_h_nvenc_configure failed"
 
         # 3. After configuration, is_active=1 but frames_analyzed=0 (distinct from real QP=0)
-        configured_stats = TelemCompressionStats()
-        dll.telem_nvenc_get_compression_stats(handle, ctypes.byref(configured_stats))
+        configured_stats = ScHCompressionStats()
+        dll.sc_h_nvenc_get_compression_stats(handle, ctypes.byref(configured_stats))
         assert configured_stats.is_active == 1
         assert configured_stats.is_av1 == 0
         assert configured_stats.frames_analyzed == 0
@@ -87,11 +87,13 @@ def test_qp_struct_abi_and_zero_state():
         assert configured_stats.mean_qp == 0.0
 
     finally:
-        dll.telem_nvenc_destroy(handle)
+        dll.sc_h_nvenc_destroy(handle)
 
 
 def test_qp_stats_real_4k_export(tmp_path):
     """Verify live QP extraction and statistics from real 4K HEVC NVENC encode on Quadro P400."""
+    os.environ.pop("SC_H_NVENC_DLL_OVERRIDE", None)
+    os.environ.pop("SC_H_NVENC_VARIANT", None)
     os.environ.pop("TELEM_NVENC_DLL_OVERRIDE", None)
     os.environ.pop("TELEM_NVENC_VARIANT", None)
 

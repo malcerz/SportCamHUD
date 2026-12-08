@@ -111,9 +111,9 @@ def test_exporter_resolves_before_building_and_submitted_is_the_dll_list():
     i_resolve = src.index("resolve_export_indicator_availability(layout, telemetry=telemetry, provider=provider)")
     i_build = src.index("indicators_list = build_canonical_indicators(layout, auto_ranges)")
     i_map = src.index("map_desc = build_map_indicator_desc(layout)")
-    i_set = src.index("dll.telem_nvenc_set_indicators(handle, c_inds, len(indicators_list))")
+    i_set = src.index("dll.sc_h_nvenc_set_indicators(handle, c_inds, len(indicators_list))")
     i_sub = src.index("_hud_submitted = [bytes(d.key)")
     assert i_resolve < i_build < i_map < i_set < i_sub
-    # SUBMITTED keys are read from the very list whose array is handed to telem_nvenc_set_indicators
-    assert re.search(r"c_inds = \(TelemIndicatorDesc \* len\(indicators_list\)\)\(\*indicators_list\)", src)
+    # SUBMITTED keys are read from the very list whose array is handed to sc_h_nvenc_set_indicators
+    assert re.search(r"c_inds = \(ScHIndicatorDesc \* len\(indicators_list\)\)\(\*indicators_list\)", src)
     assert "for d in indicators_list]" in src[i_sub:i_sub + 200]

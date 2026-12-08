@@ -97,7 +97,7 @@ def main():
 
             def __getattr__(self, name):
                 attr = getattr(self._dll, name)
-                if name != "telem_nvenc_set_video_sequence":
+                if name not in ("sc_h_nvenc_set_video_sequence", "telem_nvenc_set_video_sequence"):
                     return attr
 
                 def set_video_sequence(*a):
