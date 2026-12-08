@@ -143,6 +143,63 @@ def resolve_gauge_needle_tip_width_px(
     return max(1, int(round(base_width * render_scale)))
 
 
+def resolve_gauge_marker_radius_px(
+    logical_size: float | int,
+    min_dim: int,
+    reference_min_dim: float = 540.0,
+) -> int:
+    """Resolve logical gauge centre marker radius to pixels proportional to canvas min_dim."""
+    try:
+        m_val = float(logical_size)
+    except (TypeError, ValueError):
+        m_val = 0.0
+    if m_val <= 0.0:
+        return 0
+    ref_dim = max(1.0, float(reference_min_dim))
+    render_scale = max(0.1, float(min_dim) / ref_dim)
+    return max(1, int(round(m_val * render_scale)))
+
+
+def resolve_gauge_needle_render_widths_px(
+    logical_width: float | int,
+    logical_tip_width: float | int,
+    min_dim: int,
+    pixel_profile: bool = False,
+    reference_min_dim: float = 540.0,
+) -> tuple[float, float]:
+    """Resolve effective polygon (base_w, tip_w) for cv2 LINE_AA matching 540p preview proportions."""
+    ref_dim_i = int(round(float(reference_min_dim)))
+    ref_base = float(
+        resolve_gauge_needle_width_px(
+            logical_width, ref_dim_i, pixel_profile=pixel_profile, reference_min_dim=reference_min_dim
+        )
+    )
+    ref_tip = float(
+        resolve_gauge_needle_tip_width_px(
+            logical_tip_width, ref_dim_i, pixel_profile=pixel_profile, reference_min_dim=reference_min_dim
+        )
+    )
+    render_scale = max(0.1, float(min_dim) / max(1.0, float(reference_min_dim)))
+    if render_scale <= 1.0:
+        w_px = float(
+            resolve_gauge_needle_width_px(
+                logical_width, min_dim, pixel_profile=pixel_profile, reference_min_dim=reference_min_dim
+            )
+        )
+        t_px = float(
+            resolve_gauge_needle_tip_width_px(
+                logical_tip_width, min_dim, pixel_profile=pixel_profile, reference_min_dim=reference_min_dim
+            )
+        )
+        return w_px, t_px
+    # cv2.fillPoly(..., LINE_AA) inflates rasterized edges by ~0.6 px/side (~1.2 px total) in output pixels,
+    # independent of canvas size; compensate so visual needle thickness stays proportional to 540p preview.
+    aa_pad = 1.2
+    draw_base = max(2.0, (ref_base + aa_pad) * render_scale - aa_pad)
+    draw_tip = max(1.0, (ref_tip + aa_pad) * render_scale - aa_pad) if ref_tip > 0.0 else 0.0
+    return draw_base, draw_tip
+
+
 # ── ETAP 2C: renderer-reported dynamic-support info for AUTO regions ──────────
 # Keyed by indicator key. Updated by EVERY _render_gauge_indicator call so the
 # AMD native exporter can derive ghost-free AUTO upload rectangles from the
@@ -1172,16 +1229,26 @@ def _render_gauge_indicator(
     needle_r_in = max(1, int(radius * 0.05))
     needle_width_px = resolve_gauge_needle_width_px(cfg.get("needle_width", 4), min_dim, pixel_profile=pixel_profile)
     needle_tip_width_px = resolve_gauge_needle_tip_width_px(cfg.get("needle_tip_width", 0), min_dim, pixel_profile=pixel_profile)
+    render_scale = max(0.1, float(min_dim) / 540.0)
+    draw_needle_width_px, draw_needle_tip_width_px = resolve_gauge_needle_render_widths_px(
+        cfg.get("needle_width", 4), cfg.get("needle_tip_width", 0), min_dim, pixel_profile=pixel_profile
+    )
+    marker_radius_px = resolve_gauge_marker_radius_px(cfg.get("marker_size", 0), min_dim)
+    marker_outline_px = max(1, int(round(1.0 * render_scale))) if render_scale > 1.0 else 1
     needle_rgb = parse_hex_color(cfg.get("needle_color", "#DC3232")) or (220, 50, 50)
     needle_fill = (needle_rgb[0], needle_rgb[1], needle_rgb[2], 255)
     needle_sig = (
         key,
         needle_width_px,
         needle_tip_width_px,
+        draw_needle_width_px,
+        draw_needle_tip_width_px,
         needle_len_rel,
         needle_fill,
         bool(cfg.get("show_marker", False)),
         int(cfg.get("marker_size", 0)),
+        marker_radius_px,
+        marker_outline_px,
         str(cfg.get("marker_color", "#333333")),
         bool(cfg.get("show_value", True)),
         str(cfg.get("text_color", "#FFFFFF")),
@@ -1210,9 +1277,13 @@ def _render_gauge_indicator(
         float(needle_len_rel),
         int(needle_width_px),
         int(needle_tip_width_px),
+        round(draw_needle_width_px, 4),
+        round(draw_needle_tip_width_px, 4),
         needle_fill,
         bool(cfg.get("show_marker", False)),
         int(cfg.get("marker_size", 0)),
+        marker_radius_px,
+        marker_outline_px,
         str(cfg.get("marker_color", "#333333")),
         bool(cfg.get("show_value", True)),
         str(cfg.get("text_color", "#FFFFFF")),
@@ -1224,8 +1295,10 @@ def _render_gauge_indicator(
 
     gauge_raster_key = _static_cache_key(
         "gauge_dyn_raster", bg_key, needle_state_key, txt_main,
-        needle_len_rel, needle_width_px, needle_tip_width_px, needle_fill,
+        needle_len_rel, needle_width_px, needle_tip_width_px,
+        round(draw_needle_width_px, 4), round(draw_needle_tip_width_px, 4), needle_fill,
         bool(cfg.get("show_marker", False)), int(cfg.get("marker_size", 0)),
+        marker_radius_px, marker_outline_px,
         str(cfg.get("marker_color", "#333333")), str(cfg.get("text_color", "#FFFFFF")),
         float(cfg.get("text_offset_x", 0.0)), float(cfg.get("text_offset_y", 0.0)),
         int(cfg.get("rotation", 0)) % 360,
@@ -1285,9 +1358,9 @@ def _render_gauge_indicator(
     # ── Antialiased rendering: local supersampled patch for needle ──
     _needle_support = None
     if draw_needle:
-        _n_hw = needle_width_px / 2.0
-        if needle_tip_width_px > 0:
-            _n_tip_hw = needle_tip_width_px / 2.0
+        _n_hw = draw_needle_width_px / 2.0
+        if draw_needle_tip_width_px > 0.0:
+            _n_tip_hw = draw_needle_tip_width_px / 2.0
             p1 = (base_x + pdx * _n_hw, base_y + pdy * _n_hw)
             p2 = (base_x - pdx * _n_hw, base_y - pdy * _n_hw)
             p3 = (tip_x - pdx * _n_tip_hw, tip_y - pdy * _n_tip_hw)
@@ -1301,7 +1374,8 @@ def _render_gauge_indicator(
 
         n_outline_enabled = bool(cfg.get("outline_enabled", False))
         n_shadow_enabled = bool(cfg.get("shadow_enabled", False))
-        n_out_w = float(cfg.get("outline_width", 2.0)) if n_outline_enabled else 0.0
+        _n_out_raw = float(cfg.get("outline_width", 2.0)) if n_outline_enabled else 0.0
+        n_out_w = (_n_out_raw * render_scale) if (n_outline_enabled and render_scale > 1.0) else _n_out_raw
         s_dist = float(cfg.get("shadow_distance", 3.0)) if n_shadow_enabled else 0.0
         s_len = float(cfg.get("shadow_length", 0.0)) if n_shadow_enabled else 0.0
         s_reach = s_dist + s_len
@@ -1328,7 +1402,7 @@ def _render_gauge_indicator(
             scale = 2
             _needle_patch_key = (
                 "gauge_needle_patch", frac, bw, bh, scale,
-                needle_width_px, needle_tip_width_px,
+                round(draw_needle_width_px, 4), round(draw_needle_tip_width_px, 4),
                 needle_fill, n_shadow_enabled, s_dist, s_len, s_angle,
                 n_outline_enabled, n_out_w
             )
@@ -1434,12 +1508,12 @@ def _render_gauge_indicator(
             if breakdown is not None and key:
                 breakdown[f"{key}.needle_ms"] = (time.perf_counter_ns() - t_needle0) / 1_000_000.0
 
-    # Marker (center dot cap) config with dedicated AA
+    # Marker (center dot cap) config with dedicated AA, scaled proportionally to canvas min_dim
     show_marker = bool(cfg.get("show_marker", False))
     marker_size = int(cfg.get("marker_size", 0))
-    if show_marker and marker_size > 0:
-        r = max(1, marker_size)
-        pad = 2
+    if show_marker and marker_radius_px > 0:
+        r = marker_radius_px
+        pad = max(2, int(round(2.0 * render_scale))) if render_scale > 1.0 else 2
         m_bw = (r + pad) * 2
         m_bh = (r + pad) * 2
         m_bx0 = max(0, _cx - r - pad)
@@ -1455,7 +1529,7 @@ def _render_gauge_indicator(
             marker_fill = (marker_color[0], marker_color[1], marker_color[2], 255)
             mc_x = (_cx - m_bx0) * m_scale
             mc_y = (_cy - m_by0) * m_scale
-            m_key = ("gauge_marker_patch", m_bw, m_bh, r, marker_fill, m_scale, mc_x, mc_y)
+            m_key = ("gauge_marker_patch", m_bw, m_bh, r, marker_outline_px, marker_fill, m_scale, mc_x, mc_y)
             m_patch = _STATIC_CACHE.get(m_key)
             if m_patch is None:
                 m_buf = Image.new("RGBA", (m_bw * m_scale, m_bh * m_scale), (0, 0, 0, 0))
@@ -1464,7 +1538,7 @@ def _render_gauge_indicator(
                 d_m.ellipse([
                     mc_x - mr, mc_y - mr,
                     mc_x + mr, mc_y + mr
-                ], fill=marker_fill, outline=(120, 120, 120, 255), width=m_scale)
+                ], fill=marker_fill, outline=(120, 120, 120, 255), width=marker_outline_px * m_scale)
                 m_patch = m_buf.resize((m_bw, m_bh), Image.LANCZOS)
                 _STATIC_CACHE[m_key] = m_patch
             img.alpha_composite(m_patch, (m_bx0, m_by0))
@@ -1543,15 +1617,16 @@ def _render_gauge_indicator(
     # each unioned with the previous frame's supports so moved elements are
     # erased by fresh crop bytes instead of ghosting over stale art.
     if draw_needle and _needle_support is None:
-        _n_hw = needle_width_px / 2.0
-        if needle_tip_width_px > 0:
-            _n_tip_hw = needle_tip_width_px / 2.0
+        _n_hw = draw_needle_width_px / 2.0
+        if draw_needle_tip_width_px > 0.0:
+            _n_tip_hw = draw_needle_tip_width_px / 2.0
             _nvx = (base_x + pdx * _n_hw, base_x - pdx * _n_hw, tip_x - pdx * _n_tip_hw, tip_x + pdx * _n_tip_hw)
             _nvy = (base_y + pdy * _n_hw, base_y - pdy * _n_hw, tip_y - pdy * _n_tip_hw, tip_y + pdy * _n_tip_hw)
         else:
             _nvx = (base_x + pdx * _n_hw, base_x - pdx * _n_hw, tip_x)
             _nvy = (base_y + pdy * _n_hw, base_y - pdy * _n_hw, tip_y)
-        _n_margin = 6.0 + (s_reach if bool(cfg.get("shadow_enabled", False)) else 0.0) + (float(cfg.get("outline_width", 2.0)) * 2.0 if bool(cfg.get("outline_enabled", False)) else 0.0)
+        _n_out_scaled = (float(cfg.get("outline_width", 2.0)) * render_scale) if render_scale > 1.0 else float(cfg.get("outline_width", 2.0))
+        _n_margin = 6.0 + (s_reach if bool(cfg.get("shadow_enabled", False)) else 0.0) + (_n_out_scaled * 2.0 if bool(cfg.get("outline_enabled", False)) else 0.0)
         _needle_support = (
             min(_nvx) - _n_margin, min(_nvy) - _n_margin,
             max(_nvx) + _n_margin, max(_nvy) + _n_margin)
@@ -1576,6 +1651,8 @@ def _render_gauge_indicator(
         tuple(shadow_color), float(shadow_angle),
         bool(outline_enabled), float(outline_width), tuple(outline_color),
         float(outline_opacity),
+        round(draw_needle_width_px, 4), round(draw_needle_tip_width_px, 4),
+        marker_radius_px, marker_outline_px,
     )
     dynamic_info = {
         "kind": "speed",
@@ -1591,9 +1668,10 @@ def _render_gauge_indicator(
         dirty_boxes.append(_needle_support)
     if _text_support is not None:
         dirty_boxes.append(_text_support)
-    if show_marker and marker_size > 0:
-        m_r = max(1, marker_size)
-        dirty_boxes.append((float(_cx - m_r - 4), float(_cy - m_r - 4), float(_cx + m_r + 4), float(_cy + m_r + 4)))
+    if show_marker and marker_radius_px > 0:
+        m_r = marker_radius_px
+        m_pad = max(4, int(round(4.0 * render_scale))) if render_scale > 1.0 else 4
+        dirty_boxes.append((float(_cx - m_r - m_pad), float(_cy - m_r - m_pad), float(_cx + m_r + m_pad), float(_cy + m_r + m_pad)))
     _GAUGE_CANVAS_STATE["prev_dirty_boxes"] = dirty_boxes
     _GAUGE_CANVAS_STATE["last_state"] = (needle_state_key, txt_main, dynamic_info)
 
