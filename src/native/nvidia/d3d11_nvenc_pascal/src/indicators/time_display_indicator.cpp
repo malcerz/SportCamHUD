@@ -2,7 +2,7 @@
 #include "time_display_indicator.h"
 #include <vector>
 
-TimeDisplayIndicator::TimeDisplayIndicator(const TelemIndicatorDesc& desc, FontCache* pFontCache, IconCache* pIconCache)
+TimeDisplayIndicator::TimeDisplayIndicator(const ScHIndicatorDesc& desc, FontCache* pFontCache, IconCache* pIconCache)
     : m_key(desc.key)
     , m_style(desc.style.time_display)
     , m_x(desc.x)
@@ -65,7 +65,7 @@ void TimeDisplayIndicator::DiscardDeviceResources() {
     m_pFmtAvgSpeed = nullptr;
 }
 
-void TimeDisplayIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
+void TimeDisplayIndicator::Render(ID2D1DeviceContext* pD2D, const ScHFrameState& state) {
     if (!pD2D || !m_pBrushOutline) return;
 
     // Convert strings

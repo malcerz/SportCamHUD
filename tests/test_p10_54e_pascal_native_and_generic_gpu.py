@@ -75,7 +75,7 @@ def _probe_ok(ok: bool, encoder: str) -> dict:
 
 def test_pascal_native_codecs_hevc_only_when_cuda_requires_nvenc_13_1(monkeypatch, tmp_path):
     """On P400 with driver 582.78, CUDA fails (13.1), Native DLL supports HEVC (H264 only if in DLL), AV1 off."""
-    fake_dll = tmp_path / "telem_nvenc_p400.dll"
+    fake_dll = tmp_path / "sc_h_nvenc_p400.dll"
     fake_dll.write_bytes(nc._NV_ENC_CODEC_GUID_BYTES["hevc"] + nc._NV_ENC_CODEC_GUID_BYTES["av1"])
 
     monkeypatch.setattr(nc, "is_nvidia_native_available", lambda: (True, "Dostępny"))

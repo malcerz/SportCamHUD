@@ -63,11 +63,11 @@ class _FakeDll:
     def __init__(self):
         self.statics, self.samples = {}, {}
 
-    def telem_nvenc_set_chart_static(self, handle, key, data, w, h, x, y):
+    def sc_h_nvenc_set_chart_static(self, handle, key, data, w, h, x, y):
         self.statics[key.decode()] = (w, h, x, y)
         return 1
 
-    def telem_nvenc_set_chart_samples(self, handle, key, arr, n):
+    def sc_h_nvenc_set_chart_samples(self, handle, key, arr, n):
         self.samples[key.decode()] = list(arr)
         return 1
 

@@ -15,22 +15,22 @@ def test_pascal_header_declares_gauge_needle_style_and_keeps_648_abi():
         / "nvidia"
         / "d3d11_nvenc_pascal"
         / "include"
-        / "telem_nvenc_api.h"
+        / "sc_h_nvenc_api.h"
     ).read_text(encoding="utf-8")
-    assert "telem_nvenc_set_gauge_needle_style" in header
-    assert "telem_nvenc_get_stream_caps" not in header
+    assert "sc_h_nvenc_set_gauge_needle_style" in header
+    assert "sc_h_nvenc_get_stream_caps" not in header
 
 
 def test_pascal_dll_exports_gauge_needle_style_without_stream_caps():
     from src.ffmpeg import nvidia_config as nc
 
-    pascal_dll = Path(__file__).resolve().parents[1] / "runtime" / "nvidia" / "bin" / "telem_nvenc_p400.dll"
+    pascal_dll = Path(__file__).resolve().parents[1] / "runtime" / "nvidia" / "bin" / "sc_h_nvenc_p400.dll"
     if not pascal_dll.is_file():
         return
     dll = nc.load_native_pipeline(pascal_dll)
-    assert hasattr(dll, "telem_nvenc_set_gauge_needle_style")
-    assert not hasattr(dll, "telem_nvenc_get_stream_caps")
-    assert dll.telem_nvenc_get_color_caps() == 0xDF
+    assert hasattr(dll, "sc_h_nvenc_set_gauge_needle_style")
+    assert not hasattr(dll, "sc_h_nvenc_get_stream_caps")
+    assert dll.sc_h_nvenc_get_color_caps() == 0xDF
 
 
 def _make_fake_window(queue):

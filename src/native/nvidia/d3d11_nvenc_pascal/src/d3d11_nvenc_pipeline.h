@@ -28,7 +28,7 @@
 #include <cmath>
 
 #include "nvEncodeAPI.h"
-#include "telem_nvenc_api.h"
+#include "sc_h_nvenc_api.h"
 #include "indicators/indicator_base.h"
 #include "indicators/font_cache.h"
 #include "indicators/icon_cache.h"
@@ -94,11 +94,11 @@ public:
     D3D11NvencPipeline();
     ~D3D11NvencPipeline();
 
-    bool Configure(const TelemNvencConfig& config);
+    bool Configure(const ScHNvencConfig& config);
     bool OpenVideo(const std::wstring& video_path);
-    bool SetVideoSequence(const TelemVideoClipDesc* clips, uint32_t count);
-    bool SetTelemetry(const TelemFrameState* states, uint32_t count);
-    bool SetIndicators(const TelemIndicatorDesc* indicators, uint32_t count);
+    bool SetVideoSequence(const ScHVideoClipDesc* clips, uint32_t count);
+    bool SetTelemetry(const ScHFrameState* states, uint32_t count);
+    bool SetIndicators(const ScHIndicatorDesc* indicators, uint32_t count);
     void SetHudRotation(int rotate_180) { m_hud_rotate_180 = rotate_180; }
     void DumpPreEncP010(int slot, const char* out_path);
     bool SetChartSamples(const char* indicator_key, const float* samples, uint32_t sample_count);
@@ -106,7 +106,7 @@ public:
     bool SetGaugeNeedleStyle(const char* indicator_key, float tip_width_px, float marker_radius_px, uint32_t marker_argb);
     bool SetMapRoute(const double* lats, const double* lons, uint32_t count);
     bool PreloadMapTile(int32_t z, int32_t x, int32_t y, const void* data, uint32_t size_bytes);
-    void GetMapCacheStats(TelemMapCacheStats& out_stats);
+    void GetMapCacheStats(ScHMapCacheStats& out_stats);
     bool RenderHudFrameToFile(uint32_t frame_index, const std::wstring& output_png_path);
     bool RenderHudFrameToBuffer(uint32_t frame_index, void* out_bgra_buffer, uint32_t buffer_size, uint32_t* out_width, uint32_t* out_height, uint32_t* out_pitch);
 
@@ -114,9 +114,9 @@ public:
     void Cancel();
     bool WaitCompletion(uint32_t timeout_ms);
 
-    void GetProgress(TelemProgressInfo& out_progress);
-    void GetStats(TelemPipelineStats& out_stats);
-    void GetCompressionStats(TelemCompressionStats& out_stats);
+    void GetProgress(ScHProgressInfo& out_progress);
+    void GetStats(ScHPipelineStats& out_stats);
+    void GetCompressionStats(ScHCompressionStats& out_stats);
     bool ExportCompressionCsv(const wchar_t* csv_path);
 
     void CloseVideo();
@@ -130,12 +130,12 @@ public:
     // P10.54J/K: adapter actually used by this pipeline (DXGI description chosen in SelectAdapter()).
     bool GetAdapterInfo(wchar_t* out_name, uint32_t name_chars, uint32_t* out_vendor_id, uint32_t* out_device_id, uint64_t* out_luid) const;
     // P10.54J/K diagnostics: production VideoProcessor composite of translucent patches over a constant
-    // background, read back before NVENC (see telem_nvenc_debug_alpha_probe in telem_nvenc_api.h).
+    // background, read back before NVENC (see sc_h_nvenc_debug_alpha_probe in sc_h_nvenc_api.h).
     bool DebugAlphaProbe(const float* alphas, uint32_t count, uint32_t bg_y10, int32_t unpremultiply, float* out_values);
 
-    // P10.54L2/M: explicit colour signal (see TelemColorConfig in telem_nvenc_api.h).
-    bool SetColorConfig(const TelemColorConfig& config);
-    bool GetColorInfo(TelemColorInfo& out_info) const;
+    // P10.54L2/M: explicit colour signal (see ScHColorConfig in sc_h_nvenc_api.h).
+    bool SetColorConfig(const ScHColorConfig& config);
+    bool GetColorInfo(ScHColorInfo& out_info) const;
     bool DebugCompositeFrame(const void* video_planes, uint32_t video_bytes, const void* hud_bgra, uint32_t hud_bytes,
                              int32_t hud_premultiplied, void* out_planes, uint32_t out_bytes);
 
@@ -166,7 +166,7 @@ private:
     ID3D11VideoProcessorInputView* AcquireDecoderFrame(int64_t& out_pts, uint32_t& out_flags);
 
     // Direct2D HUD
-    HRESULT RenderHud(const TelemFrameState& state, int slot);
+    HRESULT RenderHud(const ScHFrameState& state, int slot);
     bool SaveTextureToPng(ID3D11Texture2D* pTex, const wchar_t* output_png_path);
 
     // Compositing
@@ -177,7 +177,7 @@ private:
     void UnpremultiplyHud(int slot);
     void ReleaseUnpremultiplyResources();
 
-struct TelemEncodeDiagInfo {
+struct ScHEncodeDiagInfo {
     uint32_t encode_status = 0;
     uint32_t pending_count = 0;
     bool bitstream_ready = false;
@@ -193,8 +193,8 @@ struct TelemEncodeDiagInfo {
     // NVENC Encoder
     bool StartNvencSession();
     void EndNvencSession();
-    bool ProcessBitstreamQueue(HANDLE hOutputFile, bool blocking, TelemEncodeDiagInfo* pDiag = nullptr);
-    bool EncodeFrame(int ring_slot, uint32_t session_frame_idx, uint32_t global_frame_idx, HANDLE hOutputFile, double& out_submit_time, double& out_bs_time, TelemEncodeDiagInfo* pDiag = nullptr);
+    bool ProcessBitstreamQueue(HANDLE hOutputFile, bool blocking, ScHEncodeDiagInfo* pDiag = nullptr);
+    bool EncodeFrame(int ring_slot, uint32_t session_frame_idx, uint32_t global_frame_idx, HANDLE hOutputFile, double& out_submit_time, double& out_bs_time, ScHEncodeDiagInfo* pDiag = nullptr);
     bool DrainNvenc(HANDLE hOutputFile);
 
     // Worker thread loop
@@ -207,10 +207,10 @@ struct TelemEncodeDiagInfo {
     // Live Compression Analysis (Stage 8K.5)
 
 private:
-    TelemNvencConfig                m_config;
+    ScHNvencConfig                m_config;
     bool                            m_configured;
     bool                            m_video_opened;
-    std::vector<TelemVideoClipDesc> m_clips;
+    std::vector<ScHVideoClipDesc> m_clips;
     uint32_t                        m_current_clip_idx;
     uint32_t                        m_clip_frames_decoded;
     double                          m_clip_switch_ms;
@@ -255,8 +255,8 @@ private:
     // P10.54L2/M explicit colour signal (m_color_explicit == false -> legacy behaviour, byte-identical to P10.54K)
     ID3D11VideoContext1*                m_pVideoContext1 = nullptr;
     bool                                m_color_explicit = false;
-    TelemColorConfig                    m_color{};
-    TelemColorInfo                      m_color_info{};
+    ScHColorConfig                    m_color{};
+    ScHColorInfo                      m_color_info{};
     // P10.54L2/M shader composite: decoder frame copy -> (luma, chroma) passes into the ring output planes
     bool                                m_cc_failed = false;
     ID3D11VertexShader*                 m_pCcVS = nullptr;
@@ -283,7 +283,7 @@ private:
     std::vector<ID3D11Query*>                    m_ring_vp_queries;
     ID3D11Texture2D*                             m_pHudSyncStagingTex;
     // P10.54J/K premultiplied -> straight HUD pass (export composite only; preview readback untouched)
-    bool                                         m_hud_unpremultiply = true;   // TELEM_NV_HUD_UNPREMULTIPLY=0 -> legacy
+    bool                                         m_hud_unpremultiply = true;   // SC_H_NV_HUD_UNPREMULTIPLY=0 -> legacy
     bool                                         m_unpremul_failed = false;
     ID3D11VertexShader*                          m_pUnpremulVS = nullptr;
     ID3D11PixelShader*                           m_pUnpremulPS = nullptr;
@@ -336,7 +336,7 @@ private:
     bool ResolveEncoderProfile(GUID& outCodecGuid, GUID& outProfileGuid, GUID& outPresetGuid, NV_ENC_TUNING_INFO& outTuningInfo, NV_ENC_CONFIG& outConfig, uint32_t& outRequiredRingSize);
 
     // Telemetry storage
-    std::vector<TelemFrameState>  m_telemetry_table;
+    std::vector<ScHFrameState>  m_telemetry_table;
 
     // Production Indicators & Direct2D Resources
     FontCache                                    m_font_cache;
@@ -353,7 +353,7 @@ private:
         ID2D1Bitmap1* pBitmap = nullptr;     // widget rendered once per frame
     };
     std::map<std::string, WidgetShadowFx>       m_widget_fx;
-    void RenderIndicatorWithFx(IndicatorBase* ind, const TelemFrameState& state);
+    void RenderIndicatorWithFx(IndicatorBase* ind, const ScHFrameState& state);
     ID2D1SolidColorBrush*                       m_brush_shadow_fx = nullptr;
     void ReleaseWidgetFx();
     std::map<std::string, std::vector<float>>    m_chart_samples;
@@ -370,8 +370,8 @@ private:
     std::atomic<bool>             m_cancel_requested;
     std::atomic<bool>             m_is_finished;
     std::mutex                    m_progress_mutex;
-    TelemProgressInfo             m_progress;
-    TelemPipelineStats            m_stats;
+    ScHProgressInfo             m_progress;
+    ScHPipelineStats            m_stats;
 
     // Live Compression Analysis (Stage 8K.5)
     struct FrameCompressionSample {
@@ -382,7 +382,7 @@ private:
         uint32_t encoded_bytes;
     };
     std::mutex                          m_compression_mutex;
-    TelemCompressionStats               m_compression_stats{};
+    ScHCompressionStats               m_compression_stats{};
     uint64_t                            m_qp_sum{0};
     uint64_t                            m_i_qp_sum{0};
     uint64_t                            m_p_qp_sum{0};

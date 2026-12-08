@@ -1,7 +1,8 @@
 #include "map_indicator.h"
+#include "../sc_h_nvenc_env.h"
 #include <iostream>
 
-MapIndicator::MapIndicator(const TelemIndicatorDesc& desc)
+MapIndicator::MapIndicator(const ScHIndicatorDesc& desc)
     : m_desc(desc)
     , m_key(desc.key)
     , m_pD2D(nullptr)
@@ -65,7 +66,7 @@ bool MapIndicator::PreloadTile(int32_t z, int32_t x, int32_t y, const void* data
     }
 }
 
-void MapIndicator::GetCacheStats(TelemMapCacheStats& out_stats) const {
+void MapIndicator::GetCacheStats(ScHMapCacheStats& out_stats) const {
     out_stats.total_tiles = (uint32_t)(m_tile_bitmaps.size() + m_pending_tiles.size());
     out_stats.decoded_tiles = (uint32_t)m_tile_bitmaps.size();
     out_stats.cache_hits = m_cache_hits;
@@ -170,7 +171,7 @@ void MapIndicator::DiscardDeviceResources() {
     if (m_pTrackStrokeStyle) { m_pTrackStrokeStyle->Release(); m_pTrackStrokeStyle = nullptr; }
     if (m_pLayer) { m_pLayer->Release(); m_pLayer = nullptr; }
     if (m_pRouteGeometry) { m_pRouteGeometry->Release(); m_pRouteGeometry = nullptr; }
-#ifdef TELEM_NVENC_ENABLE_ROUTE_CULL
+#ifdef SC_H_NVENC_ENABLE_ROUTE_CULL
     if (m_pRouteCullGeom) { m_pRouteCullGeom->Release(); m_pRouteCullGeom = nullptr; }
     m_route_pts.clear();
     m_route_hull_mask.clear();
@@ -275,7 +276,7 @@ void MapIndicator::BuildRouteGeometry(ID2D1Factory* pFactory) {
     }
 
     int zoom = m_desc.style.map.zoom;
-#ifdef TELEM_NVENC_ENABLE_ROUTE_CULL
+#ifdef SC_H_NVENC_ENABLE_ROUTE_CULL
     if (m_pRouteCullGeom) { m_pRouteCullGeom->Release(); m_pRouteCullGeom = nullptr; }
     m_cull_r = -1.0;
     m_route_pts.clear();
@@ -294,7 +295,7 @@ void MapIndicator::BuildRouteGeometry(ID2D1Factory* pFactory) {
 
     pSink->SetFillMode(D2D1_FILL_MODE_WINDING);
     MercatorPoint p0 = LatLonToWorldPixels(m_route_lat_lon[0].first, m_route_lat_lon[0].second, zoom);
-#ifdef TELEM_NVENC_ENABLE_ROUTE_CULL
+#ifdef SC_H_NVENC_ENABLE_ROUTE_CULL
     m_route_pts.push_back(D2D1::Point2F((float)p0.x, (float)p0.y));
 #endif
     pSink->BeginFigure(D2D1::Point2F((float)p0.x, (float)p0.y), D2D1_FIGURE_BEGIN_HOLLOW);
@@ -303,7 +304,7 @@ void MapIndicator::BuildRouteGeometry(ID2D1Factory* pFactory) {
     for (size_t i = 1; i < m_route_lat_lon.size(); ++i) {
         MercatorPoint pt = LatLonToWorldPixels(m_route_lat_lon[i].first, m_route_lat_lon[i].second, zoom);
         points[i - 1] = D2D1::Point2F((float)pt.x, (float)pt.y);
-#ifdef TELEM_NVENC_ENABLE_ROUTE_CULL
+#ifdef SC_H_NVENC_ENABLE_ROUTE_CULL
         m_route_pts.push_back(points[i - 1]);
 #endif
     }
@@ -312,7 +313,7 @@ void MapIndicator::BuildRouteGeometry(ID2D1Factory* pFactory) {
     pSink->Close();
     pSink->Release();
 
-#ifdef TELEM_NVENC_ENABLE_ROUTE_CULL
+#ifdef SC_H_NVENC_ENABLE_ROUTE_CULL
     // Precompute the 2D convex hull vertices of m_route_pts. Preserving segments incident to
     // the hull vertices guarantees that the rotated widened bounding box of m_pRouteCullGeom
     // inside ID2D1CommandList (pPitchSource -> CLSID_D2D13DTransform) is 100% identical to
@@ -348,7 +349,7 @@ void MapIndicator::BuildRouteGeometry(ID2D1Factory* pFactory) {
 #endif
 }
 
-#ifdef TELEM_NVENC_ENABLE_ROUTE_CULL
+#ifdef SC_H_NVENC_ENABLE_ROUTE_CULL
 double MapIndicator::PitchSourceRadius(float cx, float cy, float w, float h) const {
     const float* m = m_desc.style.map.pitch_h;
     const double a = m[0], b = m[1], c = m[2], d = m[3], e = m[4], f = m[5], g = m[6], hh = m[7], i = m[8];
@@ -417,7 +418,7 @@ void MapIndicator::UpdateRouteCullGeometry(ID2D1Factory* pFactory, double cpx, d
         ++kept;
     }
     flush();
-    if (getenv("TELEM_NV_PROFILE")) {   // opt-in diagnostics
+    if (auto prof = sc_h_nvenc_env("SC_H_NV_PROFILE", "TELEM_NV_PROFILE"); prof && !prof->empty()) {   // opt-in diagnostics
         printf("[NV MAP CULL] rebuild: route_pts=%zu kept_segments=%zu need_r=%.1f R=%.1f track_width=%.2f box=%.0fx%.0f pitch=%d rotate=%d zoom=%d\n",
                m_route_pts.size(), kept, need_r, R, (double)m_desc.style.map.track_width, (double)m_desc.style.map.width,
                (double)m_desc.style.map.height, (int)m_desc.style.map.has_pitch, (int)m_desc.style.map.rotate_map,
@@ -434,7 +435,7 @@ void MapIndicator::UpdateRouteCullGeometry(ID2D1Factory* pFactory, double cpx, d
 
 // Map tiles + route + position marker. `base` maps canvas coordinates to the current
 // target (identity for direct drawing, a translation when recording the pitched source).
-void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameState& state, const D2D1_MATRIX_3X2_F& base,
+void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const ScHFrameState& state, const D2D1_MATRIX_3X2_F& base,
                                   float cx, float cy, float w, float h, bool overscan) {
     ID2D1Factory* pFactory = nullptr;
     pD2D->GetFactory(&pFactory);
@@ -488,9 +489,9 @@ void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameStat
     }
 
     // 4. Track vector route
-#ifdef TELEM_NVENC_ENABLE_ROUTE_CULL
-    const char* cull_env = getenv("TELEM_NV_MAP_ROUTE_CULL");
-    const bool s_route_cull = !(cull_env && cull_env[0] == '0');
+#ifdef SC_H_NVENC_ENABLE_ROUTE_CULL
+    auto cull_env = sc_h_nvenc_env("SC_H_NV_MAP_ROUTE_CULL", "TELEM_NV_MAP_ROUTE_CULL");
+    const bool s_route_cull = !(cull_env && !cull_env->empty() && (*cull_env)[0] == '0');
     ID2D1PathGeometry* routeToDraw = m_pRouteGeometry;
     if (s_route_cull && pFactory && m_route_pts.size() >= 2) {
         const float span2 = overscan ? 3.0f : 1.0f;
@@ -546,7 +547,7 @@ void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const TelemFrameStat
     if (pFactory) pFactory->Release();
 }
 
-void MapIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
+void MapIndicator::Render(ID2D1DeviceContext* pD2D, const ScHFrameState& state) {
     if (!pD2D || !m_pLayer) return;
 
     float cx = m_desc.style.map.canvas_x;
@@ -617,7 +618,7 @@ void MapIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state
     pD2D->SetTransform(priorTransform);
 
     // Provider attribution: exact CPU overlay when uploaded, otherwise the native pill.
-    auto overlay = m_tile_bitmaps.find(std::make_tuple((int32_t)TELEM_MAP_OVERLAY_Z, 0, 0));
+    auto overlay = m_tile_bitmaps.find(std::make_tuple((int32_t)SC_H_MAP_OVERLAY_Z, 0, 0));
     if (overlay != m_tile_bitmaps.end() && overlay->second) {
         D2D1_SIZE_F os = overlay->second->GetSize();
         D2D1_RECT_F r = D2D1::RectF(left, top, left + os.width, top + os.height);

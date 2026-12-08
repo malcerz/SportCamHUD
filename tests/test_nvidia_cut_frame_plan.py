@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 from src.export_ranges import ExportRanges, restore_from_options, snapshot_into_options
-from src.ffmpeg.nvidia_config import TelemFrameState
+from src.ffmpeg.nvidia_config import ScHFrameState
 from src.ffmpeg.nvidia_cut_plan import (
     NativeSegment, build_state_table, plan_audio_segments, plan_native_export, provider_index_map,
     provider_source_frames,
@@ -187,7 +187,7 @@ def prepared(tmp_path, monkeypatch):
 
 
 def _state_bytes(provider) -> np.ndarray:
-    size = ctypes.sizeof(TelemFrameState)
+    size = ctypes.sizeof(ScHFrameState)
     return np.fromfile(provider.native_states_path, dtype=np.uint8).reshape(-1, size)
 
 
@@ -220,7 +220,7 @@ def test_export_view_states_are_the_source_states_of_the_retained_frames(prepare
     plan = plan_native_export(provider_frames=view.frames, source_frames=frames, index_map=mapping)
     assert np.array_equal(_expand(plan), oracle)
     states = native_states(view, plan.out_start, plan.export_frames)
-    table = build_state_table(plan, states, TelemFrameState)
+    table = build_state_table(plan, states, ScHFrameState)
     assert len(table) == plan.table_rows == int(oracle.max()) + 1
 
     source_states = native_states(provider, 0, frames)

@@ -216,11 +216,6 @@ class _TgHudDllAdapter:
                 self._lib.tg_hud_preload_map_tile(z, x, y, data, size_bytes)
             )
         )
-        self.telem_nvenc_metric_values_version = self.sc_h_nvenc_metric_values_version
-        self.telem_nvenc_add_font = self.sc_h_nvenc_add_font
-        self.telem_nvenc_set_chart_static = self.sc_h_nvenc_set_chart_static
-        self.telem_nvenc_set_chart_samples = self.sc_h_nvenc_set_chart_samples
-        self.telem_nvenc_preload_map_tile = self.sc_h_nvenc_preload_map_tile
 
 
 def build_output_map_indicator_desc(map_layout: dict, output_width: int, output_height: int):

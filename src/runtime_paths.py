@@ -159,18 +159,18 @@ def is_nvidia_p400_detected() -> bool:
 
 
 # --------------------------------------------------------------------------------------
-# NVIDIA native DLL selection (P1.3 / P10.59D2): by real GPU architecture, never by "not a P400".
-#   Pascal and older (compute capability <= 6.x)  -> telem_nvenc_p400.dll   (unchanged Pascal build)
-#   Volta/Turing/Ampere/Ada/Blackwell (>= 7.0)    -> sc_h_nvenc_native.dll  (separate source + artifact)
+# NVIDIA native DLL selection (P1.3 / P10.59D2 / P10.59D3): by real GPU architecture, never by "not a P400".
+#   Pascal and older (compute capability <= 6.x)  -> sc_h_nvenc_p400.dll    (Pascal build, 648 B ABI, SDK 13.0)
+#   Volta/Turing/Ampere/Ada/Blackwell (>= 7.0)    -> sc_h_nvenc_native.dll  (Modern build, 656 B ABI, SDK 13.1)
 # A missing/unknown/mixed configuration is reported, the other generation's DLL is never used silently.
 # --------------------------------------------------------------------------------------
-NVIDIA_PASCAL_DLL_NAME = "telem_nvenc_p400.dll"
-NVIDIA_PASCAL_CULL_DLL_NAME = "telem_nvenc_p400_cull.dll"
+NVIDIA_PASCAL_DLL_NAME = "sc_h_nvenc_p400.dll"
+NVIDIA_PASCAL_CULL_DLL_NAME = "sc_h_nvenc_p400_cull.dll"
 NVIDIA_MODERN_DLL_NAME = "sc_h_nvenc_native.dll"
 
 # Production rollout toggle for Quadro P400 route-culled DLL (P1.6).
 # Kept False until final user acceptance; when True (or when SC_H_NVENC_P400_CULL=1 / TELEM_NVENC_P400_CULL=1),
-# Quadro P400 selects telem_nvenc_p400_cull.dll with automatic fallback to telem_nvenc_p400.dll.
+# Quadro P400 selects sc_h_nvenc_p400_cull.dll with automatic fallback to sc_h_nvenc_p400.dll.
 NVIDIA_P400_ENABLE_CULL_DEFAULT: bool = False
 
 
@@ -293,7 +293,7 @@ def classify_nvidia_architecture(gpu: NvidiaGpuInfo) -> str:
 
 
 def resolve_nvidia_native_dll_selection(refresh: bool = False) -> NvidiaDllSelection:
-    """Decide which NVIDIA native DLL (sc_h_nvenc_native / telem_nvenc_p400) belongs to this machine."""
+    """Decide which NVIDIA native DLL (sc_h_nvenc_native / sc_h_nvenc_p400) belongs to this machine."""
     from src.sc_h_env import sc_h_env
 
     bin_dir = get_nvidia_runtime_dir() / "bin"
@@ -307,7 +307,7 @@ def resolve_nvidia_native_dll_selection(refresh: bool = False) -> NvidiaDllSelec
         cull_p = bin_dir / NVIDIA_PASCAL_CULL_DLL_NAME
         if cull_p.exists():
             return NvidiaDllSelection(cull_p, "variant-env", "n/a", "", "SC_H_NVENC_VARIANT=" + variant)
-        return NvidiaDllSelection(bin_dir / NVIDIA_PASCAL_DLL_NAME, "variant-env", "n/a", "", "SC_H_NVENC_VARIANT=" + variant + " (fallback to telem_nvenc_p400.dll)")
+        return NvidiaDllSelection(bin_dir / NVIDIA_PASCAL_DLL_NAME, "variant-env", "n/a", "", "SC_H_NVENC_VARIANT=" + variant + " (fallback to sc_h_nvenc_p400.dll)")
     if variant in ("native", "rtx", "modern"):
         return NvidiaDllSelection(bin_dir / NVIDIA_MODERN_DLL_NAME, "variant-env", "n/a", "", "SC_H_NVENC_VARIANT=" + variant)
 
@@ -354,7 +354,7 @@ def get_nvidia_native_dll_if_any() -> Optional[Path]:
 
 
 def get_nvidia_native_p400_dll() -> Path:
-    """Return canonical path to telem_nvenc_p400.dll (Pascal build)."""
+    """Return canonical path to sc_h_nvenc_p400.dll (Pascal build)."""
     from src.sc_h_env import sc_h_env
 
     override = (sc_h_env("NVENC_DLL_OVERRIDE", "") or "").strip()

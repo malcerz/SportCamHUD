@@ -18,7 +18,7 @@ from src.ffmpeg.nvidia_color import (
 
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = ROOT / "src/native/nvidia/d3d11_nvenc_modern/include/sc_h_nvenc_api.h"
-PASCAL_HEADER = ROOT / "src/native/nvidia/d3d11_nvenc_pascal/include/telem_nvenc_api.h"
+PASCAL_HEADER = ROOT / "src/native/nvidia/d3d11_nvenc_pascal/include/sc_h_nvenc_api.h"
 ALL_CAPS = 0xFF
 PASCAL_CAPS = ALL_CAPS & ~nc.NV_COLOR_CAP_AV1_SIGNAL
 
@@ -65,7 +65,7 @@ def test_constants_match_header(header):
 
 @pytest.mark.parametrize("header,prefix,macro", [
     (HEADER, "sc_h_nvenc_", "SC_H_NVENC_API"),
-    (PASCAL_HEADER, "telem_nvenc_", "TELEM_NVENC_API"),
+    (PASCAL_HEADER, "sc_h_nvenc_", "SC_H_NVENC_API"),
 ], ids=["modern", "pascal"])
 def test_exports_declared_in_header(header, prefix, macro):
     text = header.read_text(encoding="utf-8")
@@ -139,14 +139,14 @@ def test_mixed_segments_refused():
 
 
 def test_legacy_dll_only_hlg_hevc10_without_colour_parameters():
-    """Pascal / pre-P10.54L2 DLL: nothing is passed, nothing it cannot do is declared."""
-    p = plan_nvidia_native_color("hevc_main10", [clip(**HLG)], 0, "telem_nvenc_p400.dll")
+    """Legacy pre-P10.54L2 DLL: nothing is passed, nothing it cannot do is declared."""
+    p = plan_nvidia_native_color("hevc_main10", [clip(**HLG)], 0, "telem_nvenc_p400_cull.dll")
     assert not p.explicit and (p.signal, p.output_bits) == (2, 10)
     assert verify_applied(p, None) == []
     for codec, c in (("hevc_sdr", clip("yuv420p")), ("hevc_main10", clip()), ("av1", clip(**HLG)),
                      ("hevc_main10", clip(**dict(HLG, rng="tv")))):
-        with pytest.raises(NvidiaColorUnsupported, match="telem_nvenc_p400.dll"):
-            plan_nvidia_native_color(codec, [c], 0, "telem_nvenc_p400.dll")
+        with pytest.raises(NvidiaColorUnsupported, match="telem_nvenc_p400_cull.dll"):
+            plan_nvidia_native_color(codec, [c], 0, "telem_nvenc_p400_cull.dll")
 
 
 def test_missing_capability_bit_refused():
@@ -208,19 +208,19 @@ def test_modern_dll_caps_and_validation():
 
 
 def test_pascal_dll_caps_and_av1_rejected():
-    """P10.54M: Pascal DLL supports SDR8/SDR10/HLG10 HEVC and full/limited range, never AV1_SIGNAL."""
-    p = plan_nvidia_native_color("hevc_sdr", [clip("yuv420p", rng="tv")], PASCAL_CAPS, "telem_nvenc_p400.dll")
+    """P10.54M / P10.59D3: Pascal DLL supports SDR8/SDR10/HLG10 HEVC and full/limited range, never AV1_SIGNAL."""
+    p = plan_nvidia_native_color("hevc_sdr", [clip("yuv420p", rng="tv")], PASCAL_CAPS, "sc_h_nvenc_p400.dll")
     assert p.explicit and (p.signal, p.source_bits, p.output_bits) == (1, 8, 8)
-    assert plan_nvidia_native_color("hevc_sdr", [clip()], PASCAL_CAPS, "telem_nvenc_p400.dll").output_bits == 8
-    assert plan_nvidia_native_color("hevc_main10", [clip()], PASCAL_CAPS, "telem_nvenc_p400.dll").output_bits == 10
-    assert plan_nvidia_native_color("hevc_main10", [clip(**HLG)], PASCAL_CAPS, "telem_nvenc_p400.dll").hlg
+    assert plan_nvidia_native_color("hevc_sdr", [clip()], PASCAL_CAPS, "sc_h_nvenc_p400.dll").output_bits == 8
+    assert plan_nvidia_native_color("hevc_main10", [clip()], PASCAL_CAPS, "sc_h_nvenc_p400.dll").output_bits == 10
+    assert plan_nvidia_native_color("hevc_main10", [clip(**HLG)], PASCAL_CAPS, "sc_h_nvenc_p400.dll").hlg
     with pytest.raises(NvidiaColorUnsupported, match="tone mapping"):
-        plan_nvidia_native_color("hevc_sdr", [clip(**HLG)], PASCAL_CAPS, "telem_nvenc_p400.dll")
+        plan_nvidia_native_color("hevc_sdr", [clip(**HLG)], PASCAL_CAPS, "sc_h_nvenc_p400.dll")
     with pytest.raises(NvidiaColorUnsupported, match="możliwości"):
-        plan_nvidia_native_color("av1", [clip(**HLG)], PASCAL_CAPS, "telem_nvenc_p400.dll")
+        plan_nvidia_native_color("av1", [clip(**HLG)], PASCAL_CAPS, "sc_h_nvenc_p400.dll")
 
-    dll = _load_color_dll("telem_nvenc_p400.dll", "P10.54M")
+    dll = _load_color_dll("sc_h_nvenc_p400.dll", "P10.54M")
     caps = nc.native_color_caps(dll)
     assert caps == PASCAL_CAPS
     assert not (caps & nc.NV_COLOR_CAP_AV1_SIGNAL)
-    _assert_color_config_validation(dll, "telem_nvenc_")
+    _assert_color_config_validation(dll, "sc_h_nvenc_")

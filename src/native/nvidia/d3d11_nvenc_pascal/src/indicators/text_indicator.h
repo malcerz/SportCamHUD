@@ -8,12 +8,12 @@
 
 class TextIndicator : public IndicatorBase {
 public:
-    TextIndicator(const TelemIndicatorDesc& desc, FontCache* pFontCache, IconCache* pIconCache);
+    TextIndicator(const ScHIndicatorDesc& desc, FontCache* pFontCache, IconCache* pIconCache);
     virtual ~TextIndicator();
 
     virtual bool CreateDeviceResources(ID2D1DeviceContext* pD2D, IDWriteFactory* pDWrite) override;
     virtual void DiscardDeviceResources() override;
-    virtual void Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) override;
+    virtual void Render(ID2D1DeviceContext* pD2D, const ScHFrameState& state) override;
     void SetIcon(const uint8_t* rgba_straight, uint32_t width, uint32_t height, float x, float y);
 private:
     void RenderRef(ID2D1DeviceContext* pD2D, const std::wstring& text);
@@ -24,12 +24,12 @@ private:
 public:
 
     virtual const std::string& GetKey() const override { return m_key; }
-    virtual TelemIndicatorType GetType() const override { return TELEM_IND_TEXT; }
+    virtual ScHIndicatorType GetType() const override { return SC_H_IND_TEXT; }
     virtual int32_t GetZOrder() const override { return m_z_order; }
 
 private:
     std::string             m_key;
-    TelemTextStyle          m_style;
+    ScHTextStyle          m_style;
     float                   m_x;
     float                   m_y;
     float                   m_width;

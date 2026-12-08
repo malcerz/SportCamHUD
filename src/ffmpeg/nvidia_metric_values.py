@@ -6,11 +6,11 @@ from src.indicators.prepared_metrics import metric_channel_name
 
 
 def upload_metric_values(dll, handle, layout, provider, indicators, frame=None):
-    ver_fn = getattr(dll, "sc_h_nvenc_metric_values_version", None) or getattr(dll, "telem_nvenc_metric_values_version", None)
+    ver_fn = getattr(dll, "sc_h_nvenc_metric_values_version", None)
     if ver_fn is None:
-        # Older vendor-isolated Pascal DLLs keep their existing ABI/behaviour.
+        # Pascal DLLs keep their existing ABI/behaviour without metric_values_version.
         return
-    set_samples_fn = getattr(dll, "sc_h_nvenc_set_chart_samples", None) or getattr(dll, "telem_nvenc_set_chart_samples", None)
+    set_samples_fn = getattr(dll, "sc_h_nvenc_set_chart_samples", None)
     for desc in indicators:
         key = bytes(desc.key).split(b"\0", 1)[0].decode("utf-8")
         cfg = layout.get("indicators", {}).get(key, {})
@@ -66,7 +66,7 @@ def upload_metric_values(dll, handle, layout, provider, indicators, frame=None):
 
 def register_layout_fonts(dll, handle, layout):
     """Register resolved files in this pipeline's DirectWrite collection."""
-    add = getattr(dll, "sc_h_nvenc_add_font", None) or getattr(dll, "telem_nvenc_add_font", None)
+    add = getattr(dll, "sc_h_nvenc_add_font", None)
     if add is None:
         return
     from src.indicators.helpers import resolve_indicator_font_path

@@ -226,7 +226,7 @@ def test_nvidia_loader_uses_only_nvidia_runtime(app_root: Path, monkeypatch: pyt
     assert norm_r.endswith("runtime/nvidia")
 
     p400_path = runtime_paths.get_nvidia_native_p400_dll()
-    assert str(p400_path.resolve()).replace("\\", "/").endswith("runtime/nvidia/bin/telem_nvenc_p400.dll")
+    assert str(p400_path.resolve()).replace("\\", "/").endswith("runtime/nvidia/bin/sc_h_nvenc_p400.dll")
 
     if runtime_paths.detect_nvidia_gpus():
         dll_path = runtime_paths.get_nvidia_native_dll()
@@ -243,7 +243,7 @@ def test_nvidia_loader_uses_only_nvidia_runtime(app_root: Path, monkeypatch: pyt
             runtime_paths.get_nvidia_native_dll()
 
         # Explicit variant resolution still resolves strictly inside runtime/nvidia/bin.
-        for variant, expected_name in (("native", "sc_h_nvenc_native.dll"), ("p400", "telem_nvenc_p400.dll")):
+        for variant, expected_name in (("native", "sc_h_nvenc_native.dll"), ("p400", "sc_h_nvenc_p400.dll")):
             monkeypatch.setenv("SC_H_NVENC_VARIANT", variant)
             resolved = runtime_paths.get_nvidia_native_dll()
             norm_res = str(resolved.resolve()).replace("\\", "/")

@@ -31,7 +31,7 @@ from PIL import ImageChops
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from src.ffmpeg.intel_native_exporter import _is_visual_only_key
-from src.ffmpeg.nvidia_config import TelemFrameState
+from src.ffmpeg.nvidia_config import ScHFrameState
 from src.indicators.compositor import normalize_layout_for_save, sanitize_layout_for_json
 from src.indicators.time_display import (
     TIME_DISPLAY_OVERRIDE_KEYS,
@@ -244,7 +244,7 @@ def test_render_time_display_cache_changes_immediately_with_override():
 # ---------------------------------------------------------------------------
 
 def test_nvidia_native_states_apply_time_display_override():
-    states = (TelemFrameState * 2)()
+    states = (ScHFrameState * 2)()
     states[0].time_display_date = b"2026-08-05"
     states[0].time_display_time = b"23:59:50"
     states[1].time_display_date = b"2026-08-06"

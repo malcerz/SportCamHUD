@@ -70,7 +70,7 @@ def test_generic_upload_uses_custom_disk_cache_and_provider_identity(tmp_path, m
     monkeypatch.setattr("src.moving_map.get_shared_tile_cache",lambda:cache)
     class Adapter:
         def __init__(self): self.keys=[]
-        def telem_nvenc_preload_map_tile(self,handle,z,x,y,payload,length):
+        def sc_h_nvenc_preload_map_tile(self,handle,z,x,y,payload,length):
             assert bytes(payload)[:length]==buf.getvalue()
             self.keys.append((z,x,y));return 1
     adapter=Adapter()

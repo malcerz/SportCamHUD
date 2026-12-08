@@ -7,25 +7,25 @@
 
 class BarIndicator : public IndicatorBase {
 public:
-    BarIndicator(const TelemIndicatorDesc& desc, FontCache* pFontCache);
+    BarIndicator(const ScHIndicatorDesc& desc, FontCache* pFontCache);
     virtual ~BarIndicator();
 
     virtual bool CreateDeviceResources(ID2D1DeviceContext* pD2D, IDWriteFactory* pDWrite) override;
     virtual void DiscardDeviceResources() override;
-    virtual void Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) override;
+    virtual void Render(ID2D1DeviceContext* pD2D, const ScHFrameState& state) override;
 
     virtual const std::string& GetKey() const override { return m_key; }
-    virtual TelemIndicatorType GetType() const override { return m_type; }
+    virtual ScHIndicatorType GetType() const override { return m_type; }
     virtual int32_t GetZOrder() const override { return m_z_order; }
 
 private:
-    void RenderHorizontal(ID2D1DeviceContext* pD2D, const TelemFrameState& state);
-    void RenderVertical(ID2D1DeviceContext* pD2D, const TelemFrameState& state);
+    void RenderHorizontal(ID2D1DeviceContext* pD2D, const ScHFrameState& state);
+    void RenderVertical(ID2D1DeviceContext* pD2D, const ScHFrameState& state);
 
 private:
     std::string             m_key;
-    TelemIndicatorType      m_type;
-    TelemBarStyle           m_style;
+    ScHIndicatorType      m_type;
+    ScHBarStyle           m_style;
     float                   m_cx;
     float                   m_cy;
     float                   m_width;

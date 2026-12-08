@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cmath>
 
-SegmentBarIndicator::SegmentBarIndicator(const TelemIndicatorDesc& desc, FontCache* pFontCache)
+SegmentBarIndicator::SegmentBarIndicator(const ScHIndicatorDesc& desc, FontCache* pFontCache)
     : m_key(desc.key)
     , m_style(desc.style.segment_bar)
     , m_cx(desc.x)
@@ -101,7 +101,7 @@ void SegmentBarIndicator::DiscardDeviceResources() {
     m_pFmtRange = nullptr;
 }
 
-void SegmentBarIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
+void SegmentBarIndicator::Render(ID2D1DeviceContext* pD2D, const ScHFrameState& state) {
     if (!pD2D || !m_pActiveBrush || !m_pInactiveBrush) return;
     if (m_style.ref_seg) {
         RenderRef(pD2D, state);
@@ -206,7 +206,7 @@ void SegmentBarIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState
 // non-anti-aliased rounded rectangles on integer pixel boxes, a (0,0,0,75)
 // shadow offset by 1 px under every inactive segment, gradient colour by scale
 // position, value/label/range texts with PIL anchors clamped to the raster.
-void SegmentBarIndicator::RenderRef(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
+void SegmentBarIndicator::RenderRef(ID2D1DeviceContext* pD2D, const ScHFrameState& state) {
     const int n = std::max(2, (int)m_style.segments);
     const float span = (m_style.max_val - m_style.min_val) > 1e-6f ? (m_style.max_val - m_style.min_val) : 100.0f;
     const bool has_val = state.garmin_battery_str[0] && strcmp(state.garmin_battery_str, "--") != 0;

@@ -8,7 +8,7 @@ from pathlib import Path
 from src.gui.telemetry_manager import TelemetryDataManager
 from src.gui.layout_manager import normalize_layout
 from src.multifile import build_timeline_from_paths
-from src.ffmpeg.nvidia_config import TelemFrameState
+from src.ffmpeg.nvidia_config import ScHFrameState
 from src.telemetry_states_fast import compute_fast_telemetry_states
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -71,7 +71,7 @@ def test_fast_telemetry_states_parity_sample(benchmark_data):
         leg_dist = float(tm.resolve_value("distance", cur_dt, source="fit") or 0.0) / 1000.0
         leg_bat = float(plan_tl.value_at(cur_dt, active_time_mapper=timeline) or 0.0)
 
-        # Compare with 32-bit float quantization as stored in TelemFrameState struct
+        # Compare with 32-bit float quantization as stored in ScHFrameState struct
         assert abs(st.speed_kmh - float(np.float32(leg_spd))) <= 1e-6
         assert abs(st.heart_rate_bpm - float(np.float32(leg_hr))) <= 1e-6
         assert abs(st.cadence_rpm - float(np.float32(leg_cad))) <= 1e-6

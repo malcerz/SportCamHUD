@@ -369,7 +369,7 @@ def test_nvidia_preloads_prepared_esri_tiles(monkeypatch):
         def __init__(self):
             self.loaded = []
 
-        def telem_nvenc_preload_map_tile(self, handle, z, x, y, data, size):
+        def sc_h_nvenc_preload_map_tile(self, handle, z, x, y, data, size):
             self.loaded.append((z, x, y))
             return 1
 

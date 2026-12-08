@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(telem_nvenc_native VERSION 1.0.0 LANGUAGES CXX)
+project(sc_h_nvenc_native VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,8 +9,8 @@ include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
-add_library(telem_nvenc_native SHARED
-    src/telem_nvenc_native.cpp
+add_library(sc_h_nvenc_native SHARED
+    src/sc_h_nvenc_native.cpp
     src/d3d11_nvenc_pipeline.cpp
     src/indicators/font_cache.cpp
     src/indicators/icon_cache.cpp
@@ -24,15 +24,15 @@ add_library(telem_nvenc_native SHARED
     src/indicators/lean_indicator.cpp
 )
 
-target_compile_definitions(telem_nvenc_native PRIVATE TELEM_NVENC_BUILD_DLL NVENCAPI_MINOR_VERSION=0)
+target_compile_definitions(sc_h_nvenc_native PRIVATE SC_H_NVENC_BUILD_DLL NVENCAPI_MINOR_VERSION=0)
 
-target_include_directories(telem_nvenc_native PRIVATE
+target_include_directories(sc_h_nvenc_native PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src/indicators
 )
 
-target_link_libraries(telem_nvenc_native PRIVATE
+target_link_libraries(sc_h_nvenc_native PRIVATE
     d3d11
     dxgi
     d2d1
@@ -45,21 +45,21 @@ target_link_libraries(telem_nvenc_native PRIVATE
     windowscodecs
 )
 
-set_target_properties(telem_nvenc_native PROPERTIES
+set_target_properties(sc_h_nvenc_native PROPERTIES
     PREFIX ""
-    OUTPUT_NAME "telem_nvenc_p400"
+    OUTPUT_NAME "sc_h_nvenc_p400"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/bin"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/bin"
     ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/lib"
 )
 
 if(MINGW)
-    target_compile_options(telem_nvenc_native PRIVATE -Wall -Wextra -O3 -msse4.1)
-    target_link_options(telem_nvenc_native PRIVATE
+    target_compile_options(sc_h_nvenc_native PRIVATE -Wall -Wextra -O3 -msse4.1)
+    target_link_options(sc_h_nvenc_native PRIVATE
         -static-libgcc
         -static-libstdc++
         -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic
     )
 elseif(MSVC)
-    target_compile_options(telem_nvenc_native PRIVATE /W4 /O2)
+    target_compile_options(sc_h_nvenc_native PRIVATE /W4 /O2)
 endif()

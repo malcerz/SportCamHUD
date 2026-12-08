@@ -11,8 +11,8 @@ tone mapping, which the NVIDIA Native pipeline does not have, so it is refused (
 PQ/HDR10, wide-gamut SDR, unknown or inconsistent signalling and mixed segments are refused, never guessed.
 
 The explicit colour ABI (``sc_h_nvenc_set_color_config``) is probed dynamically via ``sc_h_nvenc_get_color_caps``
-(Modern DLL from P10.54L2 on; Pascal ``telem_nvenc_p400.dll`` from P10.54M on, without ``AV1_SIGNAL``). Older
-DLLs - including ``telem_nvenc_p400_cull.dll`` or pre-P10.54L2/M builds - report no colour capabilities: for them
+(Modern DLL from P10.54L2 on; Pascal ``sc_h_nvenc_p400.dll`` from P10.54M/P10.59D3 on, without ``AV1_SIGNAL``). Older
+DLLs - including historical ``telem_nvenc_p400_cull.dll`` or pre-P10.54L2/M builds - report no colour capabilities: for them
 only the legacy path (10-bit HLG full range -> HEVC Main10 HLG, the behaviour they were built and validated for)
 is allowed and no colour parameters are passed.
 """

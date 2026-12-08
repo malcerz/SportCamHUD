@@ -1,7 +1,7 @@
 #include "text_indicator.h"
 #include <vector>
 
-TextIndicator::TextIndicator(const TelemIndicatorDesc& desc, FontCache* pFontCache, IconCache* pIconCache)
+TextIndicator::TextIndicator(const ScHIndicatorDesc& desc, FontCache* pFontCache, IconCache* pIconCache)
     : m_key(desc.key)
     , m_style(desc.style.text)
     , m_x(desc.x)
@@ -58,18 +58,18 @@ void TextIndicator::DiscardDeviceResources() {
     if (m_pRefIcon) { m_pRefIcon->Release(); m_pRefIcon = nullptr; }
 }
 
-void TextIndicator::Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) {
+void TextIndicator::Render(ID2D1DeviceContext* pD2D, const ScHFrameState& state) {
     if (!pD2D || !m_pTextFormat || !m_pTextBrush) return;
 
     // 1. Resolve live string
     const char* val_str = "";
-    if (m_key == "exposure_text" || m_style.telemetry_field == TELEM_FIELD_EXPOSURE) {
+    if (m_key == "exposure_text" || m_style.telemetry_field == SC_H_FIELD_EXPOSURE) {
         val_str = state.exposure_str;
-    } else if (m_key == "iso_text" || m_style.telemetry_field == TELEM_FIELD_ISO) {
+    } else if (m_key == "iso_text" || m_style.telemetry_field == SC_H_FIELD_ISO) {
         val_str = state.iso_str;
-    } else if (m_key == "temp_text" || m_style.telemetry_field == TELEM_FIELD_TEMPERATURE) {
+    } else if (m_key == "temp_text" || m_style.telemetry_field == SC_H_FIELD_TEMPERATURE) {
         val_str = state.temp_str;
-    } else if (m_key == "fit_gopro_battery_text" || m_style.telemetry_field == TELEM_FIELD_GOPRO_BATTERY) {
+    } else if (m_key == "fit_gopro_battery_text" || m_style.telemetry_field == SC_H_FIELD_GOPRO_BATTERY) {
         val_str = state.gopro_battery_str;
     }
 

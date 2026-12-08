@@ -17,7 +17,7 @@ from src.ffmpeg.nvidia_config import (
 ROOT = Path(__file__).resolve().parents[1]
 NVIDIA = ROOT / "src/native/nvidia"
 HEADER = NVIDIA / "d3d11_nvenc_modern/include/sc_h_nvenc_api.h"
-PASCAL_HEADER = NVIDIA / "d3d11_nvenc_pascal/include/telem_nvenc_api.h"
+PASCAL_HEADER = NVIDIA / "d3d11_nvenc_pascal/include/sc_h_nvenc_api.h"
 
 _C_SIZES = {"uint32_t": 4, "int32_t": 4, "float": 4, "double": 8}
 
@@ -46,7 +46,7 @@ def test_production_build_source_header_matches_python_abi():
 
 
 def test_pascal_source_header_stays_648_bytes():
-    """src/native/nvidia/d3d11_nvenc_pascal builds telem_nvenc_p400.dll: TelemFrameState must remain 648 bytes."""
+    """src/native/nvidia/d3d11_nvenc_pascal builds sc_h_nvenc_p400.dll: ScHFrameState must remain 648 bytes."""
     assert _header_frame_state_size(PASCAL_HEADER) == SC_H_FRAME_STATE_LEGACY_SIZE == 648
 
 
@@ -71,7 +71,7 @@ def test_pascal_dll_gets_648_byte_stride():
         states[i].speed_kmh = 10.0 + i
         states[i].lean_str = b"lean%d" % i
         states[i].has_fit_temperature = 1
-    dll = SimpleNamespace(_target_path=r"C:\x\runtime\nvidia\bin\telem_nvenc_p400_cull.dll")
+    dll = SimpleNamespace(_target_path=r"C:\x\runtime\nvidia\bin\sc_h_nvenc_p400.dll")
     legacy = telemetry_array_for_dll(dll, states, n)
     assert ctypes.sizeof(legacy) == n * SC_H_FRAME_STATE_LEGACY_SIZE
     raw = bytes(legacy)

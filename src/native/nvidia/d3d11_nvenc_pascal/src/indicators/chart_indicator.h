@@ -7,24 +7,24 @@
 
 class ChartIndicator : public IndicatorBase {
 public:
-    ChartIndicator(const TelemIndicatorDesc& desc, FontCache* pFontCache);
+    ChartIndicator(const ScHIndicatorDesc& desc, FontCache* pFontCache);
     virtual ~ChartIndicator();
 
     virtual bool CreateDeviceResources(ID2D1DeviceContext* pD2D, IDWriteFactory* pDWrite) override;
     virtual void DiscardDeviceResources() override;
-    virtual void Render(ID2D1DeviceContext* pD2D, const TelemFrameState& state) override;
+    virtual void Render(ID2D1DeviceContext* pD2D, const ScHFrameState& state) override;
 
     void SetSamples(const float* samples, uint32_t count);
     void SetCursorTrack(bool x_axis, const float* values, uint32_t count);
     void SetStatic(const uint8_t* rgba_straight, uint32_t width, uint32_t height, float x, float y);
 
     virtual const std::string& GetKey() const override { return m_key; }
-    virtual TelemIndicatorType GetType() const override { return TELEM_IND_CHART; }
+    virtual ScHIndicatorType GetType() const override { return SC_H_IND_CHART; }
     virtual int32_t GetZOrder() const override { return m_z_order; }
 
 private:
     std::string             m_key;
-    TelemChartStyle         m_style;
+    ScHChartStyle         m_style;
     float                   m_cx;
     float                   m_cy;
     float                   m_width;
@@ -42,7 +42,7 @@ private:
     float                   m_static_x = 0.0f;
     float                   m_static_y = 0.0f;
     ID2D1Bitmap*            m_pStaticBmp = nullptr;
-    void RenderRef(ID2D1DeviceContext* pD2D, const TelemFrameState& state);
+    void RenderRef(ID2D1DeviceContext* pD2D, const ScHFrameState& state);
 
     FontCache*              m_pFontCache;
     ID2D1Factory*           m_pD2DFactory;

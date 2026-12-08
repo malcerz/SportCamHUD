@@ -1,6 +1,6 @@
 """NVIDIA Native: the compass reads its own prepared course, never the Track-Up map course.
 
-TelemFrameState (656 B) keeps map_heading_deg/has_map_heading for the map only. The compass course
+ScHFrameState (656 B) keeps map_heading_deg/has_map_heading for the map only. The compass course
 travels through the keyed sample channel ``compass#heading`` (metric_values_version >= 2); NaN means
 "no compass course" and is drawn as "--°" by the DLL.
 """
@@ -17,8 +17,8 @@ def _capture_dll(version=2):
         uploads[key] = [float(ptr[i]) for i in range(count)]
         return 1
 
-    return SimpleNamespace(telem_nvenc_metric_values_version=lambda: version,
-                           telem_nvenc_set_chart_samples=set_samples), uploads
+    return SimpleNamespace(sc_h_nvenc_metric_values_version=lambda: version,
+                           sc_h_nvenc_set_chart_samples=set_samples), uploads
 
 
 def _provider(frames):
@@ -74,10 +74,10 @@ def test_map_state_keeps_track_up_heading_when_compass_is_also_enabled():
         cache=SimpleNamespace(static=SimpleNamespace(gps_track=[(base, 54.3, 18.6)])),
         prepare_snapshot=lambda: str(tmp / "snap.bin"))
     prepare_native_states(provider)
-    from src.ffmpeg.nvidia_config import TelemFrameState
-    assert ctypes.sizeof(TelemFrameState) == 656
+    from src.ffmpeg.nvidia_config import ScHFrameState
+    assert ctypes.sizeof(ScHFrameState) == 656
     raw = Path(provider.native_states_path).read_bytes()
-    states = (TelemFrameState * 2).from_buffer_copy(raw)
+    states = (ScHFrameState * 2).from_buffer_copy(raw)
     assert abs(states[0].map_heading_deg - 49.05086551116354) < 1e-4 and states[0].has_map_heading == 1
     assert abs(states[1].map_heading_deg - 159.28425026527898) < 1e-4 and states[1].has_map_heading == 1
 

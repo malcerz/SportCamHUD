@@ -22,7 +22,7 @@ from src.indicators.gauge import (
 
 ROOT = Path(__file__).resolve().parents[1]
 MODERN_DLL = ROOT / "runtime/nvidia/bin/sc_h_nvenc_native.dll"
-PASCAL_DLL = ROOT / "runtime/nvidia/bin/telem_nvenc_p400.dll"
+PASCAL_DLL = ROOT / "runtime/nvidia/bin/sc_h_nvenc_p400.dll"
 
 MODERN_36_EXPORTS = (
     "sc_h_nvenc_add_font",
@@ -108,11 +108,14 @@ def test_modern_dll_has_all_36_sc_h_exports_and_no_legacy_telem_exports():
     assert not any(n.startswith("telem_nvenc_") for n in exports)
 
 
-def test_pascal_dll_keeps_legacy_telem_exports_and_shared_binding_aliases():
+def test_pascal_dll_exports_32_sc_h_symbols_and_no_legacy_telem():
     if not PASCAL_DLL.is_file():
         pytest.skip("Pascal DLL not provisioned")
+    exports = _read_pe_exports(PASCAL_DLL)
+    assert len(exports) == 32
+    assert not any(n.startswith("telem_nvenc_") for n in exports)
     dll = nc.load_native_pipeline(PASCAL_DLL)
-    assert dll.telem_nvenc_get_color_caps() == 0xDF
+    assert dll.sc_h_nvenc_get_color_caps() == 0xDF
     assert hasattr(dll, "sc_h_nvenc_create")
     assert hasattr(dll, "sc_h_nvenc_set_gauge_needle_style")
     assert not hasattr(dll, "sc_h_nvenc_get_stream_caps")
@@ -132,7 +135,7 @@ load_native_pipeline(sys.argv[1])
     assert r1.returncode != 0
     assert "sc_h_nvenc" in (r1.stderr + r1.stdout)
 
-    fake_pascal = tmp_path / "telem_nvenc_p400.dll"
+    fake_pascal = tmp_path / "sc_h_nvenc_p400.dll"
     shutil.copy2(MODERN_DLL, fake_pascal)
     r2 = subprocess.run([sys.executable, "-c", code, str(fake_pascal)], cwd=str(ROOT), capture_output=True, text=True)
     assert r2.returncode != 0
@@ -143,14 +146,14 @@ def test_sc_h_env_priority_and_telem_fallback(monkeypatch, tmp_path):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "sc_h_nvenc_native.dll").write_bytes(b"m")
-    (bin_dir / "telem_nvenc_p400.dll").write_bytes(b"p")
+    (bin_dir / "sc_h_nvenc_p400.dll").write_bytes(b"p")
     monkeypatch.setattr(rp, "get_nvidia_runtime_dir", lambda: tmp_path)
     monkeypatch.setattr(rp, "detect_nvidia_gpus", lambda refresh=False: [rp.NvidiaGpuInfo("RTX 5070 Ti", (12, 0), "test")])
     for var in ("SC_H_NVENC_VARIANT", "TELEM_NVENC_VARIANT", "SC_H_NVENC_DLL_OVERRIDE", "TELEM_NVENC_DLL_OVERRIDE"):
         monkeypatch.delenv(var, raising=False)
 
     monkeypatch.setenv("TELEM_NVENC_VARIANT", "p400")
-    assert rp.get_nvidia_native_dll().name == "telem_nvenc_p400.dll"
+    assert rp.get_nvidia_native_dll().name == "sc_h_nvenc_p400.dll"
 
     monkeypatch.setenv("SC_H_NVENC_VARIANT", "modern")
     assert rp.get_nvidia_native_dll().name == "sc_h_nvenc_native.dll"
@@ -192,7 +195,7 @@ def test_speed_gauge_unified_geometry_helpers_match_pillow_across_resolutions():
 
     sent = []
     modern_dll = SimpleNamespace(sc_h_nvenc_set_gauge_needle_style=lambda h, k, tip, mr, c: sent.append(("modern", k, tip, mr, c)) or 1)
-    pascal_dll = SimpleNamespace(telem_nvenc_set_gauge_needle_style=lambda h, k, tip, mr, c: sent.append(("pascal", k, tip, mr, c)) or 1)
+    pascal_dll = SimpleNamespace(sc_h_nvenc_set_gauge_needle_style=lambda h, k, tip, mr, c: sent.append(("pascal", k, tip, mr, c)) or 1)
     assert upload_gauge_needle_styles_to_native(modern_dll, object(), layout, inds) == 1
     assert upload_gauge_needle_styles_to_native(pascal_dll, object(), layout, inds) == 1
     assert sent[0][0] == "modern" and sent[1][0] == "pascal"

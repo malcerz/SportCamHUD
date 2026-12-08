@@ -1189,7 +1189,7 @@ def upload_gauge_needle_styles_to_native(dll: ctypes.CDLL, handle: Any, layout: 
     canvas). Without it NVIDIA Native drew a sharp, thinner needle and no centre marker while the
     preview (gauge.py) showed both. Call before sc_h_nvenc_set_indicators.
     """
-    set_fn = getattr(dll, "sc_h_nvenc_set_gauge_needle_style", None) or getattr(dll, "telem_nvenc_set_gauge_needle_style", None)
+    set_fn = getattr(dll, "sc_h_nvenc_set_gauge_needle_style", None)
     if set_fn is None:
         print("[NVIDIA GAUGE] DLL lacks sc_h_nvenc_set_gauge_needle_style: speed gauge needle "
               "tip/centre marker differ from the preview", flush=True)
@@ -1213,7 +1213,7 @@ def upload_gauge_needle_styles_to_native(dll: ctypes.CDLL, handle: Any, layout: 
 
 def upload_ref_text_icons(dll: ctypes.CDLL, handle: Any, indicators: List[ScHIndicatorDesc]) -> int:
     """Reference icons (text.py render_icon) for text widgets; call before set_indicators."""
-    set_static = getattr(dll, "sc_h_nvenc_set_chart_static", None) or getattr(dll, "telem_nvenc_set_chart_static", None)
+    set_static = getattr(dll, "sc_h_nvenc_set_chart_static", None)
     if set_static is None:
         return 0
     n = 0
@@ -2004,8 +2004,8 @@ def apply_ref_charts_to_native(dll: ctypes.CDLL, handle: Any, layout: dict, prov
     uploaded as "<key>#cx" / "<key>#cy". Per frame the DLL only draws the static
     bitmap, the cursor and the value text. Must run before sc_h_nvenc_set_indicators.
     """
-    set_static = getattr(dll, "sc_h_nvenc_set_chart_static", None) or getattr(dll, "telem_nvenc_set_chart_static", None)
-    set_samples = getattr(dll, "sc_h_nvenc_set_chart_samples", None) or getattr(dll, "telem_nvenc_set_chart_samples", None)
+    set_static = getattr(dll, "sc_h_nvenc_set_chart_static", None)
+    set_samples = getattr(dll, "sc_h_nvenc_set_chart_samples", None)
     if provider is None or set_static is None:
         return 0
     descs = {d.key.decode(): d for d in indicators if d.type == 6 and d.key.decode() in _REF_CHART_KEYS}

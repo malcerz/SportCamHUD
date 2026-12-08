@@ -3,7 +3,7 @@
 Provides:
 - Canonical NvidiaBackend identifiers (Single Source of Truth).
 - Canonical GUI profiles and NVENC preset resolution.
-- Native ctypes bindings and structures for sc_h_nvenc_native.dll (Modern) and telem_nvenc_p400.dll (Pascal).
+- Native ctypes bindings and structures for sc_h_nvenc_native.dll (Modern) and sc_h_nvenc_p400.dll (Pascal).
 - Capability detection for NVIDIA Native D3D11 without crashes.
 """
 
@@ -38,7 +38,7 @@ LOCKED_PROFILES = {
     },
     "HEVC_BALANCED": {
         "codec": 0,
-        "quality_mode": 1,   # TELEM_QMODE_QUALITY
+        "quality_mode": 1,   # SC_H_QUALITY_QUALITY
         "preset_p1_to_p7": 3,
         "ffmpeg_fmt": "hevc",
         "vtag": "hvc1",
@@ -47,7 +47,7 @@ LOCKED_PROFILES = {
     },
     "HEVC_QUALITY": {
         "codec": 0,
-        "quality_mode": 1,   # TELEM_QMODE_QUALITY
+        "quality_mode": 1,   # SC_H_QUALITY_QUALITY
         "preset_p1_to_p7": 5,
         "ffmpeg_fmt": "hevc",
         "vtag": "hvc1",
@@ -56,7 +56,7 @@ LOCKED_PROFILES = {
     },
     "HEVC_MAX": {
         "codec": 0,
-        "quality_mode": 2,   # TELEM_QMODE_MAX
+        "quality_mode": 2,   # SC_H_QUALITY_MAX
         "preset_p1_to_p7": 7,
         "ffmpeg_fmt": "hevc",
         "vtag": "hvc1",
@@ -64,8 +64,8 @@ LOCKED_PROFILES = {
         "gui_label": "HEVC Max Quality (Maksymalna jakość sprzętowa)",
     },
     "AV1_FAST": {
-        "codec": 1,          # TELEM_CODEC_AV1
-        "quality_mode": 0,   # TELEM_QMODE_FAST
+        "codec": 1,          # SC_H_CODEC_AV1
+        "quality_mode": 0,   # SC_H_QUALITY_FAST
         "preset_p1_to_p7": 1,
         "ffmpeg_fmt": "obu",
         "vtag": "av01",
@@ -74,7 +74,7 @@ LOCKED_PROFILES = {
     },
     "AV1_BALANCED": {
         "codec": 1,
-        "quality_mode": 1,   # TELEM_QMODE_QUALITY
+        "quality_mode": 1,   # SC_H_QUALITY_QUALITY
         "preset_p1_to_p7": 3,
         "ffmpeg_fmt": "obu",
         "vtag": "av01",
@@ -83,7 +83,7 @@ LOCKED_PROFILES = {
     },
     "AV1_QUALITY": {
         "codec": 1,
-        "quality_mode": 1,   # TELEM_QMODE_QUALITY
+        "quality_mode": 1,   # SC_H_QUALITY_QUALITY
         "preset_p1_to_p7": 5,
         "ffmpeg_fmt": "obu",
         "vtag": "av01",
@@ -92,7 +92,7 @@ LOCKED_PROFILES = {
     },
     "AV1_MAX": {
         "codec": 1,
-        "quality_mode": 2,   # TELEM_QMODE_MAX
+        "quality_mode": 2,   # SC_H_QUALITY_MAX
         "preset_p1_to_p7": 7,
         "ffmpeg_fmt": "obu",
         "vtag": "av01",
@@ -100,8 +100,8 @@ LOCKED_PROFILES = {
         "gui_label": "AV1 Max Quality (P7, Maksymalna jakość sprzętowa)",
     },
     "H264_FAST": {
-        "codec": 2,          # TELEM_CODEC_H264
-        "quality_mode": 0,   # TELEM_QMODE_FAST
+        "codec": 2,          # SC_H_CODEC_H264
+        "quality_mode": 0,   # SC_H_QUALITY_FAST
         "preset_p1_to_p7": 1,
         "ffmpeg_fmt": "h264",
         "vtag": "avc1",
@@ -110,7 +110,7 @@ LOCKED_PROFILES = {
     },
     "H264_BALANCED": {
         "codec": 2,
-        "quality_mode": 1,   # TELEM_QMODE_QUALITY
+        "quality_mode": 1,   # SC_H_QUALITY_QUALITY
         "preset_p1_to_p7": 3,
         "ffmpeg_fmt": "h264",
         "vtag": "avc1",
@@ -119,7 +119,7 @@ LOCKED_PROFILES = {
     },
     "H264_QUALITY": {
         "codec": 2,
-        "quality_mode": 1,   # TELEM_QMODE_QUALITY
+        "quality_mode": 1,   # SC_H_QUALITY_QUALITY
         "preset_p1_to_p7": 5,
         "ffmpeg_fmt": "h264",
         "vtag": "avc1",
@@ -128,7 +128,7 @@ LOCKED_PROFILES = {
     },
     "H264_MAX": {
         "codec": 2,
-        "quality_mode": 2,   # TELEM_QMODE_MAX
+        "quality_mode": 2,   # SC_H_QUALITY_MAX
         "preset_p1_to_p7": 7,
         "ffmpeg_fmt": "h264",
         "vtag": "avc1",
@@ -499,19 +499,21 @@ def resolve_nvenc_ffmpeg_params(
 
 
 def get_native_dll_path() -> Path:
-    """Locate the active NVIDIA native DLL (sc_h_nvenc_native.dll or telem_nvenc_p400.dll)."""
+    """Locate the active NVIDIA native DLL (sc_h_nvenc_native.dll or sc_h_nvenc_p400.dll)."""
     from src.runtime_paths import get_nvidia_native_dll
     return get_nvidia_native_dll()
 
 
 def _resolve_expected_nvidia_variant(target: Path, selection: Any = None) -> str:
-    """Determine expected NVIDIA DLL variant ('modern', 'pascal', 'legacy_modern') without guessing ABI solely from one symbol."""
+    """Determine expected NVIDIA DLL variant ('modern', 'pascal', 'legacy_pascal', 'legacy_modern') without guessing ABI from export prefixes."""
     name = target.name.lower()
-    if name.startswith("telem_nvenc_p400"):
+    if name.startswith("sc_h_nvenc_p400"):
         return "pascal"
     if name == "sc_h_nvenc_native.dll":
         return "modern"
-    if name == "sc_h_nvenc_native.dll":
+    if name.startswith("telem_nvenc_p400"):
+        return "legacy_pascal"
+    if name == "telem_nvenc_native.dll":
         return "legacy_modern"
 
     if selection is None:
@@ -542,8 +544,66 @@ def _resolve_expected_nvidia_variant(target: Path, selection: Any = None) -> str
         pass
     raise RuntimeError(
         f"Nie można jednoznacznie określić wariantu ABI dla biblioteki NVIDIA '{target.name}'. "
-        "Użyj kanonicznej nazwy sc_h_nvenc_native.dll / telem_nvenc_p400.dll lub ustaw SC_H_NVENC_VARIANT."
+        "Użyj kanonicznej nazwy sc_h_nvenc_native.dll / sc_h_nvenc_p400.dll lub ustaw SC_H_NVENC_VARIANT."
     )
+
+
+def _validate_loaded_nvidia_dll(dll: Any, target: Path, expected_variant: str) -> tuple[str, int]:
+    """Validate loaded NVIDIA DLL against ``expected_variant`` and return ``(symbol_prefix, frame_state_size)``."""
+    if expected_variant in ("pascal", "modern") and hasattr(dll, "telem_nvenc_create") and not hasattr(dll, "sc_h_nvenc_create"):
+        raise RuntimeError(f"Odrzucono przestarzałą bibliotekę telem_nvenc zamiast sc_h_nvenc: {target.name}")
+
+    if expected_variant == "pascal":
+        if not hasattr(dll, "sc_h_nvenc_create"):
+            raise RuntimeError(f"Biblioteka NVIDIA Pascal {target.name} nie posiada wymaganego eksportu sc_h_nvenc_create")
+        if (
+            hasattr(dll, "sc_h_nvenc_get_stream_caps")
+            or hasattr(dll, "sc_h_nvenc_set_stream_config")
+            or hasattr(dll, "sc_h_nvenc_metric_values_version")
+            or hasattr(dll, "sc_h_nvenc_add_font")
+        ):
+            raise RuntimeError(
+                f"Odrzucono niezgodny wariant DLL dla Pascal (oczekiwano sc_h_nvenc_p400 ABI 648 B / SDK 13.0): {target.name}"
+            )
+        if not hasattr(dll, "sc_h_nvenc_get_color_caps"):
+            raise RuntimeError(f"Biblioteka NVIDIA Pascal {target.name} nie posiada eksportu sc_h_nvenc_get_color_caps")
+        dll.sc_h_nvenc_get_color_caps.restype = ctypes.c_uint32
+        dll.sc_h_nvenc_get_color_caps.argtypes = []
+        color_caps = int(dll.sc_h_nvenc_get_color_caps())
+        if color_caps & NV_COLOR_CAP_AV1_SIGNAL:
+            raise RuntimeError(
+                f"Odrzucono niezgodny wariant DLL dla Pascal (wykryto NV_COLOR_CAP_AV1_SIGNAL w caps=0x{color_caps:X}): {target.name}"
+            )
+        return "sc_h_nvenc_", SC_H_FRAME_STATE_LEGACY_SIZE
+
+    if expected_variant == "modern":
+        if not hasattr(dll, "sc_h_nvenc_create"):
+            raise RuntimeError(f"Biblioteka NVIDIA Modern {target.name} nie posiada wymaganego eksportu sc_h_nvenc_create")
+        if not hasattr(dll, "sc_h_nvenc_get_stream_caps"):
+            raise RuntimeError(
+                f"Odrzucono niezgodny wariant DLL dla Modern (brak sc_h_nvenc_get_stream_caps, ABI 656 B / SDK 13.1): {target.name}"
+            )
+        if hasattr(dll, "sc_h_nvenc_get_color_caps"):
+            dll.sc_h_nvenc_get_color_caps.restype = ctypes.c_uint32
+            dll.sc_h_nvenc_get_color_caps.argtypes = []
+            color_caps = int(dll.sc_h_nvenc_get_color_caps())
+            if not (color_caps & NV_COLOR_CAP_AV1_SIGNAL):
+                raise RuntimeError(
+                    f"Odrzucono niezgodny wariant DLL dla Modern (brak NV_COLOR_CAP_AV1_SIGNAL w caps=0x{color_caps:X}): {target.name}"
+                )
+        return "sc_h_nvenc_", ctypes.sizeof(ScHFrameState)
+
+    if expected_variant == "legacy_pascal":
+        if hasattr(dll, "sc_h_nvenc_create") or hasattr(dll, "telem_nvenc_get_stream_caps"):
+            raise RuntimeError(f"Biblioteka {target.name} nie spełnia kontraktu legacy Pascal (telem_nvenc_*)")
+        if not hasattr(dll, "telem_nvenc_create"):
+            raise RuntimeError(f"Biblioteka Pascal {target.name} nie posiada eksportu telem_nvenc_create")
+        return "telem_nvenc_", SC_H_FRAME_STATE_LEGACY_SIZE
+
+    # legacy_modern (diagnostic override only)
+    if not hasattr(dll, "telem_nvenc_create") or not hasattr(dll, "telem_nvenc_get_stream_caps"):
+        raise RuntimeError(f"Biblioteka {target.name} nie spełnia kontraktu legacy Modern (telem_nvenc_*)")
+    return "telem_nvenc_", ctypes.sizeof(ScHFrameState)
 
 
 def is_nvidia_native_available() -> Tuple[bool, str]:
@@ -577,20 +637,10 @@ def is_nvidia_native_available() -> Tuple[bool, str]:
         log_runtime_diagnostic("nvidia", dll_path)
         sc_h_sync_dll_env()
         dll = ctypes.CDLL(str(dll_path))
-        if expected_variant == "pascal":
-            if hasattr(dll, "sc_h_nvenc_create") or hasattr(dll, "telem_nvenc_get_stream_caps") or hasattr(dll, "sc_h_nvenc_get_stream_caps"):
-                return False, f"Niezgodny wariant DLL dla Pascal ({dll_path.name})."
-            if not hasattr(dll, "telem_nvenc_create"):
-                return False, "Biblioteka DLL nie posiada wymaganego eksportu telem_nvenc_create."
-        elif expected_variant == "modern":
-            if hasattr(dll, "telem_nvenc_create") and not hasattr(dll, "sc_h_nvenc_create"):
-                return False, f"Załadowano przestarzałą bibliotekę telem_nvenc zamiast sc_h_nvenc ({dll_path.name})."
-            if not hasattr(dll, "sc_h_nvenc_create"):
-                return False, "Biblioteka DLL nie posiada wymaganego eksportu sc_h_nvenc_create."
-        else:
-            if not hasattr(dll, "telem_nvenc_create"):
-                return False, "Biblioteka DLL nie posiada wymaganego eksportu telem_nvenc_create."
+        _validate_loaded_nvidia_dll(dll, dll_path, expected_variant)
         return True, "Dostępny"
+    except RuntimeError as ex:
+        return False, str(ex)
     except Exception as ex:
         return False, f"Błąd ładowania DLL: {ex}"
 
@@ -891,14 +941,14 @@ class ScHFrameState(ctypes.Structure):
         ("lean_roll_deg", ctypes.c_float),
         ("lean_str", ctypes.c_char * 32),
         # Garmin FIT ambient temperature (fit_temperature_text). ABI of sc_h_nvenc_native.dll
-        # (src/native/nvidia/d3d11_nvenc_modern): sizeof == 656. The Pascal telem_nvenc_p400*.dll has no
+        # (src/native/nvidia/d3d11_nvenc_modern): sizeof == 656. The Pascal sc_h_nvenc_p400*.dll has no
         # such tail (sizeof == 648) - see telemetry_array_for_dll().
         ("fit_temperature_c", ctypes.c_float),
         ("has_fit_temperature", ctypes.c_int32),
     ]
 
 
-SC_H_FRAME_STATE_LEGACY_SIZE = 648  # src/native/nvidia/d3d11_nvenc_pascal (Pascal telem_nvenc_p400*.dll)
+SC_H_FRAME_STATE_LEGACY_SIZE = 648  # src/native/nvidia/d3d11_nvenc_pascal (Pascal sc_h_nvenc_p400*.dll)
 
 
 def telemetry_array_for_dll(dll: Any, states: Any, count: int) -> Any:
@@ -913,13 +963,13 @@ def telemetry_array_for_dll(dll: Any, states: Any, count: int) -> Any:
         is_pascal = int(frame_size) == SC_H_FRAME_STATE_LEGACY_SIZE
     else:
         variant = str(getattr(dll, "_sc_h_variant", "") or "").lower()
-        if variant == "pascal":
+        if variant in ("pascal", "legacy_pascal"):
             is_pascal = True
         elif variant in ("modern", "legacy_modern"):
             is_pascal = False
         else:
             target = str(getattr(dll, "_target_path", "") or "").lower()
-            is_pascal = "telem_nvenc_p400" in target
+            is_pascal = ("sc_h_nvenc_p400" in target) or ("telem_nvenc_p400" in target)
     if not is_pascal:
         return states
     import numpy as np
@@ -1426,8 +1476,8 @@ class ScHColorInfo(ctypes.Structure):
 
 
 def native_color_caps(dll: Any) -> int:
-    """TELEM_NV_COLOR_CAP_* bits of a loaded NVIDIA Native DLL; 0 for legacy builds without colour caps."""
-    fn = getattr(dll, "sc_h_nvenc_get_color_caps", None) or getattr(dll, "telem_nvenc_get_color_caps", None)
+    """SC_H_NV_COLOR_CAP_* bits of a loaded NVIDIA Native DLL; 0 for legacy builds without colour caps."""
+    fn = getattr(dll, "sc_h_nvenc_get_color_caps", None)
     if fn is None:
         return 0
     try:
@@ -1437,8 +1487,8 @@ def native_color_caps(dll: Any) -> int:
 
 
 def query_native_color_info(dll: Any, handle: Any) -> Optional[dict]:
-    """Colour setup the configured pipeline applied (None for DLLs without telem_nvenc_get_color_info)."""
-    fn = getattr(dll, "sc_h_nvenc_get_color_info", None) or getattr(dll, "telem_nvenc_get_color_info", None)
+    """Colour setup the configured pipeline applied (None for DLLs without sc_h_nvenc_get_color_info)."""
+    fn = getattr(dll, "sc_h_nvenc_get_color_info", None)
     if not handle or fn is None:
         return None
     info = ScHColorInfo(struct_size=ctypes.sizeof(ScHColorInfo))
@@ -1469,8 +1519,8 @@ class NvidiaStreamTimestampUnsupported(RuntimeError):
 
 
 def native_stream_caps(dll: Any) -> int:
-    """TELEM_NV_STREAM_CAP_* bits of a loaded NVIDIA Native DLL; 0 for legacy builds."""
-    fn = getattr(dll, "sc_h_nvenc_get_stream_caps", None) or getattr(dll, "telem_nvenc_get_stream_caps", None)
+    """SC_H_NV_STREAM_CAP_* bits of a loaded NVIDIA Native DLL; 0 for Pascal/legacy builds."""
+    fn = getattr(dll, "sc_h_nvenc_get_stream_caps", None)
     if fn is None:
         return 0
     try:
@@ -1480,19 +1530,20 @@ def native_stream_caps(dll: Any) -> int:
 
 
 def resolve_native_stream_transport(dll: Any, dll_path: Path | str, spec: Optional[dict] = None) -> tuple[bool, int]:
-    """Decide whether NVIDIA Native exports use NUT timestamped framing or legacy raw+setts.
+    """Decide whether NVIDIA Native exports use NUT timestamped framing or Pascal raw+setts.
 
     Returns ``(use_nut, stream_caps)``.  Any non-Pascal DLL without
-    ``TELEM_NV_STREAM_CAP_NUT_TIMESTAMPS`` raises loudly instead of silently
-    corrupting B-frame PTS/DTS in the MP4 container.  The un-rebuilt Pascal DLL
-    (``telem_nvenc_p400*.dll``) is hardware-limited to ``NUM_MAX_BFRAMES == 0``
-    and keeps the legacy path until Pascal is rebuilt.
+    ``SC_H_NV_STREAM_CAP_NUT_TIMESTAMPS`` raises loudly instead of silently
+    corrupting B-frame PTS/DTS in the MP4 container.  The Pascal DLL
+    (``sc_h_nvenc_p400*.dll``) is hardware-limited to ``NUM_MAX_BFRAMES == 0``
+    and keeps the raw stream + setts timestamp path.
     """
     caps = native_stream_caps(dll)
     if caps & NV_STREAM_CAP_NUT_TIMESTAMPS:
         return True, caps
     name = Path(dll_path).name.lower() if dll_path else ""
-    if name.startswith("telem_nvenc_p400"):
+    variant = str(getattr(dll, "_sc_h_variant", "") or "").lower()
+    if variant in ("pascal", "legacy_pascal") or name.startswith(("sc_h_nvenc_p400", "telem_nvenc_p400")):
         return False, caps
     codec_id = int((spec or {}).get("codec", 0))
     preset = int((spec or {}).get("preset_p1_to_p7", 0))
@@ -1598,7 +1649,7 @@ _LOADED_DLL: Optional[ctypes.CDLL] = None
 
 def query_native_adapter(dll: ctypes.CDLL, handle: Any) -> Optional[dict]:
     """Adapter the configured native pipeline actually runs on (None for DLLs without the export)."""
-    fn = getattr(dll, "sc_h_nvenc_get_adapter_info", None) or getattr(dll, "telem_nvenc_get_adapter_info", None)
+    fn = getattr(dll, "sc_h_nvenc_get_adapter_info", None)
     if not handle or fn is None:
         return None
     name = ctypes.create_unicode_buffer(128)
@@ -1626,7 +1677,7 @@ def _bind_nvidia_symbol(dll: Any, prefix: str, suffix: str, restype: Any, argtyp
 
 
 def load_native_pipeline(dll_path: Optional[Path] = None) -> ctypes.CDLL:
-    """Load and bind sc_h_nvenc_native.dll (Modern) or telem_nvenc_p400.dll (Pascal) with full signatures."""
+    """Load and bind sc_h_nvenc_native.dll (Modern) or sc_h_nvenc_p400.dll (Pascal) with full signatures."""
     global _LOADED_DLL
 
     selection = None
@@ -1659,28 +1710,7 @@ def load_native_pipeline(dll_path: Optional[Path] = None) -> ctypes.CDLL:
     dll = ctypes.CDLL(target_resolved)
     dll._target_path = target_resolved
 
-    if expected_variant == "pascal":
-        if hasattr(dll, "sc_h_nvenc_create") or hasattr(dll, "sc_h_nvenc_get_stream_caps") or hasattr(dll, "telem_nvenc_get_stream_caps"):
-            raise RuntimeError(f"Odrzucono niezgodny wariant DLL dla Pascal (oczekiwano telem_nvenc_p400 ABI 648 B): {target.name}")
-        if not hasattr(dll, "telem_nvenc_create"):
-            raise RuntimeError(f"Biblioteka Pascal {target.name} nie posiada eksportu telem_nvenc_create")
-        prefix = "telem_nvenc_"
-        frame_state_size = SC_H_FRAME_STATE_LEGACY_SIZE
-    elif expected_variant == "modern":
-        if hasattr(dll, "telem_nvenc_create") and not hasattr(dll, "sc_h_nvenc_create"):
-            raise RuntimeError(f"Odrzucono przestarzałą bibliotekę telem_nvenc zamiast sc_h_nvenc: {target.name}")
-        if not hasattr(dll, "sc_h_nvenc_create"):
-            raise RuntimeError(f"Biblioteka NVIDIA Modern {target.name} nie posiada eksportu sc_h_nvenc_create")
-        if not hasattr(dll, "sc_h_nvenc_get_stream_caps"):
-            raise RuntimeError(f"Biblioteka NVIDIA Modern {target.name} nie posiada eksportu sc_h_nvenc_get_stream_caps")
-        prefix = "sc_h_nvenc_"
-        frame_state_size = ctypes.sizeof(ScHFrameState)
-    else:  # legacy_modern (only when explicitly targeted)
-        if not hasattr(dll, "telem_nvenc_create") or not hasattr(dll, "telem_nvenc_get_stream_caps"):
-            raise RuntimeError(f"Biblioteka {target.name} nie spełnia kontraktu legacy Modern (telem_nvenc_*)")
-        prefix = "telem_nvenc_"
-        frame_state_size = ctypes.sizeof(ScHFrameState)
-
+    prefix, frame_state_size = _validate_loaded_nvidia_dll(dll, target, expected_variant)
     dll._sc_h_variant = expected_variant
     dll._sc_h_symbol_prefix = prefix
     dll._sc_h_frame_state_size = frame_state_size
@@ -1715,8 +1745,8 @@ def load_native_pipeline(dll_path: Optional[Path] = None) -> ctypes.CDLL:
         [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int32, ctypes.c_void_p, ctypes.c_uint32],
         required=False,
     )
-    _bind_nvidia_symbol(dll, prefix, "get_stream_caps", ctypes.c_uint32, [], required=(expected_variant != "pascal"))
-    _bind_nvidia_symbol(dll, prefix, "set_stream_config", ctypes.c_int, [ctypes.c_void_p, ctypes.POINTER(ScHNvStreamConfig)], required=(expected_variant != "pascal"))
+    _bind_nvidia_symbol(dll, prefix, "get_stream_caps", ctypes.c_uint32, [], required=(expected_variant in ("modern", "legacy_modern")))
+    _bind_nvidia_symbol(dll, prefix, "set_stream_config", ctypes.c_int, [ctypes.c_void_p, ctypes.POINTER(ScHNvStreamConfig)], required=(expected_variant in ("modern", "legacy_modern")))
     _bind_nvidia_symbol(
         dll, prefix, "set_chart_static", ctypes.c_int,
         [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_float, ctypes.c_float],
@@ -1774,26 +1804,6 @@ def load_native_pipeline(dll_path: Optional[Path] = None) -> ctypes.CDLL:
     return dll
 
 
-# Compatibility aliases for existing Python callers/tests importing Telem* symbols
-TELEM_FRAME_STATE_LEGACY_SIZE = SC_H_FRAME_STATE_LEGACY_SIZE
-TelemVideoClipDesc = ScHVideoClipDesc
+# Diagnostic compatibility aliases for legacy probe scripts
 TelemFrameState = ScHFrameState
-TelemTextStyle = ScHTextStyle
-TelemTimeDisplayStyle = ScHTimeDisplayStyle
-TelemBarStyle = ScHBarStyle
-TelemSegmentBarStyle = ScHSegmentBarStyle
-TelemGaugeStyle = ScHGaugeStyle
-TelemChartStyle = ScHChartStyle
-TelemMapStyle = ScHMapStyle
-TelemLeanStyle = ScHLeanStyle
-TelemIndicatorStyle = ScHIndicatorStyle
 TelemIndicatorDesc = ScHIndicatorDesc
-TelemEncoderConfig = ScHEncoderConfig
-TelemNvencConfig = ScHNvencConfig
-TelemColorConfig = ScHColorConfig
-TelemColorInfo = ScHColorInfo
-TelemNvStreamConfig = ScHNvStreamConfig
-TelemProgressInfo = ScHProgressInfo
-TelemPipelineStats = ScHPipelineStats
-TelemMapCacheStats = ScHMapCacheStats
-TelemCompressionStats = ScHCompressionStats

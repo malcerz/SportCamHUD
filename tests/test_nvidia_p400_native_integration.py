@@ -39,7 +39,7 @@ def test_p400_auto_detection_and_paths():
 
     # Check canonical DLL path
     dll_path = get_nvidia_native_dll()
-    assert dll_path.name == "telem_nvenc_p400.dll"
+    assert dll_path.name == "sc_h_nvenc_p400.dll"
     assert dll_path.exists(), f"DLL not found: {dll_path}"
 
     # Check native availability

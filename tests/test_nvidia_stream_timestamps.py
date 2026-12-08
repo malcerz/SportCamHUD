@@ -39,7 +39,7 @@ def test_stream_caps_allows_pascal_dll_legacy_path():
     pascal = SimpleNamespace()
     use_nut, caps = nc.resolve_native_stream_transport(
         pascal,
-        Path("runtime/nvidia/bin/telem_nvenc_p400.dll"),
+        Path("runtime/nvidia/bin/sc_h_nvenc_p400.dll"),
         {"codec": 0, "preset_p1_to_p7": 5},
     )
     assert use_nut is False

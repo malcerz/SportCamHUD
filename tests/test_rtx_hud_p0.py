@@ -56,18 +56,18 @@ def test_continuity_keeps_existing_widgets_and_excludes_unprepared_channels():
 
 def test_first_native_preview_state_is_not_lost():
     from src.ffmpeg.nvidia_native_preview import NvidiaNativePreviewRenderer
-    from src.ffmpeg.nvidia_config import TelemFrameState
+    from src.ffmpeg.nvidia_config import ScHFrameState
     renderer = NvidiaNativePreviewRenderer.__new__(NvidiaNativePreviewRenderer)
     calls = []
     renderer._initialized = False
     renderer.handle = 1
-    renderer.dll = SimpleNamespace(telem_nvenc_set_telemetry=lambda *args: calls.append(args),
-                                   telem_nvenc_destroy=lambda *args: None)
+    renderer.dll = SimpleNamespace(sc_h_nvenc_set_telemetry=lambda *args: calls.append(args),
+                                   sc_h_nvenc_destroy=lambda *args: None)
     renderer.initialize = lambda: True
     renderer.layout = {"indicators": {}}
     renderer.provider = None
     renderer._metric_indicators = []
-    renderer.set_telemetry_state(TelemFrameState(speed_kmh=23.5))
+    renderer.set_telemetry_state(ScHFrameState(speed_kmh=23.5))
     assert len(calls) == 1 and calls[0][1][0].speed_kmh == 23.5
     renderer.handle = None
 
@@ -129,8 +129,8 @@ def test_frame_index_view_slices_metric_channels():
 def test_missing_sample_overwrites_previous_native_value_with_nan():
     from src.ffmpeg.nvidia_metric_values import upload_metric_values
     captured = []
-    dll = SimpleNamespace(telem_nvenc_metric_values_version=lambda:1,
-        telem_nvenc_set_chart_samples=lambda handle,key,ptr,count: captured.append(float(ptr[0])) or 1)
+    dll = SimpleNamespace(sc_h_nvenc_metric_values_version=lambda:1,
+        sc_h_nvenc_set_chart_samples=lambda handle,key,ptr,count: captured.append(float(ptr[0])) or 1)
     cache = SimpleNamespace(has_channel=lambda name:True, get_scalar=lambda name,index:None)
     provider = SimpleNamespace(cache=cache, frame=lambda index:{"indicator_values":{},
         "extra_indicators":{"speed_text":(99,"km/h","stale")}})

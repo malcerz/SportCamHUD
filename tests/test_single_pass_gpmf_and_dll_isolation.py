@@ -154,7 +154,7 @@ def test_all_vendor_dll_isolation_scenarios(scenario):
     intel_dll = get_intel_native_dll()
     amd_dll = get_amd_native_dll()
     nv_modern_dll = get_runtime_dir() / "nvidia" / "bin" / "sc_h_nvenc_native.dll"
-    nv_p400_dll = get_runtime_dir() / "nvidia" / "bin" / "telem_nvenc_p400.dll"
+    nv_p400_dll = get_runtime_dir() / "nvidia" / "bin" / "sc_h_nvenc_p400.dll"
     nvidia_dll = nv_modern_dll if nv_modern_dll.is_file() else (nv_p400_dll if nv_p400_dll.is_file() else nv_modern_dll)
 
     if "intel" in scenario and not intel_dll.is_file():
