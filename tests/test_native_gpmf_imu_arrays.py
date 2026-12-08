@@ -50,6 +50,6 @@ def test_deployed_module_returns_imu_arrays_for_empty_result(tmp_path):
     from src.telemetry_native_gpmf import _get_native_module
     mod = _get_native_module()
     if mod is None:
-        pytest.skip("telem_gpmf_native is not available")
+        pytest.skip("sc_h_gpmf_native is not available")
     res = mod.extract_gpmf_dict(str(tmp_path / "missing.mp4"), False)
     assert res["success"] is False and "accelerometer_samples" not in res

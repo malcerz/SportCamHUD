@@ -114,5 +114,5 @@ def test_render_mixin_snapshot_carries_rate_control_direct_and_queue():
 def test_amd_exporter_reports_rate_control_with_real_qp():
     src = (Path(__file__).resolve().parents[1] / "src/ffmpeg/amd_native_exporter.py").read_text(encoding="utf-8")
     assert 'rate_control="VBR"' in src
-    assert "telem_amd_get_encoder_qp_stats" in src
+    assert "sc_h_amd_get_encoder_qp_stats" in src
     assert "qp_samples_val" in src

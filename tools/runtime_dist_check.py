@@ -44,6 +44,13 @@ def is_dead_backup(name: str) -> bool:
     return bool(_BACKUP_RE.search(n)) or ".bak_" in n or ".prev_" in n or n.endswith((".bak", ".prev"))
 
 
+LEGACY_FORBIDDEN_FILENAMES = {
+    "telem_amd_native.dll",
+    "telem_gpmf_native.pyd",
+    "telem_trackup_rotate.dll",
+}
+
+
 def sha256(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -134,16 +141,19 @@ def verify_dist(dist: Path) -> dict:
         from build_portable_release import FORBIDDEN_SHA256
     except Exception:                                  # pragma: no cover - packager not importable
         FORBIDDEN_SHA256 = set()
-    backups, forbidden = [], []
+    backups, forbidden, legacy_names = [], [], []
     for p in sorted(dist.rglob("*")):
         if not p.is_file():
             continue
         rel = p.relative_to(dist).as_posix()
         if is_dead_backup(p.name):
             backups.append(rel)
+        if p.name.lower() in LEGACY_FORBIDDEN_FILENAMES and rel.startswith("runtime/"):
+            legacy_names.append(rel)
         if p.suffix.lower() in (".dll", ".exe", ".pyd") and rel.startswith("runtime/") and sha256(p) in FORBIDDEN_SHA256:
             forbidden.append(rel)
     problems += [f"dead backup in distribution: {b}" for b in backups]
+    problems += [f"legacy renamed binary in distribution: {l}" for l in legacy_names]
     problems += [f"superseded binary in distribution: {f}" for f in forbidden]
     closure = native_import_closure(dist)
     problems += closure["problems"]

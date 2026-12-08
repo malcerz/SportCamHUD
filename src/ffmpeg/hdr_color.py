@@ -50,7 +50,7 @@ UNCERTAIN_HDR_MESSAGE = ("Nie można jednoznacznie ustalić formatu HDR nagrania
 SDR_TRANSFERS = {"bt709", "smpte170m", "bt470bg", "bt470m", "smpte240m", "iec61966-2-1",
                  "iec61966-2-4", "bt1361e", "gamma22", "gamma28"}
 
-# Native colour pipeline values (AMD_NATIVE_COLOR_PIPELINE / telem_amd_get_color_pipeline).
+# Native colour pipeline values (AMD_NATIVE_COLOR_PIPELINE / sc_h_amd_get_color_pipeline).
 PIPELINE_SDR = 0
 PIPELINE_HLG_TO_SDR = 1
 PIPELINE_HLG_PRESERVE = 2
@@ -354,7 +354,7 @@ def resolve_native_pipeline(
     if mode == HDR_MODE_PRESERVE:
         if not dll_color_features & 0x2:
             raise HDRExportConfigError(
-                "Załadowana biblioteka AMD (telem_amd_native.dll) nie obsługuje zachowania HDR. "
+                "Załadowana biblioteka AMD (sc_h_amd_native.dll) nie obsługuje zachowania HDR. "
                 "Eksport HDR nie został rozpoczęty.")
         if str(codec_name).upper() != "HEVC":
             raise HDRExportConfigError(
@@ -366,6 +366,6 @@ def resolve_native_pipeline(
         return PIPELINE_HLG_PRESERVE
     if not dll_color_features & 0x1:
         raise HDRExportConfigError(
-            "Załadowana biblioteka AMD (telem_amd_native.dll) nie obsługuje konwersji HLG→SDR. "
+            "Załadowana biblioteka AMD (sc_h_amd_native.dll) nie obsługuje konwersji HLG→SDR. "
             "Eksport nie został rozpoczęty, aby nie zapisać błędnych kolorów.")
     return PIPELINE_HLG_TO_SDR

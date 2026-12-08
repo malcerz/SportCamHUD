@@ -17,15 +17,15 @@ from src.render_progress import RenderProgressTracker
 
 
 def test_amd_native_dll_exports_qp_stats_symbol():
-    """Verify that the compiled telem_amd_native.dll exports telem_amd_get_encoder_qp_stats and handles null handle."""
-    dll_path = Path("runtime/amd/bin/telem_amd_native.dll")
+    """Verify that the compiled sc_h_amd_native.dll exports sc_h_amd_get_encoder_qp_stats and handles null handle."""
+    dll_path = Path("runtime/amd/bin/sc_h_amd_native.dll")
     if not dll_path.exists():
         pytest.skip(f"Native DLL not found at {dll_path}")
 
     dll = ctypes.CDLL(str(dll_path))
-    assert hasattr(dll, "telem_amd_get_encoder_qp_stats"), "telem_amd_get_encoder_qp_stats must be exported"
+    assert hasattr(dll, "sc_h_amd_get_encoder_qp_stats"), "sc_h_amd_get_encoder_qp_stats must be exported"
 
-    func = dll.telem_amd_get_encoder_qp_stats
+    func = dll.sc_h_amd_get_encoder_qp_stats
     func.restype = None
     func.argtypes = [
         c_void_p,

@@ -243,10 +243,10 @@ def test_trackup_native_rotation_is_bit_identical_to_pillow(monkeypatch):
     import numpy as np
     from PIL import Image
     import src.moving_map as mm
-    dll = Path(mm.__file__).resolve().parent.parent / "runtime" / "generic" / "bin" / "telem_trackup_rotate.dll"
+    dll = Path(mm.__file__).resolve().parent.parent / "runtime" / "generic" / "bin" / "sc_h_trackup_rotate.dll"
     if not dll.exists():
         import pytest
-        pytest.skip("telem_trackup_rotate.dll not built")
+        pytest.skip("sc_h_trackup_rotate.dll not built")
     out = 96
     size = mm.track_up_working_size(out)
     rng = np.random.default_rng(2)

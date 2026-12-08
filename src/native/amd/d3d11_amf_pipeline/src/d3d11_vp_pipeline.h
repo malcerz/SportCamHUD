@@ -58,6 +58,15 @@ struct VPPipelineStats {
     int prev_local_query_ready = -1;
     UINT64 same_slot_previous_frame = UINT64_MAX;
     int same_slot_query_ready = -1;
+    bool profiling_unavailable = false;
+};
+
+enum class GpuQueryWaitResult {
+    Ok,
+    Timeout,
+    Stopped,
+    DeviceRemoved,
+    Error,
 };
 
 struct HUDDirtyRect {
@@ -281,6 +290,33 @@ public:
 
     bool CanUseInputSurface(ID3D11Texture2D* texture, UINT arrayIndex);
     bool WaitForComputeCompletion(UINT frameIndex);
+    GpuQueryWaitResult WaitForGpuQuery(
+        ID3D11Query* query,
+        void* outData,
+        UINT dataSize,
+        UINT frameIndex,
+        const char* queryName,
+        std::chrono::steady_clock::time_point deadline,
+        HRESULT* outHr = nullptr
+    );
+    bool ReadProfilingTimestamps(
+        VPPipelineStats* outStats,
+        bool enableHUD,
+        UINT frameIndex,
+        std::chrono::milliseconds timeout = std::chrono::seconds(15)
+    );
+    void SetStopEvent(HANDLE stopEvent) { m_stopEvent = stopEvent; }
+    void AttachExternalDeviceForTest(ID3D11Device* pDevice, ID3D11DeviceContext* pContext,
+                                     ID3D11Query* disjointQ, ID3D11Query* startQ,
+                                     ID3D11Query* endQ, ID3D11Query* computeQ = nullptr) {
+        m_device = pDevice;
+        m_context = pContext;
+        m_disjointQuery = disjointQ;
+        m_startQuery = startQ;
+        m_endQuery = endQ;
+        m_computeCompletionQuery = computeQ;
+        m_resourcesReleased = true; // Test borrows raw pointers without owning ReleaseResources().
+    }
     bool IsP010PlaneOutputEnabled() const { return m_p010PlaneOutputEnabled; }
     ID3D11Texture2D* GetLastP010YTexture() const { return m_lastP010YTexture; }
     ID3D11Texture2D* GetLastP010UVTexture() const { return m_lastP010UVTexture; }
@@ -411,7 +447,7 @@ public:
     // ── ETAP 2A FIX: start-of-frame clears on demand ────────────────────
     // Runs exactly the clears ProcessFrame performs internally at frame
     // start (previous ABOVE regions + previous AFTER-MAP gauge tile).  The
-    // exporter invokes this BEFORE telem_amd_update_hud_regions uploads the
+    // exporter invokes this BEFORE sc_h_amd_update_hud_regions uploads the
     // below-canvas dirty rects, so BELOW-widget pixels erased underneath the
     // previous gauge tile are restored by that same frame's upload instead
     // of being destroyed by it.  Both clear states (m_abovePrevRegions,
@@ -743,6 +779,7 @@ private:
     ID3D11Query* m_disjointQuery = nullptr;
     ID3D11Query* m_startQuery = nullptr;
     ID3D11Query* m_endQuery = nullptr;
+    HANDLE m_stopEvent = nullptr;
 
     // ETAP 5R: native frame-accounting toggle (exclusive QPC substage timers).
     bool m_frameAccount = false;

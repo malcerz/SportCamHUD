@@ -106,19 +106,19 @@ def test_clear_order_preserves_underlying_map_and_below_oracle():
 def test_above_texture_reuses_existing_native_resource_and_abi_is_current():
     source = VP.read_text(encoding="utf-8")
     assert "if (!m_aboveRegionTexture[index] || m_aboveRegionTexW[index] != width || m_aboveRegionTexH[index] != height)" in source
-    # ETAP 2A FIX: ABI 8 -> 9 (adds the telem_amd_run_early_clears export).
+    # ETAP 2A FIX: ABI 8 -> 9 (adds the sc_h_amd_run_early_clears export).
     assert AMD_NATIVE_ABI_VERSION == 9
 
 
 def test_etap2a_fix_run_early_clears_export_exists():
     """ETAP 2A FIX: native exposes the start-of-frame clears on demand."""
     native = (
-        ROOT / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "src" / "telem_amd_native.cpp"
+        ROOT / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "src" / "sc_h_amd_native.cpp"
     ).read_text(encoding="utf-8")
     header = (
         ROOT / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "src" / "d3d11_vp_pipeline.h"
     ).read_text(encoding="utf-8")
-    assert "TELEM_EXPORT int telem_amd_run_early_clears(void* handle)" in native
+    assert "SC_H_EXPORT int sc_h_amd_run_early_clears(void* handle)" in native
     # Single implementation: the public wrapper delegates to the exact same
     # clear routine ProcessFrame uses internally (no duplicated clear code).
     pub_start = header.index("bool RunEarlyClears(double* outClearMs = nullptr)")
@@ -131,7 +131,7 @@ def test_etap2a_fix_run_early_clears_export_exists():
 
 
 def test_etap2a_fix_exporter_runs_clears_before_hud_upload():
-    """ETAP 2A FIX ordering: early clears precede telem_amd_update_hud_regions.
+    """ETAP 2A FIX ordering: early clears precede sc_h_amd_update_hud_regions.
 
     The destructive erase of the previous gauge tile bbox must happen BEFORE
     the below-canvas dirty rects are uploaded, otherwise freshly uploaded
@@ -142,9 +142,9 @@ def test_etap2a_fix_exporter_runs_clears_before_hud_upload():
         ROOT / "src" / "ffmpeg" / "amd_native_exporter.py"
     ).read_text(encoding="utf-8")
     consumer = exporter[exporter.index("def _consume_prepared_frame_impl("):]
-    clears_call = consumer.index("telem_amd_run_early_clears(h_context)")
-    hud_call = consumer.index("telem_amd_update_hud_regions(", clears_call)
-    process_call = consumer.index("telem_amd_process_frame(", hud_call)
+    clears_call = consumer.index("sc_h_amd_run_early_clears(h_context)")
+    hud_call = consumer.index("sc_h_amd_update_hud_regions(", clears_call)
+    process_call = consumer.index("sc_h_amd_process_frame(", hud_call)
     assert clears_call < hud_call < process_call
     # Legacy ETAP 5L GPU-gauge mode stays untouched: the external clear is
     # gated on the AFTER-MAP flag AND an actually captured gauge tile.

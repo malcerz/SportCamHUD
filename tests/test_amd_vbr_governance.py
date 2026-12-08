@@ -54,15 +54,15 @@ def test_bitrate_string_parsing_and_peak_calculation():
 
 
 def test_native_dll_exports_qp_stats_and_safe_null():
-    """Verify that the production DLL exports telem_amd_get_encoder_qp_stats and zeros out outputs on NULL handle."""
-    dll_path = Path("runtime/amd/bin/telem_amd_native.dll")
+    """Verify that the production DLL exports sc_h_amd_get_encoder_qp_stats and zeros out outputs on NULL handle."""
+    dll_path = Path("runtime/amd/bin/sc_h_amd_native.dll")
     if not dll_path.exists():
         pytest.skip(f"Native DLL not found at {dll_path}")
 
     dll = ctypes.CDLL(str(dll_path))
-    assert hasattr(dll, "telem_amd_get_encoder_qp_stats"), "telem_amd_get_encoder_qp_stats must be exported"
+    assert hasattr(dll, "sc_h_amd_get_encoder_qp_stats"), "sc_h_amd_get_encoder_qp_stats must be exported"
 
-    func = dll.telem_amd_get_encoder_qp_stats
+    func = dll.sc_h_amd_get_encoder_qp_stats
     func.restype = None
     func.argtypes = [
         c_void_p,

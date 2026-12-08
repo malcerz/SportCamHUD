@@ -18,52 +18,52 @@ def test_hud_dirty_rect_layout():
     assert r.height == 400
 
 def test_batched_regions_null_safety():
-    dll_path = Path(__file__).resolve().parents[1] / "src/native/amd/d3d11_amf_pipeline/bin/telem_amd_native.dll"
+    dll_path = Path(__file__).resolve().parents[1] / "src/native/amd/d3d11_amf_pipeline/bin/sc_h_amd_native.dll"
     if not dll_path.exists():
-        pytest.skip("telem_amd_native.dll not built.")
+        pytest.skip("sc_h_amd_native.dll not built.")
 
     if hasattr(os, "add_dll_directory") and os.path.exists("C:/tools/mingw64/bin"):
         os.add_dll_directory("C:/tools/mingw64/bin")
 
     dll = ctypes.CDLL(str(dll_path))
-    dll.telem_amd_update_above_regions_batch.restype = c_int
-    dll.telem_amd_update_above_regions_batch.argtypes = [
+    dll.sc_h_amd_update_above_regions_batch.restype = c_int
+    dll.sc_h_amd_update_above_regions_batch.argtypes = [
         c_void_p, POINTER(c_void_p), c_uint, POINTER(HUDDirtyRect), c_uint
     ]
 
     # Null handle
-    assert dll.telem_amd_update_above_regions_batch(None, None, 0, None, 0) == 0
+    assert dll.sc_h_amd_update_above_regions_batch(None, None, 0, None, 0) == 0
     # Null row table
     rects = (HUDDirtyRect * 1)(HUDDirtyRect(0, 0, 10, 10))
-    assert dll.telem_amd_update_above_regions_batch(c_void_p(12345), None, 1920 * 4, rects, 1) == 0
+    assert dll.sc_h_amd_update_above_regions_batch(c_void_p(12345), None, 1920 * 4, rects, 1) == 0
     # Null rects
-    assert dll.telem_amd_update_above_regions_batch(c_void_p(12345), c_void_p(12345), 1920 * 4, None, 1) == 0
+    assert dll.sc_h_amd_update_above_regions_batch(c_void_p(12345), c_void_p(12345), 1920 * 4, None, 1) == 0
     # Stride = 0
-    assert dll.telem_amd_update_above_regions_batch(c_void_p(12345), c_void_p(12345), 0, rects, 1) == 0
+    assert dll.sc_h_amd_update_above_regions_batch(c_void_p(12345), c_void_p(12345), 0, rects, 1) == 0
 
 def test_batched_regions_edge_geometries():
-    dll_path = Path(__file__).resolve().parents[1] / "src/native/amd/d3d11_amf_pipeline/bin/telem_amd_native.dll"
+    dll_path = Path(__file__).resolve().parents[1] / "src/native/amd/d3d11_amf_pipeline/bin/sc_h_amd_native.dll"
     if not dll_path.exists():
-        pytest.skip("telem_amd_native.dll not built.")
+        pytest.skip("sc_h_amd_native.dll not built.")
 
     if hasattr(os, "add_dll_directory") and os.path.exists("C:/tools/mingw64/bin"):
         os.add_dll_directory("C:/tools/mingw64/bin")
 
     dll = ctypes.CDLL(str(dll_path))
-    dll.telem_amd_create.restype = c_void_p
-    dll.telem_amd_create.argtypes = [ctypes.c_char_p, ctypes.c_char_p, c_uint, c_uint, c_uint, c_uint]
-    dll.telem_amd_close.restype = c_int
-    dll.telem_amd_close.argtypes = [c_void_p]
-    dll.telem_amd_set_above_map_mode.restype = c_int
-    dll.telem_amd_set_above_map_mode.argtypes = [c_void_p, c_int]
-    dll.telem_amd_update_above_regions_batch.restype = c_int
-    dll.telem_amd_update_above_regions_batch.argtypes = [
+    dll.sc_h_amd_create.restype = c_void_p
+    dll.sc_h_amd_create.argtypes = [ctypes.c_char_p, ctypes.c_char_p, c_uint, c_uint, c_uint, c_uint]
+    dll.sc_h_amd_close.restype = c_int
+    dll.sc_h_amd_close.argtypes = [c_void_p]
+    dll.sc_h_amd_set_above_map_mode.restype = c_int
+    dll.sc_h_amd_set_above_map_mode.argtypes = [c_void_p, c_int]
+    dll.sc_h_amd_update_above_regions_batch.restype = c_int
+    dll.sc_h_amd_update_above_regions_batch.argtypes = [
         c_void_p, POINTER(c_void_p), c_uint, POINTER(HUDDirtyRect), c_uint
     ]
 
-    h_context = dll.telem_amd_create(b"Video/GX020079.MP4", b"scratch/bench_tmp.mp4", 3840, 2160, 30000, 1000)
+    h_context = dll.sc_h_amd_create(b"Video/GX020079.MP4", b"scratch/bench_tmp.mp4", 3840, 2160, 30000, 1000)
     assert h_context is not None
-    dll.telem_amd_set_above_map_mode(h_context, 1)
+    dll.sc_h_amd_set_above_map_mode(h_context, 1)
 
     img = Image.new("RGBA", (3840, 2160), (255, 0, 0, 255))
     img.load()
@@ -94,7 +94,7 @@ def test_batched_regions_edge_geometries():
             buf[i].y = ry
             buf[i].width = rw
             buf[i].height = rh
-        ok = dll.telem_amd_update_above_regions_batch(h_context, row_table_ptr_c, canvas_stride, buf, len(rect_list))
+        ok = dll.sc_h_amd_update_above_regions_batch(h_context, row_table_ptr_c, canvas_stride, buf, len(rect_list))
         assert ok == 1, f"Failed on edge case: {label}"
 
-    dll.telem_amd_close(h_context)
+    dll.sc_h_amd_close(h_context)

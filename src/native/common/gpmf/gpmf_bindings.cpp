@@ -179,7 +179,7 @@ py::dict ExtractGpmfDict(const std::string& mp4_path, bool metadata_only = false
     return out;
 }
 
-PYBIND11_MODULE(telem_gpmf_native, m) {
+PYBIND11_MODULE(sc_h_gpmf_native, m) {
     m.doc() = "High-performance native C++ GPMF parser for TeleM";
     m.attr("GPS_FIX_FILTER_VERSION") = "p10_53c_v1";
     m.attr("EXPERIMENTAL_GPSFIX_FILTER") = false;
@@ -260,5 +260,5 @@ PYBIND11_MODULE(telem_gpmf_native, m) {
         .def_readonly("error_message", &GpmfResult::error_message);
 
     m.def("extract_gpmf_data", &ExtractGpmfData, "Extract raw typed GPMF data structures from MP4", py::arg("mp4_path"), py::arg("metadata_only") = false);
-    m.def("extract_gpmf_dict", &ExtractGpmfDict, "Extract canonical TeleM telemetry dict from MP4", py::arg("mp4_path"), py::arg("metadata_only") = false);
+    m.def("extract_gpmf_dict", &ExtractGpmfDict, "Extract canonical SportCamHUD telemetry dict from MP4", py::arg("mp4_path"), py::arg("metadata_only") = false);
 }

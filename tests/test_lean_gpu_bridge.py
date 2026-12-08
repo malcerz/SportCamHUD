@@ -93,7 +93,7 @@ def test_native_dll_lean_exports():
 
     activate_vendor_dll_directory("amd")
     dll = ctypes.CDLL(str(dll_path))
-    assert hasattr(dll, "telem_amd_set_lean_gpu_mode")
-    assert hasattr(dll, "telem_amd_update_lean_static_texture")
-    assert hasattr(dll, "telem_amd_set_lean_transform")
-    assert hasattr(dll, "telem_amd_get_lean_stats")
+    assert hasattr(dll, "sc_h_amd_set_lean_gpu_mode")
+    assert hasattr(dll, "sc_h_amd_update_lean_static_texture")
+    assert hasattr(dll, "sc_h_amd_set_lean_transform")
+    assert hasattr(dll, "sc_h_amd_get_lean_stats")

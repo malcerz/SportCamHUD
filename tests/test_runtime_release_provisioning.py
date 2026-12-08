@@ -32,11 +32,11 @@ def _package(zip_path, members, manifest_files=None):
 
 def test_every_shipped_component_has_a_release_source():
     names = {e["path"] for e in pr.entries()}
-    for required in ("runtime/generic/bin/telem_d3d11_generic.dll", "runtime/generic/bin/telem_trackup_rotate.dll",
-                     "runtime/amd/bin/telem_amd_native.dll", "runtime/intel/bin/telem_intel_native.dll",
+    for required in ("runtime/generic/bin/telem_d3d11_generic.dll", "runtime/generic/bin/sc_h_trackup_rotate.dll",
+                     "runtime/amd/bin/sc_h_amd_native.dll", "runtime/intel/bin/telem_intel_native.dll",
                      "runtime/nvidia/bin/telem_nvenc_native.dll", "runtime/nvidia/bin/telem_nvenc_p400.dll",
                      "runtime/common/ffmpeg/ffmpeg.exe", "runtime/common/ffmpeg/ffprobe.exe",
-                     "runtime/common/telemetry/gpmf/telem_gpmf_native.pyd",
+                     "runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd",
                      "runtime/telemetry_parser/telemetry_parser/telemetry_parser.cp314-win_amd64.pyd",
                      "runtime/generic/bin/avcodec-63.dll", "runtime/generic/bin_pascal/avcodec-63.dll",
                      "libmpv-2.dll", "wzor/rower_ico.png"):
@@ -118,6 +118,21 @@ def test_release_dir_provisions_missing_files_without_network(tmp_path, monkeypa
     for p, d in data.items():
         assert (root / p).read_bytes() == d
     assert keep.read_bytes() == b"local"
+
+
+def test_gpmf_toolchain_pinned_gcc_16_2_0_and_no_old_manifest_names():
+    build_gpmf = (pr.ROOT / "tools" / "build_gpmf_native.py").read_text(encoding="utf-8")
+    assert "16.2.0" in build_gpmf
+    assert "WinLibs GCC 16.2.0 UCRT r1 x86_64" in build_gpmf
+    manifest_text = (pr.ROOT / "runtime" / "runtime_manifest.json").read_text(encoding="utf-8")
+    manifest = json.loads(manifest_text)
+    paths = {e["path"] for vendor in ("common", "amd", "intel", "nvidia", "generic") for e in manifest.get(vendor, [])}
+    assert "amd/bin/sc_h_amd_native.dll" in paths
+    assert "common/telemetry/gpmf/sc_h_gpmf_native.pyd" in paths
+    assert "generic/bin/sc_h_trackup_rotate.dll" in paths
+    assert "amd/bin/telem_amd_native.dll" not in paths
+    assert "common/telemetry/gpmf/telem_gpmf_native.pyd" not in paths
+    assert "generic/bin/telem_trackup_rotate.dll" not in paths
 
 
 def test_pascal_actions_artifact_is_not_the_default_source(monkeypatch, tmp_path):

@@ -33,33 +33,31 @@
       "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/runtime-p10-48/sportcamhud-runtime-common-telemetry-win-x64.zip"
     },
     {
-      "path": "common/telemetry/gpmf/telem_gpmf_native.pyd",
-      "sha256": "178ad2de77afa72a065bac0b41e9d1dee48080ce8b216b91e33f34a433101f98",
+      "path": "common/telemetry/gpmf/sc_h_gpmf_native.pyd",
+      "sha256": "b22f539d96a361a4be2f990ca0839074ff7e84362fc8f0dd57f56b668f4f39d1",
       "size": 685568,
-      "purpose": "GPMF parser binary, Python 3.14 ABI; P10.53C build (tools/build_gpmf_native.py, WinLibs UCRT g++ 16.2.0, pybind11 3.1.0): unified GPS9 and GPS5/GPSF/GPSP fix/DOP validation (gps_filter_version=p10_53c_v1), gap-safe 2D/3D distance, speed, altitude, heading, slope, and gps_quality stats; GoPro chapter anchors (P10.51) preserved. Previous build befea03c stays in release gpmf-native-2b4d693",
+      "purpose": "GPMF parser binary, Python 3.14 ABI; P10.59D1 build (tools/build_gpmf_native.py, pinned WinLibs UCRT g++ 16.2.0 r1, pybind11 3.1.0, static libgcc/libstdc++/pthread): sc_h_gpmf_native module preserving P10.53C unified GPS9/GPS5/GPSF/GPSP fix/DOP validation (gps_filter_version=p10_53c_v1) and P10.51 GoPro chapter anchors. Previous telem_gpmf_native.pyd 178ad2de stays in release gpmf-native-238384f",
       "vendor": "common",
       "required": true,
-      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/gpmf-native-238384f/telem-gpmf-native-win-x64.zip",
-      "source_commit": "238384f97acab41621be5fa6b199c0b6079b4215"
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/gpmf-native-p10-59d1-b22f539d/sc-h-gpmf-native-win-x64.zip"
     }
   ],
   "amd": [
     {
-      "path": "amd/bin/telem_amd_native.dll",
-      "sha256": "b3004eec457a08643b5b41d8e630bbce1429e2f52bdc215b74e3282fd38f6272",
-      "size": 313344,
-      "purpose": "AMD Native D3D11 VideoProcessor + AMF HEVC/AV1 encoding pipeline; P10.58D build (MSVC 2022 BuildTools, CMake Release, ABI 9 unchanged plus additive export telem_amd_get_sdr_base_mode, build id telem-amd-native/1.0.0+e04d2a405eb2.srcc4abd57f76a3): SDR sources use the exact compute path (one GPU rotation, no XVP double rotation; source range and code values kept, BT.709 HUD and VUI); HLG paths unchanged; AMD_SDR_BASE_MODE=VP_LEGACY restores the previous SDR path. The previous build 87ecec85 stays in release amd-native-1cfa47f0e26f",
+      "path": "amd/bin/sc_h_amd_native.dll",
+      "sha256": "976dbb905445e92d94685bfede09a22fac0ae55148e7382ef2c99676e6267c56",
+      "size": 323584,
+      "purpose": "AMD Native D3D11 VideoProcessor + AMF HEVC/AV1 encoding pipeline; P10.59D1a build (MSVC 19.44 Visual Studio 2022 BuildTools, CMake Release, ABI 9, 89 exports, color features 0x7, build id sc_h_amd_native/1.0.0+acd1ece8e94a.srcaff86146b762): Windows Overlapped LIVE MUX I/O (15s bounded wait, CancelIoEx, STOP event, partial write and closed pipe handling), 15s bounded GPU query waits with device-removed checks (profiling unavailability non-fatal), EXACT_COMPUTE SDR + HLG preserve preserved. Previous telem_amd_native.dll b3004eec stays in release amd-native-c4abd57f76a3",
       "required": true,
-      "origin": "native/d3d11_amf_pipeline (this repository)",
+      "origin": "src/native/amd/d3d11_amf_pipeline (this repository)",
       "vendor": "amd",
-      "source_commit": "e04d2a405eb27b01500d700b4caed9f0ccb5c04e",
-      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/amd-native-c4abd57f76a3/telem-amd-native-win-x64.zip"
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/amd-native-p10-59d1a-aff86146b762/sc-h-amd-native-win-x64.zip"
     },
     {
       "path": "amd/bin/libwinpthread-1.dll",
       "sha256": "1bbd639c9be4bc7517beb0fac9ac13502d270e9bf07fcd223de8cc40d9c15408",
       "size": 66467,
-      "purpose": "Not imported by telem_amd_native.dll (MSVC build: MSVCP140/VCRUNTIME140/_1, shipped app-locally by tools/build_portable_release.py); kept for older MinGW AMD builds, not shipped",
+      "purpose": "Not imported by sc_h_amd_native.dll (MSVC build: MSVCP140/VCRUNTIME140/_1, shipped app-locally by tools/build_portable_release.py); kept for older MinGW AMD builds, not shipped",
       "required": false,
       "origin": "C:\\Program Files\\Git\\mingw64\\bin\\libwinpthread-1.dll",
       "vendor": "amd"
@@ -182,13 +180,13 @@
       "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/generic-d3d11-22ee221/telem-d3d11-generic-win-x64.zip"
     },
     {
-      "path": "generic/bin/telem_trackup_rotate.dll",
-      "sha256": "8b2e9790c798ad7320c083be426e0e8b2cdbb4cec8de4831ef9718c4403e8a7e",
+      "path": "generic/bin/sc_h_trackup_rotate.dll",
+      "sha256": "9a521957808d82b0b2824f186fd39814c03bbadfa024c9a409f5a75af2ab6077",
       "size": 15872,
-      "purpose": "Track-Up map rotation helper used by Generic D3D11 (src/ffmpeg/generic_d3d11.py)",
+      "purpose": "Track-Up map rotation helper (P10.59D1 SC_H rename, MSVC 19.44 scalar + AVX2) used by src/moving_map.py and Generic D3D11 (src/ffmpeg/generic_d3d11.py). Previous telem_trackup_rotate.dll 8b2e9790 stays in release runtime-p10-48",
       "required": true,
       "vendor": "generic",
-      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/runtime-p10-48/sportcamhud-runtime-generic-native-win-x64.zip"
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/trackup-rotate-p10-59d1-9a521957/sc-h-trackup-rotate-win-x64.zip"
     }
   ],
   "schema_version": 1

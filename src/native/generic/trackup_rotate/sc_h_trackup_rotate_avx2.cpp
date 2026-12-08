@@ -19,7 +19,7 @@ static inline __m256d cubic(__m256d v1, __m256d v2, __m256d v3, __m256d v4, __m2
     return _mm256_add_pd(p1, _mm256_mul_pd(d, _mm256_add_pd(p2, _mm256_mul_pd(d, _mm256_add_pd(p3, _mm256_mul_pd(d, p4))))));
 }
 
-extern "C" int tg_trackup_rotate_avx2(const uint8_t* src, int sw, int sh, const double* a,
+extern "C" int sc_h_trackup_rotate_avx2(const uint8_t* src, int sw, int sh, const double* a,
                                       int dx0, int dy0, int dw, int dh, const uint8_t* fill, uint8_t* out)
 {
     const double a0 = a[0], a1 = a[1], a2 = a[2], a3 = a[3], a4 = a[4], a5 = a[5];

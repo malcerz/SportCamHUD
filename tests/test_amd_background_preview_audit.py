@@ -87,7 +87,7 @@ def test_preview_fault_isolated_from_final_render(monkeypatch, capsys):
     tab._render_generation_id = 77
     tab._preview_is_foreground = lambda: True
     tab._preview_stop_event = threading.Event()
-    monkeypatch.setenv("TELEM_EXPORT_PREVIEW_FAULT_INJECTION", "1")
+    monkeypatch.setenv("SC_H_EXPORT_PREVIEW_FAULT_INJECTION", "1")
 
     tab._trigger_async_preview(12.5)
     deadline = time.monotonic() + 1.0

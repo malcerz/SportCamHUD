@@ -64,7 +64,7 @@ def test_amd_disabled_live_mux_fails_without_file_fallback(tmp_path, monkeypatch
             start_dt_utc=None, tz_offset_hours=0, speed_samples=[], track_samples=[], alt_samples=[],
             font_path="", layout={}, field_samples={}, prepared_hud_provider=prepared_hud,
         )
-    dll.telem_amd_create.assert_not_called()
+    dll.sc_h_amd_create.assert_not_called()
 
 
 @pytest.mark.parametrize("failure", ["timestamps", "video_pipe", "spawn"])
@@ -87,7 +87,7 @@ def test_amd_setup_failure_never_uses_another_mux(tmp_path, monkeypatch, failure
             start_dt_utc=None, tz_offset_hours=0, speed_samples=[], track_samples=[], alt_samples=[],
             font_path="", layout={}, field_samples={}, prepared_hud_provider=prepared_hud,
         )
-    dll.telem_amd_create.assert_not_called()
+    dll.sc_h_amd_create.assert_not_called()
     assert not list(tmp_path.glob("*.h265"))
 
 
@@ -118,27 +118,27 @@ def isolated_platform(monkeypatch):
 
 def _setup_mock_dll(monkeypatch):
     mock_dll = MagicMock()
-    mock_dll.telem_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
-    mock_dll.telem_amd_get_build_info.return_value = b"ABI 9"
-    mock_dll.telem_amd_create.return_value = 12345
-    mock_dll.telem_amd_set_diagnostics.return_value = 1
-    mock_dll.telem_amd_set_profiling.return_value = 1
-    mock_dll.telem_amd_set_hud_enabled.return_value = 1
-    mock_dll.telem_amd_set_hud_mode.return_value = 1
-    mock_dll.telem_amd_set_map_mode.return_value = 1
-    mock_dll.telem_amd_set_above_map_mode.return_value = 1
-    mock_dll.telem_amd_set_chart_mode.return_value = 1
-    mock_dll.telem_amd_set_after_map_chart_mode.return_value = 1
-    mock_dll.telem_amd_set_gauge_mode.return_value = 1
-    mock_dll.telem_amd_set_gauge_after_map.return_value = 1
-    mock_dll.telem_amd_set_lean_gpu_mode.return_value = 1
-    mock_dll.telem_amd_set_decode_mode.return_value = 1
-    mock_dll.telem_amd_seek_source.return_value = 1
-    mock_dll.telem_amd_discard_video_sample.return_value = 1
-    mock_dll.telem_amd_read_video_sample.return_value = 0
-    mock_dll.telem_amd_process_frame.return_value = 0
-    mock_dll.telem_amd_flush.return_value = 1
-    mock_dll.telem_amd_close.return_value = 1
+    mock_dll.sc_h_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
+    mock_dll.sc_h_amd_get_build_info.return_value = b"ABI 9"
+    mock_dll.sc_h_amd_create.return_value = 12345
+    mock_dll.sc_h_amd_set_diagnostics.return_value = 1
+    mock_dll.sc_h_amd_set_profiling.return_value = 1
+    mock_dll.sc_h_amd_set_hud_enabled.return_value = 1
+    mock_dll.sc_h_amd_set_hud_mode.return_value = 1
+    mock_dll.sc_h_amd_set_map_mode.return_value = 1
+    mock_dll.sc_h_amd_set_above_map_mode.return_value = 1
+    mock_dll.sc_h_amd_set_chart_mode.return_value = 1
+    mock_dll.sc_h_amd_set_after_map_chart_mode.return_value = 1
+    mock_dll.sc_h_amd_set_gauge_mode.return_value = 1
+    mock_dll.sc_h_amd_set_gauge_after_map.return_value = 1
+    mock_dll.sc_h_amd_set_lean_gpu_mode.return_value = 1
+    mock_dll.sc_h_amd_set_decode_mode.return_value = 1
+    mock_dll.sc_h_amd_seek_source.return_value = 1
+    mock_dll.sc_h_amd_discard_video_sample.return_value = 1
+    mock_dll.sc_h_amd_read_video_sample.return_value = 0
+    mock_dll.sc_h_amd_process_frame.return_value = 0
+    mock_dll.sc_h_amd_flush.return_value = 1
+    mock_dll.sc_h_amd_close.return_value = 1
     monkeypatch.setattr("ctypes.CDLL", lambda *a, **kw: mock_dll)
     return mock_dll
 
@@ -208,7 +208,7 @@ def _refused_export(tmp_path, monkeypatch, **kwargs):
             speed_samples=[], track_samples=[], alt_samples=[], font_path="", layout={},
             field_samples={}, **kwargs,
         )
-    dll.telem_amd_create.assert_not_called()
+    dll.sc_h_amd_create.assert_not_called()
     assert spawned == []
     assert not out.exists() and not Path(str(out) + ".part").exists()
 
@@ -271,7 +271,7 @@ def test_single_file_audio_pipe_starts_with_thread_queue(tmp_path, monkeypatch, 
     assert cmd[in0_idx - 2] == "512"
     assert cmd[in0_idx - 3] == "-thread_queue_size"
     assert str(in_mp4) not in cmd
-    in1_idx = next(i for i, arg in enumerate(cmd) if str(arg).startswith(r"\\.\pipe\telem_amf_audio_"))
+    in1_idx = next(i for i, arg in enumerate(cmd) if str(arg).startswith(r"\\.\pipe\sc_h_amf_audio_"))
     assert cmd[in1_idx - 1] == "-i"
     assert cmd[in1_idx - 2] == "aac"
     assert cmd[cmd.index("-c") + 1] == "copy"
@@ -616,7 +616,7 @@ def test_storage_stop_uses_existing_drain_and_preserves_partial(tmp_path,monkeyp
         output_file=str(out),duration_s=5,video_width=1920,video_height=1080,
         start_dt_utc=None,tz_offset_hours=0,speed_samples=[],track_samples=[],
         alt_samples=[],font_path='',layout={},field_samples={}, prepared_hud_provider=prepared_hud,cancel_event=stop)
-    dll.telem_amd_flush.assert_called_once()
+    dll.sc_h_amd_flush.assert_called_once()
     proc.kill.assert_not_called()
     assert len(parts) == 1
     assert out.exists() or parts[0].exists()

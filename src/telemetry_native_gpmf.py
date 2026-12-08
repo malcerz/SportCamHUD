@@ -201,8 +201,8 @@ def _get_native_module():
             sys.path.insert(0, str(c))
 
     try:
-        import telem_gpmf_native
-        _native_module = telem_gpmf_native
+        import sc_h_gpmf_native
+        _native_module = sc_h_gpmf_native
     except ImportError:
         _native_module = None
     return _native_module

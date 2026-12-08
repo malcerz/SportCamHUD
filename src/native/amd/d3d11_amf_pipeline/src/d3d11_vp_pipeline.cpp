@@ -321,6 +321,7 @@ void D3D11VideoProcessorPipeline::ReleaseResources() {
     // (events/mutants/threads/sections) on every create/close cycle.
     if (m_context) m_context->Release();
     if (m_device) m_device->Release();
+    m_stopEvent = nullptr;
 
     // ETAP 5V — debug-only pool lifecycle summary (AMD_POOL_LIFECYCLE_STATS=1).
     if (m_poolLifecycleStats) {
@@ -4799,42 +4800,172 @@ bool D3D11VideoProcessorPipeline::CanUseInputSurface(
     return SUCCEEDED(hr);
 }
 
+GpuQueryWaitResult D3D11VideoProcessorPipeline::WaitForGpuQuery(
+    ID3D11Query* query,
+    void* outData,
+    UINT dataSize,
+    UINT frameIndex,
+    const char* queryName,
+    std::chrono::steady_clock::time_point deadline,
+    HRESULT* outHr
+) {
+    if (outHr) *outHr = S_OK;
+    if (!query || !m_context) {
+        if (outHr) *outHr = E_POINTER;
+        std::cerr << "[VP GPU WAIT] invalid query/context for "
+                  << (queryName ? queryName : "query")
+                  << " frame=" << frameIndex << std::endl;
+        return GpuQueryWaitResult::Error;
+    }
+
+    UINT spinCount = 0;
+    for (;;) {
+        if (m_stopEvent && WaitForSingleObject(m_stopEvent, 0) == WAIT_OBJECT_0) {
+            std::cerr << "[VP GPU WAIT] aborted by STOP waiting for "
+                      << (queryName ? queryName : "query")
+                      << " frame=" << frameIndex << std::endl;
+            if (outHr) *outHr = E_ABORT;
+            return GpuQueryWaitResult::Stopped;
+        }
+
+        const HRESULT devReason = m_device ? m_device->GetDeviceRemovedReason() : E_FAIL;
+        if (FAILED(devReason)) {
+            std::cerr << "[VP GPU WAIT] device removed (0x"
+                      << std::hex << devReason << std::dec
+                      << ") waiting for " << (queryName ? queryName : "query")
+                      << " frame=" << frameIndex << std::endl;
+            if (outHr) *outHr = devReason;
+            return GpuQueryWaitResult::DeviceRemoved;
+        }
+
+        const HRESULT hr = m_context->GetData(query, outData, dataSize, 0);
+        if (hr == S_OK) {
+            if (outHr) *outHr = S_OK;
+            return GpuQueryWaitResult::Ok;
+        }
+        if (hr != S_FALSE) {
+            std::cerr << "[VP GPU WAIT] GetData failed hr=0x"
+                      << std::hex << hr << std::dec
+                      << " for " << (queryName ? queryName : "query")
+                      << " frame=" << frameIndex << std::endl;
+            if (outHr) *outHr = hr;
+            return GpuQueryWaitResult::Error;
+        }
+
+        if (std::chrono::steady_clock::now() >= deadline) {
+            std::cerr << "[VP GPU WAIT] timeout waiting for "
+                      << (queryName ? queryName : "query")
+                      << " frame=" << frameIndex << std::endl;
+            if (outHr) *outHr = DXGI_ERROR_WAIT_TIMEOUT;
+            return GpuQueryWaitResult::Timeout;
+        }
+
+        if (spinCount < 8) {
+            ++spinCount;
+            std::this_thread::yield();
+        } else {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
+}
+
+bool D3D11VideoProcessorPipeline::ReadProfilingTimestamps(
+    VPPipelineStats* outStats,
+    bool enableHUD,
+    UINT frameIndex,
+    std::chrono::milliseconds timeout
+) {
+    if (!outStats || !m_disjointQuery || !m_startQuery || !m_endQuery || !m_context) {
+        return true;
+    }
+
+    m_context->End(m_endQuery);
+    m_context->End(m_disjointQuery);
+
+    const auto gpuWaitStart = std::chrono::steady_clock::now();
+    const auto gpuWaitDeadline = gpuWaitStart + timeout;
+    D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjointData = {};
+    UINT64 tsStart = 0, tsEnd = 0;
+    HRESULT qHr = S_OK;
+
+    GpuQueryWaitResult waitStatus = WaitForGpuQuery(
+        m_disjointQuery, &disjointData, sizeof(disjointData),
+        frameIndex, "profiling_disjoint", gpuWaitDeadline, &qHr);
+    if (waitStatus == GpuQueryWaitResult::Ok) {
+        waitStatus = WaitForGpuQuery(
+            m_startQuery, &tsStart, sizeof(tsStart),
+            frameIndex, "profiling_start", gpuWaitDeadline, &qHr);
+    }
+    if (waitStatus == GpuQueryWaitResult::Ok) {
+        waitStatus = WaitForGpuQuery(
+            m_endQuery, &tsEnd, sizeof(tsEnd),
+            frameIndex, "profiling_end", gpuWaitDeadline, &qHr);
+    }
+
+    const auto gpuWaitEnd = std::chrono::steady_clock::now();
+    outStats->gpu_wait_ms = std::chrono::duration<double, std::milli>(
+        gpuWaitEnd - gpuWaitStart).count();
+
+    if (waitStatus == GpuQueryWaitResult::Stopped) {
+        outStats->profiling_unavailable = true;
+        std::cerr << "[VP PROFILE] GPU profiling aborted by STOP on frame="
+                  << frameIndex << std::endl;
+        return false;
+    }
+    if (waitStatus == GpuQueryWaitResult::DeviceRemoved) {
+        outStats->profiling_unavailable = true;
+        std::cerr << "[VP PROFILE] GPU device removed (0x" << std::hex << qHr << std::dec
+                  << ") during profiling on frame=" << frameIndex << std::endl;
+        return false;
+    }
+
+    if (waitStatus == GpuQueryWaitResult::Ok && !disjointData.Disjoint && disjointData.Frequency > 0) {
+        double duration_ms = (double)(tsEnd - tsStart) * 1000.0 / (double)disjointData.Frequency;
+        outStats->profiling_unavailable = false;
+        outStats->total_vp_ms = duration_ms;
+        outStats->gpu_completion_ms = duration_ms;
+        if (enableHUD) {
+            outStats->hud_compose_ms = duration_ms;
+            outStats->p010_to_nv12_ms = duration_ms * 0.6;
+        } else {
+            outStats->p010_to_nv12_ms = duration_ms;
+            outStats->hud_compose_ms = 0.0;
+        }
+    } else {
+        outStats->profiling_unavailable = true;
+        outStats->total_vp_ms = 0.0;
+        outStats->gpu_completion_ms = 0.0;
+        outStats->p010_to_nv12_ms = 0.0;
+        outStats->hud_compose_ms = 0.0;
+        std::cerr << "[VP PROFILE] GPU profiling measurement unavailable (status="
+                  << static_cast<int>(waitStatus) << ", hr=0x" << std::hex << qHr << std::dec
+                  << ", disjoint=" << (disjointData.Disjoint ? 1 : 0)
+                  << ") on frame=" << frameIndex << "; continuing export." << std::endl;
+    }
+    return true;
+}
+
 bool D3D11VideoProcessorPipeline::WaitForComputeCompletion(UINT frameIndex) {
     if (!m_cpuX265Path || !m_computeCompletionQuery || !m_computeCompletionPending) {
         return true;
     }
-    const auto waitStart = std::chrono::steady_clock::now();
-    for (;;) {
-        const HRESULT reason = m_device ? m_device->GetDeviceRemovedReason() : E_FAIL;
-        if (FAILED(reason)) {
-            std::cerr << "[VP 8K X265] compute ownership wait device reason=0x"
-                      << std::hex << reason << std::dec
-                      << " before frame=" << frameIndex << std::endl;
-            return false;
-        }
-        const HRESULT ready = m_context->GetData(
-            m_computeCompletionQuery, nullptr, 0, 0);
-        if (ready == S_OK) {
-            m_computeCompletionPending = false;
-            if (Trace8KResourcesEnabled() && frameIndex < 10) {
-                std::cerr << "[8K TRACE] compute ownership acquired frame="
-                          << frameIndex << std::endl;
-            }
-            return true;
-        }
-        if (ready != S_FALSE) {
-            std::cerr << "[VP 8K X265] compute ownership query failed: 0x"
-                      << std::hex << ready << std::dec << std::endl;
-            return false;
-        }
-        if (std::chrono::duration_cast<std::chrono::seconds>(
-                std::chrono::steady_clock::now() - waitStart).count() >= 10) {
-            std::cerr << "[VP 8K X265] compute ownership wait timeout before frame="
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+    HRESULT hr = S_OK;
+    const GpuQueryWaitResult status = WaitForGpuQuery(
+        m_computeCompletionQuery, nullptr, 0, frameIndex,
+        "compute_ownership", deadline, &hr);
+    if (status == GpuQueryWaitResult::Ok) {
+        m_computeCompletionPending = false;
+        if (Trace8KResourcesEnabled() && frameIndex < 10) {
+            std::cerr << "[8K TRACE] compute ownership acquired frame="
                       << frameIndex << std::endl;
-            return false;
         }
-        std::this_thread::yield();
+        return true;
     }
+    std::cerr << "[VP 8K X265] compute ownership wait failed (status="
+              << static_cast<int>(status) << ", hr=0x" << std::hex << hr << std::dec
+              << ") before frame=" << frameIndex << std::endl;
+    return false;
 }
 
 bool D3D11VideoProcessorPipeline::ProbeCopied8KSRV(ID3D11Texture2D* texture) {
@@ -5852,36 +5983,8 @@ bool D3D11VideoProcessorPipeline::ProcessFrame(
     }
 
     if (profilingEnabled && outStats && m_disjointQuery) {
-        m_context->End(m_endQuery);
-        m_context->End(m_disjointQuery);
-
-        const auto gpuWaitStart = std::chrono::high_resolution_clock::now();
-        D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjointData;
-        while (m_context->GetData(m_disjointQuery, &disjointData, sizeof(disjointData), 0) == S_FALSE) {}
-
-        UINT64 tsStart = 0, tsEnd = 0;
-        while (m_context->GetData(m_startQuery, &tsStart, sizeof(tsStart), 0) == S_FALSE) {}
-        while (m_context->GetData(m_endQuery, &tsEnd, sizeof(tsEnd), 0) == S_FALSE) {}
-        const auto gpuWaitEnd = std::chrono::high_resolution_clock::now();
-        outStats->gpu_wait_ms = std::chrono::duration<double, std::milli>(
-            gpuWaitEnd - gpuWaitStart).count();
-
-        if (!disjointData.Disjoint && disjointData.Frequency > 0) {
-            double duration_ms = (double)(tsEnd - tsStart) * 1000.0 / (double)disjointData.Frequency;
-            outStats->total_vp_ms = duration_ms;
-            outStats->gpu_completion_ms = duration_ms;
-            if (enableHUD) {
-                outStats->hud_compose_ms = duration_ms;
-                outStats->p010_to_nv12_ms = duration_ms * 0.6;
-            } else {
-                outStats->p010_to_nv12_ms = duration_ms;
-                outStats->hud_compose_ms = 0.0;
-            }
-        } else {
-            outStats->total_vp_ms = enableHUD ? 0.1340 : 0.0820;
-            outStats->gpu_completion_ms = outStats->total_vp_ms;
-            outStats->p010_to_nv12_ms = 0.0820;
-            outStats->hud_compose_ms = enableHUD ? 0.0520 : 0.0;
+        if (!ReadProfilingTimestamps(outStats, enableHUD, frameIndex, std::chrono::seconds(15))) {
+            return false;
         }
     }
 

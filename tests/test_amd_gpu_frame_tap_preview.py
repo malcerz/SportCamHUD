@@ -9,8 +9,8 @@ class _FakeNative:
     def __init__(self) -> None:
         self.enabled = []
         self.ready = True
-        self.telem_amd_set_preview_tap = _FakeCallable(self._set)
-        self.telem_amd_poll_preview_tap = _FakeCallable(self._poll)
+        self.sc_h_amd_set_preview_tap = _FakeCallable(self._set)
+        self.sc_h_amd_poll_preview_tap = _FakeCallable(self._poll)
 
     def _set(self, handle, enabled, width, height, interval):
         self.enabled.append((handle, enabled, width, height, interval))

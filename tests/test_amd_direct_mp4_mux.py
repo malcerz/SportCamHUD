@@ -123,25 +123,25 @@ def install_mux_popen(monkeypatch, fake_popen):
 def test_preexisting_partial_is_preserved_before_native_create(tmp_path, monkeypatch, prepared_hud):
     """An old partial output must never be overwritten by a fresh mux."""
     dll = MagicMock()
-    dll.telem_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
-    dll.telem_amd_get_build_info.return_value = b"ABI 9"
-    dll.telem_amd_create.return_value = 12345
-    dll.telem_amd_set_diagnostics.return_value = 1
-    dll.telem_amd_set_profiling.return_value = 1
-    dll.telem_amd_set_hud_enabled.return_value = 1
-    dll.telem_amd_set_hud_mode.return_value = 1
-    dll.telem_amd_set_map_mode.return_value = 1
-    dll.telem_amd_set_above_map_mode.return_value = 1
-    dll.telem_amd_set_chart_mode.return_value = 1
-    dll.telem_amd_set_after_map_chart_mode.return_value = 1
-    dll.telem_amd_set_gauge_mode.return_value = 1
-    dll.telem_amd_set_gauge_after_map.return_value = 1
-    dll.telem_amd_set_lean_gpu_mode.return_value = 1
-    dll.telem_amd_set_decode_mode.return_value = 1
-    dll.telem_amd_read_video_sample.return_value = 0
-    dll.telem_amd_process_frame.return_value = 0
-    dll.telem_amd_flush.return_value = 1
-    dll.telem_amd_close.return_value = 1
+    dll.sc_h_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
+    dll.sc_h_amd_get_build_info.return_value = b"ABI 9"
+    dll.sc_h_amd_create.return_value = 12345
+    dll.sc_h_amd_set_diagnostics.return_value = 1
+    dll.sc_h_amd_set_profiling.return_value = 1
+    dll.sc_h_amd_set_hud_enabled.return_value = 1
+    dll.sc_h_amd_set_hud_mode.return_value = 1
+    dll.sc_h_amd_set_map_mode.return_value = 1
+    dll.sc_h_amd_set_above_map_mode.return_value = 1
+    dll.sc_h_amd_set_chart_mode.return_value = 1
+    dll.sc_h_amd_set_after_map_chart_mode.return_value = 1
+    dll.sc_h_amd_set_gauge_mode.return_value = 1
+    dll.sc_h_amd_set_gauge_after_map.return_value = 1
+    dll.sc_h_amd_set_lean_gpu_mode.return_value = 1
+    dll.sc_h_amd_set_decode_mode.return_value = 1
+    dll.sc_h_amd_read_video_sample.return_value = 0
+    dll.sc_h_amd_process_frame.return_value = 0
+    dll.sc_h_amd_flush.return_value = 1
+    dll.sc_h_amd_close.return_value = 1
     monkeypatch.setattr("ctypes.CDLL", lambda *args, **kwargs: dll)
 
     source = tmp_path / "source.mp4"
@@ -183,8 +183,8 @@ def test_direct_mp4_mux_refuses_export_without_prepared_hud_model(tmp_path, monk
     """HUDNotReady protection: missing or wrong-fps prepared HUD model refuses before native create or mux."""
     from src.prepared_hud_frames import HUDNotReady
     dll = MagicMock()
-    dll.telem_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
-    dll.telem_amd_get_build_info.return_value = b"ABI 9"
+    dll.sc_h_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
+    dll.sc_h_amd_get_build_info.return_value = b"ABI 9"
     monkeypatch.setattr("ctypes.CDLL", lambda *args, **kwargs: dll)
     spawned = []
     install_mux_popen(monkeypatch, lambda cmd, *a, **kw: spawned.append(cmd) or MagicMock())
@@ -207,7 +207,7 @@ def test_direct_mp4_mux_refuses_export_without_prepared_hud_model(tmp_path, monk
             font_path="", layout={}, field_samples={}, target_fps=25.0,
             prepared_hud_provider=prepared_hud,
         )
-    dll.telem_amd_create.assert_not_called()
+    dll.sc_h_amd_create.assert_not_called()
     assert spawned == []
     assert not out.exists()
 
@@ -309,31 +309,31 @@ def test_direct_mp4_mux_lifecycle_single_file(tmp_path, monkeypatch, with_gpmf, 
     in_mp4.write_bytes(b"dummy mp4 source")
 
     mock_dll = MagicMock()
-    mock_dll.telem_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
-    mock_dll.telem_amd_get_build_info.return_value = b"ABI 9"
-    mock_dll.telem_amd_create.return_value = 12345
-    mock_dll.telem_amd_set_diagnostics.return_value = 1
-    mock_dll.telem_amd_set_profiling.return_value = 1
-    mock_dll.telem_amd_set_hud_enabled.return_value = 1
-    mock_dll.telem_amd_set_hud_mode.return_value = 1
-    mock_dll.telem_amd_set_map_mode.return_value = 1
-    mock_dll.telem_amd_set_above_map_mode.return_value = 1
-    mock_dll.telem_amd_set_chart_mode.return_value = 1
-    mock_dll.telem_amd_set_after_map_chart_mode.return_value = 1
-    mock_dll.telem_amd_set_gauge_mode.return_value = 1
-    mock_dll.telem_amd_set_gauge_after_map.return_value = 1
-    mock_dll.telem_amd_set_lean_gpu_mode.return_value = 1
-    mock_dll.telem_amd_set_decode_mode.return_value = 1
-    mock_dll.telem_amd_read_video_sample.return_value = 0  # EOS
-    mock_dll.telem_amd_process_frame.return_value = 0 # EOF immediately
-    mock_dll.telem_amd_flush.return_value = 1
-    mock_dll.telem_amd_close.return_value = 1
+    mock_dll.sc_h_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
+    mock_dll.sc_h_amd_get_build_info.return_value = b"ABI 9"
+    mock_dll.sc_h_amd_create.return_value = 12345
+    mock_dll.sc_h_amd_set_diagnostics.return_value = 1
+    mock_dll.sc_h_amd_set_profiling.return_value = 1
+    mock_dll.sc_h_amd_set_hud_enabled.return_value = 1
+    mock_dll.sc_h_amd_set_hud_mode.return_value = 1
+    mock_dll.sc_h_amd_set_map_mode.return_value = 1
+    mock_dll.sc_h_amd_set_above_map_mode.return_value = 1
+    mock_dll.sc_h_amd_set_chart_mode.return_value = 1
+    mock_dll.sc_h_amd_set_after_map_chart_mode.return_value = 1
+    mock_dll.sc_h_amd_set_gauge_mode.return_value = 1
+    mock_dll.sc_h_amd_set_gauge_after_map.return_value = 1
+    mock_dll.sc_h_amd_set_lean_gpu_mode.return_value = 1
+    mock_dll.sc_h_amd_set_decode_mode.return_value = 1
+    mock_dll.sc_h_amd_read_video_sample.return_value = 0  # EOS
+    mock_dll.sc_h_amd_process_frame.return_value = 0 # EOF immediately
+    mock_dll.sc_h_amd_flush.return_value = 1
+    mock_dll.sc_h_amd_close.return_value = 1
 
     created_targets = []
     def fake_create(in_p, out_p, w, h, fn, fd):
         created_targets.append(out_p)
         return 12345
-    mock_dll.telem_amd_create.side_effect = fake_create
+    mock_dll.sc_h_amd_create.side_effect = fake_create
 
     monkeypatch.setattr("ctypes.CDLL", lambda *a, **kw: mock_dll)
 
@@ -378,9 +378,9 @@ def test_direct_mp4_mux_lifecycle_single_file(tmp_path, monkeypatch, with_gpmf, 
     )
 
     assert res is True
-    # 1. telem_amd_create was given a named pipe base, NOT a disk file
+    # 1. sc_h_amd_create was given a named pipe base, NOT a disk file
     assert len(created_targets) == 1
-    assert created_targets[0].startswith(r"\\.\pipe\telem_amf_")
+    assert created_targets[0].startswith(r"\\.\pipe\sc_h_amf_")
     # 2. No temporary .h265 exists on disk
     assert not (tmp_path / "output_test.mp4.h265").exists()
     # 3. .part was renamed to final .mp4
@@ -408,31 +408,31 @@ def test_direct_mp4_mux_with_range_start_offset(tmp_path, monkeypatch, isolated_
     in_mp4.write_bytes(b"dummy mp4 source")
 
     mock_dll = MagicMock()
-    mock_dll.telem_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
-    mock_dll.telem_amd_get_build_info.return_value = b"ABI 9"
-    mock_dll.telem_amd_create.return_value = 12345
-    mock_dll.telem_amd_set_diagnostics.return_value = 1
-    mock_dll.telem_amd_set_profiling.return_value = 1
-    mock_dll.telem_amd_set_hud_enabled.return_value = 1
-    mock_dll.telem_amd_set_hud_mode.return_value = 1
-    mock_dll.telem_amd_set_map_mode.return_value = 1
-    mock_dll.telem_amd_set_above_map_mode.return_value = 1
-    mock_dll.telem_amd_set_chart_mode.return_value = 1
-    mock_dll.telem_amd_set_after_map_chart_mode.return_value = 1
-    mock_dll.telem_amd_set_gauge_mode.return_value = 1
-    mock_dll.telem_amd_set_gauge_after_map.return_value = 1
-    mock_dll.telem_amd_set_lean_gpu_mode.return_value = 1
-    mock_dll.telem_amd_set_decode_mode.return_value = 1
-    mock_dll.telem_amd_seek_source.return_value = 1
-    mock_dll.telem_amd_discard_video_sample.return_value = 1
-    mock_dll.telem_amd_read_video_sample.return_value = 0
-    mock_dll.telem_amd_process_frame.return_value = 0
-    mock_dll.telem_amd_flush.return_value = 1
-    mock_dll.telem_amd_close.return_value = 1
+    mock_dll.sc_h_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
+    mock_dll.sc_h_amd_get_build_info.return_value = b"ABI 9"
+    mock_dll.sc_h_amd_create.return_value = 12345
+    mock_dll.sc_h_amd_set_diagnostics.return_value = 1
+    mock_dll.sc_h_amd_set_profiling.return_value = 1
+    mock_dll.sc_h_amd_set_hud_enabled.return_value = 1
+    mock_dll.sc_h_amd_set_hud_mode.return_value = 1
+    mock_dll.sc_h_amd_set_map_mode.return_value = 1
+    mock_dll.sc_h_amd_set_above_map_mode.return_value = 1
+    mock_dll.sc_h_amd_set_chart_mode.return_value = 1
+    mock_dll.sc_h_amd_set_after_map_chart_mode.return_value = 1
+    mock_dll.sc_h_amd_set_gauge_mode.return_value = 1
+    mock_dll.sc_h_amd_set_gauge_after_map.return_value = 1
+    mock_dll.sc_h_amd_set_lean_gpu_mode.return_value = 1
+    mock_dll.sc_h_amd_set_decode_mode.return_value = 1
+    mock_dll.sc_h_amd_seek_source.return_value = 1
+    mock_dll.sc_h_amd_discard_video_sample.return_value = 1
+    mock_dll.sc_h_amd_read_video_sample.return_value = 0
+    mock_dll.sc_h_amd_process_frame.return_value = 0
+    mock_dll.sc_h_amd_flush.return_value = 1
+    mock_dll.sc_h_amd_close.return_value = 1
 
     def fake_create(in_p, out_p, w, h, fn, fd):
         return 12345
-    mock_dll.telem_amd_create.side_effect = fake_create
+    mock_dll.sc_h_amd_create.side_effect = fake_create
 
     monkeypatch.setattr("ctypes.CDLL", lambda *a, **kw: mock_dll)
 
@@ -524,7 +524,7 @@ def test_direct_mp4_mux_single_file_legacy_fallback_ss_offset(tmp_path, monkeypa
             field_samples={}, target_fps=30, video_timeline=VideoTimeline(clips),
             prepared_hud_provider=prepared_hud_30fps,
         )
-    dll.telem_amd_create.assert_not_called()
+    dll.sc_h_amd_create.assert_not_called()
     assert not list(tmp_path.glob("*.h265"))
     assert not list(tmp_path.glob("*.temp_video.mp4"))
 
@@ -540,29 +540,29 @@ def test_direct_mp4_mux_failure_propagation(tmp_path, monkeypatch, prepared_hud)
     in_mp4.write_bytes(b"dummy mp4")
 
     mock_dll = MagicMock()
-    mock_dll.telem_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
-    mock_dll.telem_amd_get_build_info.return_value = b"ABI 9"
-    mock_dll.telem_amd_create.return_value = 12345
-    mock_dll.telem_amd_set_diagnostics.return_value = 1
-    mock_dll.telem_amd_set_profiling.return_value = 1
-    mock_dll.telem_amd_set_hud_enabled.return_value = 1
-    mock_dll.telem_amd_set_hud_mode.return_value = 1
-    mock_dll.telem_amd_set_map_mode.return_value = 1
-    mock_dll.telem_amd_set_above_map_mode.return_value = 1
-    mock_dll.telem_amd_set_chart_mode.return_value = 1
-    mock_dll.telem_amd_set_after_map_chart_mode.return_value = 1
-    mock_dll.telem_amd_set_gauge_mode.return_value = 1
-    mock_dll.telem_amd_set_gauge_after_map.return_value = 1
-    mock_dll.telem_amd_set_lean_gpu_mode.return_value = 1
-    mock_dll.telem_amd_set_decode_mode.return_value = 1
-    mock_dll.telem_amd_read_video_sample.return_value = 0
-    mock_dll.telem_amd_process_frame.return_value = 0
-    mock_dll.telem_amd_flush.return_value = 1
-    mock_dll.telem_amd_close.return_value = 1
+    mock_dll.sc_h_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
+    mock_dll.sc_h_amd_get_build_info.return_value = b"ABI 9"
+    mock_dll.sc_h_amd_create.return_value = 12345
+    mock_dll.sc_h_amd_set_diagnostics.return_value = 1
+    mock_dll.sc_h_amd_set_profiling.return_value = 1
+    mock_dll.sc_h_amd_set_hud_enabled.return_value = 1
+    mock_dll.sc_h_amd_set_hud_mode.return_value = 1
+    mock_dll.sc_h_amd_set_map_mode.return_value = 1
+    mock_dll.sc_h_amd_set_above_map_mode.return_value = 1
+    mock_dll.sc_h_amd_set_chart_mode.return_value = 1
+    mock_dll.sc_h_amd_set_after_map_chart_mode.return_value = 1
+    mock_dll.sc_h_amd_set_gauge_mode.return_value = 1
+    mock_dll.sc_h_amd_set_gauge_after_map.return_value = 1
+    mock_dll.sc_h_amd_set_lean_gpu_mode.return_value = 1
+    mock_dll.sc_h_amd_set_decode_mode.return_value = 1
+    mock_dll.sc_h_amd_read_video_sample.return_value = 0
+    mock_dll.sc_h_amd_process_frame.return_value = 0
+    mock_dll.sc_h_amd_flush.return_value = 1
+    mock_dll.sc_h_amd_close.return_value = 1
 
     def fake_create(in_p, out_p, w, h, fn, fd):
         return 12345
-    mock_dll.telem_amd_create.side_effect = fake_create
+    mock_dll.sc_h_amd_create.side_effect = fake_create
 
     monkeypatch.setattr("ctypes.CDLL", lambda *a, **kw: mock_dll)
 
@@ -622,29 +622,29 @@ def test_direct_mp4_mux_user_cancellation(tmp_path, monkeypatch, prepared_hud):
     in_mp4.write_bytes(b"dummy mp4")
 
     mock_dll = MagicMock()
-    mock_dll.telem_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
-    mock_dll.telem_amd_get_build_info.return_value = b"ABI 9"
-    mock_dll.telem_amd_create.return_value = 12345
-    mock_dll.telem_amd_set_diagnostics.return_value = 1
-    mock_dll.telem_amd_set_profiling.return_value = 1
-    mock_dll.telem_amd_set_hud_enabled.return_value = 1
-    mock_dll.telem_amd_set_hud_mode.return_value = 1
-    mock_dll.telem_amd_set_map_mode.return_value = 1
-    mock_dll.telem_amd_set_above_map_mode.return_value = 1
-    mock_dll.telem_amd_set_chart_mode.return_value = 1
-    mock_dll.telem_amd_set_after_map_chart_mode.return_value = 1
-    mock_dll.telem_amd_set_gauge_mode.return_value = 1
-    mock_dll.telem_amd_set_gauge_after_map.return_value = 1
-    mock_dll.telem_amd_set_lean_gpu_mode.return_value = 1
-    mock_dll.telem_amd_set_decode_mode.return_value = 1
-    mock_dll.telem_amd_read_video_sample.return_value = 0
-    mock_dll.telem_amd_process_frame.return_value = 0
-    mock_dll.telem_amd_flush.return_value = 1
-    mock_dll.telem_amd_close.return_value = 1
+    mock_dll.sc_h_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
+    mock_dll.sc_h_amd_get_build_info.return_value = b"ABI 9"
+    mock_dll.sc_h_amd_create.return_value = 12345
+    mock_dll.sc_h_amd_set_diagnostics.return_value = 1
+    mock_dll.sc_h_amd_set_profiling.return_value = 1
+    mock_dll.sc_h_amd_set_hud_enabled.return_value = 1
+    mock_dll.sc_h_amd_set_hud_mode.return_value = 1
+    mock_dll.sc_h_amd_set_map_mode.return_value = 1
+    mock_dll.sc_h_amd_set_above_map_mode.return_value = 1
+    mock_dll.sc_h_amd_set_chart_mode.return_value = 1
+    mock_dll.sc_h_amd_set_after_map_chart_mode.return_value = 1
+    mock_dll.sc_h_amd_set_gauge_mode.return_value = 1
+    mock_dll.sc_h_amd_set_gauge_after_map.return_value = 1
+    mock_dll.sc_h_amd_set_lean_gpu_mode.return_value = 1
+    mock_dll.sc_h_amd_set_decode_mode.return_value = 1
+    mock_dll.sc_h_amd_read_video_sample.return_value = 0
+    mock_dll.sc_h_amd_process_frame.return_value = 0
+    mock_dll.sc_h_amd_flush.return_value = 1
+    mock_dll.sc_h_amd_close.return_value = 1
 
     def fake_create(in_p, out_p, w, h, fn, fd):
         return 12345
-    mock_dll.telem_amd_create.side_effect = fake_create
+    mock_dll.sc_h_amd_create.side_effect = fake_create
 
     monkeypatch.setattr("ctypes.CDLL", lambda *a, **kw: mock_dll)
 
@@ -712,7 +712,7 @@ def test_direct_mp4_mux_lifecycle_multi_file(tmp_path, monkeypatch, prepared_hud
             field_samples={}, target_fps=30, video_timeline=VideoTimeline(clips),
             prepared_hud_provider=prepared_hud_30fps,
         )
-    dll.telem_amd_create.assert_not_called()
+    dll.sc_h_amd_create.assert_not_called()
     assert not list(tmp_path.glob("*.h265"))
     assert not list(tmp_path.glob("*.temp_video.mp4"))
 
@@ -739,6 +739,6 @@ def test_direct_mp4_mux_fallback_on_flag_or_multifile(tmp_path, monkeypatch, pre
             field_samples={}, target_fps=30, video_timeline=VideoTimeline(clips),
             prepared_hud_provider=prepared_hud_30fps,
         )
-    dll.telem_amd_create.assert_not_called()
+    dll.sc_h_amd_create.assert_not_called()
     assert not list(tmp_path.glob("*.h265"))
     assert not list(tmp_path.glob("*.temp_video.mp4"))

@@ -29,7 +29,7 @@ from PIL import Image, ImageChops
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON_EXE = sys.executable
 FFMPEG_EXE = ROOT / "ffmpeg.exe"
-TEST_DLL_PATH = ROOT / "src/native/amd/d3d11_amf_pipeline/bin_test/telem_amd_native.dll"
+TEST_DLL_PATH = ROOT / "src/native/amd/d3d11_amf_pipeline/bin_test/sc_h_amd_native.dll"
 
 CANONICAL_VIDEOS = "F:\\GoPro\\2026-10-15\\GX010378.MP4,F:\\GoPro\\2026-10-15\\GX010379.MP4"
 CANONICAL_FIT = "F:\\GoPro\\2026-10-15\\2026-10-15_15-03-50.fit"
@@ -88,7 +88,7 @@ def run_single_export(
     env["QT_QPA_PLATFORM"] = "offscreen"
     env["TELEM_RENDER_DEBUG"] = "1"
     env["AMD_NATIVE_PROFILING"] = "0"
-    env["TELEM_AMD_NATIVE_DLL"] = str(TEST_DLL_PATH)
+    env["SC_H_AMD_NATIVE_DLL"] = str(TEST_DLL_PATH)
     env["AMD_NATIVE_MAP_GPU_PITCH"] = str(gpu_pitch)
 
     with open(out_dir / "harness.log", "w", encoding="utf-8") as lf:

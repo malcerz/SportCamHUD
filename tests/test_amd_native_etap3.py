@@ -13,16 +13,16 @@ NATIVE = ROOT / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "src"
 
 def test_etap3_abi_and_region_entrypoint():
     assert AMD_NATIVE_ABI_VERSION >= 3
-    source = (NATIVE / "telem_amd_native.cpp").read_text(encoding="utf-8")
-    assert "telem_amd_update_hud_regions" in source
+    source = (NATIVE / "sc_h_amd_native.cpp").read_text(encoding="utf-8")
+    assert "sc_h_amd_update_hud_regions" in source
     assert "hudNativeCopyMs = 0.0" in source
-    assert "telem_amd_get_etap3_stats" in source
+    assert "sc_h_amd_get_etap3_stats" in source
 
 
 def test_gpu_region_path_uploads_pointer_without_vector_copy():
-    source = (NATIVE / "telem_amd_native.cpp").read_text(encoding="utf-8")
-    region_path = source[source.index("TELEM_EXPORT int telem_amd_update_hud_regions"):]
-    region_path = region_path[:region_path.index("TELEM_EXPORT int telem_amd_update_video_frame")]
+    source = (NATIVE / "sc_h_amd_native.cpp").read_text(encoding="utf-8")
+    region_path = source[source.index("SC_H_EXPORT int sc_h_amd_update_hud_regions"):]
+    region_path = region_path[:region_path.index("SC_H_EXPORT int sc_h_amd_update_video_frame")]
     assert "currentHUDRGBA" not in region_path
     assert "memcpy" not in region_path
     assert "UpdateHUDTexture" in region_path
@@ -49,5 +49,5 @@ def test_gpu_export_path_has_no_full_image_tobytes():
     gpu_branch = source[source.index('else:\n                assert hud_backing is not None'):]
     gpu_branch = gpu_branch[:gpu_branch.index("if not hud_update_ok")]
     assert "composed_img.tobytes" not in gpu_branch
-    assert "telem_amd_update_hud_regions" in gpu_branch
+    assert "sc_h_amd_update_hud_regions" in gpu_branch
 

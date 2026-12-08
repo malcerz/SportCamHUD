@@ -186,7 +186,7 @@ def _probe_amd_environment(ffmpeg_exe: str) -> tuple[bool, str]:
     Strict production contract: AMD is usable if and only if:
     1. AMD GPU is present
     2. AMF hardware encoding is supported by driver / FFmpeg
-    3. Production runtime\\amd\\bin\\telem_amd_native.dll exists and can be loaded with dependencies.
+    3. Production runtime\\amd\\bin\\sc_h_amd_native.dll exists and can be loaded with dependencies.
     """
     gpu_present = False
     try:
@@ -214,19 +214,19 @@ def _probe_amd_environment(ffmpeg_exe: str) -> tuple[bool, str]:
         dll_exists = False
 
     if not dll_exists:
-        return False, "Brak wymaganej biblioteki runtime\\amd\\bin\\telem_amd_native.dll"
+        return False, "Brak wymaganej biblioteki runtime\\amd\\bin\\sc_h_amd_native.dll"
 
     # Probe loading DLL to verify dependencies
     try:
         import ctypes
         activate_vendor_dll_directory("amd")
         test_dll = ctypes.CDLL(str(dll_path))
-        if hasattr(test_dll, "telem_amd_get_abi_version"):
-            test_dll.telem_amd_get_abi_version.restype = ctypes.c_uint
-            test_dll.telem_amd_get_abi_version.argtypes = []
-            _ = test_dll.telem_amd_get_abi_version()
+        if hasattr(test_dll, "sc_h_amd_get_abi_version"):
+            test_dll.sc_h_amd_get_abi_version.restype = ctypes.c_uint
+            test_dll.sc_h_amd_get_abi_version.argtypes = []
+            _ = test_dll.sc_h_amd_get_abi_version()
     except Exception as exc:
-        return False, f"Błąd ładowania telem_amd_native.dll (brakujące zależności): {exc}"
+        return False, f"Błąd ładowania sc_h_amd_native.dll (brakujące zależności): {exc}"
 
     return True, "Dostępny (AMF)"
 

@@ -496,13 +496,13 @@ def test_amd_amf_present_native_dll_missing_unavailable(monkeypatch: pytest.Monk
     # Simulate AMF available in FFmpeg
     monkeypatch.setattr("src.ffmpeg.detection._test_encoder", lambda enc, ffmpeg: True)
 
-    # Simulate telem_amd_native.dll MISSING
-    missing_dll = tmp_path / "nonexistent" / "telem_amd_native.dll"
+    # Simulate sc_h_amd_native.dll MISSING
+    missing_dll = tmp_path / "nonexistent" / "sc_h_amd_native.dll"
     monkeypatch.setattr("src.runtime_paths.get_amd_native_dll", lambda: missing_dll)
 
     amd_ok, reason = _probe_amd_environment("dummy_ffmpeg")
     assert amd_ok is False
-    assert "telem_amd_native.dll" in reason
+    assert "sc_h_amd_native.dll" in reason
 
 
 # =========================================================================
@@ -518,14 +518,14 @@ def test_amd_amf_present_native_dll_and_deps_present_available(monkeypatch: pyte
     monkeypatch.setattr("src.ffmpeg.detection._test_encoder", lambda enc, ffmpeg: True)
 
     # Create dummy DLL file
-    dummy_dll = tmp_path / "telem_amd_native.dll"
+    dummy_dll = tmp_path / "sc_h_amd_native.dll"
     dummy_dll.write_bytes(b"dummy_dll_binary")
     monkeypatch.setattr("src.runtime_paths.get_amd_native_dll", lambda: dummy_dll)
 
     # Mock successful DLL loading and ABI check
     class MockAmdDll:
         def __init__(self):
-            self.telem_amd_get_abi_version = lambda: 1
+            self.sc_h_amd_get_abi_version = lambda: 1
 
     monkeypatch.setattr("ctypes.CDLL", lambda *a, **k: MockAmdDll())
 

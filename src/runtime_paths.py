@@ -90,13 +90,13 @@ def get_nvidia_runtime() -> Path:
 
 
 def get_amd_native_dll() -> Path:
-    """Return canonical path to telem_amd_native.dll."""
+    """Return canonical path to sc_h_amd_native.dll."""
     from src.sc_h_env import sc_h_env
 
     override = (sc_h_env("AMD_NATIVE_DLL", "") or "").strip()
     if override:
         return Path(override).resolve()
-    return get_amd_runtime_dir() / "bin" / "telem_amd_native.dll"
+    return get_amd_runtime_dir() / "bin" / "sc_h_amd_native.dll"
 
 
 def get_intel_native_dll() -> Path:

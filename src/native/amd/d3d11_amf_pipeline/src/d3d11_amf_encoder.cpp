@@ -1,4 +1,5 @@
 #include "d3d11_amf_encoder.h"
+#include "sc_h_amd_env.h"
 
 D3D11AMFEncoder::D3D11AMFEncoder() {}
 
@@ -37,8 +38,8 @@ bool D3D11AMFEncoder::Initialize(
     m_qpStats = {};
     m_qpDiag = {};
     {
-        const char* surfaceFlag = std::getenv("TELEM_AMD_QP_FEEDBACK_SURFACE");
-        m_qpDiag.surfaceFlagEnabled = !(surfaceFlag && std::strcmp(surfaceFlag, "0") == 0);
+        const auto surfaceFlag = sc_h_amd_env("SC_H_AMD_QP_FEEDBACK_SURFACE", "TELEM_AMD_QP_FEEDBACK_SURFACE");
+        m_qpDiag.surfaceFlagEnabled = !(surfaceFlag && std::strcmp(surfaceFlag->c_str(), "0") == 0);
     }
     m_device = pDevice;
     m_width = width;
@@ -170,10 +171,10 @@ bool D3D11AMFEncoder::Initialize(
         }
 
         // Developer override for AV1 quality preset:
-        // TELEM_AMD_AV1_QUALITY_PRESET=HIGH_QUALITY (or 0)
-        const char* av1Override = std::getenv("TELEM_AMD_AV1_QUALITY_PRESET");
+        // SC_H_AMD_AV1_QUALITY_PRESET=HIGH_QUALITY (or 0)
+        const auto av1Override = sc_h_amd_env("SC_H_AMD_AV1_QUALITY_PRESET", "TELEM_AMD_AV1_QUALITY_PRESET");
         if (av1Override && m_qualityPreset == AMFQualityPreset::QUALITY) {
-            if (_stricmp(av1Override, "HIGH_QUALITY") == 0 || std::strcmp(av1Override, "0") == 0) {
+            if (_stricmp(av1Override->c_str(), "HIGH_QUALITY") == 0 || std::strcmp(av1Override->c_str(), "0") == 0) {
                 av1Preset = AMF_VIDEO_ENCODER_AV1_QUALITY_PRESET_HIGH_QUALITY;
                 presetName = "HIGH_QUALITY (override)";
             }
@@ -341,7 +342,7 @@ bool D3D11AMFEncoder::Initialize(
                   << " raw_amf_preset=" << hevcPreset << ")." << std::endl;
         std::cout << "[AMF QP] statistics feedback: encoder SetProperty result="
                   << m_qpDiag.encoderSetResult << " surface_flag="
-                  << (m_qpDiag.surfaceFlagEnabled ? "ON" : "OFF (TELEM_AMD_QP_FEEDBACK_SURFACE=0)")
+                  << (m_qpDiag.surfaceFlagEnabled ? "ON" : "OFF (SC_H_AMD_QP_FEEDBACK_SURFACE=0)")
                   << std::endl;
     }
     return true;
@@ -486,8 +487,8 @@ bool D3D11AMFEncoder::QueryPacket(
                     }
                 }
                 static const bool s_qpTrace = [] {
-                    const char* v = std::getenv("TELEM_AMD_QP_TRACE");
-                    return v && std::strcmp(v, "1") == 0;
+                    const auto v = sc_h_amd_env("SC_H_AMD_QP_TRACE", "TELEM_AMD_QP_TRACE");
+                    return v && std::strcmp(v->c_str(), "1") == 0;
                 }();
                 if (s_qpTrace && m_qpDiag.outputBuffers <= 120) {
                     std::cout << "[AMF QP TRACE] out=" << m_qpDiag.outputBuffers << " pts=" << outPts

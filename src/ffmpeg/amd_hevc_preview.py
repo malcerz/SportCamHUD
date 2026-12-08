@@ -89,8 +89,8 @@ class AMDGPUNativeFrameTapPreview:
         with self._lock:
             self._native_dll = native_dll
             self._native_handle = native_handle
-        setter = getattr(native_dll, "telem_amd_set_preview_tap", None)
-        poller = getattr(native_dll, "telem_amd_poll_preview_tap", None)
+        setter = getattr(native_dll, "sc_h_amd_set_preview_tap", None)
+        poller = getattr(native_dll, "sc_h_amd_poll_preview_tap", None)
         if setter is None or poller is None:
             self._fail("native GPU frame tap ABI unavailable")
             return False
@@ -130,7 +130,7 @@ class AMDGPUNativeFrameTapPreview:
                 return False
             native_dll = self._native_dll
             native_handle = self._native_handle
-        poller = getattr(native_dll, "telem_amd_poll_preview_tap", None)
+        poller = getattr(native_dll, "sc_h_amd_poll_preview_tap", None)
         if poller is None or native_handle is None:
             return False
         out_w = ctypes.c_uint(0)
@@ -207,7 +207,7 @@ class AMDGPUNativeFrameTapPreview:
             native_dll = self._native_dll
             native_handle = self._native_handle
             self._started = False
-        setter = getattr(native_dll, "telem_amd_set_preview_tap", None)
+        setter = getattr(native_dll, "sc_h_amd_set_preview_tap", None)
         if setter is not None and native_handle is not None:
             try:
                 setter(native_handle, 0, self.width, self.height, 0)

@@ -202,25 +202,36 @@ def _split_release_url(url: str) -> tuple[str, str]:
 
 
 def download_release_asset(url: str, limit: int) -> bytes:
-    """Download one asset of a (private) GitHub release through the API; token never sent to storage."""
+    """Download one asset of a GitHub release (authenticated API when token available, or anonymous public URL)."""
     tag, name = _split_release_url(url)
-    token = github_token()
-    api = f"https://api.github.com/repos/{GH_REPO}/releases"
-    metadata = urllib.request.Request(f"{api}/tags/{tag}", headers={"Accept": "application/vnd.github+json"})
-    metadata.add_unredirected_header("Authorization", f"Bearer {token}")
-    with urllib.request.urlopen(metadata, timeout=30) as response:
-        assets = json.load(response)["assets"]
-    asset = next((a for a in assets if a["name"] == name and a["state"] == "uploaded"), None)
-    if asset is None:
-        raise ValueError(f"{name} missing from GitHub release {tag}")
-    if not 0 < asset["size"] <= limit:
-        raise ValueError(f"{name} exceeds the expected size")
-    request = urllib.request.Request(f"{api}/assets/{int(asset['id'])}", headers={"Accept": "application/octet-stream"})
-    request.add_unredirected_header("Authorization", f"Bearer {token}")
+    try:
+        token = github_token()
+    except ValueError:
+        token = ""
+    if token:
+        api = f"https://api.github.com/repos/{GH_REPO}/releases"
+        metadata = urllib.request.Request(f"{api}/tags/{tag}", headers={"Accept": "application/vnd.github+json"})
+        metadata.add_unredirected_header("Authorization", f"Bearer {token}")
+        with urllib.request.urlopen(metadata, timeout=30) as response:
+            assets = json.load(response)["assets"]
+        asset = next((a for a in assets if a["name"] == name and a["state"] == "uploaded"), None)
+        if asset is None:
+            raise ValueError(f"{name} missing from GitHub release {tag}")
+        if not 0 < asset["size"] <= limit:
+            raise ValueError(f"{name} exceeds the expected size")
+        request = urllib.request.Request(f"{api}/assets/{int(asset['id'])}", headers={"Accept": "application/octet-stream"})
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
+        with urllib.request.urlopen(request, timeout=600) as response:
+            package = response.read(limit + 1)
+        if len(package) != asset["size"]:
+            raise ValueError(f"{name} download size differs from GitHub asset metadata")
+        return package
+
+    request = urllib.request.Request(url, headers={"User-Agent": "SportCamHUD-provision"})
     with urllib.request.urlopen(request, timeout=600) as response:
         package = response.read(limit + 1)
-    if len(package) != asset["size"]:
-        raise ValueError(f"{name} download size differs from GitHub asset metadata")
+    if len(package) > limit or not package:
+        raise ValueError(f"{name} anonymous download size invalid")
     return package
 
 

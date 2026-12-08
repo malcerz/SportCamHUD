@@ -158,7 +158,7 @@ def _duration(path: Path) -> float:
 def _native():
     sys.path.insert(0, str(ROOT / "runtime" / "common" / "telemetry" / "gpmf"))
     try:
-        return importlib.import_module("telem_gpmf_native")
+        return importlib.import_module("sc_h_gpmf_native")
     except ImportError:
         return None
 

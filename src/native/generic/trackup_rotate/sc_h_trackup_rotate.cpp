@@ -56,7 +56,7 @@ static int rotate_scalar(
     return 0;
 }
 
-extern "C" int tg_trackup_rotate_avx2(const uint8_t*, int, int, const double*, int, int, int, int, const uint8_t*, uint8_t*);
+extern "C" int sc_h_trackup_rotate_avx2(const uint8_t*, int, int, const double*, int, int, int, int, const uint8_t*, uint8_t*);
 #include <intrin.h>
 static bool has_avx2() {
     int r[4]; __cpuid(r, 0); if (r[0] < 7) return false;
@@ -65,15 +65,15 @@ static bool has_avx2() {
     if ((_xgetbv(0) & 6) != 6) return false;
     __cpuidex(r, 7, 0); return (r[1] & (1 << 5)) != 0;
 }
-extern "C" __declspec(dllexport) int tg_trackup_rotate_bicubic_rgba(
+extern "C" __declspec(dllexport) int sc_h_trackup_rotate_bicubic_rgba(
     const uint8_t* src, int sw, int sh, const double* a, int dx0, int dy0, int dw, int dh, const uint8_t* fill, uint8_t* out)
 {
     static const int mode = []() { return has_avx2() ? 1 : 0; }();
     if (!src || !a || !out || sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return -1;
-    if (mode == 1) return tg_trackup_rotate_avx2(src, sw, sh, a, dx0, dy0, dw, dh, fill, out);
+    if (mode == 1) return sc_h_trackup_rotate_avx2(src, sw, sh, a, dx0, dy0, dw, dh, fill, out);
     return rotate_scalar(src, sw, sh, a, dx0, dy0, dw, dh, fill, out);
 }
-extern "C" __declspec(dllexport) int tg_trackup_rotate_mode() { return has_avx2() ? 1 : 0; }
-extern "C" __declspec(dllexport) int tg_trackup_rotate_scalar(
+extern "C" __declspec(dllexport) int sc_h_trackup_rotate_mode() { return has_avx2() ? 1 : 0; }
+extern "C" __declspec(dllexport) int sc_h_trackup_rotate_scalar(
     const uint8_t* src, int sw, int sh, const double* a, int dx0, int dy0, int dw, int dh, const uint8_t* fill, uint8_t* out)
 { return rotate_scalar(src, sw, sh, a, dx0, dy0, dw, dh, fill, out); }

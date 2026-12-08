@@ -98,7 +98,7 @@ def test_progress_callback_cannot_block_render_caller():
 
 def test_native_live_mux_write_is_overlapped_bounded_and_checked():
     source = Path(
-        "src/native/amd/d3d11_amf_pipeline/src/telem_amd_native.cpp"
+        "src/native/amd/d3d11_amf_pipeline/src/sc_h_amd_native.cpp"
     ).read_text(encoding="utf-8")
     assert "FILE_FLAG_OVERLAPPED" in source
     assert "WaitForSingleObject(ctx->h265PipeEvent, 15000)" in source

@@ -125,7 +125,7 @@ def test_auto_rotation_270():
 
 
 def test_auto_rotation_applied_to_base_video_only():
-    """Verify that rotation is passed to telem_amd_set_source_rotation, affecting only base video."""
+    """Verify that rotation is passed to sc_h_amd_set_source_rotation, affecting only base video."""
     import src.ffmpeg.amd_native_exporter as amd_mod
 
     probe_result = {
@@ -151,10 +151,10 @@ def test_auto_rotation_applied_to_base_video_only():
         mock_get_dll.return_value = mock_dll_path
 
         mock_cdll = MagicMock()
-        mock_cdll.telem_amd_get_abi_version.return_value = 9
-        mock_cdll.telem_amd_get_build_info.return_value = b"test_build"
-        mock_cdll.telem_amd_set_source_rotation.return_value = 1
-        mock_cdll.telem_amd_initialize.return_value = MagicMock()
+        mock_cdll.sc_h_amd_get_abi_version.return_value = 9
+        mock_cdll.sc_h_amd_get_build_info.return_value = b"test_build"
+        mock_cdll.sc_h_amd_set_source_rotation.return_value = 1
+        mock_cdll.sc_h_amd_initialize.return_value = MagicMock()
         mock_ctypes.CDLL.return_value = mock_cdll
 
         # Run mock export check up to rotation call
@@ -234,18 +234,18 @@ def test_output_does_not_double_apply_rotation_metadata():
 
 
 def test_rotation_fix_preserves_live_qp_stats():
-    """Verify that live QP statistics retrieval via telem_amd_get_encoder_qp_stats is functional."""
+    """Verify that live QP statistics retrieval via sc_h_amd_get_encoder_qp_stats is functional."""
     import ctypes
     from ctypes import byref, c_double, c_int, c_int64, c_uint64, c_void_p
 
-    dll_path = Path("runtime/amd/bin/telem_amd_native.dll")
+    dll_path = Path("runtime/amd/bin/sc_h_amd_native.dll")
     if not dll_path.exists():
         pytest.skip(f"Native DLL not found at {dll_path}")
 
     dll = ctypes.CDLL(str(dll_path))
-    assert hasattr(dll, "telem_amd_get_encoder_qp_stats"), "telem_amd_get_encoder_qp_stats must be exported"
+    assert hasattr(dll, "sc_h_amd_get_encoder_qp_stats"), "sc_h_amd_get_encoder_qp_stats must be exported"
 
-    func = dll.telem_amd_get_encoder_qp_stats
+    func = dll.sc_h_amd_get_encoder_qp_stats
     func.restype = None
     func.argtypes = [
         c_void_p,

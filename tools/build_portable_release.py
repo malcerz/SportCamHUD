@@ -39,23 +39,22 @@ REPO = Path(__file__).resolve().parents[1]
 
 GENERIC_NATIVE_SHA256 = {
     "runtime/generic/bin/telem_d3d11_generic.dll": "12b048fe5673b68e8b320b31c058f713368717641fd491bd5f66cd335d463495",  # P10.53E (10-bit SDR); previous 12bfc1be in runtime-p10-48
-    "runtime/generic/bin/telem_trackup_rotate.dll": "8b2e9790c798ad7320c083be426e0e8b2cdbb4cec8de4831ef9718c4403e8a7e",
+    "runtime/generic/bin/sc_h_trackup_rotate.dll": "9a521957808d82b0b2824f186fd39814c03bbadfa024c9a409f5a75af2ab6077",  # P10.59D1; previous telem_trackup_rotate.dll 8b2e9790 in runtime-p10-48
 }
 
 # Pinned production native builds (verified before copy).
 EXPECTED_SHA256 = {
-    # AMD Native D3D11/AMF, ABI 9: Native GPU Track-Up + Pitch (commit fafc798), with real AMF QP feedback (17.10.2026),
-    # map style, HLG preserve (HEVC Main10) and HLG->SDR, tone-mapped HLG export-preview tap.
-    # P10.52B rebuild from native/d3d11_amf_pipeline (src 1cfa47f0e26f): HLG_PRESERVE HUD = HLG code values
-    # (BT.2020 matrix), same as CPU/Generic/NVIDIA; previous pin bbca75fb in release runtime-p10-48.
-    # P10.58D rebuild (src c4abd57f76a3): SDR exact compute path (one GPU rotation, BT.709 HUD/VUI);
-    # previous pin 87ecec85 in release amd-native-1cfa47f0e26f.
-    "runtime/amd/bin/telem_amd_native.dll": "b3004eec457a08643b5b41d8e630bbce1429e2f52bdc215b74e3282fd38f6272",
+    # AMD Native D3D11/AMF, ABI 9, 89 exports, color features 0x7: P10.59D1a rebuild
+    # (sc_h_amd_native/1.0.0+acd1ece8e94a.srcaff86146b762, MSVC 19.44 Release): Overlapped LIVE MUX I/O,
+    # 15s bounded GPU waits, STOP event handling, EXACT_COMPUTE SDR + HLG preserve preserved;
+    # previous telem_amd_native.dll b3004eec in release amd-native-c4abd57f76a3.
+    "runtime/amd/bin/sc_h_amd_native.dll": "976dbb905445e92d94685bfede09a22fac0ae55148e7382ef2c99676e6267c56",
     # Intel Native D3D11/oneVPL, P10.58G: HEVC Main 8-bit SDR (NV12), Main10 SDR/HLG (P010), SDR GPU preview;
     # previous pin fcf2e445 (2026-11-09, runtime output size) superseded.
     "runtime/intel/bin/telem_intel_native.dll": "7cc71ac2b9f09a67c9f0d69aed1c1bb12eea565e719d4903c4c27924a22c96c9",
 }
 FORBIDDEN_SHA256 = {
+    "b3004eec457a08643b5b41d8e630bbce1429e2f52bdc215b74e3282fd38f6272",  # Superseded P10.58D telem_amd_native.dll without bounded LIVE MUX I/O / GPU waits
     "b158f173a09a50ad5e3dcf3240ce2e4fe8bb5daaa529300232b8bf074aa6ce49",  # Intel DLL with hardcoded 4K output (1080p selection encoded 3840x2160)
     "18a0503f4eec574b9a967fb0d1d5ddea6061b6fd3fbccf6c26f8bafd2c4827bb",  # AMD DLL with QP removed (2026-10-19)
     "41658018ae4979071837dfef4e412c40a855771266380cf84595a66bf89c0cca",  # old Intel non-quantizer DLL
@@ -80,8 +79,8 @@ WORKTREE_FILES = [
     ("wzor/rower_ico.png", "wzor/rower_ico.png"),
     ("runtime/common/ffmpeg/ffmpeg.exe", "runtime/common/ffmpeg/ffmpeg.exe"),
     ("runtime/common/ffmpeg/ffprobe.exe", "runtime/common/ffmpeg/ffprobe.exe"),
-    ("runtime/common/telemetry/gpmf/telem_gpmf_native.pyd", "runtime/common/telemetry/gpmf/telem_gpmf_native.pyd"),
-    ("runtime/amd/bin/telem_amd_native.dll", "runtime/amd/bin/telem_amd_native.dll"),
+    ("runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd", "runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd"),
+    ("runtime/amd/bin/sc_h_amd_native.dll", "runtime/amd/bin/sc_h_amd_native.dll"),
     ("runtime/intel/bin/telem_intel_native.dll", "runtime/intel/bin/telem_intel_native.dll"),
     # FFmpeg 9.0.1 imported by telem_intel_native.dll (avformat/avcodec/avutil, avcodec -> swresample) plus swscale;
     # in the working tree they are the identical files in runtime/generic/bin (manifest "provided_by").
@@ -134,8 +133,8 @@ def render_icon_masters(target: Path) -> dict[str, Any]:
 # from the Visual Studio redistributable folder (redistributable per the VS
 # licence) so the DLL loads without a separately installed VC++ redist.
 VC_REDIST_DLLS = ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
-# telem_gpmf_native.pyd imports MSVCP140 too (Python ships only vcruntime140/_1): app-local next to the
-# extension, which Windows searches when Python loads it (LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR).
+# MSVC dev builds of sc_h_gpmf_native.pyd import MSVCP140 too (WinLibs GCC 16.2.0 static builds import only UCRT + python314.dll);
+# keeping VC_REDIST next to the extension ensures any local MSVC rebuild also resolves cleanly.
 VC_REDIST_DIRS = ("runtime/amd/bin", "runtime/common/telemetry/gpmf")
 
 APP_REQUIREMENTS = ["PySide6", "numpy", "Pillow", "opencv-python", "fitparse", "orjson",
@@ -408,9 +407,9 @@ Fonts: none are shipped. Missing glyphs fall back to Windows system fonts (Segoe
 
 AMD_ABI = 9
 AMD_REQUIRED_EXPORTS = (
-    "telem_amd_get_abi_version", "telem_amd_create", "telem_amd_process_frame", "telem_amd_update_map_style",
-    "telem_amd_get_encoder_qp_feedback_diag", "telem_amd_set_preview_tap", "telem_amd_poll_preview_tap",
-    "telem_amd_get_color_features", "telem_amd_get_color_pipeline", "telem_amd_probe_hevc_main10",
+    "sc_h_amd_get_abi_version", "sc_h_amd_create", "sc_h_amd_process_frame", "sc_h_amd_update_map_style",
+    "sc_h_amd_get_encoder_qp_feedback_diag", "sc_h_amd_set_preview_tap", "sc_h_amd_poll_preview_tap",
+    "sc_h_amd_get_color_features", "sc_h_amd_get_color_pipeline", "sc_h_amd_probe_hevc_main10",
 )
 
 
@@ -421,15 +420,15 @@ def verify_amd_dll(path: Path) -> dict[str, Any]:
     handle = os.add_dll_directory(str(path.parent))
     try:
         dll = ctypes.CDLL(str(path))
-        dll.telem_amd_get_abi_version.restype = ctypes.c_uint
-        dll.telem_amd_get_build_info.restype = ctypes.c_char_p
+        dll.sc_h_amd_get_abi_version.restype = ctypes.c_uint
+        dll.sc_h_amd_get_build_info.restype = ctypes.c_char_p
         missing = [n for n in AMD_REQUIRED_EXPORTS if not hasattr(dll, n)]
-        abi = int(dll.telem_amd_get_abi_version())
-        features = int(dll.telem_amd_get_color_features())
-        build_info = dll.telem_amd_get_build_info().decode("utf-8", "replace")
+        abi = int(dll.sc_h_amd_get_abi_version())
+        features = int(dll.sc_h_amd_get_color_features())
+        build_info = dll.sc_h_amd_get_build_info().decode("utf-8", "replace")
     finally:
         handle.close()
-    if abi != AMD_ABI or missing or features & 0x3 != 0x3:
+    if abi != AMD_ABI or missing or features & 0x7 != 0x7:
         raise RuntimeError(f"AMD DLL check failed: abi={abi} missing={missing} color_features=0x{features:x}")
     return {"abi": abi, "color_features": features, "required_exports": list(AMD_REQUIRED_EXPORTS),
             "build_info": build_info}
@@ -502,7 +501,7 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
     (target / "THIRD_PARTY_NOTICES.txt").write_text(NOTICES, encoding="utf-8")
     app_version = re.search(r"APP_VERSION\s*=\s*'([^']+)'", (target / "src/version.py").read_text()).group(1)
     (target / "build_meta.json").write_text(json.dumps({"commit": full_commit[:7]}), encoding="utf-8")
-    amd_check = verify_amd_dll(target / "runtime/amd/bin/telem_amd_native.dll")
+    amd_check = verify_amd_dll(target / "runtime/amd/bin/sc_h_amd_native.dll")
     ffmpeg_version = subprocess.run([str(target / "runtime/common/ffmpeg/ffmpeg.exe"), "-hide_banner", "-version"],
                                     capture_output=True, text=True).stdout.splitlines()[:1]
 
@@ -526,9 +525,9 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
         raise RuntimeError("Denylist violations:\n" + "\n".join(violations))
 
     key_files = [
-        "runtime/amd/bin/telem_amd_native.dll", "runtime/intel/bin/telem_intel_native.dll",
+        "runtime/amd/bin/sc_h_amd_native.dll", "runtime/intel/bin/telem_intel_native.dll",
         "runtime/common/ffmpeg/ffmpeg.exe", "runtime/common/ffmpeg/ffprobe.exe", "libmpv-2.dll",
-        "runtime/common/telemetry/gpmf/telem_gpmf_native.pyd",
+        "runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd",
         "runtime/common/telemetry/telemetry_parser/telemetry_parser/telemetry_parser.cp314-win_amd64.pyd",
         *[f"{d}/{n}" for d in VC_REDIST_DIRS for n in VC_REDIST_DLLS],
     ]
@@ -556,7 +555,7 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
         "binary_sources": {**{dst: src for src, dst in WORKTREE_FILES},
                            **{k: _public_source(v) for k, v in runtime_sources.items()}},
         "key_sha256": {k: sha256(target / k) for k in key_files},
-        "native_modules": ["runtime/common/telemetry/gpmf/telem_gpmf_native.pyd",
+        "native_modules": ["runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd",
                            "runtime/common/telemetry/telemetry_parser/telemetry_parser/telemetry_parser.cp314-win_amd64.pyd"],
         "vc_redist_source": f"{vc.parent.parent.name}/{vc.parent.name}/{vc.name}",
         "icon_masters": icon_masters,

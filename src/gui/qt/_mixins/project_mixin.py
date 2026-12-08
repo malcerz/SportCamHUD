@@ -4344,7 +4344,7 @@ class ProjectMixin:
 
 
 
-        # 1b. Szybka ekstrakcja C++ GPMF bezpośrednio z MP4 (telem_gpmf_native)
+        # 1b. Szybka ekstrakcja C++ GPMF bezpośrednio z MP4 (sc_h_gpmf_native)
 
         try:
 

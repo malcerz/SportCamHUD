@@ -87,15 +87,12 @@ def _propagate_windows_crt_env(key: str, value: str | None) -> None:
         if set_env is not None:
             set_env.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p]
             set_env.restype = ctypes.c_int
-            set_env(key, value)
         get_mod = getattr(kernel32, "GetModuleHandleW", None)
-        if get_mod is None:
-            return
         get_mod.argtypes = [ctypes.c_wchar_p]
         get_mod.restype = ctypes.c_void_p
         crt_val = "" if value is None else value
         for dll_name in _LOADED_CRT_CANDIDATES:
-            handle = get_mod(dll_name)
+            handle = get_mod(dll_name) if get_mod is not None else None
             if not handle:
                 continue
             try:
@@ -113,6 +110,10 @@ def _propagate_windows_crt_env(key: str, value: str | None) -> None:
                     putenv(f"{key}={crt_val}".encode("utf-8", errors="replace"))
             except OSError:
                 continue
+        # CRT setters interpret an empty value as deletion. Restore the exact
+        # Win32 value last so native readers can distinguish empty from unset.
+        if set_env is not None:
+            set_env(key, value)
     except Exception:
         pass
 
@@ -186,12 +187,12 @@ def sc_h_sync_legacy_env(
         else:
             target[legacy_key] = val
         if env is None and propagate_crt:
-            _propagate_windows_crt_env(legacy_key, None if val == "" else val)
+            _propagate_windows_crt_env(legacy_key, val)
 
     if env is None and propagate_crt:
         for key, val in list(target.items()):
             if key.startswith(SC_H_ENV_PREFIX):
-                _propagate_windows_crt_env(key, None if val == "" else val)
+                _propagate_windows_crt_env(key, val)
     return target
 
 

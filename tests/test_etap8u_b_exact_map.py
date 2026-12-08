@@ -80,9 +80,9 @@ def _load_native_dll():
             os.add_dll_directory(mingw_bin)
         except Exception:
             pass
-    dll_path = root / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "bin" / "telem_amd_native.dll"
+    dll_path = root / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "bin" / "sc_h_amd_native.dll"
     if not dll_path.exists():
-        pytest.skip("telem_amd_native.dll not built.")
+        pytest.skip("sc_h_amd_native.dll not built.")
     try:
         return ctypes.CDLL(str(dll_path))
     except Exception as e:
@@ -93,31 +93,31 @@ def test_map_direct_path_selected_1to1():
     import ctypes
     from ctypes import c_void_p, c_uint, c_int, c_wchar_p
     dll = _load_native_dll()
-    dll.telem_amd_create.restype = c_void_p
-    dll.telem_amd_create.argtypes = [c_wchar_p, c_wchar_p, c_uint, c_uint, c_uint, c_uint]
-    dll.telem_amd_flush.restype = c_int
-    dll.telem_amd_flush.argtypes = [c_void_p]
-    dll.telem_amd_close.restype = None
-    dll.telem_amd_close.argtypes = [c_void_p]
-    dll.telem_amd_set_map_geometry.restype = c_int
-    dll.telem_amd_set_map_geometry.argtypes = [c_void_p, c_uint, c_uint, c_uint, c_uint, c_uint, c_uint]
-    dll.telem_amd_set_map_gpu_path.restype = c_int
-    dll.telem_amd_set_map_gpu_path.argtypes = [c_void_p, c_int]
+    dll.sc_h_amd_create.restype = c_void_p
+    dll.sc_h_amd_create.argtypes = [c_wchar_p, c_wchar_p, c_uint, c_uint, c_uint, c_uint]
+    dll.sc_h_amd_flush.restype = c_int
+    dll.sc_h_amd_flush.argtypes = [c_void_p]
+    dll.sc_h_amd_close.restype = None
+    dll.sc_h_amd_close.argtypes = [c_void_p]
+    dll.sc_h_amd_set_map_geometry.restype = c_int
+    dll.sc_h_amd_set_map_geometry.argtypes = [c_void_p, c_uint, c_uint, c_uint, c_uint, c_uint, c_uint]
+    dll.sc_h_amd_set_map_gpu_path.restype = c_int
+    dll.sc_h_amd_set_map_gpu_path.argtypes = [c_void_p, c_int]
 
     in_p = str(v_1131.resolve())
     out_p = str((root / "scratch" / f"test_map_unit_{uuid.uuid4().hex[:8]}.mp4").resolve())
-    h = dll.telem_amd_create(in_p, out_p, 3840, 2160, 30000, 1001)
+    h = dll.sc_h_amd_create(in_p, out_p, 3840, 2160, 30000, 1001)
     if not h:
         pytest.skip("D3D11 device creation failed (headless/no GPU).")
     try:
         # Exact 691x691
-        ok = dll.telem_amd_set_map_geometry(h, 100, 100, 691, 691, 691, 691)
+        ok = dll.sc_h_amd_set_map_geometry(h, 100, 100, 691, 691, 691, 691)
         assert ok == 1
-        ok_path = dll.telem_amd_set_map_gpu_path(h, 0) # DIRECT_AUTO
+        ok_path = dll.sc_h_amd_set_map_gpu_path(h, 0) # DIRECT_AUTO
         assert ok_path == 1
     finally:
-        dll.telem_amd_flush(h)
-        dll.telem_amd_close(h)
+        dll.sc_h_amd_flush(h)
+        dll.sc_h_amd_close(h)
         for p in [Path(out_p), Path(out_p + ".h265")]:
             if p.exists():
                 try: p.unlink()
@@ -128,26 +128,26 @@ def test_map_reference_fallback_mismatch():
     import ctypes
     from ctypes import c_void_p, c_uint, c_int, c_wchar_p
     dll = _load_native_dll()
-    dll.telem_amd_create.restype = c_void_p
-    dll.telem_amd_create.argtypes = [c_wchar_p, c_wchar_p, c_uint, c_uint, c_uint, c_uint]
-    dll.telem_amd_flush.restype = c_int
-    dll.telem_amd_flush.argtypes = [c_void_p]
-    dll.telem_amd_close.restype = None
-    dll.telem_amd_close.argtypes = [c_void_p]
-    dll.telem_amd_set_map_gpu_path.restype = c_int
-    dll.telem_amd_set_map_gpu_path.argtypes = [c_void_p, c_int]
+    dll.sc_h_amd_create.restype = c_void_p
+    dll.sc_h_amd_create.argtypes = [c_wchar_p, c_wchar_p, c_uint, c_uint, c_uint, c_uint]
+    dll.sc_h_amd_flush.restype = c_int
+    dll.sc_h_amd_flush.argtypes = [c_void_p]
+    dll.sc_h_amd_close.restype = None
+    dll.sc_h_amd_close.argtypes = [c_void_p]
+    dll.sc_h_amd_set_map_gpu_path.restype = c_int
+    dll.sc_h_amd_set_map_gpu_path.argtypes = [c_void_p, c_int]
 
     in_p = str(v_1131.resolve())
     out_p = str((root / "scratch" / f"test_map_unit_{uuid.uuid4().hex[:8]}.mp4").resolve())
-    h = dll.telem_amd_create(in_p, out_p, 3840, 2160, 30000, 1001)
+    h = dll.sc_h_amd_create(in_p, out_p, 3840, 2160, 30000, 1001)
     if not h:
         pytest.skip("D3D11 device creation failed (headless/no GPU).")
     try:
-        assert dll.telem_amd_set_map_gpu_path(h, 1) == 1 # REFERENCE
-        assert dll.telem_amd_set_map_gpu_path(h, 2) == 1 # DIRECT_1TO1
+        assert dll.sc_h_amd_set_map_gpu_path(h, 1) == 1 # REFERENCE
+        assert dll.sc_h_amd_set_map_gpu_path(h, 2) == 1 # DIRECT_1TO1
     finally:
-        dll.telem_amd_flush(h)
-        dll.telem_amd_close(h)
+        dll.sc_h_amd_flush(h)
+        dll.sc_h_amd_close(h)
         for p in [Path(out_p), Path(out_p + ".h265")]:
             if p.exists():
                 try: p.unlink()

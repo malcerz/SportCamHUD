@@ -15,7 +15,7 @@ def _filter_logical_stderr(raw_bytes: bytes, max_lines: int = 200) -> str:
 """Production AMD Native D3D11 + AMF Exporter Pipeline for SportCamHUD.
 
 Integrates the native C++ Direct3D 11 GPU VideoProcessor, persistent Python/Pillow RGBA HUD buffer,
-and direct AMD AMF hardware encoding inside telem_amd_native.dll.
+and direct AMD AMF hardware encoding inside sc_h_amd_native.dll.
 """
 
 
@@ -246,12 +246,12 @@ _MAIN10_PROBE_CACHE: dict[str, int] = {}
 
 def _probe_main10_cached(native_dll: Any, dll_path: str) -> Optional[bool]:
     """Real HEVC Main10 encode probe of the loaded DLL, cached per process and DLL path."""
-    if not hasattr(native_dll, "telem_amd_probe_hevc_main10"):
+    if not hasattr(native_dll, "sc_h_amd_probe_hevc_main10"):
         return None
     if dll_path not in _MAIN10_PROBE_CACHE:
-        native_dll.telem_amd_probe_hevc_main10.restype = c_int
-        native_dll.telem_amd_probe_hevc_main10.argtypes = []
-        _MAIN10_PROBE_CACHE[dll_path] = int(native_dll.telem_amd_probe_hevc_main10())
+        native_dll.sc_h_amd_probe_hevc_main10.restype = c_int
+        native_dll.sc_h_amd_probe_hevc_main10.argtypes = []
+        _MAIN10_PROBE_CACHE[dll_path] = int(native_dll.sc_h_amd_probe_hevc_main10())
     return _MAIN10_PROBE_CACHE[dll_path] == 1
 
 def _require_amd_audio_copy(audio: Any) -> None:
@@ -465,7 +465,7 @@ _AMD_DECODE_MODES = {
 def _resolve_amd_decode_mode(native_hud_mode: str, requested_decode_mode: str) -> tuple[str, bool]:
     """Keep the CPU reference HUD on the CPU-NV12 path.
 
-    ``telem_amd_update_hud`` performs the reference RGBA->NV12 blend while
+    ``sc_h_amd_update_hud`` performs the reference RGBA->NV12 blend while
     uploading a CPU-decoded frame.  D3D11VA supplies only a GPU surface, so
     the native compositor intentionally disables its GPU HUD in
     ``CPU_REFERENCE`` mode and would otherwise submit an uncomposited base
@@ -878,8 +878,8 @@ class _HUDDirtyRect(ctypes.Structure):
     ]
 
 
-class TelemAMDQPFeedbackDiag(ctypes.Structure):
-    """Mirror of TelemAMDQPFeedbackDiag (telem_amd_native.cpp): raw AMF HEVC
+class ScHAMDQPFeedbackDiag(ctypes.Structure):
+    """Mirror of ScHAMDQPFeedbackDiag (sc_h_amd_native.cpp): raw AMF HEVC
     statistics-feedback AMF_RESULT values and per-statistic sample counts."""
 
     _fields_ = [
@@ -1938,7 +1938,7 @@ def _resolve_above_fine_dirty() -> bool:
 
 
 def _above_region_pointer(r_bytes: bytes, mode: str):
-    """ETAP 10S: build the pointer handed to ``telem_amd_update_above_region``.
+    """ETAP 10S: build the pointer handed to ``sc_h_amd_update_above_region``.
 
     ``COPY``   — historical: full memcpy into a fresh ctypes buffer.
     ``DIRECT`` — zero-copy pointer into the immutable Python ``bytes`` payload
@@ -2224,7 +2224,7 @@ def export_amd_native_d3d11(
     prepared_hud_provider=None,
     write_profile_sidecar: bool = True,
 ) -> bool:
-    """Execute production native AMD D3D11 + AMF video export pipeline via telem_amd_native.dll."""
+    """Execute production native AMD D3D11 + AMF video export pipeline via sc_h_amd_native.dll."""
     from src.prepared_hud_frames import HUDNotReady
     if prepared_hud_provider is None or abs(prepared_hud_provider.fps - target_fps) > 0.001:
         raise HUDNotReady("NOT READY: AMD wymaga przygotowanego modelu HUD")
@@ -2843,7 +2843,7 @@ def export_amd_native_d3d11(
     source_frames = _stream_frame_count(input_probe, "video")
     source_rotation = _probe_rotation_degrees(input_probe)
 
-    # 1. Locate and Load telem_amd_native.dll
+    # 1. Locate and Load sc_h_amd_native.dll
     from src.runtime_paths import (
         get_amd_native_dll,
         activate_vendor_dll_directory,
@@ -2867,12 +2867,12 @@ def export_amd_native_d3d11(
         return False
 
     try:
-        native_dll.telem_amd_get_abi_version.restype = c_uint
-        native_dll.telem_amd_get_abi_version.argtypes = []
-        native_dll.telem_amd_get_build_info.restype = ctypes.c_char_p
-        native_dll.telem_amd_get_build_info.argtypes = []
-        loaded_abi = int(native_dll.telem_amd_get_abi_version())
-        build_info_raw = native_dll.telem_amd_get_build_info()
+        native_dll.sc_h_amd_get_abi_version.restype = c_uint
+        native_dll.sc_h_amd_get_abi_version.argtypes = []
+        native_dll.sc_h_amd_get_build_info.restype = ctypes.c_char_p
+        native_dll.sc_h_amd_get_build_info.argtypes = []
+        loaded_abi = int(native_dll.sc_h_amd_get_abi_version())
+        build_info_raw = native_dll.sc_h_amd_get_build_info()
         build_info = build_info_raw.decode("utf-8", errors="replace") if build_info_raw else "missing"
     except (AttributeError, OSError) as exc:
         print(f"[AMD NATIVE D3D11] ERROR: DLL does not expose ETAP 0 ABI: {exc}", flush=True)
@@ -2971,10 +2971,10 @@ def export_amd_native_d3d11(
     for _clip in color_summary.clips:
         print(f"[AMD HDR] source {_clip.summary()} reason={_clip.reason}", flush=True)
     dll_color_features = 0
-    if hasattr(native_dll, "telem_amd_get_color_features"):
-        native_dll.telem_amd_get_color_features.restype = c_int
-        native_dll.telem_amd_get_color_features.argtypes = []
-        _features_raw = native_dll.telem_amd_get_color_features()
+    if hasattr(native_dll, "sc_h_amd_get_color_features"):
+        native_dll.sc_h_amd_get_color_features.restype = c_int
+        native_dll.sc_h_amd_get_color_features.argtypes = []
+        _features_raw = native_dll.sc_h_amd_get_color_features()
         dll_color_features = _features_raw if isinstance(_features_raw, int) else 0
     hdr_mode_effective = normalize_hdr_mode(amd_hdr_mode) if color_summary.is_hlg else "n/a"
     main10_supported: Optional[bool] = None
@@ -3000,35 +3000,35 @@ def export_amd_native_d3d11(
     print(f"[AMD ENCODER] codec={amd_codec_name} quality={amd_quality_name} component={component_name} input_surface={_encoder_surface} bit_depth={_encoder_depth} rc=VBR target_bitrate={amd_bitrate_bps} peak_bitrate={peak_bitrate_bps} live_mux=yes", flush=True)
 
     # Function Signatures
-    native_dll.telem_amd_create.restype = c_void_p
-    native_dll.telem_amd_create.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, c_uint, c_uint, c_uint, c_uint]
+    native_dll.sc_h_amd_create.restype = c_void_p
+    native_dll.sc_h_amd_create.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, c_uint, c_uint, c_uint, c_uint]
 
-    native_dll.telem_amd_update_hud.restype = c_int
-    native_dll.telem_amd_update_hud.argtypes = [c_void_p, ctypes.c_char_p, c_uint, c_uint, c_uint]
+    native_dll.sc_h_amd_update_hud.restype = c_int
+    native_dll.sc_h_amd_update_hud.argtypes = [c_void_p, ctypes.c_char_p, c_uint, c_uint, c_uint]
 
-    native_dll.telem_amd_update_hud_regions.restype = c_int
-    native_dll.telem_amd_update_hud_regions.argtypes = [
+    native_dll.sc_h_amd_update_hud_regions.restype = c_int
+    native_dll.sc_h_amd_update_hud_regions.argtypes = [
         c_void_p, POINTER(c_uint8), c_uint, c_uint, c_uint,
         POINTER(_HUDDirtyRect), c_uint, c_int,
     ]
 
-    native_dll.telem_amd_update_video_frame.restype = c_int
-    native_dll.telem_amd_update_video_frame.argtypes = [c_void_p, ctypes.c_char_p, c_uint, c_uint, c_uint]
+    native_dll.sc_h_amd_update_video_frame.restype = c_int
+    native_dll.sc_h_amd_update_video_frame.argtypes = [c_void_p, ctypes.c_char_p, c_uint, c_uint, c_uint]
 
-    if hasattr(native_dll, "telem_amd_update_video_frame_p010"):
-        native_dll.telem_amd_update_video_frame_p010.restype = c_int
-        native_dll.telem_amd_update_video_frame_p010.argtypes = [
+    if hasattr(native_dll, "sc_h_amd_update_video_frame_p010"):
+        native_dll.sc_h_amd_update_video_frame_p010.restype = c_int
+        native_dll.sc_h_amd_update_video_frame_p010.argtypes = [
             c_void_p, POINTER(c_uint8), c_uint, c_uint, c_uint, POINTER(ctypes.c_double)
         ]
 
-    native_dll.telem_amd_process_frame.restype = c_int
-    native_dll.telem_amd_process_frame.argtypes = [c_void_p, c_uint, c_int]
+    native_dll.sc_h_amd_process_frame.restype = c_int
+    native_dll.sc_h_amd_process_frame.argtypes = [c_void_p, c_uint, c_int]
 
     # AMD Export Preview GPU frame-tap ABI.  The functions are optional while
     # older diagnostic DLLs are still present, but production preview uses this
     # path whenever the current DLL exposes it.
-    native_preview_set_tap = getattr(native_dll, "telem_amd_set_preview_tap", None)
-    native_preview_poll_tap = getattr(native_dll, "telem_amd_poll_preview_tap", None)
+    native_preview_set_tap = getattr(native_dll, "sc_h_amd_set_preview_tap", None)
+    native_preview_poll_tap = getattr(native_dll, "sc_h_amd_poll_preview_tap", None)
     if native_preview_set_tap is not None:
         native_preview_set_tap.restype = c_int
         native_preview_set_tap.argtypes = [
@@ -3041,34 +3041,34 @@ def export_amd_native_d3d11(
             POINTER(c_uint), POINTER(c_uint), POINTER(c_uint), POINTER(c_double),
         ]
 
-    native_dll.telem_amd_dump_checkpoint.restype = c_int
-    native_dll.telem_amd_dump_checkpoint.argtypes = [c_void_p, c_uint, ctypes.c_char_p, ctypes.c_wchar_p]
+    native_dll.sc_h_amd_dump_checkpoint.restype = c_int
+    native_dll.sc_h_amd_dump_checkpoint.argtypes = [c_void_p, c_uint, ctypes.c_char_p, ctypes.c_wchar_p]
 
-    native_dll.telem_amd_flush.restype = c_int
-    native_dll.telem_amd_flush.argtypes = [c_void_p]
+    native_dll.sc_h_amd_flush.restype = c_int
+    native_dll.sc_h_amd_flush.argtypes = [c_void_p]
 
-    native_dll.telem_amd_close.restype = c_int
-    native_dll.telem_amd_close.argtypes = [c_void_p]
+    native_dll.sc_h_amd_close.restype = c_int
+    native_dll.sc_h_amd_close.argtypes = [c_void_p]
 
-    native_dll.telem_amd_get_stats.restype = None
-    native_dll.telem_amd_get_stats.argtypes = [c_void_p, POINTER(c_uint64), POINTER(c_uint64), POINTER(c_uint64), POINTER(c_uint64)]
+    native_dll.sc_h_amd_get_stats.restype = None
+    native_dll.sc_h_amd_get_stats.argtypes = [c_void_p, POINTER(c_uint64), POINTER(c_uint64), POINTER(c_uint64), POINTER(c_uint64)]
 
-    if hasattr(native_dll, "telem_amd_drain_amf"):
-        native_dll.telem_amd_drain_amf.restype = c_int
-        native_dll.telem_amd_drain_amf.argtypes = [c_void_p]
+    if hasattr(native_dll, "sc_h_amd_drain_amf"):
+        native_dll.sc_h_amd_drain_amf.restype = c_int
+        native_dll.sc_h_amd_drain_amf.argtypes = [c_void_p]
 
-    if hasattr(native_dll, "telem_amd_get_queue_stats"):
-        native_dll.telem_amd_get_queue_stats.restype = None
-        native_dll.telem_amd_get_queue_stats.argtypes = [
+    if hasattr(native_dll, "sc_h_amd_get_queue_stats"):
+        native_dll.sc_h_amd_get_queue_stats.restype = None
+        native_dll.sc_h_amd_get_queue_stats.argtypes = [
             c_void_p,
             POINTER(c_uint64), POINTER(c_uint64), POINTER(c_uint64), POINTER(c_uint64),
             POINTER(c_uint64), POINTER(c_uint64), POINTER(c_uint64), POINTER(c_uint64),
             POINTER(ctypes.c_double),
         ]
 
-    if hasattr(native_dll, "telem_amd_get_encoder_qp_stats"):
-        native_dll.telem_amd_get_encoder_qp_stats.restype = None
-        native_dll.telem_amd_get_encoder_qp_stats.argtypes = [
+    if hasattr(native_dll, "sc_h_amd_get_encoder_qp_stats"):
+        native_dll.sc_h_amd_get_encoder_qp_stats.restype = None
+        native_dll.sc_h_amd_get_encoder_qp_stats.argtypes = [
             c_void_p,
             POINTER(c_double),
             POINTER(ctypes.c_int64),
@@ -3077,121 +3077,121 @@ def export_amd_native_d3d11(
             POINTER(ctypes.c_int64),
             POINTER(c_int),
         ]
-    if hasattr(native_dll, "telem_amd_get_encoder_qp_feedback_diag"):
-        native_dll.telem_amd_get_encoder_qp_feedback_diag.restype = c_int
-        native_dll.telem_amd_get_encoder_qp_feedback_diag.argtypes = [
+    if hasattr(native_dll, "sc_h_amd_get_encoder_qp_feedback_diag"):
+        native_dll.sc_h_amd_get_encoder_qp_feedback_diag.restype = c_int
+        native_dll.sc_h_amd_get_encoder_qp_feedback_diag.argtypes = [
             c_void_p,
-            POINTER(TelemAMDQPFeedbackDiag),
+            POINTER(ScHAMDQPFeedbackDiag),
         ]
 
 
-    native_dll.telem_amd_set_diagnostics.restype = c_int
-    native_dll.telem_amd_set_diagnostics.argtypes = [c_void_p, c_int]
+    native_dll.sc_h_amd_set_diagnostics.restype = c_int
+    native_dll.sc_h_amd_set_diagnostics.argtypes = [c_void_p, c_int]
 
-    native_dll.telem_amd_set_profiling.restype = c_int
-    native_dll.telem_amd_set_profiling.argtypes = [c_void_p, c_int]
+    native_dll.sc_h_amd_set_profiling.restype = c_int
+    native_dll.sc_h_amd_set_profiling.argtypes = [c_void_p, c_int]
 
-    native_dll.telem_amd_set_hud_enabled.restype = c_int
-    native_dll.telem_amd_set_hud_enabled.argtypes = [c_void_p, c_int]
+    native_dll.sc_h_amd_set_hud_enabled.restype = c_int
+    native_dll.sc_h_amd_set_hud_enabled.argtypes = [c_void_p, c_int]
 
-    native_dll.telem_amd_set_hud_mode.restype = c_int
-    native_dll.telem_amd_set_hud_mode.argtypes = [c_void_p, c_int]
+    native_dll.sc_h_amd_set_hud_mode.restype = c_int
+    native_dll.sc_h_amd_set_hud_mode.argtypes = [c_void_p, c_int]
 
     # ETAP 5G — GPU map resize/composite
-    native_dll.telem_amd_set_map_mode.restype = c_int
-    native_dll.telem_amd_set_map_mode.argtypes = [c_void_p, c_int]
+    native_dll.sc_h_amd_set_map_mode.restype = c_int
+    native_dll.sc_h_amd_set_map_mode.argtypes = [c_void_p, c_int]
 
-    native_dll.telem_amd_set_map_filter.restype = c_int
-    native_dll.telem_amd_set_map_filter.argtypes = [c_void_p, c_int]
+    native_dll.sc_h_amd_set_map_filter.restype = c_int
+    native_dll.sc_h_amd_set_map_filter.argtypes = [c_void_p, c_int]
 
-    native_dll.telem_amd_set_map_gpu_path.restype = c_int
-    native_dll.telem_amd_set_map_gpu_path.argtypes = [c_void_p, c_int]
+    native_dll.sc_h_amd_set_map_gpu_path.restype = c_int
+    native_dll.sc_h_amd_set_map_gpu_path.argtypes = [c_void_p, c_int]
 
-    native_dll.telem_amd_get_map_gpu_path_used.restype = c_int
-    native_dll.telem_amd_get_map_gpu_path_used.argtypes = [c_void_p]
+    native_dll.sc_h_amd_get_map_gpu_path_used.restype = c_int
+    native_dll.sc_h_amd_get_map_gpu_path_used.argtypes = [c_void_p]
 
-    native_dll.telem_amd_set_map_geometry.restype = c_int
-    native_dll.telem_amd_set_map_geometry.argtypes = [
+    native_dll.sc_h_amd_set_map_geometry.restype = c_int
+    native_dll.sc_h_amd_set_map_geometry.argtypes = [
         c_void_p, c_uint, c_uint, c_uint, c_uint, c_uint, c_uint,
     ]
 
-    has_map_style = hasattr(native_dll, "telem_amd_update_map_style")
+    has_map_style = hasattr(native_dll, "sc_h_amd_update_map_style")
     if has_map_style:
-        native_dll.telem_amd_update_map_style.restype = c_int
-        native_dll.telem_amd_update_map_style.argtypes = [
+        native_dll.sc_h_amd_update_map_style.restype = c_int
+        native_dll.sc_h_amd_update_map_style.argtypes = [
             c_void_p, c_void_p, c_uint, c_uint, c_uint, c_float, c_float, c_float, c_float,
         ]
 
-    native_dll.telem_amd_update_map.restype = c_int
-    native_dll.telem_amd_update_map.argtypes = [
+    native_dll.sc_h_amd_update_map.restype = c_int
+    native_dll.sc_h_amd_update_map.argtypes = [
         c_void_p, c_void_p, c_uint, c_uint, c_uint,
         POINTER(c_uint64), POINTER(c_int),
     ]
 
-    native_dll.telem_amd_set_map_rotate_mode.restype = c_int
-    native_dll.telem_amd_set_map_rotate_mode.argtypes = [c_void_p, c_int]
+    native_dll.sc_h_amd_set_map_rotate_mode.restype = c_int
+    native_dll.sc_h_amd_set_map_rotate_mode.argtypes = [c_void_p, c_int]
 
-    native_dll.telem_amd_set_map_heading.restype = c_int
-    native_dll.telem_amd_set_map_heading.argtypes = [c_void_p, c_float]
+    native_dll.sc_h_amd_set_map_heading.restype = c_int
+    native_dll.sc_h_amd_set_map_heading.argtypes = [c_void_p, c_float]
 
-    native_dll.telem_amd_update_map_marker.restype = c_int
-    native_dll.telem_amd_update_map_marker.argtypes = [
+    native_dll.sc_h_amd_update_map_marker.restype = c_int
+    native_dll.sc_h_amd_update_map_marker.argtypes = [
         c_void_p, ctypes.c_char_p, c_uint, c_uint, c_uint, c_uint, c_uint,
     ]
 
-    native_dll.telem_amd_set_above_map_mode.restype = c_int
-    native_dll.telem_amd_set_above_map_mode.argtypes = [c_void_p, c_int]
-    native_dll.telem_amd_update_above_regions_count.restype = c_int
-    native_dll.telem_amd_update_above_regions_count.argtypes = [c_void_p, c_uint]
-    native_dll.telem_amd_update_above_region.restype = c_int
-    native_dll.telem_amd_update_above_region.argtypes = [
+    native_dll.sc_h_amd_set_above_map_mode.restype = c_int
+    native_dll.sc_h_amd_set_above_map_mode.argtypes = [c_void_p, c_int]
+    native_dll.sc_h_amd_update_above_regions_count.restype = c_int
+    native_dll.sc_h_amd_update_above_regions_count.argtypes = [c_void_p, c_uint]
+    native_dll.sc_h_amd_update_above_region.restype = c_int
+    native_dll.sc_h_amd_update_above_region.argtypes = [
         c_void_p, c_uint, POINTER(c_uint8), c_uint, c_uint, c_uint,
         c_uint, c_uint,
     ]
-    if hasattr(native_dll, "telem_amd_update_above_regions_batch"):
-        native_dll.telem_amd_update_above_regions_batch.restype = c_int
-        native_dll.telem_amd_update_above_regions_batch.argtypes = [
+    if hasattr(native_dll, "sc_h_amd_update_above_regions_batch"):
+        native_dll.sc_h_amd_update_above_regions_batch.restype = c_int
+        native_dll.sc_h_amd_update_above_regions_batch.argtypes = [
             c_void_p, POINTER(c_void_p), c_uint, POINTER(HUDDirtyRect), c_uint,
         ]
-    if hasattr(native_dll, "telem_amd_get_above_region_timings"):
-        native_dll.telem_amd_get_above_region_timings.restype = None
-        native_dll.telem_amd_get_above_region_timings.argtypes = [
+    if hasattr(native_dll, "sc_h_amd_get_above_region_timings"):
+        native_dll.sc_h_amd_get_above_region_timings.restype = None
+        native_dll.sc_h_amd_get_above_region_timings.argtypes = [
             c_void_p, POINTER(c_double), POINTER(c_double), POINTER(c_uint),
         ]
-    native_dll.telem_amd_update_above_map.restype = c_int
-    native_dll.telem_amd_update_above_map.argtypes = [
+    native_dll.sc_h_amd_update_above_map.restype = c_int
+    native_dll.sc_h_amd_update_above_map.argtypes = [
         c_void_p, POINTER(c_uint8), c_uint, c_uint, c_uint,
         c_uint, c_uint, c_int,
     ]
 
-    native_dll.telem_amd_get_map_stats.restype = None
-    native_dll.telem_amd_get_map_stats.argtypes = [
+    native_dll.sc_h_amd_get_map_stats.restype = None
+    native_dll.sc_h_amd_get_map_stats.argtypes = [
         c_void_p, POINTER(c_uint64), POINTER(c_uint64), POINTER(c_uint64),
         POINTER(c_double), POINTER(c_double), POINTER(c_double),
     ]
 
-    native_dll.telem_amd_get_map_resample.restype = c_int
-    native_dll.telem_amd_get_map_resample.argtypes = [c_void_p, POINTER(c_uint8), c_uint]
+    native_dll.sc_h_amd_get_map_resample.restype = c_int
+    native_dll.sc_h_amd_get_map_resample.argtypes = [c_void_p, POINTER(c_uint8), c_uint]
 
-    has_map_pitch = hasattr(native_dll, "telem_amd_set_map_pitch")
+    has_map_pitch = hasattr(native_dll, "sc_h_amd_set_map_pitch")
     if has_map_pitch:
-        native_dll.telem_amd_set_map_pitch.restype = c_int
-        native_dll.telem_amd_set_map_pitch.argtypes = [c_void_p, c_float, POINTER(c_float)]
-    if hasattr(native_dll, "telem_amd_get_map_pitch_enabled"):
-        native_dll.telem_amd_get_map_pitch_enabled.restype = c_int
-        native_dll.telem_amd_get_map_pitch_enabled.argtypes = [c_void_p]
-    if hasattr(native_dll, "telem_amd_has_map_pitch"):
-        native_dll.telem_amd_has_map_pitch.restype = c_int
-        native_dll.telem_amd_has_map_pitch.argtypes = []
+        native_dll.sc_h_amd_set_map_pitch.restype = c_int
+        native_dll.sc_h_amd_set_map_pitch.argtypes = [c_void_p, c_float, POINTER(c_float)]
+    if hasattr(native_dll, "sc_h_amd_get_map_pitch_enabled"):
+        native_dll.sc_h_amd_get_map_pitch_enabled.restype = c_int
+        native_dll.sc_h_amd_get_map_pitch_enabled.argtypes = [c_void_p]
+    if hasattr(native_dll, "sc_h_amd_has_map_pitch"):
+        native_dll.sc_h_amd_has_map_pitch.restype = c_int
+        native_dll.sc_h_amd_has_map_pitch.argtypes = []
 
-    dll_pitch_supported = bool(has_map_pitch and (not hasattr(native_dll, "telem_amd_has_map_pitch") or native_dll.telem_amd_has_map_pitch() == 1))
+    dll_pitch_supported = bool(has_map_pitch and (not hasattr(native_dll, "sc_h_amd_has_map_pitch") or native_dll.sc_h_amd_has_map_pitch() == 1))
     pitch_fallback_reason = None
     if has_pitch:
         if not gpu_map_pitch_flag:
             pitch_fallback_reason = "AMD_NATIVE_MAP_GPU_PITCH environment flag is OFF"
             gpu_map_pitch = False
         elif not dll_pitch_supported:
-            pitch_fallback_reason = "DLL capability check failed (telem_amd_set_map_pitch not exported)"
+            pitch_fallback_reason = "DLL capability check failed (sc_h_amd_set_map_pitch not exported)"
             gpu_map_pitch = False
         elif not gpu_map_enabled:
             pitch_fallback_reason = "GPU map is disabled"
@@ -3209,7 +3209,7 @@ def export_amd_native_d3d11(
 
     print(
         f"[AMD NATIVE D3D11] GPU Map Pitch: requested={1 if gpu_map_pitch_flag else 0}, "
-        f"applied={1 if gpu_map_pitch else 0}, DLL features=(telem_amd_set_map_pitch={1 if dll_pitch_supported else 0}), "
+        f"applied={1 if gpu_map_pitch else 0}, DLL features=(sc_h_amd_set_map_pitch={1 if dll_pitch_supported else 0}), "
         f"fallback_reason={pitch_fallback_reason or 'NONE'} | "
         f"AMD_GPU_MAP_ROTATE: {1 if gpu_map_rotate else 0} "
         f"(flag={gpu_map_rotate_flag} [{'env' if 'AMD_GPU_MAP_ROTATE' in os.environ else 'default'}], track_up={is_track_up}, pitch={pitch_val})",
@@ -3217,31 +3217,31 @@ def export_amd_native_d3d11(
     )
 
     # ── ETAP 5J / 5K — GPU chart compositing ───────────────────────────
-    native_dll.telem_amd_set_chart_mode.restype = c_int
-    native_dll.telem_amd_set_chart_mode.argtypes = [c_void_p, c_int]
+    native_dll.sc_h_amd_set_chart_mode.restype = c_int
+    native_dll.sc_h_amd_set_chart_mode.argtypes = [c_void_p, c_int]
 
-    native_dll.telem_amd_update_chart.restype = c_int
-    native_dll.telem_amd_update_chart.argtypes = [
+    native_dll.sc_h_amd_update_chart.restype = c_int
+    native_dll.sc_h_amd_update_chart.argtypes = [
         c_void_p, c_int, ctypes.c_char_p, c_uint, c_uint, c_uint,
         c_uint, c_uint, POINTER(c_uint64), POINTER(c_int),
     ]
 
     # ETAP 5K — GPU_SPLIT static layer (once per cache invalidation).
-    native_dll.telem_amd_update_chart_static.restype = c_int
-    native_dll.telem_amd_update_chart_static.argtypes = [
+    native_dll.sc_h_amd_update_chart_static.restype = c_int
+    native_dll.sc_h_amd_update_chart_static.argtypes = [
         c_void_p, c_int, ctypes.c_char_p, c_uint, c_uint, c_uint,
         c_uint, c_uint, POINTER(c_uint64), POINTER(c_int),
     ]
 
     # ETAP 5K — GPU_SPLIT dynamic tile (region: 0 = cursor, 1 = value).
-    native_dll.telem_amd_update_chart_dynamic.restype = c_int
-    native_dll.telem_amd_update_chart_dynamic.argtypes = [
+    native_dll.sc_h_amd_update_chart_dynamic.restype = c_int
+    native_dll.sc_h_amd_update_chart_dynamic.argtypes = [
         c_void_p, c_int, c_int, ctypes.c_char_p, c_uint, c_uint, c_uint,
         c_uint, c_uint, POINTER(c_uint64),
     ]
 
-    native_dll.telem_amd_get_chart_stats.restype = None
-    native_dll.telem_amd_get_chart_stats.argtypes = [
+    native_dll.sc_h_amd_get_chart_stats.restype = None
+    native_dll.sc_h_amd_get_chart_stats.argtypes = [
         c_void_p, POINTER(c_uint64), POINTER(c_uint64), POINTER(c_uint64),
         POINTER(c_double), POINTER(c_double), POINTER(c_uint64),
         POINTER(c_uint64), POINTER(c_uint64), POINTER(c_uint64),
@@ -3250,109 +3250,109 @@ def export_amd_native_d3d11(
 
     # Diagnostic A/B: read back a region of the persistent HUD canvas (never
     # used on the production export path).
-    native_dll.telem_amd_get_hud_region_readback.restype = c_int
-    native_dll.telem_amd_get_hud_region_readback.argtypes = [
+    native_dll.sc_h_amd_get_hud_region_readback.restype = c_int
+    native_dll.sc_h_amd_get_hud_region_readback.argtypes = [
         c_void_p, c_uint, c_uint, c_uint, c_uint, POINTER(c_uint8), c_uint,
     ]
 
     # ETAP 5K diagnostic: read back the persistent static chart texture (never
     # used on the production export path).
-    native_dll.telem_amd_get_chart_static_readback.restype = c_int
-    native_dll.telem_amd_get_chart_static_readback.argtypes = [
+    native_dll.sc_h_amd_get_chart_static_readback.restype = c_int
+    native_dll.sc_h_amd_get_chart_static_readback.argtypes = [
         c_void_p, c_int, POINTER(c_uint8), c_uint,
     ]
 
     # ── ETAP 1B — GPU AFTER-MAP chart compositing ───────────────────────
-    native_dll.telem_amd_set_after_map_chart_mode.restype = c_int
-    native_dll.telem_amd_set_after_map_chart_mode.argtypes = [c_void_p, c_int]
+    native_dll.sc_h_amd_set_after_map_chart_mode.restype = c_int
+    native_dll.sc_h_amd_set_after_map_chart_mode.argtypes = [c_void_p, c_int]
 
-    native_dll.telem_amd_update_after_map_chart_static.restype = c_int
-    native_dll.telem_amd_update_after_map_chart_static.argtypes = [
+    native_dll.sc_h_amd_update_after_map_chart_static.restype = c_int
+    native_dll.sc_h_amd_update_after_map_chart_static.argtypes = [
         c_void_p, c_int, ctypes.c_char_p, c_uint, c_uint, c_uint,
         c_uint, c_uint, POINTER(c_uint64), POINTER(c_int),
     ]
 
-    native_dll.telem_amd_update_after_map_chart_dynamic.restype = c_int
-    native_dll.telem_amd_update_after_map_chart_dynamic.argtypes = [
+    native_dll.sc_h_amd_update_after_map_chart_dynamic.restype = c_int
+    native_dll.sc_h_amd_update_after_map_chart_dynamic.argtypes = [
         c_void_p, c_int, c_int, ctypes.c_char_p, c_uint, c_uint, c_uint,
         c_uint, c_uint, POINTER(c_uint64),
     ]
 
-    native_dll.telem_amd_get_after_map_chart_stats.restype = None
-    native_dll.telem_amd_get_after_map_chart_stats.argtypes = [
+    native_dll.sc_h_amd_get_after_map_chart_stats.restype = None
+    native_dll.sc_h_amd_get_after_map_chart_stats.argtypes = [
         c_void_p, POINTER(c_uint64), POINTER(c_uint64), POINTER(c_uint64),
         POINTER(c_double), POINTER(c_uint64), POINTER(c_uint64),
         POINTER(c_uint64), POINTER(c_uint64),
     ]
 
     # ── ETAP 5L — GPU gauge compositing ────────────────────────────────
-    native_dll.telem_amd_set_gauge_mode.restype = c_int
-    native_dll.telem_amd_set_gauge_mode.argtypes = [c_void_p, c_int]
+    native_dll.sc_h_amd_set_gauge_mode.restype = c_int
+    native_dll.sc_h_amd_set_gauge_mode.argtypes = [c_void_p, c_int]
 
     # ── ETAP 2A — gauge pass placement (1 = AFTER-MAP, 0 = legacy BEFORE-MAP) ──
-    native_dll.telem_amd_set_gauge_after_map.restype = c_int
-    native_dll.telem_amd_set_gauge_after_map.argtypes = [c_void_p, c_int]
+    native_dll.sc_h_amd_set_gauge_after_map.restype = c_int
+    native_dll.sc_h_amd_set_gauge_after_map.argtypes = [c_void_p, c_int]
 
     # ── ETAP 2A FIX — start-of-frame clears on demand (before HUD upload) ──
-    native_dll.telem_amd_run_early_clears.restype = c_int
-    native_dll.telem_amd_run_early_clears.argtypes = [c_void_p]
+    native_dll.sc_h_amd_run_early_clears.restype = c_int
+    native_dll.sc_h_amd_run_early_clears.argtypes = [c_void_p]
 
-    native_dll.telem_amd_update_gauge.restype = c_int
-    native_dll.telem_amd_update_gauge.argtypes = [
+    native_dll.sc_h_amd_update_gauge.restype = c_int
+    native_dll.sc_h_amd_update_gauge.argtypes = [
         c_void_p, c_void_p, c_uint, c_uint, c_uint,
         c_uint, c_uint, POINTER(c_uint64), POINTER(c_int),
     ]
 
     # ── ETAP 2B — partial gauge texture update (dynamic sub-region) ──
-    native_dll.telem_amd_update_gauge_region.restype = c_int
-    native_dll.telem_amd_update_gauge_region.argtypes = [
+    native_dll.sc_h_amd_update_gauge_region.restype = c_int
+    native_dll.sc_h_amd_update_gauge_region.argtypes = [
         c_void_p, c_void_p,
         c_uint, c_uint, c_uint, c_uint, c_uint,
         c_uint, c_uint, c_uint, c_uint,
         POINTER(c_uint64), POINTER(c_int),
     ]
 
-    native_dll.telem_amd_get_gauge_stats.restype = None
-    native_dll.telem_amd_get_gauge_stats.argtypes = [
+    native_dll.sc_h_amd_get_gauge_stats.restype = None
+    native_dll.sc_h_amd_get_gauge_stats.argtypes = [
         c_void_p, POINTER(c_uint64), POINTER(c_uint64),
         POINTER(c_double), POINTER(c_double), POINTER(c_uint64),
     ]
 
     # ── ETAP 2G — GPU lean indicator compositing ───────────────────────
-    native_dll.telem_amd_set_lean_gpu_mode.restype = c_int
-    native_dll.telem_amd_set_lean_gpu_mode.argtypes = [c_void_p, c_int]
+    native_dll.sc_h_amd_set_lean_gpu_mode.restype = c_int
+    native_dll.sc_h_amd_set_lean_gpu_mode.argtypes = [c_void_p, c_int]
 
-    native_dll.telem_amd_update_lean_static_texture.restype = c_int
-    native_dll.telem_amd_update_lean_static_texture.argtypes = [
+    native_dll.sc_h_amd_update_lean_static_texture.restype = c_int
+    native_dll.sc_h_amd_update_lean_static_texture.argtypes = [
         c_void_p, ctypes.c_char_p, c_uint, c_uint, c_uint,
         POINTER(c_uint64), POINTER(c_int),
     ]
 
-    native_dll.telem_amd_set_lean_transform.restype = c_int
-    native_dll.telem_amd_set_lean_transform.argtypes = [
+    native_dll.sc_h_amd_set_lean_transform.restype = c_int
+    native_dll.sc_h_amd_set_lean_transform.argtypes = [
         c_void_p, c_float, c_float, c_float, c_float, c_float,
         c_uint, c_uint, c_uint, c_uint,
     ]
 
-    native_dll.telem_amd_get_lean_stats.restype = None
-    native_dll.telem_amd_get_lean_stats.argtypes = [
+    native_dll.sc_h_amd_get_lean_stats.restype = None
+    native_dll.sc_h_amd_get_lean_stats.argtypes = [
         c_void_p, POINTER(c_uint64), POINTER(c_uint64), POINTER(c_double),
     ]
 
-    native_dll.telem_amd_set_source_rotation.restype = c_int
-    native_dll.telem_amd_set_source_rotation.argtypes = [c_void_p, c_uint]
+    native_dll.sc_h_amd_set_source_rotation.restype = c_int
+    native_dll.sc_h_amd_set_source_rotation.argtypes = [c_void_p, c_uint]
 
-    native_dll.telem_amd_set_decode_mode.restype = c_int
-    native_dll.telem_amd_set_decode_mode.argtypes = [c_void_p, c_int]
+    native_dll.sc_h_amd_set_decode_mode.restype = c_int
+    native_dll.sc_h_amd_set_decode_mode.argtypes = [c_void_p, c_int]
 
-    native_switch_source = getattr(native_dll, "telem_amd_switch_source", None)
+    native_switch_source = getattr(native_dll, "sc_h_amd_switch_source", None)
     if video_timeline is not None and getattr(video_timeline, "clip_count", 0) > 1:
         if native_switch_source is None:
             print("[AMD NATIVE D3D11] Multi-file ABI unavailable; returning controlled fallback.", flush=True)
             return False
         native_switch_source.restype = c_int
         native_switch_source.argtypes = [c_void_p, ctypes.c_wchar_p]
-    native_seek_source = getattr(native_dll, "telem_amd_seek_source", None)
+    native_seek_source = getattr(native_dll, "sc_h_amd_seek_source", None)
     range_seek_required = any(
         float(getattr(clip, "local_start_s", 0.0) or 0.0) > 0.0
         for clip in getattr(video_timeline, "clips", [])
@@ -3364,7 +3364,7 @@ def export_amd_native_d3d11(
         native_seek_source.restype = c_int
         native_seek_source.argtypes = [c_void_p, ctypes.c_int64]
         native_discard_video_sample = getattr(
-            native_dll, "telem_amd_discard_video_sample", None
+            native_dll, "sc_h_amd_discard_video_sample", None
         )
         if native_discard_video_sample is None:
             print("[AMD NATIVE D3D11] Range-discard ABI unavailable.", flush=True)
@@ -3374,43 +3374,43 @@ def export_amd_native_d3d11(
     else:
         native_discard_video_sample = None
 
-    native_dll.telem_amd_set_amf_mode.restype = c_int
-    native_dll.telem_amd_set_amf_mode.argtypes = [c_void_p, c_int]
+    native_dll.sc_h_amd_set_amf_mode.restype = c_int
+    native_dll.sc_h_amd_set_amf_mode.argtypes = [c_void_p, c_int]
 
-    native_dll.telem_amd_read_video_sample.restype = c_int
-    native_dll.telem_amd_read_video_sample.argtypes = [
+    native_dll.sc_h_amd_read_video_sample.restype = c_int
+    native_dll.sc_h_amd_read_video_sample.argtypes = [
         c_void_p, POINTER(c_uint64), POINTER(ctypes.c_int64), POINTER(ctypes.c_int64),
         POINTER(c_uint), POINTER(c_uint), POINTER(c_uint), POINTER(c_uint),
         POINTER(c_uint), POINTER(c_uint64),
     ]
 
-    native_dll.telem_amd_get_extended_stats.restype = None
-    native_dll.telem_amd_get_extended_stats.argtypes = [
+    native_dll.sc_h_amd_get_extended_stats.restype = None
+    native_dll.sc_h_amd_get_extended_stats.argtypes = [
         c_void_p,
         POINTER(c_uint64), POINTER(c_uint64), POINTER(c_uint64),
         POINTER(c_uint64), POINTER(c_uint64), POINTER(c_uint64),
     ]
 
-    native_dll.telem_amd_get_last_frame_timings.restype = None
-    native_dll.telem_amd_get_last_frame_timings.argtypes = [c_void_p] + [POINTER(c_double)] * 14
+    native_dll.sc_h_amd_get_last_frame_timings.restype = None
+    native_dll.sc_h_amd_get_last_frame_timings.argtypes = [c_void_p] + [POINTER(c_double)] * 14
 
-    native_dll.telem_amd_get_etap1_stats.restype = None
-    native_dll.telem_amd_get_etap1_stats.argtypes = [
+    native_dll.sc_h_amd_get_etap1_stats.restype = None
+    native_dll.sc_h_amd_get_etap1_stats.argtypes = [
         c_void_p, POINTER(c_uint64), POINTER(c_uint64),
     ]
 
-    native_dll.telem_amd_get_etap2_stats.restype = None
-    native_dll.telem_amd_get_etap2_stats.argtypes = [
+    native_dll.sc_h_amd_get_etap2_stats.restype = None
+    native_dll.sc_h_amd_get_etap2_stats.argtypes = [
         c_void_p, POINTER(c_uint64), POINTER(c_uint64), POINTER(c_uint64), POINTER(c_int),
     ]
 
-    native_dll.telem_amd_get_etap3_stats.restype = None
-    native_dll.telem_amd_get_etap3_stats.argtypes = [
+    native_dll.sc_h_amd_get_etap3_stats.restype = None
+    native_dll.sc_h_amd_get_etap3_stats.argtypes = [
         c_void_p, POINTER(c_uint64), POINTER(c_uint64),
     ]
 
-    native_dll.telem_amd_get_etap4_stats.restype = None
-    native_dll.telem_amd_get_etap4_stats.argtypes = [
+    native_dll.sc_h_amd_get_etap4_stats.restype = None
+    native_dll.sc_h_amd_get_etap4_stats.argtypes = [
         c_void_p,
         *([POINTER(c_uint64)] * 9),
         POINTER(c_int), POINTER(c_int), POINTER(c_uint),
@@ -3474,8 +3474,8 @@ def export_amd_native_d3d11(
     fps_den = fps_rate.denominator
 
     if sc_h_env("AMD_CHILD_PROCESS") == "1":
-        print("[AMD CHILD NATIVE INIT] telem_amd_create", flush=True)
-    print("[AMD NATIVE D3D11] Initializing telem_amd_native context...", flush=True)
+        print("[AMD CHILD NATIVE INIT] sc_h_amd_create", flush=True)
+    print("[AMD NATIVE D3D11] Initializing sc_h_amd_native context...", flush=True)
     # ── REAL GUI production configuration summary (integration fix) ───────
     print("[AMD NATIVE D3D11] === REAL PRODUCTION CONFIG ===", flush=True)
     print(f"  AMD_MAP_PATH effective:   {'GPU' if gpu_map_enabled else 'CPU_REFERENCE'}", flush=True)
@@ -3552,7 +3552,7 @@ def export_amd_native_d3d11(
     if direct_mux_enabled:
         log_prior_partials(output_file_str)
         pipe_token = uuid.uuid4().hex[:8]
-        pipe_base = rf"\\.\pipe\telem_amf_{os.getpid()}_{pipe_token}"
+        pipe_base = rf"\\.\pipe\sc_h_amf_{os.getpid()}_{pipe_token}"
         if is_av1:
             pipe_ext = ".obu"
             video_raw_fmt = "obu"
@@ -3639,7 +3639,7 @@ def export_amd_native_d3d11(
                         for plan_line in aac_plan.report_lines():
                             print(f"[AMD AAC PLAN] {plan_line}", flush=True)
                         if aac_plan.has_audio:
-                            audio_pipe_name = rf"\\.\pipe\telem_amf_audio_{os.getpid()}_{pipe_token}.aac"
+                            audio_pipe_name = rf"\\.\pipe\sc_h_amf_audio_{os.getpid()}_{pipe_token}.aac"
                             audio_feeder = AacPipeFeeder(aac_plan, audio_pipe_name)
                             live_audio = LiveAudioInputs(
                                 input_args=["-thread_queue_size", "512", "-f", "aac", "-i", audio_pipe_name],
@@ -3852,7 +3852,101 @@ def export_amd_native_d3d11(
     h_cpu_pipe: int | None = None
     p010_c_buf = None
     p010_buf_addr = None
-    h_context = native_dll.telem_amd_create(
+
+    # Win32 manual-reset STOP event shared with sc_h_amd_native.dll so blocked
+    # Overlapped I/O or GPU waits wake up immediately on cancellation.
+    _stop_event_handle: Any = None
+    _stop_watcher_done = threading.Event()
+    _stop_watcher_thread: Optional[threading.Thread] = None
+    _prev_stop_event_env = os.environ.get("SC_H_AMD_STOP_EVENT")
+    if cancel_event is not None and os.name == "nt":
+        try:
+            _k32_stop = ctypes.windll.kernel32
+            _stop_event_name = f"Local\\sc_h_amd_stop_{os.getpid()}_{uuid.uuid4().hex[:8]}"
+            _initial_state = bool(
+                cancel_event.is_set()
+                and not getattr(cancel_event, "storage_stop_requested", False)
+            )
+            _cand_handle = _k32_stop.CreateEventW(None, True, _initial_state, _stop_event_name)
+            if isinstance(_cand_handle, int) and _cand_handle not in (0, -1):
+                _stop_event_handle = _cand_handle
+                os.environ["SC_H_AMD_STOP_EVENT"] = _stop_event_name
+                _k32_stop.SetEnvironmentVariableW("SC_H_AMD_STOP_EVENT", _stop_event_name)
+
+                def _watch_cancel_for_native() -> None:
+                    while not _stop_watcher_done.is_set():
+                        try:
+                            if cancel_event.is_set() and not getattr(cancel_event, "storage_stop_requested", False):
+                                _k32_stop.SetEvent(_stop_event_handle)
+                                return
+                        except Exception:
+                            return
+                        _stop_watcher_done.wait(0.025)
+
+                _stop_watcher_thread = threading.Thread(
+                    target=_watch_cancel_for_native,
+                    name="SC_H-AMD-StopRelay",
+                    daemon=True,
+                )
+                _stop_watcher_thread.start()
+        except Exception:
+            _stop_event_handle = None
+
+    def _cleanup_stop_event_relay() -> None:
+        nonlocal _stop_event_handle
+        _stop_watcher_done.set()
+        if _stop_watcher_thread is not None and _stop_watcher_thread.is_alive():
+            _stop_watcher_thread.join(timeout=1.0)
+        if _prev_stop_event_env is None:
+            os.environ.pop("SC_H_AMD_STOP_EVENT", None)
+            if os.name == "nt":
+                try:
+                    ctypes.windll.kernel32.SetEnvironmentVariableW("SC_H_AMD_STOP_EVENT", None)
+                except Exception:
+                    pass
+        else:
+            os.environ["SC_H_AMD_STOP_EVENT"] = _prev_stop_event_env
+            if os.name == "nt":
+                try:
+                    ctypes.windll.kernel32.SetEnvironmentVariableW("SC_H_AMD_STOP_EVENT", _prev_stop_event_env)
+                except Exception:
+                    pass
+        if isinstance(_stop_event_handle, int) and _stop_event_handle not in (0, -1):
+            try:
+                ctypes.windll.kernel32.CloseHandle(_stop_event_handle)
+            except Exception:
+                pass
+            _stop_event_handle = None
+
+    def _abort_early_mux_setup() -> None:
+        nonlocal proc_mux, h_pipe, audio_feeder
+        _cleanup_stop_event_relay()
+        if proc_mux is not None:
+            if proc_mux.poll() is None:
+                try: proc_mux.kill()
+                except Exception: pass
+            try: proc_mux.wait(timeout=2.0)
+            except Exception: pass
+            proc_mux = None
+        if audio_feeder is not None:
+            try: audio_feeder.close()
+            except Exception: pass
+            audio_feeder = None
+        if h_pipe is not None and h_pipe != -1 and h_pipe != 0:
+            try:
+                h_c = kernel32.CreateFileW(pipe_server_name, 0x40000000, 0, None, 3, 0, None)
+                if isinstance(h_c, int) and h_c not in (-1, 0):
+                    kernel32.CloseHandle(h_c)
+            except Exception:
+                pass
+        if pump_thread is not None:
+            pump_thread.join(timeout=2.0)
+        if h_pipe is not None and h_pipe != -1 and h_pipe != 0:
+            try: kernel32.CloseHandle(h_pipe)
+            except Exception: pass
+            h_pipe = None
+
+    h_context = native_dll.sc_h_amd_create(
         input_file_str,
         native_out_target,
         video_width,
@@ -3862,41 +3956,31 @@ def export_amd_native_d3d11(
     )
 
     if not h_context:
-        print("[AMD NATIVE D3D11] ERROR: telem_amd_create returned NULL!", flush=True)
+        print("[AMD NATIVE D3D11] ERROR: sc_h_amd_create returned NULL!", flush=True)
         print("AMD_NATIVE_D3D11 = FAIL", flush=True)
-        if proc_mux is not None:
-            try: proc_mux.kill()
-            except Exception: pass
-        if h_pipe is not None:
-            try: kernel32.CloseHandle(h_pipe)
-            except Exception: pass
+        _abort_early_mux_setup()
         if color_pipeline != PIPELINE_SDR:
             raise AMDHDRConfigError(
-                f"Biblioteka AMD odrzuciła tryb {PIPELINE_ENV[color_pipeline]} (telem_amd_create=NULL); "
+                f"Biblioteka AMD odrzuciła tryb {PIPELINE_ENV[color_pipeline]} (sc_h_amd_create=NULL); "
                 "eksport HDR nie został rozpoczęty.")
         return False
 
     # ETAP 5Z.2: never pretend HDR handling — confirm the pipeline the DLL applied.
     # A DLL without the export (pre-5Z.2) can only run the SDR pipeline.
     applied_pipeline: Optional[int] = PIPELINE_SDR
-    if hasattr(native_dll, "telem_amd_get_color_pipeline"):
-        native_dll.telem_amd_get_color_pipeline.restype = c_int
-        native_dll.telem_amd_get_color_pipeline.argtypes = [c_void_p]
-        _applied_raw = native_dll.telem_amd_get_color_pipeline(h_context)
+    if hasattr(native_dll, "sc_h_amd_get_color_pipeline"):
+        native_dll.sc_h_amd_get_color_pipeline.restype = c_int
+        native_dll.sc_h_amd_get_color_pipeline.argtypes = [c_void_p]
+        _applied_raw = native_dll.sc_h_amd_get_color_pipeline(h_context)
         applied_pipeline = _applied_raw if isinstance(_applied_raw, int) else None
     print(f"[AMD HDR] native pipeline applied={PIPELINE_ENV.get(applied_pipeline, applied_pipeline)} "
           f"requested={PIPELINE_ENV[color_pipeline]}", flush=True)
     if applied_pipeline != color_pipeline and (color_pipeline != PIPELINE_SDR or applied_pipeline is not None):
         try:
-            native_dll.telem_amd_close(h_context)
+            native_dll.sc_h_amd_close(h_context)
         except Exception:
             pass
-        if proc_mux is not None:
-            try: proc_mux.kill()
-            except Exception: pass
-        if h_pipe is not None:
-            try: kernel32.CloseHandle(h_pipe)
-            except Exception: pass
+        _abort_early_mux_setup()
         raise AMDHDRConfigError(
             f"Biblioteka AMD zastosowała tryb {PIPELINE_ENV.get(applied_pipeline, applied_pipeline)} zamiast "
             f"{PIPELINE_ENV[color_pipeline]}; eksport przerwano.")
@@ -3905,10 +3989,10 @@ def export_amd_native_d3d11(
         # decoder-native NV12/P010 copied by compute with one rotation, source
         # range kept, BT.709 HUD and VUI; VP_LEGACY = previous VideoProcessorBlt.
         _sdr_mode = None
-        if hasattr(native_dll, "telem_amd_get_sdr_base_mode"):
-            native_dll.telem_amd_get_sdr_base_mode.restype = c_int
-            native_dll.telem_amd_get_sdr_base_mode.argtypes = [c_void_p]
-            _sdr_mode = native_dll.telem_amd_get_sdr_base_mode(h_context)
+        if hasattr(native_dll, "sc_h_amd_get_sdr_base_mode"):
+            native_dll.sc_h_amd_get_sdr_base_mode.restype = c_int
+            native_dll.sc_h_amd_get_sdr_base_mode.argtypes = [c_void_p]
+            _sdr_mode = native_dll.sc_h_amd_get_sdr_base_mode(h_context)
         _sdr_label = {1: "EXACT_COMPUTE", 0: "VP_LEGACY"}.get(_sdr_mode, "VP_LEGACY (DLL without P10.58D)")
         _src_depths = sorted({c.bit_depth for c in color_summary.clips})
         print(
@@ -3960,9 +4044,9 @@ def export_amd_native_d3d11(
         native_composed = ctypes.c_uint64(0)
         native_submitted = ctypes.c_uint64(0)
 
-        if hasattr(native_dll, "telem_amd_get_pipe_diagnostics") and h_context is not None:
+        if hasattr(native_dll, "sc_h_amd_get_pipe_diagnostics") and h_context is not None:
             try:
-                native_dll.telem_amd_get_pipe_diagnostics(
+                native_dll.sc_h_amd_get_pipe_diagnostics(
                     h_context,
                     ctypes.byref(native_err),
                     ctypes.byref(native_err_frame),
@@ -3972,10 +4056,10 @@ def export_amd_native_d3d11(
                     ctypes.byref(native_timed_out),
                 )
             except Exception as _pe:
-                print(f"[AMD DIAG] Failed to query telem_amd_get_pipe_diagnostics: {_pe}", flush=True)
-        if hasattr(native_dll, "telem_amd_get_liveness"):
+                print(f"[AMD DIAG] Failed to query sc_h_amd_get_pipe_diagnostics: {_pe}", flush=True)
+        if hasattr(native_dll, "sc_h_amd_get_liveness"):
             try:
-                native_dll.telem_amd_get_liveness(
+                native_dll.sc_h_amd_get_liveness(
                     h_context, ctypes.byref(native_frame), ctypes.byref(native_stage),
                     ctypes.byref(native_stage_age),
                     ctypes.byref(native_decoded), ctypes.byref(native_composed),
@@ -4039,7 +4123,7 @@ def export_amd_native_d3d11(
         print("================================================================================", flush=True)
         print(f"[AMD LIVE MUX FAILURE CONTEXT] Frame: {failed_frame}", flush=True)
         print("--------------------------------------------------------------------------------", flush=True)
-        print(f"1. Native Win32 Named Pipe Writer (telem_amd_native.dll):", flush=True)
+        print(f"1. Native Win32 Named Pipe Writer (sc_h_amd_native.dll):", flush=True)
         print(f"   - Last Error Code:       {native_err_val} ({native_err_name})", flush=True)
         print(f"   - Native Error Text:     {native_err_text}", flush=True)
         print(f"   - Error Frame:           {native_err_frame.value}", flush=True)
@@ -4089,6 +4173,7 @@ def export_amd_native_d3d11(
     def _cleanup_native_resources() -> None:
         """P1-A FIX: Idempotent cleanup of native D3D11 context, decoder process, and direct mux."""
         nonlocal h_context, proc_dec, h_cpu_pipe
+        _cleanup_stop_event_relay()
         mux_rc = proc_mux.poll() if proc_mux is not None else None
         if h_cpu_pipe is not None and h_cpu_pipe != -1 and h_cpu_pipe != 0:
             try:
@@ -4111,9 +4196,9 @@ def export_amd_native_d3d11(
             ctx_to_close = h_context
             h_context = None
             try:
-                native_dll.telem_amd_close(ctx_to_close)
+                native_dll.sc_h_amd_close(ctx_to_close)
             except Exception as _ce:
-                print(f"[AMD NATIVE D3D11] telem_amd_close error: {_ce}", flush=True)
+                print(f"[AMD NATIVE D3D11] sc_h_amd_close error: {_ce}", flush=True)
 
     def _abort_direct_mux(
         *, preserve_stage_a: bool = True, preserve_partial_output: bool = True
@@ -4179,46 +4264,46 @@ def export_amd_native_d3d11(
                 flush=True,
             )
 
-    if not native_dll.telem_amd_set_diagnostics(h_context, 1 if diagnostics_enabled else 0):
+    if not native_dll.sc_h_amd_set_diagnostics(h_context, 1 if diagnostics_enabled else 0):
         print("[AMD NATIVE D3D11] ERROR: failed to configure diagnostic mode.", flush=True)
         _cleanup_native_resources()
         return False
 
-    if not native_dll.telem_amd_set_profiling(h_context, 1 if profiling_enabled else 0):
+    if not native_dll.sc_h_amd_set_profiling(h_context, 1 if profiling_enabled else 0):
         print("[AMD NATIVE D3D11] ERROR: failed to configure profiling mode.", flush=True)
         _cleanup_native_resources()
         return False
 
-    if not native_dll.telem_amd_set_hud_enabled(h_context, 1 if hud_work_enabled else 0):
+    if not native_dll.sc_h_amd_set_hud_enabled(h_context, 1 if hud_work_enabled else 0):
         print("[AMD NATIVE D3D11] ERROR: failed to configure HUD mode.", flush=True)
         _cleanup_native_resources()
         return False
 
-    if not native_dll.telem_amd_set_hud_mode(h_context, _AMD_HUD_MODES[native_hud_mode]):
+    if not native_dll.sc_h_amd_set_hud_mode(h_context, _AMD_HUD_MODES[native_hud_mode]):
         print("[AMD NATIVE D3D11] ERROR: failed to configure HUD compositor.", flush=True)
         _cleanup_native_resources()
         return False
 
     # ── ETAP 5G: GPU map resize/composite ───────────────────────────────
-    if not native_dll.telem_amd_set_map_mode(h_context, 1 if gpu_map_enabled else 0):
+    if not native_dll.sc_h_amd_set_map_mode(h_context, 1 if gpu_map_enabled else 0):
         print("[AMD NATIVE D3D11] ERROR: failed to configure GPU map mode.", flush=True)
         _cleanup_native_resources()
         return False
-    if not native_dll.telem_amd_set_above_map_mode(h_context, 1 if gpu_map_enabled else 0):
+    if not native_dll.sc_h_amd_set_above_map_mode(h_context, 1 if gpu_map_enabled else 0):
         print("[AMD NATIVE D3D11] ERROR: failed to configure ordered map-above mode.", flush=True)
         _cleanup_native_resources()
         return False
     if gpu_map_enabled:
-        if not native_dll.telem_amd_set_map_filter(h_context, map_filter):
+        if not native_dll.sc_h_amd_set_map_filter(h_context, map_filter):
             print("[AMD NATIVE D3D11] ERROR: failed to configure GPU map filter.", flush=True)
             _cleanup_native_resources()
             return False
-        if not native_dll.telem_amd_set_map_gpu_path(h_context, map_gpu_path_val):
+        if not native_dll.sc_h_amd_set_map_gpu_path(h_context, map_gpu_path_val):
             print("[AMD NATIVE D3D11] ERROR: failed to configure GPU map path.", flush=True)
             _cleanup_native_resources()
             return False
         if gpu_map_rotate:
-            native_dll.telem_amd_set_map_rotate_mode(h_context, 1)
+            native_dll.sc_h_amd_set_map_rotate_mode(h_context, 1)
             raw_map_w_cfg = s(map_cfg.get("size", 0.1), video_width)
             map_w_cfg = _quantize_map_val(int(raw_map_w_cfg), os.environ.get("AMD_MAP_ALIGN", "1"))
             render_plan = _map_render_plan(video_width, map_w_cfg, int(map_cfg.get("zoom", 16)))
@@ -4231,9 +4316,9 @@ def export_amd_native_d3d11(
                 if mkr_tile is not None:
                     mkr_bytes = mkr_tile.tobytes("raw", "RGBA")
                     mx, my, mw, mh = mkr_rect
-                    native_dll.telem_amd_update_map_marker(h_context, mkr_bytes, mw, mh, mw * 4, mx, my)
+                    native_dll.sc_h_amd_update_map_marker(h_context, mkr_bytes, mw, mh, mw * 4, mx, my)
         else:
-            native_dll.telem_amd_set_map_rotate_mode(h_context, 0)
+            native_dll.sc_h_amd_set_map_rotate_mode(h_context, 0)
 
         if gpu_map_pitch:
             raw_map_w_cfg = s(map_cfg.get("size", 0.1), video_width)
@@ -4247,50 +4332,50 @@ def export_amd_native_d3d11(
                     float(pil_coeffs[6]), float(pil_coeffs[7]), 1.0,
                 ]
                 inv_arr = (c_float * 9)(*inv_m)
-                native_dll.telem_amd_set_map_pitch(h_context, c_float(pitch_val), inv_arr)
+                native_dll.sc_h_amd_set_map_pitch(h_context, c_float(pitch_val), inv_arr)
             else:
-                native_dll.telem_amd_set_map_pitch(h_context, c_float(pitch_val), None)
+                native_dll.sc_h_amd_set_map_pitch(h_context, c_float(pitch_val), None)
             print(
                 f"[AMD NATIVE D3D11] GPU Map Pitch configured: pitch={pitch_val:.1f} deg, "
                 f"dst_size={map_w_cfg}x{map_w_cfg}",
                 flush=True,
             )
         else:
-            if hasattr(native_dll, "telem_amd_set_map_pitch"):
-                native_dll.telem_amd_set_map_pitch(h_context, c_float(0.0), None)
+            if hasattr(native_dll, "sc_h_amd_set_map_pitch"):
+                native_dll.sc_h_amd_set_map_pitch(h_context, c_float(0.0), None)
     else:
-        if hasattr(native_dll, "telem_amd_set_map_pitch"):
-            native_dll.telem_amd_set_map_pitch(h_context, c_float(0.0), None)
+        if hasattr(native_dll, "sc_h_amd_set_map_pitch"):
+            native_dll.sc_h_amd_set_map_pitch(h_context, c_float(0.0), None)
 
     # ── ETAP 5J / 5K: GPU chart compositing (0 = CPU_REFERENCE, 1 = GPU,
     # 2 = GPU_SPLIT) ───────────────────────────────────────────────────
-    if not native_dll.telem_amd_set_chart_mode(h_context, chart_mode_value):
+    if not native_dll.sc_h_amd_set_chart_mode(h_context, chart_mode_value):
         print("[AMD NATIVE D3D11] ERROR: failed to configure GPU chart mode.", flush=True)
         _cleanup_native_resources()
         return False
 
     # ── ETAP 1B: GPU AFTER-MAP chart compositing (2 = GPU_SPLIT, 0 = CPU_REFERENCE) ─
     after_map_chart_mode_val = 2 if after_map_chart_gpu else 0
-    if not native_dll.telem_amd_set_after_map_chart_mode(h_context, after_map_chart_mode_val):
+    if not native_dll.sc_h_amd_set_after_map_chart_mode(h_context, after_map_chart_mode_val):
         print("[AMD NATIVE D3D11] ERROR: failed to configure GPU after-map chart mode.", flush=True)
         _cleanup_native_resources()
         return False
 
     # ── ETAP 5L: GPU gauge compositing (1 = GPU, 0 = CPU_REFERENCE) ────
-    if not native_dll.telem_amd_set_gauge_mode(h_context, 1 if gauge_gpu_requested else 0):
+    if not native_dll.sc_h_amd_set_gauge_mode(h_context, 1 if gauge_gpu_requested else 0):
         print("[AMD NATIVE D3D11] ERROR: failed to configure GPU gauge mode.", flush=True)
         _cleanup_native_resources()
         return False
 
     # ── ETAP 2A: gauge pass placement (1 = AFTER-MAP experimental,
     #    0 = legacy BEFORE-MAP).  Default OFF keeps ETAP 5L semantics. ──
-    if not native_dll.telem_amd_set_gauge_after_map(h_context, 1 if after_map_gauge_gpu else 0):
+    if not native_dll.sc_h_amd_set_gauge_after_map(h_context, 1 if after_map_gauge_gpu else 0):
         print("[AMD NATIVE D3D11] ERROR: failed to configure gauge placement.", flush=True)
         _cleanup_native_resources()
         return False
 
     # ── ETAP 2G: GPU lean indicator dynamic transform (1 = GPU, 0 = CPU) ─
-    if not native_dll.telem_amd_set_lean_gpu_mode(h_context, 1 if lean_gpu_enabled else 0):
+    if not native_dll.sc_h_amd_set_lean_gpu_mode(h_context, 1 if lean_gpu_enabled else 0):
         print("[AMD NATIVE D3D11] ERROR: failed to configure GPU lean mode.", flush=True)
         _cleanup_native_resources()
         return False
@@ -4308,7 +4393,7 @@ def export_amd_native_d3d11(
             sprite_bytes = rot_src.graphic.tobytes("raw", "RGBA")
             uploaded_bytes = c_uint64(0)
             tex_created = c_int(0)
-            native_dll.telem_amd_update_lean_static_texture(
+            native_dll.sc_h_amd_update_lean_static_texture(
                 h_context,
                 sprite_bytes,
                 rot_src.gw, rot_src.gh, rot_src.gw * 4,
@@ -4326,12 +4411,12 @@ def export_amd_native_d3d11(
                     if _k == "lean_indicator" or _c.get("form") == "lean":
                         _c["_skip_dynamic_graphic"] = True
 
-    if not native_dll.telem_amd_set_source_rotation(h_context, source_rotation):
+    if not native_dll.sc_h_amd_set_source_rotation(h_context, source_rotation):
         print("[AMD NATIVE D3D11] ERROR: failed to configure source rotation.", flush=True)
         _cleanup_native_resources()
         return False
 
-    if not native_dll.telem_amd_set_decode_mode(
+    if not native_dll.sc_h_amd_set_decode_mode(
         h_context, _AMD_DECODE_MODES[native_decode_mode]
     ):
         print(
@@ -4356,7 +4441,7 @@ def export_amd_native_d3d11(
 
     # ── ETAP 5U: AMF mode (0=ENCODE production, 1=BYPASS frontend-only). ──
     if amf_mode == "BYPASS":
-        if not native_dll.telem_amd_set_amf_mode(h_context, 1):
+        if not native_dll.sc_h_amd_set_amf_mode(h_context, 1):
             print("[AMD NATIVE D3D11] ERROR: failed to configure AMF BYPASS mode.", flush=True)
             _cleanup_native_resources()
             return False
@@ -4625,7 +4710,7 @@ def export_amd_native_d3d11(
     frame_size = (video_width * video_height * 3) if not use_d3d11va else 0
     end_to_end_start = time.perf_counter()
     if not use_d3d11va:
-        cpu_pipe_name = rf"\\.\pipe\telem_cpu_p010_{os.getpid()}"
+        cpu_pipe_name = rf"\\.\pipe\sc_h_cpu_p010_{os.getpid()}"
         kernel32 = ctypes.windll.kernel32
         h_cpu_pipe = kernel32.CreateNamedPipeW(
             cpu_pipe_name,
@@ -4875,7 +4960,7 @@ def export_amd_native_d3d11(
     # ETAP 5K.1: AMD_ABOVE_BATCHED default 0 (OFF / legacy per-region default).
     # Opt-in experimental batched fast-path via AMD_ABOVE_BATCHED=1.
     above_batched_requested = os.getenv("AMD_ABOVE_BATCHED", "0").strip().lower() in ("1", "true", "yes", "on")
-    above_batched_supported = hasattr(native_dll, "telem_amd_update_above_regions_batch")
+    above_batched_supported = hasattr(native_dll, "sc_h_amd_update_above_regions_batch")
     above_batched_enabled = above_batched_requested and above_batched_supported
     batched_above_rects_buf = (HUDDirtyRect * 8)() if above_batched_enabled else None
     if above_batched_enabled:
@@ -6134,7 +6219,7 @@ def export_amd_native_d3d11(
                         dirty_rects.append(dv_rect)
                 # ETAP 2A FIX: the AFTER-MAP GPU gauge erases the previous
                 # frame's FULL gauge tile bbox on the persistent HUD canvas
-                # (telem_amd_run_early_clears -> ClearPreviousAboveMap) BEFORE
+                # (sc_h_amd_run_early_clears -> ClearPreviousAboveMap) BEFORE
                 # these dirty rects are uploaded.  Every BELOW widget whose
                 # bbox intersects the erase region (current ∪ previously sent
                 # gauge tile) must therefore be re-uploaded EVERY frame, or its
@@ -6435,7 +6520,7 @@ def export_amd_native_d3d11(
                     sample_height = c_uint(0)
                     sample_subresource = c_uint(0)
                     sample_texture = c_uint64(0)
-                    read_status = native_dll.telem_amd_read_video_sample(
+                    read_status = native_dll.sc_h_amd_read_video_sample(
                         h_context,
                         byref(sample_index), byref(sample_pts), byref(sample_duration),
                         byref(sample_flags), byref(sample_format), byref(sample_width),
@@ -6532,7 +6617,7 @@ def export_amd_native_d3d11(
         for slot, st_bytes, sw, sh, bx, by, ch_key in prepared.chart_static_uploads:
             st_uploaded = c_uint64(0)
             st_created = c_int(0)
-            ok = native_dll.telem_amd_update_chart_static(
+            ok = native_dll.sc_h_amd_update_chart_static(
                 h_context, slot, st_bytes, sw, sh, sw * 4, bx, by, byref(st_uploaded), byref(st_created),
             )
             if ok:
@@ -6541,7 +6626,7 @@ def export_amd_native_d3d11(
                 
         for slot, reg_idx, dt_bytes, tw, th, lx, ly in prepared.chart_dynamic_tiles:
             c_up = c_uint64(0)
-            ok = native_dll.telem_amd_update_chart_dynamic(
+            ok = native_dll.sc_h_amd_update_chart_dynamic(
                 h_context, slot, reg_idx, dt_bytes, tw, th, tw * 4, lx, ly, byref(c_up),
             )
             if ok:
@@ -6564,7 +6649,7 @@ def export_amd_native_d3d11(
                     r_bytes, rbx, rby, rbw, rbh = reg_entry[:5]
                     r_ptr = r_bytes
                     r_stride = rbw * 4
-                ok_r = native_dll.telem_amd_update_gauge_region(
+                ok_r = native_dll.sc_h_amd_update_gauge_region(
                     h_context, r_ptr, rbx, rby, rbw, rbh, r_stride,
                     gbw, gbh, gbx, gby,
                     byref(g_uploaded), byref(g_created),
@@ -6590,7 +6675,7 @@ def export_amd_native_d3d11(
             g_uploaded = c_uint64(0)
             g_created = c_int(0)
             up_start = time.perf_counter()
-            ok = native_dll.telem_amd_update_gauge(
+            ok = native_dll.sc_h_amd_update_gauge(
                 h_context, g_ptr, gw, gh, g_stride, gx, gy, byref(g_uploaded), byref(g_created),
             )
             gauge_upload_ms = (time.perf_counter() - up_start) * 1000.0
@@ -6613,7 +6698,7 @@ def export_amd_native_d3d11(
                 _, row_table_ptr_val, r_stride, rects_buf, reg_count, r_bytes_tot, _ = prepared.above_regions
                 row_table_ptr = ctypes.cast(row_table_ptr_val, POINTER(c_void_p))
                 t_r_start = time.perf_counter()
-                r_ok = native_dll.telem_amd_update_above_regions_batch(
+                r_ok = native_dll.sc_h_amd_update_above_regions_batch(
                     h_context, row_table_ptr, r_stride, rects_buf, reg_count
                 )
                 above_up_ms = (time.perf_counter() - t_r_start) * 1000.0
@@ -6626,7 +6711,7 @@ def export_amd_native_d3d11(
                     above_map_visible_frames += 1
             else:
                 reg_count = len(prepared.above_regions)
-                native_dll.telem_amd_update_above_regions_count(h_context, reg_count)
+                native_dll.sc_h_amd_update_above_regions_count(h_context, reg_count)
                 above_up_ms = 0.0
                 above_buf_prep_ms = 0.0
                 for r_idx, reg_entry in enumerate(prepared.above_regions):
@@ -6643,7 +6728,7 @@ def export_amd_native_d3d11(
                         r_len = rw * rh * 4
 
                     t_r_start = time.perf_counter()
-                    r_ok = native_dll.telem_amd_update_above_region(
+                    r_ok = native_dll.sc_h_amd_update_above_region(
                         h_context, r_idx, r_ptr, rw, rh, r_stride, rx, ry
                     )
                     above_up_ms += (time.perf_counter() - t_r_start) * 1000.0
@@ -6659,8 +6744,8 @@ def export_amd_native_d3d11(
             n_ms = c_double(0.0)
             sub_ms = c_double(0.0)
             sub_calls = c_uint(0)
-            if hasattr(native_dll, "telem_amd_get_above_region_timings"):
-                native_dll.telem_amd_get_above_region_timings(
+            if hasattr(native_dll, "sc_h_amd_get_above_region_timings"):
+                native_dll.sc_h_amd_get_above_region_timings(
                     h_context, byref(n_ms), byref(sub_ms), byref(sub_calls)
                 )
             native_region_ms = n_ms.value
@@ -6686,21 +6771,21 @@ def export_amd_native_d3d11(
                     st_uploaded = c_uint64(0)
                     st_created = c_int(0)
                     bx, by, _, _ = tile.bbox
-                    native_dll.telem_amd_update_after_map_chart_static(
+                    native_dll.sc_h_amd_update_after_map_chart_static(
                         h_context, tile.slot, tile.static_bytes, tile.static_width, tile.static_height,
                         tile.static_stride, bx, by, byref(st_uploaded), byref(st_created),
                     )
                 if tile.cursor_bytes is not None and tile.cursor_width > 0 and tile.cursor_height > 0:
                     c_up = c_uint64(0)
                     lx, ly = tile.cursor_local
-                    native_dll.telem_amd_update_after_map_chart_dynamic(
+                    native_dll.sc_h_amd_update_after_map_chart_dynamic(
                         h_context, tile.slot, 0, tile.cursor_bytes, tile.cursor_width, tile.cursor_height,
                         tile.cursor_stride, lx, ly, byref(c_up),
                     )
                 if tile.value_bytes is not None and tile.value_width > 0 and tile.value_height > 0:
                     v_up = c_uint64(0)
                     lx, ly = tile.value_local
-                    native_dll.telem_amd_update_after_map_chart_dynamic(
+                    native_dll.sc_h_amd_update_after_map_chart_dynamic(
                         h_context, tile.slot, 1, tile.value_bytes, tile.value_width, tile.value_height,
                         tile.value_stride, lx, ly, byref(v_up),
                     )
@@ -6708,7 +6793,7 @@ def export_amd_native_d3d11(
         # Upload Map
         if prepared.map_geometry is not None:
             dst_x, dst_y, src_w, src_h, out_w, out_h = prepared.map_geometry
-            native_dll.telem_amd_set_map_geometry(
+            native_dll.sc_h_amd_set_map_geometry(
                 h_context, dst_x, dst_y, src_w, src_h, out_w, out_h,
             )
             from src.indicators.helpers import map_style_layers, apply_map_opacity
@@ -6723,7 +6808,7 @@ def export_amd_native_d3d11(
                 _, _, style_bytes, color = style
                 # Same global opacity for content and border, without per-frame masks.
                 border_alpha = apply_map_opacity(Image.new("RGBA", (1, 1), color), map_cfg.get("opacity")).getpixel((0, 0))[3]
-                if not native_dll.telem_amd_update_map_style(
+                if not native_dll.sc_h_amd_update_map_style(
                     h_context, style_bytes, out_w, out_h, out_w * 4,
                     color[0] / 255., color[1] / 255., color[2] / 255., border_alpha / 255.,
                 ):
@@ -6751,7 +6836,7 @@ def export_amd_native_d3d11(
                 if foreground is None:
                     raise RuntimeError("Esri: brak wymaganej atrybucji; sprawdź połączenie w Ustawienia → Integracje.")
                 fx, fy, fw, fh = rect
-                if not native_dll.telem_amd_update_map_marker(
+                if not native_dll.sc_h_amd_update_map_marker(
                     h_context, foreground.tobytes("raw", "RGBA"), fw, fh, fw * 4, fx, fy,
                 ):
                     raise RuntimeError("AMD: nie udało się przesłać atrybucji mapy.")
@@ -6766,7 +6851,7 @@ def export_amd_native_d3d11(
             last_map_img = prepared.last_map_img
             last_map_dst = prepared.last_map_dst
             if gpu_map_rotate:
-                native_dll.telem_amd_set_map_heading(h_context, c_float(prepared.map_heading))
+                native_dll.sc_h_amd_set_map_heading(h_context, c_float(prepared.map_heading))
 
             # ETAP 5D: GPU Texture Reuse / conditional upload when source bitmap is identical
             map_source_key = getattr(prepared, "map_crop_key", None)
@@ -6780,7 +6865,7 @@ def export_amd_native_d3d11(
             if not skip_upload:
                 m_uploaded = c_uint64(0)
                 m_created = c_int(0)
-                ok = native_dll.telem_amd_update_map(
+                ok = native_dll.sc_h_amd_update_map(
                     h_context, m_ptr, mw, mh, m_stride, byref(m_uploaded), byref(m_created),
                 )
                 if ok:
@@ -6793,15 +6878,15 @@ def export_amd_native_d3d11(
 
         # ETAP 2A FIX: run the start-of-frame HUD-canvas clears (previous
         # ABOVE regions + previous AFTER-MAP gauge tile) BEFORE the below-canvas
-        # dirty rects reach telem_amd_update_hud_regions, so pixels erased
+        # dirty rects reach sc_h_amd_update_hud_regions, so pixels erased
         # under the previous gauge tile are restored by this frame's upload
         # instead of being destroyed by it.  The clears consume their state;
-        # the internal ClearPreviousAboveMap() inside telem_amd_process_frame
+        # the internal ClearPreviousAboveMap() inside sc_h_amd_process_frame
         # then no-ops — each clear still runs exactly once per frame.
         if (after_map_gauge_gpu and (
                 prepared.gauge_data is not None or prepared.gauge_region_data
                 or prepared.gauge_clear_only)) or (lean_gpu_enabled and prepared.lean_active):
-            native_dll.telem_amd_run_early_clears(h_context)
+            native_dll.sc_h_amd_run_early_clears(h_context)
 
         # Upload HUD Below
         last_hud_call_ms = 0.0
@@ -6810,7 +6895,7 @@ def export_amd_native_d3d11(
             if prepared.native_hud_mode == "CPU_REFERENCE":
                 assert prepared.rgba_bytes_reference is not None
                 update_hud_start = time.perf_counter()
-                hud_update_ok = native_dll.telem_amd_update_hud(
+                hud_update_ok = native_dll.sc_h_amd_update_hud(
                     h_context, prepared.rgba_bytes_reference, video_width, video_height, video_width * 4,
                 )
                 last_hud_call_ms = (time.perf_counter() - update_hud_start) * 1000.0
@@ -6845,7 +6930,7 @@ def export_amd_native_d3d11(
                 active_hud_backing = prepared.hud_backing_ptr if getattr(prepared, "hud_backing_ptr", None) is not None else hud_backing
                 hud_pointer_observations.append(ctypes.addressof(active_hud_backing) if active_hud_backing is not None else hud_backing_address)
                 update_hud_start = time.perf_counter()
-                hud_update_ok = native_dll.telem_amd_update_hud_regions(
+                hud_update_ok = native_dll.sc_h_amd_update_hud_regions(
                     h_context, active_hud_backing, video_width, video_height, video_width * 4,
                     native_rect_ptr, native_rect_count, 1 if prepared.full_hud_upload else 0,
                 )
@@ -6855,7 +6940,7 @@ def export_amd_native_d3d11(
                     prepared.hud_backing_ptr = None
             timing_samples["update_hud"].append(last_hud_call_ms)
             if not hud_update_ok:
-                print(f"[AMD NATIVE D3D11] ERROR: telem_amd_update_hud failed on frame {prepared.frame_idx}", flush=True)
+                print(f"[AMD NATIVE D3D11] ERROR: sc_h_amd_update_hud failed on frame {prepared.frame_idx}", flush=True)
                 return False
             successful_hud_updates += 1
             hud_frames += 1
@@ -6863,11 +6948,11 @@ def export_amd_native_d3d11(
         if not use_d3d11va:
             assert p010_c_buf is not None
             up_ms = ctypes.c_double(0.0)
-            video_update_ok = native_dll.telem_amd_update_video_frame_p010(
+            video_update_ok = native_dll.sc_h_amd_update_video_frame_p010(
                 h_context, p010_c_buf, video_width, video_height, video_width * 2, ctypes.byref(up_ms)
             )
             if not video_update_ok:
-                print(f"[AMD NATIVE D3D11] ERROR: telem_amd_update_video_frame_p010 failed on frame {prepared.frame_idx}", flush=True)
+                print(f"[AMD NATIVE D3D11] ERROR: sc_h_amd_update_video_frame_p010 failed on frame {prepared.frame_idx}", flush=True)
                 return False
             successful_video_updates += 1
 
@@ -6880,7 +6965,7 @@ def export_amd_native_d3d11(
         # ETAP 2G: GPU lean indicator dynamic affine transform
         if prepared.lean_active and prepared.lean_transform is not None:
             _ang, _px, _py, _spx, _spy, _dx, _dy, _tw, _th = prepared.lean_transform
-            native_dll.telem_amd_set_lean_transform(
+            native_dll.sc_h_amd_set_lean_transform(
                 h_context,
                 c_float(_ang),
                 c_float(_px),
@@ -6896,23 +6981,43 @@ def export_amd_native_d3d11(
         # Process Frame
         t_native_start = time.perf_counter()
         queue_truth.mark(prepared.frame_idx, "native_call_begin")
-        ret = native_dll.telem_amd_process_frame(h_context, prepared.frame_idx, 1 if hud_enabled else 0)
+        ret = native_dll.sc_h_amd_process_frame(h_context, prepared.frame_idx, 1 if hud_enabled else 0)
         t_native_ms = (time.perf_counter() - t_native_start) * 1000.0
         queue_truth.mark(prepared.frame_idx, "native_call_end")
         timing_samples["consumer_native_call"].append(t_native_ms)
         frame_acct.mark("native_process_frame")
         _sync_frame_mark("native_process_call")
         if not ret:
+            if (cancel_event is not None and cancel_event.is_set()
+                    and not getattr(cancel_event, "storage_stop_requested", False)):
+                print(f"[AMD NATIVE D3D11] {cancel_message()}", flush=True)
+                _cleanup_native_resources()
+                if direct_mux_enabled and not direct_mux_completed:
+                    _abort_direct_mux(preserve_stage_a=False, preserve_partial_output=False)
+                return False
+            mux_rc_now = proc_mux.poll() if proc_mux is not None else None
             print(
                 f"[AMD NATIVE D3D11] native frame failed frame={prepared.frame_idx} "
                 f"mux_pump_error={mux_pump_error!r} "
                 f"mux_pid={proc_mux.pid if proc_mux is not None else None} "
-                f"mux_rc={proc_mux.poll() if proc_mux is not None else None}",
+                f"mux_rc={mux_rc_now}",
                 flush=True,
             )
+            if mux_pump_error is not None or (mux_rc_now is not None and mux_rc_now != 0):
+                from src.ffmpeg.render_errors import classify_mux_error
+                raw_stderr_now = b"".join(mux_stderr_lines)
+                logical_stderr_now = _filter_logical_stderr(raw_stderr_now, max_lines=200)
+                mux_err = classify_mux_error(
+                    mux_rc_now,
+                    stderr_tail=logical_stderr_now or str(mux_pump_error or ""),
+                    backend="AMD_NATIVE_D3D11",
+                )
+                mux_err.stage = "live_mux"
+                mux_err.output_path = str(output_part_str)
+                raise mux_err
             raise RuntimeError(
-                        f"AMD native frame pipeline failed on frame {prepared.frame_idx}"
-                    )
+                f"AMD native frame pipeline failed on frame {prepared.frame_idx}"
+            )
         if preview_session is not None and getattr(preview_session, "is_native_frame_tap", False):
             # Non-blocking query/map of the previous GPU capture.  A not-ready
             # frame is simply dropped; the final renderer never waits for it.
@@ -6931,13 +7036,13 @@ def export_amd_native_d3d11(
         if chk_frame_env is not None and prepared.frame_idx == int(chk_frame_env):
             chk_stage = os.environ.get("AMD_DUMP_CHECKPOINT_STAGE", "03_amf_input").encode("utf-8")
             chk_path = os.environ.get("AMD_DUMP_CHECKPOINT_PATH", "scratch/chk.png")
-            native_dll.telem_amd_dump_checkpoint(h_context, prepared.frame_idx, chk_stage, chk_path)
+            native_dll.sc_h_amd_dump_checkpoint(h_context, prepared.frame_idx, chk_stage, chk_path)
 
         if t_first_frame_encoded == 0.0:
             t_first_frame_encoded = time.perf_counter()
 
         native_timing_values = [c_double(0.0) for _ in range(14)]
-        native_dll.telem_amd_get_last_frame_timings(
+        native_dll.sc_h_amd_get_last_frame_timings(
             h_context, *(byref(value) for value in native_timing_values)
         )
         native_timing_names = (
@@ -7028,8 +7133,8 @@ def export_amd_native_d3d11(
             qp_samples_val = c_uint64(0)
             qp_last_val = ctypes.c_int64(0)
             qp_supp_val = c_int(0)
-            if hasattr(native_dll, "telem_amd_get_encoder_qp_stats"):
-                native_dll.telem_amd_get_encoder_qp_stats(
+            if hasattr(native_dll, "sc_h_amd_get_encoder_qp_stats"):
+                native_dll.sc_h_amd_get_encoder_qp_stats(
                     h_context,
                     byref(qp_avg_val),
                     byref(qp_min_val),
@@ -7289,14 +7394,14 @@ def export_amd_native_d3d11(
         c_vp = c_uint64(0)
         c_sub = c_uint64(0)
         c_rec = c_uint64(0)
-        native_dll.telem_amd_get_stats(
+        native_dll.sc_h_amd_get_stats(
             h_context, byref(c_decoded), byref(c_vp), byref(c_sub), byref(c_rec)
         )
         c_q_sub = c_uint64(0); c_q_rec = c_uint64(0); c_q_inflight = c_uint64(0); c_q_max = c_uint64(0)
         c_q_calls = c_uint64(0); c_q_full = c_uint64(0); c_q_not_ready = c_uint64(0); c_q_ret = c_uint64(0)
         c_q_wms = ctypes.c_double(0.0)
-        if hasattr(native_dll, "telem_amd_get_queue_stats"):
-            native_dll.telem_amd_get_queue_stats(
+        if hasattr(native_dll, "sc_h_amd_get_queue_stats"):
+            native_dll.sc_h_amd_get_queue_stats(
                 h_context, byref(c_q_sub), byref(c_q_rec), byref(c_q_inflight), byref(c_q_max),
                 byref(c_q_calls), byref(c_q_full), byref(c_q_not_ready), byref(c_q_ret), byref(c_q_wms)
             )
@@ -7325,16 +7430,38 @@ def export_amd_native_d3d11(
 
         print("[DRAIN BEGIN]", flush=True)
         flush_start = time.perf_counter()
-        flush_ok = native_dll.telem_amd_flush(h_context)
+        flush_ok = native_dll.sc_h_amd_flush(h_context)
         flush_ms = (time.perf_counter() - flush_start) * 1000.0
         drain_ms = flush_ms
         print(f"[DRAIN END] elapsed_ms={drain_ms:.2f} ok={flush_ok}", flush=True)
         if not flush_ok:
-            print("[AMD NATIVE D3D11] ERROR: telem_amd_flush failed during drain!", flush=True)
+            mux_rc_flush = proc_mux.poll() if proc_mux is not None else None
+            print(
+                f"[AMD NATIVE D3D11] ERROR: sc_h_amd_flush failed during drain! "
+                f"mux_pump_error={mux_pump_error!r} mux_rc={mux_rc_flush}",
+                flush=True,
+            )
             _cleanup_native_resources()
-            return False
+            if direct_mux_enabled and not direct_mux_completed:
+                _abort_direct_mux(preserve_partial_output=True)
+            if (cancel_event is not None and cancel_event.is_set()
+                    and not getattr(cancel_event, "storage_stop_requested", False)):
+                return False
+            if mux_pump_error is not None or (mux_rc_flush is not None and mux_rc_flush != 0):
+                from src.ffmpeg.render_errors import classify_mux_error
+                raw_stderr_flush = b"".join(mux_stderr_lines)
+                logical_stderr_flush = _filter_logical_stderr(raw_stderr_flush, max_lines=200)
+                mux_err = classify_mux_error(
+                    mux_rc_flush,
+                    stderr_tail=logical_stderr_flush or str(mux_pump_error or ""),
+                    backend="AMD_NATIVE_D3D11",
+                )
+                mux_err.stage = "live_mux"
+                mux_err.output_path = str(output_part_str)
+                raise mux_err
+            raise AMDNativeFinalizationError("AMD native flush/drain failed during finalization")
 
-        native_dll.telem_amd_get_stats(
+        native_dll.sc_h_amd_get_stats(
             h_context, byref(c_decoded), byref(c_vp), byref(c_sub), byref(c_rec)
         )
         drain_pct = (float(c_rec.value) / float(total_frames)) * 100.0 if total_frames > 0 else 100.0
@@ -7352,7 +7479,7 @@ def export_amd_native_d3d11(
         c_retries = c_uint64(0)
         c_dropped = c_uint64(0)
         c_ignored = c_uint64(0)
-        native_dll.telem_amd_get_extended_stats(
+        native_dll.sc_h_amd_get_extended_stats(
             h_context,
             byref(c_hud_updates),
             byref(c_video_updates),
@@ -7371,8 +7498,8 @@ def export_amd_native_d3d11(
         c_q_not_ready = c_uint64(0)
         c_q_retries = c_uint64(0)
         c_q_wait_ms = ctypes.c_double(0.0)
-        if hasattr(native_dll, "telem_amd_get_queue_stats"):
-            native_dll.telem_amd_get_queue_stats(
+        if hasattr(native_dll, "sc_h_amd_get_queue_stats"):
+            native_dll.sc_h_amd_get_queue_stats(
                 h_context,
                 byref(c_q_submitted),
                 byref(c_q_received),
@@ -7398,7 +7525,7 @@ def export_amd_native_d3d11(
 
         c_blend_calls = c_uint64(0)
         c_gpu_profiled_frames = c_uint64(0)
-        native_dll.telem_amd_get_etap1_stats(
+        native_dll.sc_h_amd_get_etap1_stats(
             h_context, byref(c_blend_calls), byref(c_gpu_profiled_frames)
         )
 
@@ -7406,7 +7533,7 @@ def export_amd_native_d3d11(
         c_hud_texture_creates = c_uint64(0)
         c_hud_texture_uploads = c_uint64(0)
         c_native_hud_mode = c_int(0)
-        native_dll.telem_amd_get_etap2_stats(
+        native_dll.sc_h_amd_get_etap2_stats(
             h_context,
             byref(c_gpu_hud_frames),
             byref(c_hud_texture_creates),
@@ -7416,7 +7543,7 @@ def export_amd_native_d3d11(
 
         c_hud_uploaded_bytes = c_uint64(0)
         c_hud_uploaded_rects = c_uint64(0)
-        native_dll.telem_amd_get_etap3_stats(
+        native_dll.sc_h_amd_get_etap3_stats(
             h_context, byref(c_hud_uploaded_bytes), byref(c_hud_uploaded_rects)
         )
 
@@ -7432,7 +7559,7 @@ def export_amd_native_d3d11(
         c_native_decode_mode = c_int(0)
         c_hardware_decode_confirmed = c_int(0)
         c_decoder_format = c_uint(0)
-        native_dll.telem_amd_get_etap4_stats(
+        native_dll.sc_h_amd_get_etap4_stats(
             h_context,
             byref(c_mf_read_calls),
             byref(c_mf_video_samples),
@@ -7454,8 +7581,8 @@ def export_amd_native_d3d11(
         c_qp_samples = c_uint64(0)
         c_qp_last = ctypes.c_int64(0)
         c_qp_supp = c_int(0)
-        if hasattr(native_dll, "telem_amd_get_encoder_qp_stats"):
-            native_dll.telem_amd_get_encoder_qp_stats(
+        if hasattr(native_dll, "sc_h_amd_get_encoder_qp_stats"):
+            native_dll.sc_h_amd_get_encoder_qp_stats(
                 h_context,
                 byref(c_qp_avg),
                 byref(c_qp_min),
@@ -7468,9 +7595,9 @@ def export_amd_native_d3d11(
                 print(f"[AMD ENCODER] Hardware QP stats: avg={c_qp_avg.value:.1f} min={c_qp_min.value} max={c_qp_max.value} samples={c_qp_samples.value}", flush=True)
             else:
                 print("[AMD ENCODER] Note: Hardware QP statistics feedback is not supported by current AMF driver/hardware (QP avg: N/A)", flush=True)
-        if hasattr(native_dll, "telem_amd_get_encoder_qp_feedback_diag"):
-            qp_diag = TelemAMDQPFeedbackDiag()
-            if native_dll.telem_amd_get_encoder_qp_feedback_diag(h_context, byref(qp_diag)):
+        if hasattr(native_dll, "sc_h_amd_get_encoder_qp_feedback_diag"):
+            qp_diag = ScHAMDQPFeedbackDiag()
+            if native_dll.sc_h_amd_get_encoder_qp_feedback_diag(h_context, byref(qp_diag)):
                 print(
                     "[AMD ENCODER] QP feedback diag: "
                     f"encoder_set={qp_diag.encoder_set_result} surface_flag={qp_diag.surface_flag_enabled} "
@@ -7493,11 +7620,13 @@ def export_amd_native_d3d11(
         encoder_close_ms = (time.perf_counter() - t_enc_close_start) * 1000.0
         print(f"[ENCODER CLOSE END] elapsed_ms={encoder_close_ms:.2f}", flush=True)
     except Exception:
+        _cleanup_native_resources()
         if direct_mux_enabled and not direct_mux_completed:
             _abort_direct_mux()
         progress_dispatcher.stop()
         raise
     finally:
+        _cleanup_stop_event_relay()
         set_map_network_allowed(True)
         try:
             stop_active_route_prefetcher()
@@ -8466,7 +8595,7 @@ def export_amd_native_d3d11(
             "map_filter_index": map_filter,
             "map_gpu_path": map_gpu_path_name,
             "map_gpu_path_index": map_gpu_path_val,
-            "map_gpu_direct_used": bool(native_dll.telem_amd_get_map_gpu_path_used(h_context)) if gpu_map_enabled else False,
+            "map_gpu_direct_used": bool(native_dll.sc_h_amd_get_map_gpu_path_used(h_context)) if gpu_map_enabled else False,
             "map_gpu_frames": map_gpu_frames,
             "map_order": "CPU_BELOW_MAP -> GPU_MAP -> CPU_ABOVE_MAP" if gpu_map_enabled else "CPU_REFERENCE",
             "map_above_update_frames": above_map_frames,

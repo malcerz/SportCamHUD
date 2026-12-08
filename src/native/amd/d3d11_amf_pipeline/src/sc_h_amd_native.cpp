@@ -23,38 +23,39 @@
 
 #include "d3d11_vp_pipeline.h"
 #include "d3d11_amf_encoder.h"
-#include "telem_amd_build_info.h"
+#include "sc_h_amd_build_info.h"
+#include "sc_h_amd_env.h"
 
 // STB Image Write for dumping checkpoint PNGs
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 
-#define TELEM_EXPORT extern "C" __declspec(dllexport)
+#define SC_H_EXPORT extern "C" __declspec(dllexport)
 
 // Native success/profiling chatter is opt-in so normal GUI exports remain
 // readable.  std::cerr is intentionally untouched: failures and warnings
 // remain visible.  The state is configured at export creation, before any
 // native initialization diagnostics are emitted.
-static bool TelemRenderDebugEnabled() {
-    const char* value = std::getenv("TELEM_RENDER_DEBUG");
+static bool ScHRenderDebugEnabled() {
+    const auto value = sc_h_amd_env("SC_H_RENDER_DEBUG", "TELEM_RENDER_DEBUG");
     return value && (
-        std::strcmp(value, "1") == 0 ||
-        std::strcmp(value, "true") == 0 ||
-        std::strcmp(value, "TRUE") == 0 ||
-        std::strcmp(value, "on") == 0 ||
-        std::strcmp(value, "ON") == 0
+        std::strcmp(value->c_str(), "1") == 0 ||
+        std::strcmp(value->c_str(), "true") == 0 ||
+        std::strcmp(value->c_str(), "TRUE") == 0 ||
+        std::strcmp(value->c_str(), "on") == 0 ||
+        std::strcmp(value->c_str(), "ON") == 0
     );
 }
 
 static void ConfigureNativeRenderLogging() {
-    if (TelemRenderDebugEnabled()) {
+    if (ScHRenderDebugEnabled()) {
         std::cout.clear();
     } else {
         std::cout.setstate(std::ios_base::failbit);
     }
 }
 
-struct TelemAMDFrameTimings {
+struct ScHAMDFrameTimings {
     double mfReadSampleMs = 0.0;
     double mfSurfaceAcquireMs = 0.0;
     double baseGpuCopyMs = 0.0;
@@ -134,7 +135,7 @@ struct NativeFrameRec {
     double queueWaitMs = 0.0;
 };
 
-struct TelemAMDContext {
+struct ScHAMDContext {
     bool mfStarted = false;
     // Opt-in lifecycle audit (AMD_NATIVE_RESOURCE_AUDIT=1).  The audit tracks
     // owning top-level COM pointers; high-churn frame surfaces remain covered
@@ -189,9 +190,29 @@ struct TelemAMDContext {
     bool mfEndOfStream = false;
     int decodeMode = 0; // 0 = CPU_DECODE_REFERENCE, 1 = D3D11VA
 
-    // File Output
+    // File / Named-Pipe Output (Windows Overlapped I/O)
     std::string outputPath;
-    std::ofstream h265Out;
+    HANDLE h265Pipe = INVALID_HANDLE_VALUE;
+    HANDLE h265PipeEvent = nullptr;
+    HANDLE hStopEvent = nullptr;
+    bool h265PipeIsNamedPipe = false;
+    uint64_t h265FileOffset = 0;
+    DWORD pipeLastError = 0;
+    UINT64 pipeBytesWritten = 0;
+    bool pipeCancelCalled = false;
+    bool pipeTimedOut = false;
+    bool pipeFailed = false;
+    bool stopRequested = false;
+    DWORD pipeTimeoutMs = 15000;
+    struct ScHPipeOps {
+        BOOL (*writeFile)(HANDLE, LPCVOID, DWORD, LPDWORD, LPOVERLAPPED) = nullptr;
+        BOOL (*getOverlappedResult)(HANDLE, LPOVERLAPPED, LPDWORD, BOOL) = nullptr;
+        DWORD (*waitForSingleObject)(HANDLE, DWORD) = nullptr;
+        DWORD (*waitForMultipleObjects)(DWORD, const HANDLE*, BOOL, DWORD) = nullptr;
+        BOOL (*cancelIoEx)(HANDLE, LPOVERLAPPED) = nullptr;
+        DWORD (*getLastError)() = nullptr;
+    };
+    const ScHPipeOps* pipeOps = nullptr;
 
     // Dimensions & Config
     UINT width = 3840;
@@ -264,7 +285,7 @@ struct TelemAMDContext {
     UINT64 maxInFlight = 0;
     UINT64 outputNotReadyCount = 0;
     double consumerWaitMs = 0.0;
-    TelemAMDFrameTimings lastTimings;
+    ScHAMDFrameTimings lastTimings;
 
     // ETAP 5R — native process_frame accounting (AMD_NATIVE_FRAME_ACCOUNTING).
     bool frameAccountEnabled = false;
@@ -316,7 +337,7 @@ struct TelemAMDContext {
     double lastReadbackMs = 0.0;
 };
 
-static void LogMemoryAndSurfaces(TelemAMDContext* ctx, const char* stage_name) {
+static void LogMemoryAndSurfaces(ScHAMDContext* ctx, const char* stage_name) {
     PROCESS_MEMORY_COUNTERS_EX pmc = {};
     pmc.cb = sizeof(pmc);
     GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pmc, sizeof(pmc));
@@ -383,10 +404,10 @@ static void LogMemoryAndSurfaces(TelemAMDContext* ctx, const char* stage_name) {
 }
 
 static UINT64 g_resourceGeneration = 0;
-static void CloseEncodedOutput(TelemAMDContext* ctx);
+static void CloseEncodedOutput(ScHAMDContext* ctx);
 static bool Trace8KResourcesEnabled();
 
-static void DestroyPartialContext(TelemAMDContext* ctx) {
+static void DestroyPartialContext(ScHAMDContext* ctx) {
     if (!ctx) return;
     CloseEncodedOutput(ctx);
     if (ctx->pSourceReader) {
@@ -432,6 +453,10 @@ static void DestroyPartialContext(TelemAMDContext* ctx) {
     // references.  Both operations are idempotent, so delete remains safe.
     ctx->amfEncoder.Shutdown();
     ctx->vpPipeline.ReleaseResources();
+    if (ctx->hStopEvent) {
+        CloseHandle(ctx->hStopEvent);
+        ctx->hStopEvent = nullptr;
+    }
     if (ctx->pContext) {
         ctx->pContext->Release();
         ctx->pContext = nullptr;
@@ -443,7 +468,7 @@ static void DestroyPartialContext(TelemAMDContext* ctx) {
     delete ctx;
 }
 
-static void AuditNativeResource(TelemAMDContext* ctx, const char* type,
+static void AuditNativeResource(ScHAMDContext* ctx, const char* type,
                                 const void* ptr, bool create) {
     if (!ctx || !ctx->resourceAuditEnabled || !type || !ptr) return;
     auto& counters = create ? ctx->resourceCreated : ctx->resourceReleased;
@@ -456,7 +481,7 @@ static void AuditNativeResource(TelemAMDContext* ctx, const char* type,
               << " thread=" << GetCurrentThreadId() << std::endl;
 }
 
-static void PrintNativeResourceSummary(TelemAMDContext* ctx) {
+static void PrintNativeResourceSummary(ScHAMDContext* ctx) {
     if (!ctx || !ctx->resourceAuditEnabled) return;
     std::cout << "[NATIVE RESOURCE SUMMARY] generation=" << ctx->resourceGeneration
               << " created=";
@@ -479,64 +504,404 @@ static void PrintNativeResourceSummary(TelemAMDContext* ctx) {
     std::cout << " still_alive=" << ctx->resourceLive.size() << std::endl;
 }
 
-static bool InitializeEncodedOutput(TelemAMDContext* ctx, const wchar_t* outputPath) {
+static bool IsStopRequested(ScHAMDContext* ctx) {
+    if (!ctx) return false;
+    if (ctx->stopRequested) return true;
+    if (ctx->hStopEvent && WaitForSingleObject(ctx->hStopEvent, 0) == WAIT_OBJECT_0) {
+        ctx->stopRequested = true;
+        return true;
+    }
+    return false;
+}
+
+static void ConfigureStopAndPipeTimeouts(ScHAMDContext* ctx) {
+    if (!ctx) return;
+    if (const auto stopName = sc_h_amd_env("SC_H_AMD_STOP_EVENT", "TELEM_AMD_STOP_EVENT")) {
+        if (!stopName->empty()) {
+            const int wlen = MultiByteToWideChar(CP_UTF8, 0, stopName->c_str(), -1, nullptr, 0);
+            if (wlen > 0) {
+                std::wstring wname(static_cast<size_t>(wlen), L'\0');
+                MultiByteToWideChar(CP_UTF8, 0, stopName->c_str(), -1, wname.data(), wlen);
+                HANDLE hEvt = OpenEventW(SYNCHRONIZE, FALSE, wname.c_str());
+                if (hEvt) {
+                    ctx->hStopEvent = hEvt;
+                    ctx->vpPipeline.SetStopEvent(hEvt);
+                }
+            }
+        }
+    }
+    if (const auto tmoEnv = sc_h_amd_env("SC_H_AMD_PIPE_TIMEOUT_MS", "TELEM_AMD_PIPE_TIMEOUT_MS")) {
+        if (!tmoEnv->empty()) {
+            char* end = nullptr;
+            const long parsed = std::strtol(tmoEnv->c_str(), &end, 10);
+            if (end != tmoEnv->c_str() && parsed > 0 && parsed <= 120000L) {
+                ctx->pipeTimeoutMs = static_cast<DWORD>(parsed);
+            }
+        }
+    }
+}
+
+static bool IsNamedPipePath(const std::wstring& path) {
+    return _wcsnicmp(path.c_str(), L"\\\\.\\pipe\\", 9) == 0 ||
+           _wcsnicmp(path.c_str(), L"\\\\?\\pipe\\", 9) == 0;
+}
+
+static bool InitializeEncodedOutput(ScHAMDContext* ctx, const wchar_t* outputPath) {
     if (!ctx || !outputPath) return false;
-    // The working Stage A/C proof used the normal synchronous stream writer.
-    // Windows permits std::ofstream to open the named-pipe path as well as a
-    // regular .h264 / .h265 file, so no overlapped state machine is required here.
     const bool isAvc = ctx->amfEncoder.IsAVC();
     const bool isAv1 = ctx->amfEncoder.IsAV1();
     const std::wstring ext = isAvc ? L".h264" : (isAv1 ? L".obu" : L".h265");
     const std::wstring outPathWithExt = std::wstring(outputPath) + ext;
-    std::string path;
-    int n = WideCharToMultiByte(CP_UTF8, 0, outPathWithExt.c_str(), -1, nullptr, 0, nullptr, nullptr);
-    if (n <= 0) return false;
-    path.resize(static_cast<size_t>(n));
-    WideCharToMultiByte(CP_UTF8, 0, outPathWithExt.c_str(), -1, path.data(), n, nullptr, nullptr);
-    path.resize(static_cast<size_t>(n - 1));
-    ctx->h265Out.open(path, std::ios::binary);
-    return ctx->h265Out.is_open();
+
+    ctx->h265PipeIsNamedPipe = IsNamedPipePath(outPathWithExt);
+    ctx->h265FileOffset = 0;
+    ctx->pipeLastError = 0;
+    ctx->pipeBytesWritten = 0;
+    ctx->pipeCancelCalled = false;
+    ctx->pipeTimedOut = false;
+    ctx->pipeFailed = false;
+
+    ctx->h265PipeEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!ctx->h265PipeEvent) {
+        ctx->pipeLastError = GetLastError();
+        ctx->pipeFailed = true;
+        std::cerr << "[SC_H AMD DLL] CreateEventW for output pipe failed: err="
+                  << ctx->pipeLastError << std::endl;
+        return false;
+    }
+
+    if (ctx->h265PipeIsNamedPipe) {
+        const DWORD connectTimeoutMs = ctx->pipeTimeoutMs > 0 ? ctx->pipeTimeoutMs : 15000u;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(connectTimeoutMs);
+        for (;;) {
+            if (IsStopRequested(ctx)) {
+                ctx->pipeLastError = ERROR_OPERATION_ABORTED;
+                ctx->pipeFailed = true;
+                std::cerr << "[SC_H AMD DLL] Named pipe open aborted by STOP" << std::endl;
+                CloseEncodedOutput(ctx);
+                return false;
+            }
+            HANDLE h = CreateFileW(
+                outPathWithExt.c_str(),
+                GENERIC_WRITE,
+                0,
+                nullptr,
+                OPEN_EXISTING,
+                FILE_FLAG_OVERLAPPED,
+                nullptr
+            );
+            if (h != INVALID_HANDLE_VALUE) {
+                ctx->h265Pipe = h;
+                return true;
+            }
+            const DWORD err = GetLastError();
+            if (err == ERROR_PIPE_BUSY) {
+                const auto now = std::chrono::steady_clock::now();
+                if (now >= deadline) {
+                    ctx->pipeTimedOut = true;
+                    ctx->pipeLastError = ERROR_TIMEOUT;
+                    ctx->pipeFailed = true;
+                    std::cerr << "[SC_H AMD DLL] Named pipe connect timed out (" << connectTimeoutMs << " ms)" << std::endl;
+                    CloseEncodedOutput(ctx);
+                    return false;
+                }
+                const int64_t remMs = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+                DWORD waitSlice = (remMs > 250) ? 250u : (remMs <= 0 ? 1u : static_cast<DWORD>(remMs));
+                WaitNamedPipeW(outPathWithExt.c_str(), waitSlice);
+                continue;
+            }
+            ctx->pipeLastError = err;
+            ctx->pipeFailed = true;
+            std::cerr << "[SC_H AMD DLL] CreateFileW named pipe failed: err=" << err << std::endl;
+            CloseEncodedOutput(ctx);
+            return false;
+        }
+    }
+
+    HANDLE hFile = CreateFileW(
+        outPathWithExt.c_str(),
+        GENERIC_WRITE,
+        FILE_SHARE_READ,
+        nullptr,
+        CREATE_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED,
+        nullptr
+    );
+    if (hFile == INVALID_HANDLE_VALUE) {
+        ctx->pipeLastError = GetLastError();
+        ctx->pipeFailed = true;
+        std::cerr << "[SC_H AMD DLL] CreateFileW output file failed: err=" << ctx->pipeLastError << std::endl;
+        CloseEncodedOutput(ctx);
+        return false;
+    }
+    ctx->h265Pipe = hFile;
+    return true;
 }
-static bool WriteEncodedPacket(TelemAMDContext* ctx, const uint8_t* data, size_t size) {
+
+static bool WriteEncodedPacket(ScHAMDContext* ctx, const uint8_t* data, size_t size) {
     if (!ctx || !data || size == 0) return size == 0;
-    if (!ctx->h265Out.is_open()) return false;
-    ctx->h265Out.write(reinterpret_cast<const char*>(data),
-                       static_cast<std::streamsize>(size));
-    if (!ctx->h265Out.good()) {
-        std::cerr << "[TELEM AMD DLL] Encoded output file write failed" << std::endl;
+    if (ctx->h265Pipe == INVALID_HANDLE_VALUE || ctx->h265PipeEvent == nullptr || ctx->pipeFailed) {
+        return false;
+    }
+    if (IsStopRequested(ctx)) {
+        ctx->pipeLastError = ERROR_OPERATION_ABORTED;
+        ctx->pipeFailed = true;
+        std::cerr << "[SC_H AMD DLL] Encoded output write aborted by STOP" << std::endl;
+        return false;
+    }
+
+    const DWORD totalTimeoutMs = ctx->pipeTimeoutMs > 0 ? ctx->pipeTimeoutMs : 15000u;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(totalTimeoutMs);
+    size_t totalWritten = 0;
+
+    while (totalWritten < size) {
+        if (IsStopRequested(ctx)) {
+            ctx->pipeLastError = ERROR_OPERATION_ABORTED;
+            ctx->pipeFailed = true;
+            std::cerr << "[SC_H AMD DLL] Encoded output write aborted by STOP (partial="
+                      << totalWritten << "/" << size << ")" << std::endl;
+            return false;
+        }
+
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) {
+            ctx->pipeTimedOut = true;
+            ctx->pipeLastError = ERROR_TIMEOUT;
+            ctx->pipeFailed = true;
+            std::cerr << "[SC_H AMD DLL] Encoded output write deadline expired after "
+                      << totalTimeoutMs << " ms (written=" << totalWritten << "/" << size << ")" << std::endl;
+            return false;
+        }
+
+        const int64_t rem64 = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+        const DWORD remainingMs = (rem64 <= 0) ? 1u
+            : (rem64 > static_cast<int64_t>(totalTimeoutMs) ? totalTimeoutMs : static_cast<DWORD>(rem64));
+
+        const size_t remainingBytes = size - totalWritten;
+        const DWORD chunkBytes = (remainingBytes > static_cast<size_t>(0x40000000u))
+            ? 0x40000000u
+            : static_cast<DWORD>(remainingBytes);
+
+        ResetEvent(ctx->h265PipeEvent);
+        OVERLAPPED ov = {};
+        ov.hEvent = ctx->h265PipeEvent;
+        if (!ctx->h265PipeIsNamedPipe) {
+            ov.Offset = static_cast<DWORD>(ctx->h265FileOffset & 0xFFFFFFFFULL);
+            ov.OffsetHigh = static_cast<DWORD>((ctx->h265FileOffset >> 32) & 0xFFFFFFFFULL);
+        }
+
+        const auto fnGetLastErr = [&]() -> DWORD {
+            return (ctx->pipeOps && ctx->pipeOps->getLastError)
+                ? ctx->pipeOps->getLastError() : GetLastError();
+        };
+        const auto fnGor = [&](LPOVERLAPPED lpOv, LPDWORD lpBytes, BOOL bWait) -> BOOL {
+            return (ctx->pipeOps && ctx->pipeOps->getOverlappedResult)
+                ? ctx->pipeOps->getOverlappedResult(ctx->h265Pipe, lpOv, lpBytes, bWait)
+                : GetOverlappedResult(ctx->h265Pipe, lpOv, lpBytes, bWait);
+        };
+        const auto fnWaitSingle = [&](HANDLE hObj, DWORD ms) -> DWORD {
+            return (ctx->pipeOps && ctx->pipeOps->waitForSingleObject)
+                ? ctx->pipeOps->waitForSingleObject(hObj, ms)
+                : WaitForSingleObject(hObj, ms);
+        };
+
+        DWORD bytesTransferred = 0;
+        const BOOL writeOk = (ctx->pipeOps && ctx->pipeOps->writeFile)
+            ? ctx->pipeOps->writeFile(ctx->h265Pipe, data + totalWritten, chunkBytes, &bytesTransferred, &ov)
+            : WriteFile(ctx->h265Pipe, data + totalWritten, chunkBytes, &bytesTransferred, &ov);
+
+        if (writeOk) {
+            if (bytesTransferred == 0) {
+                if (!fnGor(&ov, &bytesTransferred, FALSE) || bytesTransferred == 0) {
+                    ctx->pipeLastError = fnGetLastErr();
+                    if (ctx->pipeLastError == ERROR_SUCCESS) ctx->pipeLastError = ERROR_WRITE_FAULT;
+                    ctx->pipeFailed = true;
+                    std::cerr << "[SC_H AMD DLL] WriteFile returned 0 bytes transferred: err="
+                              << ctx->pipeLastError << std::endl;
+                    return false;
+                }
+            }
+            totalWritten += bytesTransferred;
+            ctx->pipeBytesWritten += bytesTransferred;
+            if (!ctx->h265PipeIsNamedPipe) {
+                ctx->h265FileOffset += bytesTransferred;
+            }
+            continue;
+        }
+
+        const DWORD writeErr = fnGetLastErr();
+        if (writeErr != ERROR_IO_PENDING) {
+            ctx->pipeLastError = writeErr;
+            ctx->pipeFailed = true;
+            std::cerr << "[SC_H AMD DLL] Encoded output WriteFile failed immediately: err="
+                      << writeErr << " (written=" << totalWritten << "/" << size << ")" << std::endl;
+            return false;
+        }
+
+        DWORD waitRes = WAIT_FAILED;
+        if (ctx->hStopEvent != nullptr) {
+            HANDLE waitHandles[2] = { ctx->h265PipeEvent, ctx->hStopEvent };
+            waitRes = (ctx->pipeOps && ctx->pipeOps->waitForMultipleObjects)
+                ? ctx->pipeOps->waitForMultipleObjects(2, waitHandles, FALSE, remainingMs)
+                : WaitForMultipleObjects(2, waitHandles, FALSE, remainingMs);
+        } else if (!ctx->pipeOps && totalWritten == 0 && totalTimeoutMs == 15000u && remainingMs >= 14990u) {
+            waitRes = WaitForSingleObject(ctx->h265PipeEvent, 15000);
+        } else {
+            waitRes = fnWaitSingle(ctx->h265PipeEvent, remainingMs);
+        }
+
+        if (waitRes == WAIT_OBJECT_0) {
+            bytesTransferred = 0;
+            if (!fnGor(&ov, &bytesTransferred, FALSE)) {
+                const DWORD gorErr = fnGetLastErr();
+                if (gorErr == ERROR_IO_INCOMPLETE) {
+                    if (fnWaitSingle(ctx->h265PipeEvent, 5000) != WAIT_OBJECT_0 ||
+                        !fnGor(&ov, &bytesTransferred, FALSE)) {
+                        ctx->pipeLastError = fnGetLastErr();
+                        ctx->pipeCancelCalled = true;
+                        if (ctx->pipeOps && ctx->pipeOps->cancelIoEx) {
+                            ctx->pipeOps->cancelIoEx(ctx->h265Pipe, &ov);
+                        } else {
+                            CancelIoEx(ctx->h265Pipe, &ov);
+                        }
+                        fnWaitSingle(ctx->h265PipeEvent, 5000);
+                        DWORD dummyBytes = 0;
+                        fnGor(&ov, &dummyBytes, FALSE);
+                        ctx->pipeFailed = true;
+                        std::cerr << "[SC_H AMD DLL] GetOverlappedResult incomplete after event signal: err="
+                                  << ctx->pipeLastError << std::endl;
+                        return false;
+                    }
+                } else {
+                    ctx->pipeLastError = gorErr;
+                    ctx->pipeFailed = true;
+                    std::cerr << "[SC_H AMD DLL] Encoded output GetOverlappedResult failed: err="
+                              << gorErr << " (written=" << totalWritten << "/" << size << ")" << std::endl;
+                    return false;
+                }
+            }
+            if (bytesTransferred == 0) {
+                ctx->pipeLastError = ERROR_WRITE_FAULT;
+                ctx->pipeFailed = true;
+                std::cerr << "[SC_H AMD DLL] Overlapped WriteFile transferred 0 bytes" << std::endl;
+                return false;
+            }
+            totalWritten += bytesTransferred;
+            ctx->pipeBytesWritten += bytesTransferred;
+            if (!ctx->h265PipeIsNamedPipe) {
+                ctx->h265FileOffset += bytesTransferred;
+            }
+            continue;
+        }
+
+        if (waitRes == WAIT_OBJECT_0 + 1) {
+            ctx->stopRequested = true;
+            ctx->pipeLastError = ERROR_OPERATION_ABORTED;
+        } else if (waitRes == WAIT_TIMEOUT) {
+            ctx->pipeTimedOut = true;
+            ctx->pipeLastError = ERROR_TIMEOUT;
+        } else {
+            ctx->pipeLastError = fnGetLastErr();
+        }
+
+        ctx->pipeCancelCalled = true;
+        const BOOL cancelOk = (ctx->pipeOps && ctx->pipeOps->cancelIoEx)
+            ? ctx->pipeOps->cancelIoEx(ctx->h265Pipe, &ov)
+            : CancelIoEx(ctx->h265Pipe, &ov);
+        const DWORD cancelErr = cancelOk ? ERROR_SUCCESS : fnGetLastErr();
+        if (cancelOk || cancelErr != ERROR_NOT_FOUND) {
+            fnWaitSingle(ctx->h265PipeEvent, 5000);
+        }
+        DWORD cancelBytes = 0;
+        BOOL cancelGorOk = fnGor(&ov, &cancelBytes, FALSE);
+        DWORD cancelGorErr = cancelGorOk ? ERROR_SUCCESS : fnGetLastErr();
+        if (!cancelGorOk && cancelGorErr == ERROR_IO_INCOMPLETE) {
+            CloseHandle(ctx->h265Pipe);
+            ctx->h265Pipe = INVALID_HANDLE_VALUE;
+            fnWaitSingle(ctx->h265PipeEvent, 5000);
+        }
+        ctx->pipeFailed = true;
+        std::cerr << "[SC_H AMD DLL] Encoded output overlapped write aborted: reason="
+                  << (waitRes == WAIT_OBJECT_0 + 1 ? "STOP"
+                      : (waitRes == WAIT_TIMEOUT ? "TIMEOUT_15S" : "WAIT_FAILED"))
+                  << " pipe_err=" << ctx->pipeLastError
+                  << " cancel_ok=" << (cancelOk ? 1 : 0)
+                  << " cancel_err=" << cancelErr
+                  << " gor_ok=" << (cancelGorOk ? 1 : 0)
+                  << " gor_err=" << cancelGorErr
+                  << " completed=" << (HasOverlappedIoCompleted(&ov) ? 1 : 0)
+                  << " bytes=" << totalWritten << "/" << size << std::endl;
         return false;
     }
     return true;
 }
 
-static void CloseEncodedOutput(TelemAMDContext* ctx) {
-    if (ctx && ctx->h265Out.is_open()) ctx->h265Out.close();
+static void CloseEncodedOutput(ScHAMDContext* ctx) {
+    if (!ctx) return;
+    if (ctx->h265Pipe != INVALID_HANDLE_VALUE) {
+        CloseHandle(ctx->h265Pipe);
+        ctx->h265Pipe = INVALID_HANDLE_VALUE;
+    }
+    if (ctx->h265PipeEvent != nullptr) {
+        CloseHandle(ctx->h265PipeEvent);
+        ctx->h265PipeEvent = nullptr;
+    }
 }
 
-static bool ReadP010PlaneSlot(TelemAMDContext* ctx, int slot, std::vector<uint8_t>* packed,
+static bool WaitForD3D11QueryBounded(
+    ScHAMDContext* ctx,
+    ID3D11Query* query,
+    UINT timeoutMs,
+    UINT frameIndex,
+    const char* stageName
+) {
+    if (!ctx || !query || !ctx->pContext) return false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    UINT spinCount = 0;
+    for (;;) {
+        if (IsStopRequested(ctx)) {
+            std::cerr << "[SC_H AMD DLL] " << (stageName ? stageName : "QUERY")
+                      << " aborted by STOP frame=" << frameIndex << std::endl;
+            return false;
+        }
+        const HRESULT reason = ctx->pDevice ? ctx->pDevice->GetDeviceRemovedReason() : E_FAIL;
+        if (FAILED(reason)) {
+            std::cerr << "[SC_H AMD DLL] " << (stageName ? stageName : "QUERY")
+                      << " device removed: 0x" << std::hex << reason << std::dec
+                      << " frame=" << frameIndex << std::endl;
+            return false;
+        }
+        const HRESULT q = ctx->pContext->GetData(query, nullptr, 0, 0);
+        if (q == S_OK) {
+            return true;
+        }
+        if (q != S_FALSE) {
+            std::cerr << "[SC_H AMD DLL] " << (stageName ? stageName : "QUERY")
+                      << " GetData failed: 0x" << std::hex << q << std::dec
+                      << " frame=" << frameIndex << std::endl;
+            return false;
+        }
+        if (std::chrono::steady_clock::now() >= deadline) {
+            std::cerr << "[SC_H AMD DLL] " << (stageName ? stageName : "QUERY")
+                      << " timeout (" << timeoutMs << " ms) frame=" << frameIndex << std::endl;
+            return false;
+        }
+        if (spinCount < 8) {
+            ++spinCount;
+            std::this_thread::yield();
+        } else {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
+}
+
+static bool ReadP010PlaneSlot(ScHAMDContext* ctx, int slot, std::vector<uint8_t>* packed,
                               bool readY = true, bool readUV = true, UINT timeoutMs = 10000) {
     if (!ctx || slot < 0 || slot >= ctx->X265_RING_SIZE || !packed) return false;
     const auto waitStart = std::chrono::steady_clock::now();
-    HRESULT reason = S_OK;
-    while (true) {
-        reason = ctx->pDevice->GetDeviceRemovedReason();
-        if (FAILED(reason)) {
-            std::cerr << "P010_READBACK_DEVICE_REASON=0x" << std::hex << reason << std::dec << std::endl;
-            return false;
-        }
-        HRESULT q = ctx->pContext->GetData(ctx->pP010PlaneQuery[slot], nullptr, 0, 0);
-        if (q == S_OK) break;
-        if (q != S_FALSE) {
-            std::cerr << "P010_READBACK_QUERY_HR=0x" << std::hex << q << std::dec << std::endl;
-            return false;
-        }
-        const double elapsed = std::chrono::duration<double, std::milli>(
-            std::chrono::steady_clock::now() - waitStart).count();
-        if (elapsed >= timeoutMs) {
-            std::cerr << "P010_READBACK_QUERY_TIMEOUT_MS=" << elapsed << std::endl;
-            return false;
-        }
-        std::this_thread::yield();
+    if (!WaitForD3D11QueryBounded(ctx, ctx->pP010PlaneQuery[slot], timeoutMs,
+                                  static_cast<UINT>(ctx->p010FramesRead), "P010_READBACK")) {
+        return false;
     }
     ctx->p010QueryWaitMs = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - waitStart).count();
@@ -605,9 +970,9 @@ static bool ReadP010PlaneSlot(TelemAMDContext* ctx, int slot, std::vector<uint8_
     return true;
 }
 
-static bool RefreshDecoderMediaType(TelemAMDContext* ctx);
+static bool RefreshDecoderMediaType(ScHAMDContext* ctx);
 
-static bool OpenSourceReader(TelemAMDContext* ctx, const wchar_t* input_path) {
+static bool OpenSourceReader(ScHAMDContext* ctx, const wchar_t* input_path) {
     if (!ctx || !ctx->pDXGIManager || !input_path || !*input_path) return false;
     IMFAttributes* attrs = nullptr;
     HRESULT hr = MFCreateAttributes(&attrs, 5);
@@ -687,37 +1052,37 @@ static bool OpenSourceReader(TelemAMDContext* ctx, const wchar_t* input_path) {
     return true;
 }
 
-TELEM_EXPORT UINT telem_amd_get_abi_version() {
-    return TELEM_AMD_ABI_VERSION;
+SC_H_EXPORT UINT sc_h_amd_get_abi_version() {
+    return SC_H_AMD_ABI_VERSION;
 }
 
-TELEM_EXPORT const char* telem_amd_get_build_info() {
+SC_H_EXPORT const char* sc_h_amd_get_build_info() {
     static const char buildInfo[] =
-        "version=" TELEM_AMD_VERSION
-        "; build_id=" TELEM_AMD_BUILD_ID
-        "; build_timestamp=" TELEM_AMD_BUILD_TIMESTAMP
-        "; git_commit=" TELEM_AMD_GIT_COMMIT
-        "; source_hash=" TELEM_AMD_SOURCE_HASH;
+        "version=" SC_H_AMD_VERSION
+        "; build_id=" SC_H_AMD_BUILD_ID
+        "; build_timestamp=" SC_H_AMD_BUILD_TIMESTAMP
+        "; git_commit=" SC_H_AMD_GIT_COMMIT
+        "; source_hash=" SC_H_AMD_SOURCE_HASH;
     return buildInfo;
 }
 
-TELEM_EXPORT int telem_amd_set_diagnostics(void* handle, int enabled) {
+SC_H_EXPORT int sc_h_amd_set_diagnostics(void* handle, int enabled) {
     if (!handle) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     ctx->diagnosticsEnabled = (enabled != 0);
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_set_profiling(void* handle, int enabled) {
+SC_H_EXPORT int sc_h_amd_set_profiling(void* handle, int enabled) {
     if (!handle) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     ctx->profilingEnabled = (enabled != 0);
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_set_hud_enabled(void* handle, int enabled) {
+SC_H_EXPORT int sc_h_amd_set_hud_enabled(void* handle, int enabled) {
     if (!handle) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     ctx->hudEnabled = (enabled != 0);
     if (!ctx->hudEnabled) {
         ctx->currentHUDRGBA.clear();
@@ -725,26 +1090,26 @@ TELEM_EXPORT int telem_amd_set_hud_enabled(void* handle, int enabled) {
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_set_hud_mode(void* handle, int mode) {
+SC_H_EXPORT int sc_h_amd_set_hud_mode(void* handle, int mode) {
     if (!handle || (mode != 0 && mode != 1)) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     ctx->hudMode = mode;
     return 1;
 }
 
 // ── ETAP 5G: GPU-resident final map resize + composite ───────────────
 
-TELEM_EXPORT int telem_amd_set_map_mode(void* handle, int mode) {
+SC_H_EXPORT int sc_h_amd_set_map_mode(void* handle, int mode) {
     if (!handle || (mode != 0 && mode != 1)) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     ctx->mapCompositeMode = mode;
     ctx->vpPipeline.SetMapGpuEnabled(mode == 1);
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_set_map_filter(void* handle, int filter) {
+SC_H_EXPORT int sc_h_amd_set_map_filter(void* handle, int filter) {
     if (!handle || (filter < 0 || filter > 2)) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     ctx->vpPipeline.SetMapFilter(filter);
     return 1;
 }
@@ -753,56 +1118,56 @@ TELEM_EXPORT int telem_amd_set_map_filter(void* handle, int filter) {
 // 0 = DIRECT_AUTO (default: 1:1 uses DirectBlend, mismatch uses Reference),
 // 1 = REFERENCE (force two-pass resample + blend),
 // 2 = DIRECT_1TO1 (force direct blend).
-TELEM_EXPORT int telem_amd_set_map_gpu_path(void* handle, int path) {
+SC_H_EXPORT int sc_h_amd_set_map_gpu_path(void* handle, int path) {
     if (!handle || (path < 0 || path > 2)) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     ctx->vpPipeline.SetMapGpuPath(path);
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_get_map_gpu_path_used(void* handle) {
+SC_H_EXPORT int sc_h_amd_get_map_gpu_path_used(void* handle) {
     if (!handle) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     return ctx->vpPipeline.IsMapDirectUsed() ? 1 : 0;
 }
 
 // ── ETAP 5O: AMF mode (diagnostic only) ──────────────────────────────
 // 0 = ENCODE (default production), 1 = BYPASS (frontend only, no AMF).
-TELEM_EXPORT int telem_amd_set_amf_mode(void* handle, int mode) {
+SC_H_EXPORT int sc_h_amd_set_amf_mode(void* handle, int mode) {
     if (!handle || (mode != 0 && mode != 1)) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     ctx->amfMode = mode;
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_set_map_geometry(
+SC_H_EXPORT int sc_h_amd_set_map_geometry(
     void* handle, UINT dstX, UINT dstY, UINT srcW, UINT srcH, UINT outW, UINT outH) {
     if (!handle || srcW == 0 || srcH == 0 || outW == 0 || outH == 0) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     ctx->vpPipeline.SetMapGeometry(dstX, dstY, srcW, srcH, outW, outH);
     return 1;
 }
 
 // 5W: optional additive API; existing signatures and ABI remain unchanged.
-TELEM_EXPORT int telem_amd_update_map_style(
+SC_H_EXPORT int sc_h_amd_update_map_style(
     void* handle, const uint8_t* rgba, UINT width, UINT height, UINT stride,
     float r, float g, float b, float a) {
     if (!handle) return 0;
     const float color[4] = {r, g, b, a};
-    return ((TelemAMDContext*)handle)->vpPipeline.UpdateMapStyle(width, height, rgba, stride, color) ? 1 : 0;
+    return ((ScHAMDContext*)handle)->vpPipeline.UpdateMapStyle(width, height, rgba, stride, color) ? 1 : 0;
 }
 
-TELEM_EXPORT int telem_amd_update_map(
+SC_H_EXPORT int sc_h_amd_update_map(
     void* handle, const uint8_t* pRGBA, UINT width, UINT height, UINT stride,
     UINT64* outUploadedBytes, int* outTextureCreated) {
     if (!handle || !pRGBA || stride < width * 4) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (ctx->mapCompositeMode != 1) return 0;
     size_t uploadedBytes = 0;
     bool textureCreated = false;
     if (!ctx->vpPipeline.UpdateMapTexture(
             width, height, pRGBA, stride, &uploadedBytes, &textureCreated)) {
-        std::cerr << "[TELEM AMD DLL] GPU map upload failed." << std::endl;
+        std::cerr << "[SC_H AMD DLL] GPU map upload failed." << std::endl;
         return 0;
     }
     if (outUploadedBytes) *outUploadedBytes = uploadedBytes;
@@ -812,117 +1177,117 @@ TELEM_EXPORT int telem_amd_update_map(
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_set_map_rotate_mode(void* handle, int mode) {
+SC_H_EXPORT int sc_h_amd_set_map_rotate_mode(void* handle, int mode) {
     if (!handle || (mode != 0 && mode != 1)) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     ctx->vpPipeline.SetMapRotateMode(mode == 1);
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_set_map_heading(void* handle, float headingDeg) {
+SC_H_EXPORT int sc_h_amd_set_map_heading(void* handle, float headingDeg) {
     if (!handle) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     ctx->vpPipeline.SetMapHeading(headingDeg);
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_set_map_pitch(void* handle, float pitchDeg, const float* invMatrix3x3) {
+SC_H_EXPORT int sc_h_amd_set_map_pitch(void* handle, float pitchDeg, const float* invMatrix3x3) {
     if (!handle) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     ctx->vpPipeline.SetMapPitch(pitchDeg, invMatrix3x3);
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_get_map_pitch_enabled(void* handle) {
+SC_H_EXPORT int sc_h_amd_get_map_pitch_enabled(void* handle) {
     if (!handle) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     return ctx->vpPipeline.GetMapPitchEnabled() ? 1 : 0;
 }
 
-TELEM_EXPORT int telem_amd_has_map_pitch() {
+SC_H_EXPORT int sc_h_amd_has_map_pitch() {
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_update_map_marker(
+SC_H_EXPORT int sc_h_amd_update_map_marker(
     void* handle, const uint8_t* pRGBA, UINT width, UINT height, UINT stride,
     UINT dstX, UINT dstY) {
     if (!handle || !pRGBA || stride < width * 4 || width == 0 || height == 0) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     return ctx->vpPipeline.UpdateMapMarkerTexture(width, height, pRGBA, stride, dstX, dstY) ? 1 : 0;
 }
 
 // ETAP 7B: compact CPU_ABOVE_MAP layer.  It is intentionally a single
 // ordered layer, not a generalized compositor or a second map path.
-TELEM_EXPORT int telem_amd_set_above_map_mode(void* handle, int mode) {
+SC_H_EXPORT int sc_h_amd_set_above_map_mode(void* handle, int mode) {
     if (!handle || (mode != 0 && mode != 1)) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     ctx->vpPipeline.SetAboveMapGpuEnabled(mode == 1);
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_update_above_regions_count(void* handle, UINT count) {
+SC_H_EXPORT int sc_h_amd_update_above_regions_count(void* handle, UINT count) {
     if (!handle) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     return ctx->vpPipeline.UpdateAboveRegionsCount(count) ? 1 : 0;
 }
 
-TELEM_EXPORT int telem_amd_update_above_region(
+SC_H_EXPORT int sc_h_amd_update_above_region(
     void* handle, UINT index, const uint8_t* pRGBA, UINT width, UINT height, UINT stride,
     UINT dstX, UINT dstY) {
     if (!handle || !pRGBA || stride < width * 4 || width == 0 || height == 0) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     return ctx->vpPipeline.UpdateAboveRegion(index, width, height, pRGBA, stride, dstX, dstY) ? 1 : 0;
 }
 
-TELEM_EXPORT int telem_amd_update_above_regions_batch(
+SC_H_EXPORT int sc_h_amd_update_above_regions_batch(
     void* handle, const uint8_t* const* pRowPointers, UINT canvasStride,
     const HUDDirtyRect* pRects, UINT rectCount) {
     if (!handle || !pRowPointers || !pRects || canvasStride == 0) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     return ctx->vpPipeline.UpdateAboveRegionsBatch(pRowPointers, canvasStride, pRects, rectCount) ? 1 : 0;
 }
 
-TELEM_EXPORT void telem_amd_get_above_region_timings(
+SC_H_EXPORT void sc_h_amd_get_above_region_timings(
     void* handle, double* outNativeMs, double* outSubresourceMs, UINT* outSubresourceCalls) {
     if (!handle) return;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (outNativeMs) *outNativeMs = ctx->vpPipeline.GetLastAboveRegionNativeMs();
     if (outSubresourceMs) *outSubresourceMs = ctx->vpPipeline.GetLastAboveRegionSubresourceMs();
     if (outSubresourceCalls) *outSubresourceCalls = ctx->vpPipeline.GetLastAboveRegionSubresourceCalls();
 }
 
-TELEM_EXPORT int telem_amd_update_above_map(
+SC_H_EXPORT int sc_h_amd_update_above_map(
     void* handle, const uint8_t* pRGBA, UINT width, UINT height, UINT stride,
     UINT dstX, UINT dstY, int active) {
     if (!handle || !pRGBA || stride < width * 4 || width == 0 || height == 0) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     return ctx->vpPipeline.UpdateAboveMapTexture(
         width, height, pRGBA, stride, dstX, dstY, active != 0) ? 1 : 0;
 }
 
 // Diagnostic A/B readback of the GPU-resampled 691x691 RGBA map.  Not used by
 // the production export path.
-TELEM_EXPORT int telem_amd_get_map_resample(
+SC_H_EXPORT int sc_h_amd_get_map_resample(
     void* handle, uint8_t* outRGBA, UINT stride) {
     if (!handle || !outRGBA) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     return ctx->vpPipeline.GetMapResampleReadback(outRGBA, stride) ? 1 : 0;
 }
 
 // Diagnostic: dump the GPU-resampled map texture to a PNG right after the
 // resample dispatch (inside ProcessFrame).  Never used on production.
-TELEM_EXPORT void telem_amd_set_map_dump_path(void* handle, const char* path) {
+SC_H_EXPORT void sc_h_amd_set_map_dump_path(void* handle, const char* path) {
     if (!handle) return;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     ctx->vpPipeline.SetMapDumpPath(path);
 }
 
-TELEM_EXPORT void telem_amd_get_map_stats(
+SC_H_EXPORT void sc_h_amd_get_map_stats(
     void* handle,
     UINT64* outUploads, UINT64* outUploadedBytes, UINT64* outResampleFrames,
     double* outUploadMs, double* outResampleMs, double* outBlendMs) {
     if (!handle) return;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (outUploads) *outUploads = ctx->mapUploads;
     if (outUploadedBytes) *outUploadedBytes = ctx->mapUploadedBytes;
     if (outResampleFrames) *outResampleFrames = ctx->mapResampleFrames;
@@ -936,9 +1301,9 @@ TELEM_EXPORT void telem_amd_get_map_stats(
 // full chart texture blended per frame), 2 = GPU_SPLIT (5K: static layer
 // uploaded once + small dynamic cursor/value tiles replaced per frame).
 
-TELEM_EXPORT int telem_amd_set_chart_mode(void* handle, int mode) {
+SC_H_EXPORT int sc_h_amd_set_chart_mode(void* handle, int mode) {
     if (!handle || (mode != 0 && mode != 1 && mode != 2)) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     ctx->chartCompositeMode = mode;
     ctx->vpPipeline.SetChartGpuEnabled(mode != 0);
     ctx->vpPipeline.SetChartSplitMode(mode == 2);
@@ -948,19 +1313,19 @@ TELEM_EXPORT int telem_amd_set_chart_mode(void* handle, int mode) {
 // slot: 0 = cadence, 1 = heart-rate.  The CPU still renders the exact same
 // chart RGBA widget (final size, 1:1 texel); the GPU holds a persistent
 // texture per slot and blends it into the HUD canvas inside ProcessFrame.
-TELEM_EXPORT int telem_amd_update_chart(
+SC_H_EXPORT int sc_h_amd_update_chart(
     void* handle, int slot, const uint8_t* pRGBA, UINT width, UINT height,
     UINT stride, UINT dstX, UINT dstY,
     UINT64* outUploadedBytes, int* outTextureCreated) {
     if (!handle || slot < 0 || slot > 1 || !pRGBA || stride < width * 4) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (ctx->chartCompositeMode != 1) return 0;
     size_t uploadedBytes = 0;
     bool textureCreated = false;
     if (!ctx->vpPipeline.UpdateChartTexture(
             (UINT)slot, width, height, pRGBA, stride, dstX, dstY,
             &uploadedBytes, &textureCreated)) {
-        std::cerr << "[TELEM AMD DLL] GPU chart upload failed (slot " << slot << ")." << std::endl;
+        std::cerr << "[SC_H AMD DLL] GPU chart upload failed (slot " << slot << ")." << std::endl;
         return 0;
     }
     if (outUploadedBytes) *outUploadedBytes = uploadedBytes;
@@ -973,19 +1338,19 @@ TELEM_EXPORT int telem_amd_update_chart(
 }
 
 // ETAP 5K — static layer upload.  Called once per cache invalidation/export.
-TELEM_EXPORT int telem_amd_update_chart_static(
+SC_H_EXPORT int sc_h_amd_update_chart_static(
     void* handle, int slot, const uint8_t* pRGBA, UINT width, UINT height,
     UINT stride, UINT dstX, UINT dstY,
     UINT64* outUploadedBytes, int* outTextureCreated) {
     if (!handle || slot < 0 || slot > 1 || !pRGBA || stride < width * 4) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (ctx->chartCompositeMode != 2) return 0;
     size_t uploadedBytes = 0;
     bool textureCreated = false;
     if (!ctx->vpPipeline.UpdateChartStaticTexture(
             (UINT)slot, width, height, pRGBA, stride, dstX, dstY,
             &uploadedBytes, &textureCreated)) {
-        std::cerr << "[TELEM AMD DLL] GPU chart static upload failed (slot " << slot << ")." << std::endl;
+        std::cerr << "[SC_H AMD DLL] GPU chart static upload failed (slot " << slot << ")." << std::endl;
         return 0;
     }
     if (outUploadedBytes) *outUploadedBytes = uploadedBytes;
@@ -995,19 +1360,19 @@ TELEM_EXPORT int telem_amd_update_chart_static(
 
 // ETAP 5K — dynamic tile upload.  region: 0 = cursor, 1 = current value.
 // localX/localY are the tile offset inside the chart image.
-TELEM_EXPORT int telem_amd_update_chart_dynamic(
+SC_H_EXPORT int sc_h_amd_update_chart_dynamic(
     void* handle, int slot, int region, const uint8_t* pRGBA, UINT width,
     UINT height, UINT stride, UINT localX, UINT localY,
     UINT64* outUploadedBytes) {
     if (!handle || slot < 0 || slot > 1 || region < 0 || region > 1 ||
         !pRGBA || stride < width * 4) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (ctx->chartCompositeMode != 2) return 0;
     size_t uploadedBytes = 0;
     if (!ctx->vpPipeline.UpdateChartDynamicTile(
             (UINT)slot, (UINT)region, width, height, pRGBA, stride, localX, localY,
             &uploadedBytes)) {
-        std::cerr << "[TELEM AMD DLL] GPU chart dynamic upload failed (slot " << slot << ")." << std::endl;
+        std::cerr << "[SC_H AMD DLL] GPU chart dynamic upload failed (slot " << slot << ")." << std::endl;
         return 0;
     }
     if (outUploadedBytes) *outUploadedBytes = uploadedBytes;
@@ -1018,14 +1383,14 @@ TELEM_EXPORT int telem_amd_update_chart_dynamic(
 
 // Diagnostic/per-frame stats.  blendMs/clearMs are the last processed frame's
 // GPU chart blend/clear submit times.  Never used on the production path.
-TELEM_EXPORT void telem_amd_get_chart_stats(
+SC_H_EXPORT void sc_h_amd_get_chart_stats(
     void* handle,
     UINT64* outUploads, UINT64* outUploadedBytes, UINT64* outFrames,
     double* outBlendMs, double* outClearMs, UINT64* outTextureCreates,
     UINT64* outStaticBytes, UINT64* outDynamicBytes, UINT64* outStaticUploads,
     UINT64* outDynamicUploads) {
     if (!handle) return;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (outUploads) *outUploads = ctx->chartUploads[0] + ctx->chartUploads[1];
     if (outUploadedBytes) *outUploadedBytes = ctx->chartUploadedBytes[0] + ctx->chartUploadedBytes[1];
     if (outFrames) *outFrames = ctx->chartGpuFramesCadence + ctx->chartGpuFramesHR;
@@ -1041,20 +1406,20 @@ TELEM_EXPORT void telem_amd_get_chart_stats(
 // Diagnostic: read back a region of the persistent HUD canvas (the exact
 // composited pixels the video consumes).  Used only by the 5J A/B harness to
 // validate the GPU chart blend; never on the production path.
-TELEM_EXPORT int telem_amd_get_hud_region_readback(
+SC_H_EXPORT int sc_h_amd_get_hud_region_readback(
     void* handle, UINT x, UINT y, UINT w, UINT h, uint8_t* outRGBA, UINT stride) {
     if (!handle || !outRGBA) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     return ctx->vpPipeline.GetHUDCanvasRegionReadback(x, y, w, h, outRGBA, stride) ? 1 : 0;
 }
 
 // ETAP 5K diagnostic: read back the persistent static chart texture (the exact
 // bytes uploaded once per cache invalidation).  Used by the 5K raw static
 // A/B harness; never on the production path.
-TELEM_EXPORT int telem_amd_get_chart_static_readback(
+SC_H_EXPORT int sc_h_amd_get_chart_static_readback(
     void* handle, int slot, uint8_t* outRGBA, UINT stride) {
     if (!handle || slot < 0 || slot > 1 || !outRGBA) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     return ctx->vpPipeline.GetChartStaticReadback((UINT)slot, outRGBA, stride) ? 1 : 0;
 }
 
@@ -1062,28 +1427,28 @@ TELEM_EXPORT int telem_amd_get_chart_static_readback(
 // mode: 0 = CPU_REFERENCE (charts stay in CPU_ABOVE_MAP),
 //       2 = GPU_SPLIT (static layer uploaded once + small dynamic cursor/value tiles replaced per frame).
 
-TELEM_EXPORT int telem_amd_set_after_map_chart_mode(void* handle, int mode) {
+SC_H_EXPORT int sc_h_amd_set_after_map_chart_mode(void* handle, int mode) {
     if (!handle || (mode != 0 && mode != 1 && mode != 2)) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     ctx->afterMapChartCompositeMode = mode;
     ctx->vpPipeline.SetAfterMapChartGpuEnabled(mode != 0);
     ctx->vpPipeline.SetAfterMapChartSplitMode(mode == 2);
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_update_after_map_chart_static(
+SC_H_EXPORT int sc_h_amd_update_after_map_chart_static(
     void* handle, int slot, const uint8_t* pRGBA, UINT width, UINT height,
     UINT stride, UINT dstX, UINT dstY,
     UINT64* outUploadedBytes, int* outTextureCreated) {
     if (!handle || slot < 0 || slot > 1 || !pRGBA || stride < width * 4) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (ctx->afterMapChartCompositeMode != 2) return 0;
     size_t uploadedBytes = 0;
     bool textureCreated = false;
     if (!ctx->vpPipeline.UpdateAfterMapChartStaticTexture(
             (UINT)slot, width, height, pRGBA, stride, dstX, dstY,
             &uploadedBytes, &textureCreated)) {
-        std::cerr << "[TELEM AMD DLL] GPU after-map chart static upload failed (slot " << slot << ")." << std::endl;
+        std::cerr << "[SC_H AMD DLL] GPU after-map chart static upload failed (slot " << slot << ")." << std::endl;
         return 0;
     }
     if (outUploadedBytes) *outUploadedBytes = uploadedBytes;
@@ -1091,19 +1456,19 @@ TELEM_EXPORT int telem_amd_update_after_map_chart_static(
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_update_after_map_chart_dynamic(
+SC_H_EXPORT int sc_h_amd_update_after_map_chart_dynamic(
     void* handle, int slot, int region, const uint8_t* pRGBA, UINT width,
     UINT height, UINT stride, UINT localX, UINT localY,
     UINT64* outUploadedBytes) {
     if (!handle || slot < 0 || slot > 1 || region < 0 || region > 1 ||
         !pRGBA || stride < width * 4) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (ctx->afterMapChartCompositeMode != 2) return 0;
     size_t uploadedBytes = 0;
     if (!ctx->vpPipeline.UpdateAfterMapChartDynamicTile(
             (UINT)slot, (UINT)region, width, height, pRGBA, stride, localX, localY,
             &uploadedBytes)) {
-        std::cerr << "[TELEM AMD DLL] GPU after-map chart dynamic upload failed (slot " << slot << ")." << std::endl;
+        std::cerr << "[SC_H AMD DLL] GPU after-map chart dynamic upload failed (slot " << slot << ")." << std::endl;
         return 0;
     }
     if (outUploadedBytes) *outUploadedBytes = uploadedBytes;
@@ -1114,13 +1479,13 @@ TELEM_EXPORT int telem_amd_update_after_map_chart_dynamic(
     return 1;
 }
 
-TELEM_EXPORT void telem_amd_get_after_map_chart_stats(
+SC_H_EXPORT void sc_h_amd_get_after_map_chart_stats(
     void* handle,
     UINT64* outUploads, UINT64* outUploadedBytes, UINT64* outFrames,
     double* outBlendMs, UINT64* outStaticBytes, UINT64* outDynamicBytes,
     UINT64* outStaticUploads, UINT64* outDynamicUploads) {
     if (!handle) return;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (outUploads) *outUploads = ctx->afterMapChartUploads[0] + ctx->afterMapChartUploads[1];
     if (outUploadedBytes) *outUploadedBytes = ctx->afterMapChartUploadedBytes[0] + ctx->afterMapChartUploadedBytes[1];
     if (outFrames) *outFrames = ctx->afterMapChartGpuFramesCadence + ctx->afterMapChartGpuFramesHR;
@@ -1135,9 +1500,9 @@ TELEM_EXPORT void telem_amd_get_after_map_chart_stats(
 // mode: 0 = CPU_REFERENCE (gauge stays in the Pillow HUD), 1 = GPU (the CPU
 // still renders the exact same gauge RGBA but the GPU blends it into the HUD).
 
-TELEM_EXPORT int telem_amd_set_gauge_mode(void* handle, int mode) {
+SC_H_EXPORT int sc_h_amd_set_gauge_mode(void* handle, int mode) {
     if (!handle || (mode != 0 && mode != 1)) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     ctx->vpPipeline.SetGaugeGpuEnabled(mode == 1);
     return 1;
 }
@@ -1146,40 +1511,40 @@ TELEM_EXPORT int telem_amd_set_gauge_mode(void* handle, int mode) {
 // afterMap: 0 = legacy BEFORE-MAP position (ETAP 5L semantics preserved),
 //           1 = AFTER-MAP position (after BlendAboveMap, before
 //           BlendAfterMapCharts) with early previous-region clearing.
-TELEM_EXPORT int telem_amd_set_gauge_after_map(void* handle, int afterMap) {
+SC_H_EXPORT int sc_h_amd_set_gauge_after_map(void* handle, int afterMap) {
     if (!handle || (afterMap != 0 && afterMap != 1)) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     ctx->vpPipeline.SetGaugeAfterMapPlacement(afterMap == 1);
     return 1;
 }
 
 // ── ETAP 2A FIX: start-of-frame clears on demand ──────────────────────
 // Runs ClearPreviousAboveMap() (previous ABOVE regions + previous AFTER-MAP
-// gauge tile erase) outside of telem_amd_process_frame so the exporter can
-// order it BEFORE telem_amd_update_hud_regions.  Without this, the early
+// gauge tile erase) outside of sc_h_amd_process_frame so the exporter can
+// order it BEFORE sc_h_amd_update_hud_regions.  Without this, the early
 // erase of the full previous gauge tile bbox destroys freshly-uploaded
 // BELOW-canvas pixels inside that bbox (e.g. the dist_visual ruler track)
 // because static widgets are not re-uploaded every frame.  The clears are
 // consuming (their state resets), so the internal call inside ProcessFrame
 // becomes a no-op on frames where this export ran — no double clearing.
-TELEM_EXPORT int telem_amd_run_early_clears(void* handle) {
+SC_H_EXPORT int sc_h_amd_run_early_clears(void* handle) {
     if (!handle) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     return ctx->vpPipeline.RunEarlyClears() ? 1 : 0;
 }
 
-TELEM_EXPORT int telem_amd_update_gauge(
+SC_H_EXPORT int sc_h_amd_update_gauge(
     void* handle, const uint8_t* pRGBA, UINT width, UINT height,
     UINT stride, UINT dstX, UINT dstY,
     UINT64* outUploadedBytes, int* outTextureCreated) {
     if (!handle || !pRGBA || stride < width * 4) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     size_t uploadedBytes = 0;
     bool textureCreated = false;
     if (!ctx->vpPipeline.UpdateGaugeTexture(
             width, height, pRGBA, stride, dstX, dstY,
             &uploadedBytes, &textureCreated)) {
-        std::cerr << "[TELEM AMD DLL] GPU gauge upload failed." << std::endl;
+        std::cerr << "[SC_H AMD DLL] GPU gauge upload failed." << std::endl;
         return 0;
     }
     if (outUploadedBytes) *outUploadedBytes = uploadedBytes;
@@ -1190,19 +1555,19 @@ TELEM_EXPORT int telem_amd_update_gauge(
 // ── ETAP 2B: partial gauge texture update (dynamic sub-region) ────────
 // Uploads only one dynamic sub-rectangle of the persistent gauge tile.
 // Static dial pixels stay from earlier uploads; BlendGauge is untouched.
-TELEM_EXPORT int telem_amd_update_gauge_region(
+SC_H_EXPORT int sc_h_amd_update_gauge_region(
     void* handle, const uint8_t* pRGBA,
     UINT boxX, UINT boxY, UINT boxW, UINT boxH, UINT srcRowPitch,
     UINT tileW, UINT tileH, UINT dstX, UINT dstY,
     UINT64* outUploadedBytes, int* outTextureCreated) {
     if (!handle || !pRGBA) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     size_t uploadedBytes = 0;
     bool textureCreated = false;
     if (!ctx->vpPipeline.UpdateGaugeRegionTexture(
             boxX, boxY, boxW, boxH, pRGBA, srcRowPitch,
             tileW, tileH, dstX, dstY, &uploadedBytes, &textureCreated)) {
-        std::cerr << "[TELEM AMD DLL] GPU gauge region upload failed." << std::endl;
+        std::cerr << "[SC_H AMD DLL] GPU gauge region upload failed." << std::endl;
         return 0;
     }
     if (outUploadedBytes) *outUploadedBytes = uploadedBytes;
@@ -1212,12 +1577,12 @@ TELEM_EXPORT int telem_amd_update_gauge_region(
 
 // Diagnostic/per-frame stats.  blendMs/clearMs are the last processed frame's
 // GPU gauge blend/clear submit times.  Never used on the production path.
-TELEM_EXPORT void telem_amd_get_gauge_stats(
+SC_H_EXPORT void sc_h_amd_get_gauge_stats(
     void* handle,
     UINT64* outUploads, UINT64* outUploadedBytes, double* outBlendMs,
     double* outClearMs, UINT64* outTextureCreates) {
     if (!handle) return;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (outUploads) *outUploads = ctx->vpPipeline.GetGaugeUploads();
     if (outUploadedBytes) *outUploadedBytes = ctx->vpPipeline.GetGaugeUploadedBytes();
     if (outBlendMs) *outBlendMs = ctx->vpPipeline.GetGaugeBlendMs();
@@ -1226,23 +1591,23 @@ TELEM_EXPORT void telem_amd_get_gauge_stats(
 }
 
 // ── ETAP 2G: GPU lean indicator sprite affine transform compositor ──
-TELEM_EXPORT int telem_amd_set_lean_gpu_mode(void* handle, int mode) {
+SC_H_EXPORT int sc_h_amd_set_lean_gpu_mode(void* handle, int mode) {
     if (!handle || (mode != 0 && mode != 1)) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     ctx->vpPipeline.SetLeanGpuEnabled(mode == 1);
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_update_lean_static_texture(
+SC_H_EXPORT int sc_h_amd_update_lean_static_texture(
     void* handle, const uint8_t* pRGBA, UINT width, UINT height, UINT stride,
     UINT64* outUploadedBytes, int* outTextureCreated) {
     if (!handle || !pRGBA || stride < width * 4) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     size_t uploadedBytes = 0;
     bool textureCreated = false;
     if (!ctx->vpPipeline.UpdateLeanStaticTexture(
             width, height, pRGBA, stride, &uploadedBytes, &textureCreated)) {
-        std::cerr << "[TELEM AMD DLL] GPU lean static texture upload failed." << std::endl;
+        std::cerr << "[SC_H AMD DLL] GPU lean static texture upload failed." << std::endl;
         return 0;
     }
     if (outUploadedBytes) *outUploadedBytes = uploadedBytes;
@@ -1250,57 +1615,57 @@ TELEM_EXPORT int telem_amd_update_lean_static_texture(
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_set_lean_transform(
+SC_H_EXPORT int sc_h_amd_set_lean_transform(
     void* handle, float angleDeg, float pivotPx, float pivotPy,
     float screenPivotX, float screenPivotY,
     UINT dstX, UINT dstY, UINT tightW, UINT tightH) {
     if (!handle) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     return ctx->vpPipeline.SetLeanTransform(
         angleDeg, pivotPx, pivotPy, screenPivotX, screenPivotY,
         dstX, dstY, tightW, tightH) ? 1 : 0;
 }
 
-TELEM_EXPORT void telem_amd_get_lean_stats(
+SC_H_EXPORT void sc_h_amd_get_lean_stats(
     void* handle, UINT64* outStaticUploads, UINT64* outStaticUploadedBytes, double* outBlendMs) {
     if (!handle) return;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (outStaticUploads) *outStaticUploads = ctx->vpPipeline.GetLeanStaticUploads();
     if (outStaticUploadedBytes) *outStaticUploadedBytes = ctx->vpPipeline.GetLeanStaticUploadedBytes();
     if (outBlendMs) *outBlendMs = ctx->vpPipeline.GetLeanBlendMs();
 }
 
-TELEM_EXPORT int telem_amd_blend_lean_diagnostic(void* handle, double* outBlendMs, double* outFlushMs) {
+SC_H_EXPORT int sc_h_amd_blend_lean_diagnostic(void* handle, double* outBlendMs, double* outFlushMs) {
     if (!handle) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     return ctx->vpPipeline.BlendLean(outBlendMs, outFlushMs) ? 1 : 0;
 }
 
-TELEM_EXPORT int telem_amd_clear_previous_above_map(void* handle, double* outClearMs) {
+SC_H_EXPORT int sc_h_amd_clear_previous_above_map(void* handle, double* outClearMs) {
     if (!handle) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     return ctx->vpPipeline.RunEarlyClears(outClearMs) ? 1 : 0;
 }
 
-TELEM_EXPORT int telem_amd_reset_previous_above_regions(void* handle) {
+SC_H_EXPORT int sc_h_amd_reset_previous_above_regions(void* handle) {
     if (!handle) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     ctx->vpPipeline.ResetPreviousAboveRegions();
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_set_source_rotation(void* handle, UINT degrees) {
+SC_H_EXPORT int sc_h_amd_set_source_rotation(void* handle, UINT degrees) {
     if (!handle) return 0;
     degrees %= 360;
     if (degrees != 0 && degrees != 90 && degrees != 180 && degrees != 270) return 0;
-    TelemAMDContext* ctx = static_cast<TelemAMDContext*>(handle);
+    ScHAMDContext* ctx = static_cast<ScHAMDContext*>(handle);
     ctx->sourceRotation = degrees;
     return ctx->vpPipeline.SetStreamRotation(degrees) ? 1 : 0;
 }
 
-TELEM_EXPORT int telem_amd_set_decode_mode(void* handle, int mode) {
+SC_H_EXPORT int sc_h_amd_set_decode_mode(void* handle, int mode) {
     if (!handle || (mode != 0 && mode != 1)) return 0;
-    TelemAMDContext* ctx = static_cast<TelemAMDContext*>(handle);
+    ScHAMDContext* ctx = static_cast<ScHAMDContext*>(handle);
     if (mode == 1) {
         if (!ctx->mfDecoderReady || !ctx->pSourceReader) {
             std::cerr << "[MF DECODER] D3D11VA mode rejected: decoder is not ready."
@@ -1322,9 +1687,9 @@ TELEM_EXPORT int telem_amd_set_decode_mode(void* handle, int mode) {
 
 // Replace only the source reader; device, VP compositor, HUD textures and AMF
 // encoder remain alive. The caller must switch at a VideoTimeline boundary.
-TELEM_EXPORT int telem_amd_switch_source(void* handle, const wchar_t* input_path) {
+SC_H_EXPORT int sc_h_amd_switch_source(void* handle, const wchar_t* input_path) {
     if (!handle || !input_path || !*input_path) return 0;
-    TelemAMDContext* ctx = static_cast<TelemAMDContext*>(handle);
+    ScHAMDContext* ctx = static_cast<ScHAMDContext*>(handle);
     const UINT oldWidth = ctx->decoderWidth;
     const UINT oldHeight = ctx->decoderHeight;
     const DXGI_FORMAT oldFormat = ctx->decoderOutputFormat;
@@ -1362,9 +1727,9 @@ TELEM_EXPORT int telem_amd_switch_source(void* handle, const wchar_t* input_path
 
 // Seek the active source reader to a source-local timestamp.  This is used by
 // production range exports; it does not change the global AMF output clock.
-TELEM_EXPORT int telem_amd_seek_source(void* handle, INT64 timestamp100ns) {
+SC_H_EXPORT int sc_h_amd_seek_source(void* handle, INT64 timestamp100ns) {
     if (!handle || timestamp100ns < 0) return 0;
-    TelemAMDContext* ctx = static_cast<TelemAMDContext*>(handle);
+    ScHAMDContext* ctx = static_cast<ScHAMDContext*>(handle);
     if (!ctx->pSourceReader || ctx->decodeMode != 1) return 0;
     if (ctx->pPendingDecodedTex) {
         ctx->pPendingDecodedTex->Release();
@@ -1389,7 +1754,7 @@ TELEM_EXPORT int telem_amd_seek_source(void* handle, INT64 timestamp100ns) {
 
 // Return: 1 = D3D11 video sample ready, 2 = non-sample event/tick,
 // 0 = clean EOS, -1 = fatal decode/acquisition error.
-TELEM_EXPORT int telem_amd_read_video_sample(
+SC_H_EXPORT int sc_h_amd_read_video_sample(
     void* handle,
     UINT64* outFrameIndex,
     INT64* outTimestamp100ns,
@@ -1402,7 +1767,7 @@ TELEM_EXPORT int telem_amd_read_video_sample(
     UINT64* outTexturePointer
 ) {
     if (!handle) return -1;
-    TelemAMDContext* ctx = static_cast<TelemAMDContext*>(handle);
+    ScHAMDContext* ctx = static_cast<ScHAMDContext*>(handle);
     if (ctx->decodeMode != 1 || !ctx->pSourceReader || ctx->mfEndOfStream) return 0;
     if (ctx->pPendingDecodedTex) {
         std::cerr << "[MF DECODER] Read requested before pending sample was processed." << std::endl;
@@ -1539,9 +1904,9 @@ TELEM_EXPORT int telem_amd_read_video_sample(
 // seeks may land on an earlier keyframe, so range exports use this entry point
 // to advance to the requested source-local timestamp while leaving the global
 // output frame clock untouched.
-TELEM_EXPORT int telem_amd_discard_video_sample(void* handle) {
+SC_H_EXPORT int sc_h_amd_discard_video_sample(void* handle) {
     if (!handle) return 0;
-    TelemAMDContext* ctx = static_cast<TelemAMDContext*>(handle);
+    ScHAMDContext* ctx = static_cast<ScHAMDContext*>(handle);
     if (!ctx->pPendingDecodedTex) return 0;
     ctx->pPendingDecodedTex->Release();
     ctx->pPendingDecodedTex = nullptr;
@@ -1638,7 +2003,7 @@ static DXGI_FORMAT DXGIFormatFromMFSubtype(const GUID& subtype) {
     return DXGI_FORMAT_UNKNOWN;
 }
 
-static bool RefreshDecoderMediaType(TelemAMDContext* ctx) {
+static bool RefreshDecoderMediaType(ScHAMDContext* ctx) {
     if (!ctx || !ctx->pSourceReader) return false;
     IMFMediaType* mediaType = nullptr;
     HRESULT hr = ctx->pSourceReader->GetCurrentMediaType(
@@ -1699,7 +2064,7 @@ static bool RefreshDecoderMediaType(TelemAMDContext* ctx) {
            ctx->decoderOutputFormat == DXGI_FORMAT_NV12;
 }
 
-TELEM_EXPORT void* telem_amd_create(
+SC_H_EXPORT void* sc_h_amd_create(
     const wchar_t* input_path,
     const wchar_t* output_path,
     UINT width,
@@ -1710,12 +2075,12 @@ TELEM_EXPORT void* telem_amd_create(
     ConfigureNativeRenderLogging();
     const HRESULT mfStartupHr = MFStartup(MF_VERSION);
     if (FAILED(mfStartupHr)) {
-        std::cerr << "[TELEM AMD DLL] MFStartup failed: 0x"
+        std::cerr << "[SC_H AMD DLL] MFStartup failed: 0x"
                   << std::hex << mfStartupHr << std::dec << std::endl;
         return nullptr;
     }
 
-    TelemAMDContext* ctx = new TelemAMDContext();
+    ScHAMDContext* ctx = new ScHAMDContext();
     ctx->mfStarted = true;
     const char* resourceAuditEnv = std::getenv("AMD_NATIVE_RESOURCE_AUDIT");
     ctx->resourceAuditEnabled = resourceAuditEnv && resourceAuditEnv[0] == '1';
@@ -1738,11 +2103,11 @@ TELEM_EXPORT void* telem_amd_create(
     const bool x2658K = ctx->isX265 && (width > 4096u || height > 4096u);
     ctx->p010PlaneReadback = x2658K && getenv("AMD_8K_PLANE_READBACK") &&
         _stricmp(getenv("AMD_8K_PLANE_READBACK"), "1") == 0;
-    std::cout << "[TELEM AMD DLL] AMD_8K_PLANE_READBACK="
+    std::cout << "[SC_H AMD DLL] AMD_8K_PLANE_READBACK="
               << (ctx->p010PlaneReadback ? "1" : "0") << std::endl;
     ctx->vpPipeline.SetCpuX265Path(x2658K);
     if (x2658K) {
-        std::cout << "[TELEM AMD DLL] TRUE_8K_REQUIRED=True"
+        std::cout << "[SC_H AMD DLL] TRUE_8K_REQUIRED=True"
                   << " FINAL_OUTPUT=" << width << "x" << height
                   << " 4K_DOWNSCALE_AS_8K_SOLUTION=False" << std::endl;
     }
@@ -1783,12 +2148,13 @@ TELEM_EXPORT void* telem_amd_create(
 
     // Pre-configure codec on encoder so InitializeEncodedOutput creates the correct extension (.h264 vs .h265)
     ctx->amfEncoder.SetCodecType(codecType);
+    ConfigureStopAndPipeTimeouts(ctx);
 
     char mbsOut[512] = {};
     wcstombs(mbsOut, output_path, 512);
     ctx->outputPath = std::string(mbsOut);
     if (!InitializeEncodedOutput(ctx, output_path)) {
-        std::cerr << "[TELEM AMD DLL] Failed to initialize encoded output." << std::endl;
+        std::cerr << "[SC_H AMD DLL] Failed to initialize encoded output." << std::endl;
         DestroyPartialContext(ctx);
         MFShutdown();
         return nullptr;
@@ -1799,7 +2165,7 @@ TELEM_EXPORT void* telem_amd_create(
     ctx->frameAccountEnabled = (faEnv && faEnv[0] == '1');
     ctx->vpPipeline.SetFrameAccount(ctx->frameAccountEnabled);
     if (ctx->frameAccountEnabled) {
-        std::cout << "[TELEM AMD DLL] AMD_NATIVE_FRAME_ACCOUNTING=1: native "
+        std::cout << "[SC_H AMD DLL] AMD_NATIVE_FRAME_ACCOUNTING=1: native "
                      "per-frame process_frame substage trace enabled." << std::endl;
     }
     // ETAP 5S — VP stream-state mode (REFERENCE | STATIC_CACHE | REORDER).
@@ -1811,7 +2177,7 @@ TELEM_EXPORT void* telem_amd_create(
         else if (m == "REORDER") vpMode = 2;
     }
     ctx->vpPipeline.SetVpStateMode(vpMode);
-    std::cout << "[TELEM AMD DLL] AMD_VP_STATE_MODE="
+    std::cout << "[SC_H AMD DLL] AMD_VP_STATE_MODE="
               << (vpMode == 1 ? "STATIC_CACHE" : (vpMode == 2 ? "REORDER" : "REFERENCE"))
               << std::endl;
     // ETAP 5V: setter ordering diagnostic.  Default is the production order;
@@ -1848,7 +2214,7 @@ TELEM_EXPORT void* telem_amd_create(
         }
     }
     ctx->vpPipeline.SetPoolSize(poolSize);
-    std::cout << "[TELEM AMD DLL] AMD_VP_POOL_SIZE=" << poolSize << std::endl;
+    std::cout << "[SC_H AMD DLL] AMD_VP_POOL_SIZE=" << poolSize << std::endl;
     // ETAP 5W: diagnostic-only persistent VideoProcessor object ring.
     // This is independent from the NV12 output-surface pool.
     const char* processorRingEnv = getenv("AMD_VP_PROCESSOR_RING_SIZE");
@@ -1858,13 +2224,13 @@ TELEM_EXPORT void* telem_amd_create(
         if (requested >= 1 && requested <= 3) processorRingSize = requested;
     }
     ctx->vpPipeline.SetProcessorRingSize(processorRingSize);
-    std::cout << "[TELEM AMD DLL] AMD_VP_PROCESSOR_RING_SIZE="
+    std::cout << "[SC_H AMD DLL] AMD_VP_PROCESSOR_RING_SIZE="
               << processorRingSize << std::endl;
     const char* baseConvertEnv = getenv("AMD_BASE_CONVERT_MODE");
     const bool baseConvertCompute = baseConvertEnv &&
         _stricmp(baseConvertEnv, "COMPUTE_P010_NV12") == 0;
     ctx->vpPipeline.SetBaseConvertMode(baseConvertCompute);
-    std::cout << "[TELEM AMD DLL] AMD_BASE_CONVERT_MODE="
+    std::cout << "[SC_H AMD DLL] AMD_BASE_CONVERT_MODE="
               << (baseConvertCompute ? "COMPUTE_P010_NV12" : "VP_REFERENCE") << std::endl;
     // ETAP 5Z.2: HLG colour pipeline, requested by Python after it classified
     // the source as HLG.  Absent/SDR keeps the unchanged production path.
@@ -1875,7 +2241,7 @@ TELEM_EXPORT void* telem_amd_create(
         if (cpEnv && _stricmp(cpEnv, "HLG_TO_SDR") == 0) cp = 1;
         else if (cpEnv && _stricmp(cpEnv, "HLG_PRESERVE") == 0) cp = 2;
         else if (cpEnv && cpEnv[0] && _stricmp(cpEnv, "SDR") != 0) {
-            std::cerr << "[TELEM AMD DLL] unknown AMD_NATIVE_COLOR_PIPELINE=" << cpEnv << std::endl;
+            std::cerr << "[SC_H AMD DLL] unknown AMD_NATIVE_COLOR_PIPELINE=" << cpEnv << std::endl;
             DestroyPartialContext(ctx);
             MFShutdown();
             return nullptr;
@@ -1889,7 +2255,7 @@ TELEM_EXPORT void* telem_amd_create(
             else if (cp == 2 && codecType != AMFCodecType::HEVC) why = "HLG preserve requires HEVC";
             else if (width > 4096u || height > 4096u) why = "output larger than 4096";
             if (why) {
-                std::cerr << "[TELEM AMD DLL] AMD_NATIVE_COLOR_PIPELINE=" << cpEnv
+                std::cerr << "[SC_H AMD DLL] AMD_NATIVE_COLOR_PIPELINE=" << cpEnv
                           << " rejected: " << why << std::endl;
                 DestroyPartialContext(ctx);
                 MFShutdown();
@@ -1913,11 +2279,11 @@ TELEM_EXPORT void* telem_amd_create(
             ctx->sdrExact = (why == nullptr);
             ctx->vpPipeline.SetSdrExact(ctx->sdrExact);
             ctx->amfEncoder.SetSdrSignal(ctx->sdrExact, fullRange);
-            std::cout << "[TELEM AMD DLL] AMD_SDR_BASE_MODE="
+            std::cout << "[SC_H AMD DLL] AMD_SDR_BASE_MODE="
                       << (ctx->sdrExact ? "EXACT_COMPUTE" : "VP_LEGACY")
                       << (why ? " reason=" : "") << (why ? why : "") << std::endl;
         }
-        std::cout << "[TELEM AMD DLL] AMD_NATIVE_COLOR_PIPELINE="
+        std::cout << "[SC_H AMD DLL] AMD_NATIVE_COLOR_PIPELINE="
                   << (cp == 2 ? "HLG_PRESERVE" : (cp == 1 ? "HLG_TO_SDR" : "SDR"))
                   << " AMD_NATIVE_SOURCE_RANGE=" << (fullRange ? "FULL" : "LIMITED") << std::endl;
     }
@@ -1925,7 +2291,7 @@ TELEM_EXPORT void* telem_amd_create(
     const char* plsEnv = getenv("AMD_POOL_LIFECYCLE_STATS");
     const bool poolLs = (plsEnv && plsEnv[0] == '1');
     ctx->vpPipeline.SetPoolLifecycleStats(poolLs);
-    if (poolLs) std::cout << "[TELEM AMD DLL] AMD_POOL_LIFECYCLE_STATS=1" << std::endl;
+    if (poolLs) std::cout << "[SC_H AMD DLL] AMD_POOL_LIFECYCLE_STATS=1" << std::endl;
     // ETAP 5U — AMF QueryOutput policy (REFERENCE | DRAIN_READY).
     const char* qmEnv = getenv("AMD_AMF_QUERY_MODE");
     int qm = 0;
@@ -1934,7 +2300,7 @@ TELEM_EXPORT void* telem_amd_create(
         if (m == "DRAIN_READY") qm = 1;
     }
     ctx->amfQueryMode = qm;
-    std::cout << "[TELEM AMD DLL] AMD_AMF_QUERY_MODE="
+    std::cout << "[SC_H AMD DLL] AMD_AMF_QUERY_MODE="
               << (qm == 1 ? "DRAIN_READY" : "REFERENCE") << std::endl;
     // AMD_QUEUE_DEPTH & AMD_CPU_GPU_PIPELINE
     const char* pipeEnv = getenv("AMD_CPU_GPU_PIPELINE");
@@ -1946,12 +2312,12 @@ TELEM_EXPORT void* telem_amd_create(
         if (parsed >= 1 && parsed <= 8) qd = parsed;
     }
     ctx->queueDepth = qd;
-    std::cout << "[TELEM AMD DLL] AMD_QUEUE_DEPTH=" << qd
+    std::cout << "[SC_H AMD DLL] AMD_QUEUE_DEPTH=" << qd
               << " (pipeline=" << (isAsync ? "ASYNC" : "SYNC") << ")" << std::endl;
     // ETAP 5T — async GPU timestamp timeline (enabled after VP init below).
     const char* gpuTsEnv = getenv("AMD_GPU_TIMESTAMP_PROFILE");
     const bool gpuTsEnabled = (gpuTsEnv && gpuTsEnv[0] == '1');
-    std::cout << "[TELEM AMD DLL] AMD_GPU_TIMESTAMP_PROFILE="
+    std::cout << "[SC_H AMD DLL] AMD_GPU_TIMESTAMP_PROFILE="
               << (gpuTsEnabled ? "ON" : "OFF") << std::endl;
     // ETAP 5V: persistent non-blocking D3D11_QUERY_EVENT evidence.
     const char* completionEnv = getenv("AMD_VP_COMPLETION_PROBE");
@@ -1959,20 +2325,20 @@ TELEM_EXPORT void* telem_amd_create(
     // ETAP 8K: Unified Fused NV12 Compositor production mode
     const char* fusedEnv = getenv("AMD_FUSED_COMPOSITOR");
     const int fusedMode = fusedEnv ? atoi(fusedEnv) : 1;
-    std::cout << "[TELEM AMD DLL] AMD_NV12_COMPOSITOR="
+    std::cout << "[SC_H AMD DLL] AMD_NV12_COMPOSITOR="
               << (fusedMode == 1 ? "FUSED (production single-range)" : "LEGACY_SEPARATE (diagnostic)")
               << std::endl;
-    std::cout << "[TELEM AMD DLL] AMD_RANGE_NORMALIZE="
+    std::cout << "[SC_H AMD DLL] AMD_RANGE_NORMALIZE="
               << (fusedMode == 1 ? "FUSED_SINGLE" : "SEPARATE_PASS")
               << std::endl;
-    std::cout << "[TELEM AMD DLL] AMD_NORMALIZE_PASSES="
+    std::cout << "[SC_H AMD DLL] AMD_NORMALIZE_PASSES="
               << (fusedMode == 1 ? 0 : (getenv("AMD_NORMALIZE_PASSES") ? atoi(getenv("AMD_NORMALIZE_PASSES")) : 1))
               << std::endl;
     // ETAP 5T diagnostic: HUD GPU compositor OFF.
     const char* hudOffEnv = getenv("AMD_GPU_HUD_OFF");
     const bool gpuHudOff = (hudOffEnv && hudOffEnv[0] == '1');
     ctx->vpPipeline.SetGpuHudOff(gpuHudOff);
-    if (gpuHudOff) std::cout << "[TELEM AMD DLL] AMD_GPU_HUD_OFF=1 (diagnostic)" << std::endl;
+    if (gpuHudOff) std::cout << "[SC_H AMD DLL] AMD_GPU_HUD_OFF=1 (diagnostic)" << std::endl;
 
     // 1. Initialize D3D11 Device
     const char* debugLayerEnv = std::getenv("AMD_8K_D3D11_DEBUG");
@@ -1999,7 +2365,7 @@ TELEM_EXPORT void* telem_amd_create(
         );
     }
     if (FAILED(hr)) {
-        std::cerr << "[TELEM AMD DLL] D3D11CreateDevice failed: 0x" << std::hex << hr << std::dec << std::endl;
+        std::cerr << "[SC_H AMD DLL] D3D11CreateDevice failed: 0x" << std::hex << hr << std::dec << std::endl;
         DestroyPartialContext(ctx);
         MFShutdown();
         return nullptr;
@@ -2026,25 +2392,25 @@ TELEM_EXPORT void* telem_amd_create(
     // isolation).  For create/close refcount tests only (no frames).
     const bool skipVp = (getenv("AMD_DEBUG_NO_VP") != nullptr);
     if (skipVp) {
-        std::cout << "[TELEM AMD DLL] AMD_DEBUG_NO_VP=1 (diagnostic skip)" << std::endl;
+        std::cout << "[SC_H AMD DLL] AMD_DEBUG_NO_VP=1 (diagnostic skip)" << std::endl;
     }
     if (!skipVp) {
         if (!ctx->vpPipeline.Initialize(ctx->pDevice, ctx->pContext, width, height)) {
-            std::cerr << "[TELEM AMD DLL] VP Pipeline Initialize failed!" << std::endl;
+            std::cerr << "[SC_H AMD DLL] VP Pipeline Initialize failed!" << std::endl;
             DestroyPartialContext(ctx);
             MFShutdown();
             return nullptr;
         }
         const DXGI_FORMAT finalFormat = (ctx->colorPipeline == 2) ? DXGI_FORMAT_P010 : DXGI_FORMAT_NV12;
         if (!ctx->vpPipeline.SetupVideoProcessor(DXGI_FORMAT_P010, finalFormat)) {
-            std::cerr << "[TELEM AMD DLL] VP Setup failed!" << std::endl;
+            std::cerr << "[SC_H AMD DLL] VP Setup failed!" << std::endl;
             DestroyPartialContext(ctx);
             MFShutdown();
             return nullptr;
         }
         // ETAP 5V — report the effective pool size (fallback may have reduced it).
         if (ctx->vpPipeline.GetPoolSize() != poolSize) {
-            std::cout << "[TELEM AMD DLL] VP pool effective size = "
+            std::cout << "[SC_H AMD DLL] VP pool effective size = "
                       << ctx->vpPipeline.GetPoolSize() << " (requested " << poolSize
                       << ")" << std::endl;
         }
@@ -2069,7 +2435,7 @@ TELEM_EXPORT void* telem_amd_create(
             ID3D11Texture2D** yTarget = ctx->p010PlaneReadback ? &ctx->pP010YStaging[i] : &ctx->pX265Staging[i];
             hr = ctx->pDevice->CreateTexture2D(&sDesc, nullptr, yTarget);
             if (FAILED(hr)) {
-                std::cerr << "[TELEM AMD DLL] Failed to create x265 staging texture: 0x" << std::hex << hr << std::dec << std::endl;
+                std::cerr << "[SC_H AMD DLL] Failed to create x265 staging texture: 0x" << std::hex << hr << std::dec << std::endl;
                 DestroyPartialContext(ctx);
                 MFShutdown();
                 return nullptr;
@@ -2081,7 +2447,7 @@ TELEM_EXPORT void* telem_amd_create(
                 uvDesc.Format = DXGI_FORMAT_R16G16_UNORM;
                 hr = ctx->pDevice->CreateTexture2D(&uvDesc, nullptr, &ctx->pP010UVStaging[i]);
                 if (FAILED(hr)) {
-                    std::cerr << "[TELEM AMD DLL] Failed to create P010 UV staging texture: 0x" << std::hex << hr << std::dec << std::endl;
+                    std::cerr << "[SC_H AMD DLL] Failed to create P010 UV staging texture: 0x" << std::hex << hr << std::dec << std::endl;
                     DestroyPartialContext(ctx);
                     MFShutdown();
                     return nullptr;
@@ -2091,13 +2457,13 @@ TELEM_EXPORT void* telem_amd_create(
                 hr = ctx->pDevice->CreateQuery(&qDesc, &ctx->pX265Query[i]);
             }
             if (FAILED(hr)) {
-                std::cerr << "[TELEM AMD DLL] Failed to create x265 staging query: 0x" << std::hex << hr << std::dec << std::endl;
+                std::cerr << "[SC_H AMD DLL] Failed to create x265 staging query: 0x" << std::hex << hr << std::dec << std::endl;
                 DestroyPartialContext(ctx);
                 MFShutdown();
                 return nullptr;
             }
         }
-        std::cout << "[TELEM AMD DLL] ENCODER MODE: CPU_X265 (GPU pipeline -> "
+        std::cout << "[SC_H AMD DLL] ENCODER MODE: CPU_X265 (GPU pipeline -> "
                   << (ctx->p010PlaneReadback ? "P010 plane staging readback" : "NV12 staging readback")
                   << " -> libx265)" << std::endl;
     }
@@ -2107,7 +2473,7 @@ TELEM_EXPORT void* telem_amd_create(
     const bool skipAmf = ctx->isX265 || (getenv("AMD_DEBUG_NO_AMF") != nullptr);
     if (!skipAmf) {
         if (!ctx->amfEncoder.Initialize(ctx->pDevice, width, height, fps_num, fps_den, codecType, qualityPreset, bitrateBps)) {
-            std::cerr << "[TELEM AMD DLL] AMF Encoder Initialize failed!" << std::endl;
+            std::cerr << "[SC_H AMD DLL] AMF Encoder Initialize failed!" << std::endl;
             DestroyPartialContext(ctx);
             MFShutdown();
             return nullptr;
@@ -2115,7 +2481,7 @@ TELEM_EXPORT void* telem_amd_create(
         AuditNativeResource(ctx, "AMF_CONTEXT", ctx->amfEncoder.ContextIdentity(), true);
         AuditNativeResource(ctx, "AMF_ENCODER", ctx->amfEncoder.EncoderIdentity(), true);
     } else {
-        std::cout << "[TELEM AMD DLL] AMD_DEBUG_NO_AMF=1 (diagnostic skip)" << std::endl;
+        std::cout << "[SC_H AMD DLL] AMD_DEBUG_NO_AMF=1 (diagnostic skip)" << std::endl;
     }
 
     // 4. Initialize Media Foundation Decoder for Input Video File
@@ -2126,10 +2492,10 @@ TELEM_EXPORT void* telem_amd_create(
     const bool skipMf = (getenv("AMD_DEBUG_NO_MF") != nullptr) || isCpuDecodeEnv;
     if (isCpuDecodeEnv) {
         ctx->decodeMode = 0;
-        std::cout << "[TELEM AMD DLL] AMD_DECODE_MODE=CPU -> D3D11VA MF decoder disabled." << std::endl;
+        std::cout << "[SC_H AMD DLL] AMD_DECODE_MODE=CPU -> D3D11VA MF decoder disabled." << std::endl;
     }
     if (skipMf && !isCpuDecodeEnv) {
-        std::cout << "[TELEM AMD DLL] AMD_DEBUG_NO_MF=1 (diagnostic skip)" << std::endl;
+        std::cout << "[SC_H AMD DLL] AMD_DEBUG_NO_MF=1 (diagnostic skip)" << std::endl;
     }
     if (input_path && wcslen(input_path) > 0 && !skipMf) {
         hr = MFCreateDXGIDeviceManager(&ctx->dxgiResetToken, &ctx->pDXGIManager);
@@ -2137,9 +2503,9 @@ TELEM_EXPORT void* telem_amd_create(
             AuditNativeResource(ctx, "MF_DXGI_DEVICE_MANAGER", ctx->pDXGIManager, true);
             ctx->pDXGIManager->ResetDevice(ctx->pDevice, ctx->dxgiResetToken);
             if (!OpenSourceReader(ctx, input_path))
-                std::cerr << "[TELEM AMD DLL] MediaFoundation decoder initialization failed." << std::endl;
+                std::cerr << "[SC_H AMD DLL] MediaFoundation decoder initialization failed." << std::endl;
             else
-                std::cout << "[TELEM AMD DLL] MediaFoundation D3D11VA decoder configured." << std::endl;
+                std::cout << "[SC_H AMD DLL] MediaFoundation D3D11VA decoder configured." << std::endl;
         }
     }
 
@@ -2164,11 +2530,11 @@ TELEM_EXPORT void* telem_amd_create(
     ctx->pDevice->CreateTexture2D(&stagingDesc, nullptr, &ctx->pUploadStagingTex);
     AuditNativeResource(ctx, "D3D11_TEXTURE", ctx->pUploadStagingTex, true);
 
-    std::cout << "[TELEM AMD DLL] telem_amd_create SUCCESS. Width: " << width << " Height: " << height << std::endl;
+    std::cout << "[SC_H AMD DLL] sc_h_amd_create SUCCESS. Width: " << width << " Height: " << height << std::endl;
     return (void*)ctx;
 }
 
-TELEM_EXPORT int telem_amd_update_hud(
+SC_H_EXPORT int sc_h_amd_update_hud(
     void* handle,
     const uint8_t* pRGBA,
     UINT width,
@@ -2176,7 +2542,7 @@ TELEM_EXPORT int telem_amd_update_hud(
     UINT stride
 ) {
     if (!handle || !pRGBA) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
 
     const auto copyStart = std::chrono::high_resolution_clock::now();
     size_t sz = (size_t)height * stride;
@@ -2194,7 +2560,7 @@ TELEM_EXPORT int telem_amd_update_hud(
         if (!ctx->vpPipeline.UpdateHUDTexture(
                 width, height, ctx->currentHUDRGBA.data(), stride,
                 nullptr, 0, true, &uploadedBytes, &textureCreated)) {
-            std::cerr << "[TELEM AMD DLL] GPU HUD texture upload failed." << std::endl;
+            std::cerr << "[SC_H AMD DLL] GPU HUD texture upload failed." << std::endl;
             return 0;
         }
         const auto uploadEnd = std::chrono::high_resolution_clock::now();
@@ -2209,28 +2575,28 @@ TELEM_EXPORT int telem_amd_update_hud(
     return 1;
 }
 
-struct TelemAMDHUDRect {
+struct ScHAMDHUDRect {
     UINT x;
     UINT y;
     UINT width;
     UINT height;
 };
 
-TELEM_EXPORT int telem_amd_update_hud_regions(
+SC_H_EXPORT int sc_h_amd_update_hud_regions(
     void* handle,
     const uint8_t* pRGBA,
     UINT width,
     UINT height,
     UINT stride,
-    const TelemAMDHUDRect* rects,
+    const ScHAMDHUDRect* rects,
     UINT rectCount,
     int fullUpload
 ) {
     if (!handle || !pRGBA || stride < width * 4) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (ctx->hudMode != 1) return 0;
 
-    static_assert(sizeof(TelemAMDHUDRect) == sizeof(HUDDirtyRect), "HUD rect ABI mismatch");
+    static_assert(sizeof(ScHAMDHUDRect) == sizeof(HUDDirtyRect), "HUD rect ABI mismatch");
     ctx->lastTimings.hudNativeCopyMs = 0.0;
     const auto uploadStart = std::chrono::high_resolution_clock::now();
     size_t uploadedBytes = 0;
@@ -2239,7 +2605,7 @@ TELEM_EXPORT int telem_amd_update_hud_regions(
             width, height, pRGBA, stride,
             reinterpret_cast<const HUDDirtyRect*>(rects), rectCount,
             fullUpload != 0, &uploadedBytes, &textureCreated)) {
-        std::cerr << "[TELEM AMD DLL] GPU HUD region upload failed." << std::endl;
+        std::cerr << "[SC_H AMD DLL] GPU HUD region upload failed." << std::endl;
         return 0;
     }
     const auto uploadEnd = std::chrono::high_resolution_clock::now();
@@ -2253,7 +2619,7 @@ TELEM_EXPORT int telem_amd_update_hud_regions(
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_update_video_frame(
+SC_H_EXPORT int sc_h_amd_update_video_frame(
     void* handle,
     const uint8_t* pNV12,
     UINT width,
@@ -2261,7 +2627,7 @@ TELEM_EXPORT int telem_amd_update_video_frame(
     UINT stride
 ) {
     if (!handle || !pNV12) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
 
     if (!ctx->pBaseP010Tex || !ctx->pUploadStagingTex) return 0;
 
@@ -2326,7 +2692,7 @@ TELEM_EXPORT int telem_amd_update_video_frame(
     return 0;
 }
 
-TELEM_EXPORT int telem_amd_update_video_frame_p010(
+SC_H_EXPORT int sc_h_amd_update_video_frame_p010(
     void* handle,
     const uint8_t* pP010,
     UINT width,
@@ -2335,7 +2701,7 @@ TELEM_EXPORT int telem_amd_update_video_frame_p010(
     double* out_upload_ms
 ) {
     if (!handle || !pP010) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (!ctx->pBaseP010Tex || !ctx->pUploadStagingTex) return 0;
 
     const auto uploadStart = std::chrono::high_resolution_clock::now();
@@ -2385,7 +2751,7 @@ static bool Trace8KResourcesEnabled() {
     return value && (value[0] == '1' || value[0] == 'y' || value[0] == 'Y');
 }
 
-static void DumpD3D11InfoQueue(TelemAMDContext* ctx, const char* stage, UINT frame) {
+static void DumpD3D11InfoQueue(ScHAMDContext* ctx, const char* stage, UINT frame) {
     if (!ctx || !ctx->pDevice || !Trace8KResourcesEnabled() || frame >= 10) return;
     ID3D11InfoQueue* infoQueue = nullptr;
     if (FAILED(ctx->pDevice->QueryInterface(__uuidof(ID3D11InfoQueue),
@@ -2458,7 +2824,7 @@ static void Trace8KResource(
 }
 
 static bool EnsureDecoderCopyTexture(
-    TelemAMDContext* ctx,
+    ScHAMDContext* ctx,
     const D3D11_TEXTURE2D_DESC& sourceDesc,
     bool forShaderScaler
 ) {
@@ -2522,13 +2888,13 @@ static bool EnsureDecoderCopyTexture(
     return true;
 }
 
-TELEM_EXPORT int telem_amd_process_frame(
+SC_H_EXPORT int sc_h_amd_process_frame(
     void* handle,
     UINT frame_index,
     int enable_hud
 ) {
     if (!handle) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
 
     ID3D11Texture2D* pDecodedTex = ctx->pBaseP010Tex;
     UINT sampleSlice = 0;
@@ -2554,7 +2920,7 @@ TELEM_EXPORT int telem_amd_process_frame(
         sampleSlice = ctx->pendingSubresource;
 
         if (x2658K && !ctx->vpPipeline.WaitForComputeCompletion(frame_index)) {
-            std::cerr << "[TELEM AMD DLL] 8K compute ownership wait failed on frame "
+            std::cerr << "[SC_H AMD DLL] 8K compute ownership wait failed on frame "
                       << frame_index << std::endl;
             ctx->pPendingDecodedTex->Release();
             ctx->pPendingDecodedTex = nullptr;
@@ -2673,7 +3039,7 @@ TELEM_EXPORT int telem_amd_process_frame(
     if (!ctx->vpPipeline.ProcessFrame(
             pDecodedTex, sampleSlice, &pOutNV12Tex, doHUD, d3d11Decode, &vpStats,
             frame_index, ctx->diagnosticsEnabled, ctx->profilingEnabled)) {
-        std::cerr << "[TELEM AMD DLL] VP ProcessFrame failed on frame " << frame_index << std::endl;
+        std::cerr << "[SC_H AMD DLL] VP ProcessFrame failed on frame " << frame_index << std::endl;
         if (d3d11Decode && ctx->pPendingDecodedTex) {
             ctx->pPendingDecodedTex->Release();
             ctx->pPendingDecodedTex = nullptr;
@@ -2754,7 +3120,7 @@ TELEM_EXPORT int telem_amd_process_frame(
                   << std::dec << std::endl;
         DumpD3D11InfoQueue(ctx, "after DownscaleCompute", frame_index);
     }
-    if (ctx->profilingEnabled) {
+    if (ctx->profilingEnabled && !vpStats.profiling_unavailable) {
         ctx->gpuProfiledFrames++;
     }
 
@@ -2858,13 +3224,9 @@ TELEM_EXPORT int telem_amd_process_frame(
         // Pipeline: when we have >= 2 frames in flight, read back the oldest ready frame
         if (ctx->x265FramesSubmitted >= 2) {
             int readSlot = (int)(ctx->x265FramesRead % ctx->X265_RING_SIZE);
-            const auto waitStart = std::chrono::steady_clock::now();
-            while (ctx->pContext->GetData(ctx->pX265Query[readSlot], nullptr, 0, 0) == S_FALSE) {
-                if (std::chrono::duration<double>(std::chrono::steady_clock::now() - waitStart).count() >= 10.0) {
-                    std::cerr << "CURRENT_STAGING_FIRST_FAIL=QUERY_WAIT frame=" << frame_index << " timeout_ms=10000" << std::endl;
-                    return 0;
-                }
-                std::this_thread::yield();
+            if (!WaitForD3D11QueryBounded(ctx, ctx->pX265Query[readSlot], 15000u, frame_index, "CURRENT_STAGING")) {
+                std::cerr << "CURRENT_STAGING_FIRST_FAIL=QUERY_WAIT frame=" << frame_index << std::endl;
+                return 0;
             }
             if (stagingTrace) std::cout << "CURRENT_STAGING_QUERY frame=" << frame_index
                                         << " completion=PASS DEVICE_REASON=0x" << std::hex
@@ -2876,15 +3238,20 @@ TELEM_EXPORT int telem_amd_process_frame(
                                         << " RowPitch=" << mapped.RowPitch << " DepthPitch=" << mapped.DepthPitch
                                         << " DEVICE_REASON=0x" << std::hex << ctx->pDevice->GetDeviceRemovedReason() << std::dec << std::endl;
             if (SUCCEEDED(mapHr)) {
+                bool writeOk = true;
                 if (mapped.RowPitch == ctx->width) {
-                    WriteEncodedPacket(ctx, (const uint8_t*)mapped.pData, (size_t)ctx->width * ctx->height * 3 / 2);
+                    writeOk = WriteEncodedPacket(ctx, (const uint8_t*)mapped.pData, (size_t)ctx->width * ctx->height * 3 / 2);
                 } else {
                     const uint8_t* pSrc = (const uint8_t*)mapped.pData;
                     for (UINT r = 0; r < ctx->height * 3 / 2; r++) {
-                        WriteEncodedPacket(ctx, pSrc + r * mapped.RowPitch, ctx->width);
+                        if (!WriteEncodedPacket(ctx, pSrc + r * mapped.RowPitch, ctx->width)) {
+                            writeOk = false;
+                            break;
+                        }
                     }
                 }
                 ctx->pContext->Unmap(ctx->pX265Staging[readSlot], 0);
+                if (!writeOk) return 0;
                 ctx->x265FramesRead++;
                 ctx->framesReceived++;
             }
@@ -2967,6 +3334,10 @@ TELEM_EXPORT int telem_amd_process_frame(
     const int maxInFlight = ctx->queueDepth;
     const auto waitStart = std::chrono::steady_clock::now();
     while (static_cast<int>(ctx->framesSubmitted - ctx->framesReceived) >= maxInFlight) {
+        if (IsStopRequested(ctx)) {
+            std::cerr << "[SC_H AMD DLL] In-flight wait aborted by STOP on frame " << frame_index << std::endl;
+            return 0;
+        }
         std::vector<uint8_t> pktData;
         int64_t outPts = 0;
         bool isKeyframe = false;
@@ -2995,7 +3366,7 @@ TELEM_EXPORT int telem_amd_process_frame(
             std::this_thread::sleep_for(std::chrono::microseconds(100));
         }
         if (std::chrono::steady_clock::now() - waitStart >= kMaxWait) {
-            std::cerr << "[TELEM AMD DLL] In-flight wait timed out after 60s on frame " << frame_index << std::endl;
+            std::cerr << "[SC_H AMD DLL] In-flight wait timed out after 60s on frame " << frame_index << std::endl;
             return 0;
         }
     }
@@ -3016,6 +3387,10 @@ TELEM_EXPORT int telem_amd_process_frame(
     const auto submitStart = std::chrono::steady_clock::now();
     bool submitted = false;
     while (!submitted) {
+        if (IsStopRequested(ctx)) {
+            std::cerr << "[SC_H AMD DLL] Submit wait aborted by STOP on frame " << frame_index << std::endl;
+            return 0;
+        }
         AMF_RESULT sRes = ctx->amfEncoder.SubmitSurface(pSurface, &amfStats);
         amfSubmitInputMs += amfStats.submit_input_ms;
         submitResult = sRes;
@@ -3026,7 +3401,7 @@ TELEM_EXPORT int telem_amd_process_frame(
         }
         if (sRes != AMF_INPUT_FULL) {
             ctx->amfDroppedSubmissions++;
-            std::cerr << "[TELEM AMD DLL] SubmitSurface failed on frame " << frame_index << ": " << sRes << std::endl;
+            std::cerr << "[SC_H AMD DLL] SubmitSurface failed on frame " << frame_index << ": " << sRes << std::endl;
             return 0;
         }
 
@@ -3063,7 +3438,7 @@ TELEM_EXPORT int telem_amd_process_frame(
 
         if (std::chrono::steady_clock::now() - submitStart >= kMaxWait) {
             ctx->amfDroppedSubmissions++;
-            std::cerr << "[TELEM AMD DLL] AMF_INPUT_FULL timed out on frame " << frame_index << std::endl;
+            std::cerr << "[SC_H AMD DLL] AMF_INPUT_FULL timed out on frame " << frame_index << std::endl;
             return 0;
         }
     }
@@ -3108,14 +3483,14 @@ amf_bypassed:
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_dump_checkpoint(
+SC_H_EXPORT int sc_h_amd_dump_checkpoint(
     void* handle,
     UINT frame_index,
     const char* stage_name,
     const wchar_t* out_png_path
 ) {
     if (!handle || !stage_name || !out_png_path) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
 
     char mbsPng[512] = {};
     wcstombs(mbsPng, out_png_path, 512);
@@ -3166,7 +3541,7 @@ TELEM_EXPORT int telem_amd_dump_checkpoint(
                 if (SUCCEEDED(hrUV)) ctx->pContext->Unmap(pStaging, 1);
             }
             pStaging->Release();
-            std::cout << "[TELEM AMD DLL] Checkpoint " << stage << " saved to: " << mbsPng << std::endl;
+            std::cout << "[SC_H AMD DLL] Checkpoint " << stage << " saved to: " << mbsPng << std::endl;
             return 1;
         }
     } else if (stage == "03_d3d11_hud_texture") {
@@ -3193,7 +3568,7 @@ TELEM_EXPORT int telem_amd_dump_checkpoint(
                 ctx->pContext->Unmap(pStaging, 0);
             }
             pStaging->Release();
-            std::cout << "[TELEM AMD DLL] Checkpoint 03 saved to: " << mbsPng << std::endl;
+            std::cout << "[SC_H AMD DLL] Checkpoint 03 saved to: " << mbsPng << std::endl;
             return 1;
         }
     } else if (stage == "04_videoprocessor_output" || stage == "02_vp_stream0_output" || stage == "03_amf_input" || stage == "E_amf_input") {
@@ -3230,24 +3605,24 @@ TELEM_EXPORT int telem_amd_dump_checkpoint(
                 if (SUCCEEDED(hrUV)) ctx->pContext->Unmap(pStaging, 1);
             }
             pStaging->Release();
-            std::cout << "[TELEM AMD DLL] Checkpoint " << stage << " saved to: " << mbsPng << std::endl;
+            std::cout << "[SC_H AMD DLL] Checkpoint " << stage << " saved to: " << mbsPng << std::endl;
             return 1;
         }
     }
     return 0;
 }
 
-TELEM_EXPORT void telem_amd_get_readback_stats(void* handle, double* outLastMs, UINT64* outTotalFrames, UINT64* outBytesPerFrame) {
+SC_H_EXPORT void sc_h_amd_get_readback_stats(void* handle, double* outLastMs, UINT64* outTotalFrames, UINT64* outBytesPerFrame) {
     if (!handle) return;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (outLastMs) *outLastMs = ctx->lastReadbackMs;
     if (outTotalFrames) *outTotalFrames = ctx->x265FramesRead;
     if (outBytesPerFrame) *outBytesPerFrame = (UINT64)ctx->width * ctx->height * 3 / 2;
 }
 
-TELEM_EXPORT int telem_amd_flush(void* handle) {
+SC_H_EXPORT int sc_h_amd_flush(void* handle) {
     if (!handle) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
 
     if (ctx->isX265) {
         if (ctx->p010PlaneReadback) {
@@ -3291,19 +3666,17 @@ TELEM_EXPORT int telem_amd_flush(void* handle) {
         ctx->pContext->Flush();
         const HRESULT drainDeviceReason = ctx->pDevice->GetDeviceRemovedReason();
         if (FAILED(drainDeviceReason)) {
-            std::cerr << "[TELEM AMD DLL] x265 readback drain Flush caused device removal: 0x"
+            std::cerr << "[SC_H AMD DLL] x265 readback drain Flush caused device removal: 0x"
                       << std::hex << drainDeviceReason << std::dec << std::endl;
             return 0;
         }
         while (ctx->x265FramesRead < ctx->x265FramesSubmitted) {
             int readSlot = (int)(ctx->x265FramesRead % ctx->X265_RING_SIZE);
-            const auto waitStart = std::chrono::steady_clock::now();
-            while (ctx->pContext->GetData(ctx->pX265Query[readSlot], nullptr, 0, 0) == S_FALSE) {
-                if (std::chrono::duration<double>(std::chrono::steady_clock::now() - waitStart).count() >= 10.0) {
-                    std::cerr << "CURRENT_STAGING_FIRST_FAIL=EOS_QUERY_WAIT timeout_ms=10000" << std::endl;
-                    return 0;
-                }
-                std::this_thread::yield();
+            if (!WaitForD3D11QueryBounded(ctx, ctx->pX265Query[readSlot], 15000u,
+                                          static_cast<UINT>(ctx->x265FramesRead), "CURRENT_STAGING_EOS")) {
+                std::cerr << "CURRENT_STAGING_FIRST_FAIL=EOS_QUERY_WAIT" << std::endl;
+                CloseEncodedOutput(ctx);
+                return 0;
             }
             const auto readbackStart = std::chrono::high_resolution_clock::now();
             D3D11_MAPPED_SUBRESOURCE mapped = {};
@@ -3312,15 +3685,23 @@ TELEM_EXPORT int telem_amd_flush(void* handle) {
                       << " RowPitch=" << mapped.RowPitch << " DepthPitch=" << mapped.DepthPitch
                       << " DEVICE_REASON=0x" << std::hex << ctx->pDevice->GetDeviceRemovedReason() << std::dec << std::endl;
             if (SUCCEEDED(mapHr)) {
+                bool writeOk = true;
                 if (mapped.RowPitch == ctx->width) {
-                    WriteEncodedPacket(ctx, (const uint8_t*)mapped.pData, (size_t)ctx->width * ctx->height * 3 / 2);
+                    writeOk = WriteEncodedPacket(ctx, (const uint8_t*)mapped.pData, (size_t)ctx->width * ctx->height * 3 / 2);
                 } else {
                     const uint8_t* pSrc = (const uint8_t*)mapped.pData;
                     for (UINT r = 0; r < ctx->height * 3 / 2; r++) {
-                        WriteEncodedPacket(ctx, pSrc + r * mapped.RowPitch, ctx->width);
+                        if (!WriteEncodedPacket(ctx, pSrc + r * mapped.RowPitch, ctx->width)) {
+                            writeOk = false;
+                            break;
+                        }
                     }
                 }
                 ctx->pContext->Unmap(ctx->pX265Staging[readSlot], 0);
+                if (!writeOk) {
+                    CloseEncodedOutput(ctx);
+                    return 0;
+                }
                 ctx->x265FramesRead++;
                 ctx->framesReceived++;
                 if (x2658K && ctx->x265FramesRead == 1) {
@@ -3336,7 +3717,7 @@ TELEM_EXPORT int telem_amd_flush(void* handle) {
             }
         }
         CloseEncodedOutput(ctx);
-        std::cout << "[TELEM AMD DLL] x265 flush completed. Total frames sent: " << ctx->framesReceived << std::endl;
+        std::cout << "[SC_H AMD DLL] x265 flush completed. Total frames sent: " << ctx->framesReceived << std::endl;
         return 1;
     }
 
@@ -3352,34 +3733,44 @@ TELEM_EXPORT int telem_amd_flush(void* handle) {
     bool isKeyframe = false;
     const auto drainStart = std::chrono::steady_clock::now();
     while (true) {
+        if (IsStopRequested(ctx)) {
+            std::cerr << "[SC_H AMD DLL] AMF drain aborted by STOP." << std::endl;
+            CloseEncodedOutput(ctx);
+            return 0;
+        }
         AMF_RESULT queryResult = AMF_REPEAT;
         if (ctx->amfEncoder.QueryPacket(pktData, outPts, isKeyframe, &queryResult, nullptr)) {
             ctx->framesReceived++;
-            if (!pktData.empty() && !WriteEncodedPacket(ctx, pktData.data(), pktData.size())) return 0;
+            if (!pktData.empty() && !WriteEncodedPacket(ctx, pktData.data(), pktData.size())) {
+                CloseEncodedOutput(ctx);
+                return 0;
+            }
             continue;
         }
         if (queryResult == AMF_EOF) break;
         if (queryResult != AMF_REPEAT) {
-            std::cerr << "[TELEM AMD DLL] AMF drain QueryOutput failed: "
+            std::cerr << "[SC_H AMD DLL] AMF drain QueryOutput failed: "
                       << queryResult << std::endl;
+            CloseEncodedOutput(ctx);
             return 0;
         }
         if (std::chrono::duration<double>(
                 std::chrono::steady_clock::now() - drainStart).count() > 30.0) {
-            std::cerr << "[TELEM AMD DLL] AMF drain timeout before AMF_EOF." << std::endl;
+            std::cerr << "[SC_H AMD DLL] AMF drain timeout before AMF_EOF." << std::endl;
+            CloseEncodedOutput(ctx);
             return 0;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 
     CloseEncodedOutput(ctx);
-    std::cout << "[TELEM AMD DLL] telem_amd_flush completed. Total received: " << ctx->framesReceived << std::endl;
+    std::cout << "[SC_H AMD DLL] sc_h_amd_flush completed. Total received: " << ctx->framesReceived << std::endl;
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_close(void* handle) {
+SC_H_EXPORT int sc_h_amd_close(void* handle) {
     if (!handle) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
 
     // ETAP 5R — write the native per-frame process_frame trace (CSV).
     if (ctx->frameAccountEnabled && !ctx->nativeTrace.empty()) {
@@ -3431,7 +3822,7 @@ TELEM_EXPORT int telem_amd_close(void* handle) {
                       << r.queueWaitMs << '\n';
             }
             trace.close();
-            std::cout << "[TELEM AMD DLL] Native frame trace: " << tracePath
+            std::cout << "[SC_H AMD DLL] Native frame trace: " << tracePath
                       << " (" << ctx->nativeTrace.size() << " frames)" << std::endl;
         }
     }
@@ -3467,16 +3858,20 @@ TELEM_EXPORT int telem_amd_close(void* handle) {
             gpu.close();
             UINT64 gdCalls = 0, gdNR = 0;
             ctx->vpPipeline.GetGPUTimelineGetDataStats(&gdCalls, &gdNR);
-            std::cout << "[TELEM AMD DLL] GPU timeline: " << gpuPath << " ("
+            std::cout << "[SC_H AMD DLL] GPU timeline: " << gpuPath << " ("
                       << gtl.size() << " frames; GetData " << gdCalls
                       << " not-ready " << gdNR << ")" << std::endl;
         }
     }
 
-    if (ctx->framesReceived < ctx->framesSubmitted) {
-        telem_amd_flush(ctx);
+    if (ctx->framesReceived < ctx->framesSubmitted && !ctx->pipeFailed && !ctx->stopRequested) {
+        sc_h_amd_flush(ctx);
     }
     CloseEncodedOutput(ctx);
+    if (ctx->hStopEvent) {
+        CloseHandle(ctx->hStopEvent);
+        ctx->hStopEvent = nullptr;
+    }
     const char* mfFlushEnv = std::getenv("AMD_MF_TEARDOWN_FLUSH");
     const bool mfTeardownFlush = mfFlushEnv && mfFlushEnv[0] == '1';
     if (ctx->pSourceReader) {
@@ -3547,21 +3942,21 @@ TELEM_EXPORT int telem_amd_close(void* handle) {
     if (poolDbg) {
         ULONG devRef = dev ? (dev->AddRef() - 1) : 0;
         if (dev) dev->Release();
-        std::cout << "[TELEM AMD DLL] close: D3D11 device refcount=" << devRef
+        std::cout << "[SC_H AMD DLL] close: D3D11 device refcount=" << devRef
                   << " after teardown+MFShutdown (1=clean)" << std::endl;
     }
     if (dev) dev->Release();
-    std::cout << "[TELEM AMD DLL] telem_amd_close completed." << std::endl;
+    std::cout << "[SC_H AMD DLL] sc_h_amd_close completed." << std::endl;
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_drain_amf(void* handle) {
+SC_H_EXPORT int sc_h_amd_drain_amf(void* handle) {
     if (!handle) return 0;
-    TelemAMDContext* ctx = static_cast<TelemAMDContext*>(handle);
-    return telem_amd_flush(ctx);
+    ScHAMDContext* ctx = static_cast<ScHAMDContext*>(handle);
+    return sc_h_amd_flush(ctx);
 }
 
-TELEM_EXPORT void telem_amd_get_queue_stats(
+SC_H_EXPORT void sc_h_amd_get_queue_stats(
     void* handle,
     UINT64* out_submitted,
     UINT64* out_received,
@@ -3574,7 +3969,7 @@ TELEM_EXPORT void telem_amd_get_queue_stats(
     double* out_consumer_wait_ms
 ) {
     if (!handle) return;
-    TelemAMDContext* ctx = static_cast<TelemAMDContext*>(handle);
+    ScHAMDContext* ctx = static_cast<ScHAMDContext*>(handle);
     if (out_submitted) *out_submitted = ctx->framesSubmitted;
     if (out_received) *out_received = ctx->framesReceived;
     if (out_in_flight) *out_in_flight = ctx->inFlightFrames;
@@ -3586,7 +3981,7 @@ TELEM_EXPORT void telem_amd_get_queue_stats(
     if (out_consumer_wait_ms) *out_consumer_wait_ms = ctx->consumerWaitMs;
 }
 
-TELEM_EXPORT void telem_amd_get_stats(
+SC_H_EXPORT void sc_h_amd_get_stats(
     void* handle,
     UINT64* out_decoded,
     UINT64* out_vp,
@@ -3594,14 +3989,14 @@ TELEM_EXPORT void telem_amd_get_stats(
     UINT64* out_received
 ) {
     if (!handle) return;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (out_decoded) *out_decoded = ctx->framesDecoded;
     if (out_vp) *out_vp = ctx->framesVPProcessed;
     if (out_submitted) *out_submitted = ctx->framesSubmitted;
     if (out_received) *out_received = ctx->framesReceived;
 }
 
-TELEM_EXPORT void telem_amd_get_extended_stats(
+SC_H_EXPORT void sc_h_amd_get_extended_stats(
     void* handle,
     UINT64* out_hud_updates,
     UINT64* out_video_updates,
@@ -3611,7 +4006,7 @@ TELEM_EXPORT void telem_amd_get_extended_stats(
     UINT64* out_ignored
 ) {
     if (!handle) return;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (out_hud_updates) *out_hud_updates = ctx->hudUpdates;
     if (out_video_updates) *out_video_updates = ctx->videoUpdates;
     if (out_input_full) *out_input_full = ctx->amfInputFullCount;
@@ -3620,18 +4015,18 @@ TELEM_EXPORT void telem_amd_get_extended_stats(
     if (out_ignored) *out_ignored = ctx->amfIgnoredSubmissions;
 }
 
-TELEM_EXPORT void telem_amd_get_etap1_stats(
+SC_H_EXPORT void sc_h_amd_get_etap1_stats(
     void* handle,
     UINT64* out_blend_calls,
     UINT64* out_gpu_profiled_frames
 ) {
     if (!handle) return;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (out_blend_calls) *out_blend_calls = ctx->blendCalls;
     if (out_gpu_profiled_frames) *out_gpu_profiled_frames = ctx->gpuProfiledFrames;
 }
 
-TELEM_EXPORT void telem_amd_get_etap2_stats(
+SC_H_EXPORT void sc_h_amd_get_etap2_stats(
     void* handle,
     UINT64* out_gpu_hud_frames,
     UINT64* out_hud_texture_creates,
@@ -3639,25 +4034,25 @@ TELEM_EXPORT void telem_amd_get_etap2_stats(
     int* out_hud_mode
 ) {
     if (!handle) return;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (out_gpu_hud_frames) *out_gpu_hud_frames = ctx->gpuHUDFrames;
     if (out_hud_texture_creates) *out_hud_texture_creates = ctx->hudTextureCreates;
     if (out_hud_texture_uploads) *out_hud_texture_uploads = ctx->hudTextureUploads;
     if (out_hud_mode) *out_hud_mode = ctx->hudMode;
 }
 
-TELEM_EXPORT void telem_amd_get_etap3_stats(
+SC_H_EXPORT void sc_h_amd_get_etap3_stats(
     void* handle,
     UINT64* out_hud_uploaded_bytes,
     UINT64* out_hud_uploaded_rects
 ) {
     if (!handle) return;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (out_hud_uploaded_bytes) *out_hud_uploaded_bytes = ctx->hudUploadedBytes;
     if (out_hud_uploaded_rects) *out_hud_uploaded_rects = ctx->hudUploadedRects;
 }
 
-TELEM_EXPORT void telem_amd_get_etap4_stats(
+SC_H_EXPORT void sc_h_amd_get_etap4_stats(
     void* handle,
     UINT64* out_read_calls,
     UINT64* out_video_samples,
@@ -3673,7 +4068,7 @@ TELEM_EXPORT void telem_amd_get_etap4_stats(
     UINT* out_decoder_format
 ) {
     if (!handle) return;
-    TelemAMDContext* ctx = static_cast<TelemAMDContext*>(handle);
+    ScHAMDContext* ctx = static_cast<ScHAMDContext*>(handle);
     if (out_read_calls) *out_read_calls = ctx->mfReadSampleCalls;
     if (out_video_samples) *out_video_samples = ctx->mfVideoSamples;
     if (out_stream_ticks) *out_stream_ticks = ctx->mfStreamTicks;
@@ -3688,7 +4083,7 @@ TELEM_EXPORT void telem_amd_get_etap4_stats(
     if (out_decoder_format) *out_decoder_format = static_cast<UINT>(ctx->decoderOutputFormat);
 }
 
-TELEM_EXPORT void telem_amd_get_last_frame_timings(
+SC_H_EXPORT void sc_h_amd_get_last_frame_timings(
     void* handle,
     double* out_mf_read_sample_ms,
     double* out_mf_surface_acquire_ms,
@@ -3706,8 +4101,8 @@ TELEM_EXPORT void telem_amd_get_last_frame_timings(
     double* out_packet_write_ms
 ) {
     if (!handle) return;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
-    const TelemAMDFrameTimings& t = ctx->lastTimings;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
+    const ScHAMDFrameTimings& t = ctx->lastTimings;
     if (out_mf_read_sample_ms) *out_mf_read_sample_ms = t.mfReadSampleMs;
     if (out_mf_surface_acquire_ms) *out_mf_surface_acquire_ms = t.mfSurfaceAcquireMs;
     if (out_base_gpu_copy_ms) *out_base_gpu_copy_ms = t.baseGpuCopyMs;
@@ -3724,10 +4119,10 @@ TELEM_EXPORT void telem_amd_get_last_frame_timings(
     if (out_packet_write_ms) *out_packet_write_ms = t.packetWriteMs;
 }
 
-TELEM_EXPORT int telem_amd_set_preview_tap(
+SC_H_EXPORT int sc_h_amd_set_preview_tap(
     void* handle, int enabled, UINT width, UINT height, UINT interval_frames) {
     if (!handle) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (!enabled) {
         ctx->previewTapEnabled = false;
         ctx->vpPipeline.ReleasePreviewTap();
@@ -3746,11 +4141,11 @@ TELEM_EXPORT int telem_amd_set_preview_tap(
     return 1;
 }
 
-TELEM_EXPORT int telem_amd_poll_preview_tap(
+SC_H_EXPORT int sc_h_amd_poll_preview_tap(
     void* handle, uint8_t* out_bgra, UINT capacity, UINT* out_width,
     UINT* out_height, UINT* out_frame, double* out_readback_ms) {
     if (!handle || !out_bgra) return 0;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     if (!ctx->previewTapEnabled || !ctx->vpPipeline.IsPreviewTapConfigured()) return 0;
     if (out_width) *out_width = ctx->previewTapWidth;
     if (out_height) *out_height = ctx->previewTapHeight;
@@ -3758,19 +4153,19 @@ TELEM_EXPORT int telem_amd_poll_preview_tap(
         out_bgra, capacity, out_frame, out_readback_ms) ? 1 : 0;
 }
 
-TELEM_EXPORT int telem_amd_get_encoder_codec(void* handle) {
+SC_H_EXPORT int sc_h_amd_get_encoder_codec(void* handle) {
     if (!handle) return -1;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     return static_cast<int>(ctx->amfEncoder.GetCodecType());
 }
 
-TELEM_EXPORT int telem_amd_get_encoder_preset(void* handle) {
+SC_H_EXPORT int sc_h_amd_get_encoder_preset(void* handle) {
     if (!handle) return -1;
-    TelemAMDContext* ctx = (TelemAMDContext*)handle;
+    ScHAMDContext* ctx = (ScHAMDContext*)handle;
     return static_cast<int>(ctx->amfEncoder.GetQualityPreset());
 }
 
-TELEM_EXPORT void telem_amd_get_encoder_qp_stats(
+SC_H_EXPORT void sc_h_amd_get_encoder_qp_stats(
     void* handle,
     double* outAvgQp,
     int64_t* outMinQp,
@@ -3788,7 +4183,7 @@ TELEM_EXPORT void telem_amd_get_encoder_qp_stats(
         if (outAvgQp) *outAvgQp = 0.0;
         return;
     }
-    auto* ctx = static_cast<TelemAMDContext*>(handle);
+    auto* ctx = static_cast<ScHAMDContext*>(handle);
     const auto& stats = ctx->amfEncoder.GetQPStats();
     if (outSamples) *outSamples = stats.samples;
     if (outSupported) *outSupported = stats.supported ? 1 : 0;
@@ -3806,8 +4201,8 @@ TELEM_EXPORT void telem_amd_get_encoder_qp_stats(
 
 // Additive diagnostic export (ABI 9 unchanged): raw HEVC statistics-feedback
 // AMF_RESULT values and per-statistic sample counts. Layout mirrors
-// TelemAMDQPFeedbackDiag in amd_native_exporter.py.
-struct TelemAMDQPFeedbackDiag {
+// ScHAMDQPFeedbackDiag in amd_native_exporter.py.
+struct ScHAMDQPFeedbackDiag {
     int32_t encoder_set_result;
     int32_t surface_set_result;
     int32_t last_frame_qp_result;
@@ -3832,9 +4227,9 @@ struct TelemAMDQPFeedbackDiag {
     int64_t last_pts;
 };
 
-TELEM_EXPORT int telem_amd_get_encoder_qp_feedback_diag(void* handle, TelemAMDQPFeedbackDiag* out) {
+SC_H_EXPORT int sc_h_amd_get_encoder_qp_feedback_diag(void* handle, ScHAMDQPFeedbackDiag* out) {
     if (!handle || !out) return 0;
-    auto* ctx = static_cast<TelemAMDContext*>(handle);
+    auto* ctx = static_cast<ScHAMDContext*>(handle);
     const auto& d = ctx->amfEncoder.GetQPFeedbackDiag();
     *out = {};
     out->encoder_set_result = d.encoderSetResult;
@@ -3861,7 +4256,7 @@ TELEM_EXPORT int telem_amd_get_encoder_qp_feedback_diag(void* handle, TelemAMDQP
     return 1;
 }
 
-struct TelemAMDCapsReport {
+struct ScHAMDCapsReport {
     int h264_available;
     int h264_8bit_available;
     int hevc_available;
@@ -3876,30 +4271,30 @@ struct TelemAMDCapsReport {
 // ETAP 5Z.2 (additive, ABI 9 unchanged): colour pipeline introspection.
 // Bit 0 = HLG_TO_SDR, bit 1 = HLG_PRESERVE implemented by this DLL build.
 // P10.58D: bit 2 = SDR_EXACT (exact SDR base stage, BT.709 HUD, VUI tags).
-TELEM_EXPORT int telem_amd_get_color_features() {
+SC_H_EXPORT int sc_h_amd_get_color_features() {
     return 0x7;
 }
 
 // P10.58D (additive, ABI 9 unchanged): SDR base stage of this context.
 // 1 = SDR_EXACT_COMPUTE, 0 = legacy VideoProcessorBlt (or not an SDR context),
 // -1 = invalid handle.
-TELEM_EXPORT int telem_amd_get_sdr_base_mode(void* handle) {
+SC_H_EXPORT int sc_h_amd_get_sdr_base_mode(void* handle) {
     if (!handle) return -1;
-    const TelemAMDContext* ctx = static_cast<TelemAMDContext*>(handle);
+    const ScHAMDContext* ctx = static_cast<ScHAMDContext*>(handle);
     return (ctx->sdrExact && ctx->colorPipeline == 0) ? 1 : 0;
 }
 
 // Colour pipeline actually applied to this context (0 SDR, 1 HLG_TO_SDR, 2 HLG_PRESERVE).
-TELEM_EXPORT int telem_amd_get_color_pipeline(void* handle) {
+SC_H_EXPORT int sc_h_amd_get_color_pipeline(void* handle) {
     if (!handle) return -1;
-    return static_cast<TelemAMDContext*>(handle)->colorPipeline;
+    return static_cast<ScHAMDContext*>(handle)->colorPipeline;
 }
 
 // Real HEVC Main10 encode test with the production encoder class: Init with
 // AMF_SURFACE_P010 + Main10 + 10-bit, then encode frames until a packet is
 // produced.  CAP_MAX_PROFILE under-reports Main10 on Vega (ETAP 5Z.1), so the
 // capability API is deliberately not used.  1 = supported, 0 = not, -1 = error.
-TELEM_EXPORT int telem_amd_probe_hevc_main10() {
+SC_H_EXPORT int sc_h_amd_probe_hevc_main10() {
     ID3D11Device* dev = nullptr;
     ID3D11DeviceContext* dc = nullptr;
     D3D_FEATURE_LEVEL fls[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
@@ -3948,9 +4343,9 @@ TELEM_EXPORT int telem_amd_probe_hevc_main10() {
     return result;
 }
 
-TELEM_EXPORT int telem_amd_probe_capabilities(TelemAMDCapsReport* out_caps) {
+SC_H_EXPORT int sc_h_amd_probe_capabilities(ScHAMDCapsReport* out_caps) {
     if (!out_caps) return 0;
-    std::memset(out_caps, 0, sizeof(TelemAMDCapsReport));
+    std::memset(out_caps, 0, sizeof(ScHAMDCapsReport));
 
     HMODULE hAMFRT = LoadLibraryW(L"amfrt64.dll");
     if (!hAMFRT) {

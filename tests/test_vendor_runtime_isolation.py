@@ -104,12 +104,12 @@ def test_amd_runtime_isolated(app_root: Path) -> None:
     amd_bin = app_root / "runtime" / "amd" / "bin"
     assert amd_bin.is_dir()
 
-    amd_dll = amd_bin / "telem_amd_native.dll"
+    amd_dll = amd_bin / "sc_h_amd_native.dll"
     if _is_portable_package(app_root) or "amd" in _host_gpu_vendors():
         assert amd_dll.is_file(), f"Missing required AMD native DLL: {amd_dll}"
     if amd_dll.is_file():
         _assert_file_matches_manifest_entry(
-            amd_dll, _manifest_entry(app_root, "amd", "amd/bin/telem_amd_native.dll")
+            amd_dll, _manifest_entry(app_root, "amd", "amd/bin/sc_h_amd_native.dll")
         )
 
     # Verify no foreign vendor files exist in AMD bin
@@ -139,6 +139,7 @@ def test_intel_runtime_isolated(app_root: Path) -> None:
 
     # Verify no foreign vendor files exist in Intel bin
     forbidden_in_intel = [
+        "sc_h_amd_native.dll",
         "telem_amd_native.dll",
         "telem_nvenc_native.dll",
         "libwinpthread-1.dll",
@@ -153,6 +154,7 @@ def test_nvidia_runtime_isolated(app_root: Path) -> None:
     assert nvidia_bin.is_dir()
 
     forbidden_in_nvidia = [
+        "sc_h_amd_native.dll",
         "telem_amd_native.dll",
         "telem_intel_native.dll",
         "libwinpthread-1.dll",
@@ -168,6 +170,7 @@ def test_common_runtime_contains_no_vendor_native_dll(app_root: Path) -> None:
     assert common_dir.is_dir()
 
     vendor_native_names = {
+        "sc_h_amd_native.dll",
         "telem_amd_native.dll",
         "telem_intel_native.dll",
         "telem_nvenc_native.dll",
@@ -190,8 +193,8 @@ def test_vendor_dirs_do_not_mix_known_native_dlls(app_root: Path) -> None:
     nvidia_files = {p.name.lower() for p in (runtime / "nvidia" / "bin").glob("*")}
 
     assert "telem_intel_native.dll" not in amd_files
-    assert "telem_amd_native.dll" not in intel_files
-    assert "telem_amd_native.dll" not in nvidia_files
+    assert "sc_h_amd_native.dll" not in intel_files
+    assert "sc_h_amd_native.dll" not in nvidia_files
     assert "telem_intel_native.dll" not in nvidia_files
 
 
@@ -205,10 +208,10 @@ def test_intel_loader_uses_only_intel_runtime(app_root: Path) -> None:
 
 
 def test_amd_loader_uses_only_amd_runtime(app_root: Path) -> None:
-    """Verify that get_amd_native_dll points strictly to runtime/amd/bin."""
+    """Verify that get_amd_native_dll points strictly to runtime/amd/bin/sc_h_amd_native.dll."""
     dll_path = runtime_paths.get_amd_native_dll()
     norm = str(dll_path.resolve()).replace("\\", "/")
-    assert norm.endswith("runtime/amd/bin/telem_amd_native.dll")
+    assert norm.endswith("runtime/amd/bin/sc_h_amd_native.dll")
     if _is_portable_package(app_root) or "amd" in _host_gpu_vendors():
         assert dll_path.is_file(), f"AMD DLL does not exist: {dll_path}"
 
@@ -419,19 +422,25 @@ def test_portable_package_mandatory_libraries_contract(app_root: Path, tmp_path:
     res_missing = rdc.verify_dist(fake_dist)
     assert res_missing["ok"] is False
     for must_report in (
-        "missing amd/bin/telem_amd_native.dll",
+        "missing amd/bin/sc_h_amd_native.dll",
         "missing intel/bin/telem_intel_native.dll",
         "missing nvidia/bin/telem_nvenc_native.dll",
         "missing generic/bin/telem_d3d11_generic.dll",
         "missing common/ffmpeg/ffmpeg.exe",
-        "missing common/telemetry/gpmf/telem_gpmf_native.pyd",
+        "missing common/telemetry/gpmf/sc_h_gpmf_native.pyd",
     ):
         assert must_report in res_missing["problems"], f"Portable dist check missed {must_report}"
 
     # Tampered AMD DLL in portable dist must be flagged as SHA-256/size mismatch
-    (fake_dist / "runtime" / "amd" / "bin" / "telem_amd_native.dll").write_bytes(b"corrupted")
+    (fake_dist / "runtime" / "amd" / "bin" / "sc_h_amd_native.dll").write_bytes(b"corrupted")
     res_tampered = rdc.verify_dist(fake_dist)
     assert res_tampered["ok"] is False
     assert any(
-        "SHA-256/size mismatch runtime/amd/bin/telem_amd_native.dll" in p for p in res_tampered["problems"]
+        "SHA-256/size mismatch runtime/amd/bin/sc_h_amd_native.dll" in p for p in res_tampered["problems"]
     )
+
+    # Legacy pre-P10.59D1 filenames in dist/runtime must be rejected
+    (fake_dist / "runtime" / "amd" / "bin" / "telem_amd_native.dll").write_bytes(b"legacy")
+    res_legacy = rdc.verify_dist(fake_dist)
+    assert res_legacy["ok"] is False
+    assert any("legacy renamed binary" in p and "telem_amd_native.dll" in p for p in res_legacy["problems"])

@@ -376,15 +376,15 @@ def _probe_dxgi_identity() -> dict[str, Any] | None:
 
 
 def _probe_via_native_dll() -> dict[str, Any] | None:
-    """Probe hardware capabilities directly via telem_amd_native.dll."""
+    """Probe hardware capabilities directly via sc_h_amd_native.dll."""
     if os.name != "nt":
         return None
     try:
         import ctypes
         repo_root = Path(__file__).resolve().parents[2]
         candidates = [
-            repo_root / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "bin" / "telem_amd_native.dll",
-            repo_root / "runtime" / "amd" / "bin" / "telem_amd_native.dll",
+            repo_root / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "bin" / "sc_h_amd_native.dll",
+            repo_root / "runtime" / "amd" / "bin" / "sc_h_amd_native.dll",
         ]
         dll_path = next((p for p in candidates if p.exists()), None)
         if not dll_path:
@@ -393,11 +393,11 @@ def _probe_via_native_dll() -> dict[str, Any] | None:
         from src.sc_h_env import sc_h_sync_dll_env
         sc_h_sync_dll_env()
         dll = ctypes.CDLL(str(dll_path))
-        if not hasattr(dll, "telem_amd_probe_capabilities"):
+        if not hasattr(dll, "sc_h_amd_probe_capabilities"):
             return None
 
         buf = (ctypes.c_int * 9)()
-        res = dll.telem_amd_probe_capabilities(ctypes.cast(buf, ctypes.c_void_p))
+        res = dll.sc_h_amd_probe_capabilities(ctypes.cast(buf, ctypes.c_void_p))
         if res != 1:
             return None
 

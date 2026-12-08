@@ -40,9 +40,9 @@ def test_ordered_map_preserves_custom_texts_as_above_layer():
 def test_native_ordered_above_entrypoints_are_present():
     from pathlib import Path
 
-    source = (Path(__file__).parents[1] / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "src" / "telem_amd_native.cpp").read_text(encoding="utf-8")
+    source = (Path(__file__).parents[1] / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "src" / "sc_h_amd_native.cpp").read_text(encoding="utf-8")
     vp = (Path(__file__).parents[1] / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "src" / "d3d11_vp_pipeline.cpp").read_text(encoding="utf-8")
-    assert "telem_amd_set_above_map_mode" in source
-    assert "telem_amd_update_above_map" in source
+    assert "sc_h_amd_set_above_map_mode" in source
+    assert "sc_h_amd_update_above_map" in source
     assert "BlendAboveMap" in vp
     assert "after GPU_MAP" in vp

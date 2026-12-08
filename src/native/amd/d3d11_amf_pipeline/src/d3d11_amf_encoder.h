@@ -68,7 +68,7 @@ struct AMFEncoderQPFeedbackDiag {
     int64_t lastMinQp = -1;
     int64_t lastMaxQp = -1;
     int64_t lastPts = -1;
-    bool surfaceFlagEnabled = true;   // TELEM_AMD_QP_FEEDBACK_SURFACE=0 disables (A/B diagnosis)
+    bool surfaceFlagEnabled = true;   // SC_H_AMD_QP_FEEDBACK_SURFACE=0 disables (A/B diagnosis)
 };
 
 class D3D11AMFEncoder {

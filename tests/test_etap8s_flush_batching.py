@@ -18,7 +18,7 @@ from src.indicators.compositor import compose_overlay
 from src.indicators.text_cache import AboveTextCache, TextRasterKey
 
 root = Path(__file__).resolve().parents[1]
-dll_path = root / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "bin" / "telem_amd_native.dll"
+dll_path = root / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "bin" / "sc_h_amd_native.dll"
 
 
 def test_flush_batching_render_order():

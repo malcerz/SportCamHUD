@@ -5,7 +5,7 @@ from pathlib import Path
 import pybind11
 
 def build(out_dir=None, experimental_gpsfix_filter=False):
-    """Build telem_gpmf_native.pyd from src/native/common/gpmf into OUT_DIR.
+    """Build sc_h_gpmf_native.pyd from src/native/common/gpmf into OUT_DIR.
 
     OUT_DIR defaults to build/native_gpmf (never the runtime tree): copy the verified binary to
     runtime/common/telemetry/gpmf and update runtime/runtime_manifest.json as a separate, explicit step.
@@ -36,7 +36,7 @@ def build(out_dir=None, experimental_gpsfix_filter=False):
     pybind_inc = pybind11.get_include()
     gpmf_inc = str(root / "third_party" / "gpmf-parser")
 
-    out_pyd = str(out_dir / "telem_gpmf_native.pyd")
+    out_pyd = str(out_dir / "sc_h_gpmf_native.pyd")
     src_bindings = str(src_dir / "gpmf_bindings.cpp")
     src_extractor = str(src_dir / "gpmf_extractor.cpp")
     src_parser = str(root / "third_party" / "gpmf-parser" / "GPMF_parser.c")

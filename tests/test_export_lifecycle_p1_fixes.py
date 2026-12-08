@@ -103,21 +103,21 @@ def test_async_producer_exception_cleans_up_resources(monkeypatch, tmp_path):
 
     # Mock native dll
     mock_dll = MagicMock()
-    mock_dll.telem_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
-    mock_dll.telem_amd_get_build_info.return_value = b"build_id=test,build_timestamp=2026-08-20T00:00:00"
-    mock_dll.telem_amd_create.return_value = 12345  # valid fake context handle
-    mock_dll.telem_amd_set_diagnostics.return_value = 1
-    mock_dll.telem_amd_set_profiling.return_value = 1
-    mock_dll.telem_amd_set_hud_enabled.return_value = 1
-    mock_dll.telem_amd_set_hud_mode.return_value = 1
-    mock_dll.telem_amd_set_map_mode.return_value = 1
-    mock_dll.telem_amd_set_above_map_mode.return_value = 1
-    mock_dll.telem_amd_set_chart_mode.return_value = 1
-    mock_dll.telem_amd_set_gauge_mode.return_value = 1
-    mock_dll.telem_amd_set_source_rotation.return_value = 1
-    mock_dll.telem_amd_set_decode_mode.return_value = 1
-    mock_dll.telem_amd_read_video_sample.return_value = 1
-    mock_dll.telem_amd_close.return_value = 1
+    mock_dll.sc_h_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
+    mock_dll.sc_h_amd_get_build_info.return_value = b"build_id=test,build_timestamp=2026-08-20T00:00:00"
+    mock_dll.sc_h_amd_create.return_value = 12345  # valid fake context handle
+    mock_dll.sc_h_amd_set_diagnostics.return_value = 1
+    mock_dll.sc_h_amd_set_profiling.return_value = 1
+    mock_dll.sc_h_amd_set_hud_enabled.return_value = 1
+    mock_dll.sc_h_amd_set_hud_mode.return_value = 1
+    mock_dll.sc_h_amd_set_map_mode.return_value = 1
+    mock_dll.sc_h_amd_set_above_map_mode.return_value = 1
+    mock_dll.sc_h_amd_set_chart_mode.return_value = 1
+    mock_dll.sc_h_amd_set_gauge_mode.return_value = 1
+    mock_dll.sc_h_amd_set_source_rotation.return_value = 1
+    mock_dll.sc_h_amd_set_decode_mode.return_value = 1
+    mock_dll.sc_h_amd_read_video_sample.return_value = 1
+    mock_dll.sc_h_amd_close.return_value = 1
 
     monkeypatch.setattr("ctypes.CDLL", lambda path: mock_dll)
     monkeypatch.setenv("AMD_CPU_GPU_PIPELINE", "ASYNC")
@@ -149,9 +149,9 @@ def test_async_producer_exception_cleans_up_resources(monkeypatch, tmp_path):
                 target_fps=30.0,
             )
 
-    # telem_amd_close must have been called exactly once
-    assert mock_dll.telem_amd_close.call_count == 1
-    mock_dll.telem_amd_close.assert_called_once_with(12345)
+    # sc_h_amd_close must have been called exactly once
+    assert mock_dll.sc_h_amd_close.call_count == 1
+    mock_dll.sc_h_amd_close.assert_called_once_with(12345)
 
 
 # ===========================================================================
@@ -163,21 +163,21 @@ def test_sync_exception_cleans_up_resources(monkeypatch, tmp_path):
 
     # Mock native dll
     mock_dll = MagicMock()
-    mock_dll.telem_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
-    mock_dll.telem_amd_get_build_info.return_value = b"build_id=test,build_timestamp=2026-08-20T00:00:00"
-    mock_dll.telem_amd_create.return_value = 67890  # valid fake context handle
-    mock_dll.telem_amd_set_diagnostics.return_value = 1
-    mock_dll.telem_amd_set_profiling.return_value = 1
-    mock_dll.telem_amd_set_hud_enabled.return_value = 1
-    mock_dll.telem_amd_set_hud_mode.return_value = 1
-    mock_dll.telem_amd_set_map_mode.return_value = 1
-    mock_dll.telem_amd_set_above_map_mode.return_value = 1
-    mock_dll.telem_amd_set_chart_mode.return_value = 1
-    mock_dll.telem_amd_set_gauge_mode.return_value = 1
-    mock_dll.telem_amd_set_source_rotation.return_value = 1
-    mock_dll.telem_amd_set_decode_mode.return_value = 1
-    mock_dll.telem_amd_read_video_sample.side_effect = ValueError("Injected consume failure")
-    mock_dll.telem_amd_close.return_value = 1
+    mock_dll.sc_h_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
+    mock_dll.sc_h_amd_get_build_info.return_value = b"build_id=test,build_timestamp=2026-08-20T00:00:00"
+    mock_dll.sc_h_amd_create.return_value = 67890  # valid fake context handle
+    mock_dll.sc_h_amd_set_diagnostics.return_value = 1
+    mock_dll.sc_h_amd_set_profiling.return_value = 1
+    mock_dll.sc_h_amd_set_hud_enabled.return_value = 1
+    mock_dll.sc_h_amd_set_hud_mode.return_value = 1
+    mock_dll.sc_h_amd_set_map_mode.return_value = 1
+    mock_dll.sc_h_amd_set_above_map_mode.return_value = 1
+    mock_dll.sc_h_amd_set_chart_mode.return_value = 1
+    mock_dll.sc_h_amd_set_gauge_mode.return_value = 1
+    mock_dll.sc_h_amd_set_source_rotation.return_value = 1
+    mock_dll.sc_h_amd_set_decode_mode.return_value = 1
+    mock_dll.sc_h_amd_read_video_sample.side_effect = ValueError("Injected consume failure")
+    mock_dll.sc_h_amd_close.return_value = 1
 
     monkeypatch.setattr("ctypes.CDLL", lambda path: mock_dll)
     monkeypatch.setenv("AMD_CPU_GPU_PIPELINE", "SYNC")
@@ -208,9 +208,9 @@ def test_sync_exception_cleans_up_resources(monkeypatch, tmp_path):
             target_fps=30.0,
         )
 
-    # telem_amd_close must have been called exactly once
-    assert mock_dll.telem_amd_close.call_count == 1
-    mock_dll.telem_amd_close.assert_called_once_with(67890)
+    # sc_h_amd_close must have been called exactly once
+    assert mock_dll.sc_h_amd_close.call_count == 1
+    mock_dll.sc_h_amd_close.assert_called_once_with(67890)
 
 
 # ===========================================================================
@@ -221,20 +221,20 @@ def test_cancel_event_closes_context_and_kills_proc_dec(monkeypatch, tmp_path):
     from src.ffmpeg.amd_native_exporter import export_amd_native_d3d11
 
     mock_dll = MagicMock()
-    mock_dll.telem_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
-    mock_dll.telem_amd_get_build_info.return_value = b"build_id=test,build_timestamp=2026-08-20T00:00:00"
-    mock_dll.telem_amd_create.return_value = 11111
-    mock_dll.telem_amd_set_diagnostics.return_value = 1
-    mock_dll.telem_amd_set_profiling.return_value = 1
-    mock_dll.telem_amd_set_hud_enabled.return_value = 1
-    mock_dll.telem_amd_set_hud_mode.return_value = 1
-    mock_dll.telem_amd_set_map_mode.return_value = 1
-    mock_dll.telem_amd_set_above_map_mode.return_value = 1
-    mock_dll.telem_amd_set_chart_mode.return_value = 1
-    mock_dll.telem_amd_set_gauge_mode.return_value = 1
-    mock_dll.telem_amd_set_source_rotation.return_value = 1
-    mock_dll.telem_amd_set_decode_mode.return_value = 1
-    mock_dll.telem_amd_close.return_value = 1
+    mock_dll.sc_h_amd_get_abi_version.return_value = AMD_NATIVE_ABI_VERSION
+    mock_dll.sc_h_amd_get_build_info.return_value = b"build_id=test,build_timestamp=2026-08-20T00:00:00"
+    mock_dll.sc_h_amd_create.return_value = 11111
+    mock_dll.sc_h_amd_set_diagnostics.return_value = 1
+    mock_dll.sc_h_amd_set_profiling.return_value = 1
+    mock_dll.sc_h_amd_set_hud_enabled.return_value = 1
+    mock_dll.sc_h_amd_set_hud_mode.return_value = 1
+    mock_dll.sc_h_amd_set_map_mode.return_value = 1
+    mock_dll.sc_h_amd_set_above_map_mode.return_value = 1
+    mock_dll.sc_h_amd_set_chart_mode.return_value = 1
+    mock_dll.sc_h_amd_set_gauge_mode.return_value = 1
+    mock_dll.sc_h_amd_set_source_rotation.return_value = 1
+    mock_dll.sc_h_amd_set_decode_mode.return_value = 1
+    mock_dll.sc_h_amd_close.return_value = 1
 
     monkeypatch.setattr("ctypes.CDLL", lambda path: mock_dll)
     monkeypatch.setenv("AMD_CPU_GPU_PIPELINE", "SYNC")
@@ -267,8 +267,8 @@ def test_cancel_event_closes_context_and_kills_proc_dec(monkeypatch, tmp_path):
     )
 
     assert result is False
-    assert mock_dll.telem_amd_close.call_count == 1
-    mock_dll.telem_amd_close.assert_called_once_with(11111)
+    assert mock_dll.sc_h_amd_close.call_count == 1
+    mock_dll.sc_h_amd_close.assert_called_once_with(11111)
 
 
 # ===========================================================================
