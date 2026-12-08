@@ -36,7 +36,7 @@ def check_parity():
         "src/telemetry_heading.py",
         "src/render_preparation.py",
         "src/native/gpmf/telem_gpmf_native.pyd",
-        "native/d3d11_amf_pipeline/bin/telem_amd_native.dll"
+        "src/native/amd/d3d11_amf_pipeline/bin/telem_amd_native.dll"
     ]
     
     # Also verify all items in manifest

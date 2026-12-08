@@ -18,7 +18,7 @@ def test_hud_dirty_rect_layout():
     assert r.height == 400
 
 def test_batched_regions_null_safety():
-    dll_path = Path("native/d3d11_amf_pipeline/bin/telem_amd_native.dll").resolve()
+    dll_path = Path(__file__).resolve().parents[1] / "src/native/amd/d3d11_amf_pipeline/bin/telem_amd_native.dll"
     if not dll_path.exists():
         pytest.skip("telem_amd_native.dll not built.")
 
@@ -42,7 +42,7 @@ def test_batched_regions_null_safety():
     assert dll.telem_amd_update_above_regions_batch(c_void_p(12345), c_void_p(12345), 0, rects, 1) == 0
 
 def test_batched_regions_edge_geometries():
-    dll_path = Path("native/d3d11_amf_pipeline/bin/telem_amd_native.dll").resolve()
+    dll_path = Path(__file__).resolve().parents[1] / "src/native/amd/d3d11_amf_pipeline/bin/telem_amd_native.dll"
     if not dll_path.exists():
         pytest.skip("telem_amd_native.dll not built.")
 

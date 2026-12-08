@@ -17,8 +17,8 @@ from src.ffmpeg.nvidia_color import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-HEADER = ROOT / "src/native/nvidia/d3d11_nvenc_pipeline/include/telem_nvenc_api.h"
-PASCAL_HEADER = ROOT / "native/d3d11_nvenc_pipeline/include/telem_nvenc_api.h"
+HEADER = ROOT / "src/native/nvidia/d3d11_nvenc_modern/include/telem_nvenc_api.h"
+PASCAL_HEADER = ROOT / "src/native/nvidia/d3d11_nvenc_pascal/include/telem_nvenc_api.h"
 ALL_CAPS = 0xFF
 PASCAL_CAPS = ALL_CAPS & ~nc.NV_COLOR_CAP_AV1_SIGNAL
 

@@ -11,7 +11,7 @@ import pytest
 from src.ffmpeg import nvidia_config as nc
 
 ROOT = Path(__file__).resolve().parents[1]
-HEADER = ROOT / "src/native/nvidia/d3d11_nvenc_pipeline/include/telem_nvenc_api.h"
+HEADER = ROOT / "src/native/nvidia/d3d11_nvenc_modern/include/telem_nvenc_api.h"
 
 
 def test_stream_config_struct_abi():

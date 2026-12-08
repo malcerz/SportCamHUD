@@ -24,7 +24,7 @@ add_library(telem_nvenc_native SHARED
     src/indicators/lean_indicator.cpp
 )
 
-target_compile_definitions(telem_nvenc_native PRIVATE TELEM_NVENC_BUILD_DLL)
+target_compile_definitions(telem_nvenc_native PRIVATE TELEM_NVENC_BUILD_DLL NVENCAPI_MINOR_VERSION=0)
 
 target_include_directories(telem_nvenc_native PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -47,7 +47,7 @@ target_link_libraries(telem_nvenc_native PRIVATE
 
 set_target_properties(telem_nvenc_native PROPERTIES
     PREFIX ""
-    OUTPUT_NAME "telem_nvenc_native"
+    OUTPUT_NAME "telem_nvenc_p400"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/bin"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/bin"
     ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/lib"

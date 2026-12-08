@@ -7,7 +7,7 @@ from pathlib import Path
 def test_production_default_fused_selected():
     """Verify that with no ENV overrides, Fused mode is active by default."""
     root = Path(__file__).resolve().parent.parent
-    cpp_source = (root / "native" / "d3d11_amf_pipeline" / "src" / "d3d11_vp_pipeline.cpp").read_text(encoding="utf-8")
+    cpp_source = (root / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "src" / "d3d11_vp_pipeline.cpp").read_text(encoding="utf-8")
     
     # Check default return for GetFusedCompositorMode
     assert "static int GetFusedCompositorMode()" in cpp_source
@@ -20,7 +20,7 @@ def test_production_default_fused_selected():
 def test_diagnostic_override_reference_path():
     """Verify that when AMD_FUSED_COMPOSITOR=0 is explicitly requested, legacy reference path is available."""
     root = Path(__file__).resolve().parent.parent
-    cpp_source = (root / "native" / "d3d11_amf_pipeline" / "src" / "d3d11_vp_pipeline.cpp").read_text(encoding="utf-8")
+    cpp_source = (root / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "src" / "d3d11_vp_pipeline.cpp").read_text(encoding="utf-8")
     
     # Check that fusedMode == 0 falls back to legacy shader & pass count
     # The current implementation spells the same diagnostic branch explicitly
@@ -31,8 +31,8 @@ def test_diagnostic_override_reference_path():
 def test_production_fused_shader_presence():
     """Verify that m_nv12FusedComputeShader compiles and is released cleanly."""
     root = Path(__file__).resolve().parent.parent
-    header = (root / "native" / "d3d11_amf_pipeline" / "src" / "d3d11_vp_pipeline.h").read_text(encoding="utf-8")
-    cpp_source = (root / "native" / "d3d11_amf_pipeline" / "src" / "d3d11_vp_pipeline.cpp").read_text(encoding="utf-8")
+    header = (root / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "src" / "d3d11_vp_pipeline.h").read_text(encoding="utf-8")
+    cpp_source = (root / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "src" / "d3d11_vp_pipeline.cpp").read_text(encoding="utf-8")
 
     assert "ID3D11ComputeShader* m_nv12FusedComputeShader" in header
     assert "&m_nv12FusedComputeShader" in cpp_source

@@ -8,7 +8,7 @@ from src.ffmpeg.amd_native_exporter import (
 
 
 ROOT = Path(__file__).resolve().parents[1]
-NATIVE = ROOT / "native" / "d3d11_amf_pipeline" / "src"
+NATIVE = ROOT / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "src"
 
 
 def test_etap3_abi_and_region_entrypoint():

@@ -94,7 +94,7 @@ def metrics(a, b):
 def main():
     out = ROOT / "Raporty/etap5w_map_artifacts"
     out.mkdir(exist_ok=True)
-    dll = ROOT / "native/d3d11_amf_pipeline/bin/telem_amd_native.dll"
+    dll = ROOT / "src/native/amd/d3d11_amf_pipeline/bin/telem_amd_native.dll"
     cases = []
     # Each context retains a single viewport geometry, like a production job.
     for path_name, path, rotate in [("direct", 0, False), ("two_pass", 1, True), ("fused", 1, True)]:

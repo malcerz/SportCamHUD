@@ -72,7 +72,7 @@ def main() -> int:
     libs = [make_import_lib(msvc.OUT_DIR / name, gendef, dlltool) for name in msvc.LINK_DLLS]
     out_dll = OUT_DIR / "telem_d3d11_generic.dll"
     generic_dir = msvc.SRC.parent
-    nv_dir = msvc.ROOT / "src" / "native" / "nvidia" / "d3d11_nvenc_pipeline"
+    nv_dir = msvc.ROOT / "src" / "native" / "nvidia" / "d3d11_nvenc_modern"
     ind_dir = nv_dir / "src" / "indicators"
     hud_sources = msvc.gpu_hud_sources() if args.gpu_hud else []
     cmd = [

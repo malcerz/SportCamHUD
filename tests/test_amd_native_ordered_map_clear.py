@@ -6,7 +6,7 @@ from src.ffmpeg.amd_native_exporter import AMD_NATIVE_ABI_VERSION
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VP = ROOT / "native" / "d3d11_amf_pipeline" / "src" / "d3d11_vp_pipeline.cpp"
+VP = ROOT / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "src" / "d3d11_vp_pipeline.cpp"
 
 
 def test_clear_previous_above_is_before_current_gpu_layers():
@@ -113,10 +113,10 @@ def test_above_texture_reuses_existing_native_resource_and_abi_is_current():
 def test_etap2a_fix_run_early_clears_export_exists():
     """ETAP 2A FIX: native exposes the start-of-frame clears on demand."""
     native = (
-        ROOT / "native" / "d3d11_amf_pipeline" / "src" / "telem_amd_native.cpp"
+        ROOT / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "src" / "telem_amd_native.cpp"
     ).read_text(encoding="utf-8")
     header = (
-        ROOT / "native" / "d3d11_amf_pipeline" / "src" / "d3d11_vp_pipeline.h"
+        ROOT / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "src" / "d3d11_vp_pipeline.h"
     ).read_text(encoding="utf-8")
     assert "TELEM_EXPORT int telem_amd_run_early_clears(void* handle)" in native
     # Single implementation: the public wrapper delegates to the exact same

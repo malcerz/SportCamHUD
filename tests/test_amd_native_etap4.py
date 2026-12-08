@@ -4,7 +4,7 @@ from src.ffmpeg.amd_native_exporter import AMD_NATIVE_ABI_VERSION, _AMD_DECODE_M
 
 
 ROOT = Path(__file__).resolve().parents[1]
-NATIVE = ROOT / "native" / "d3d11_amf_pipeline" / "src"
+NATIVE = ROOT / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "src"
 
 
 def test_etap4_abi_and_explicit_decode_modes():

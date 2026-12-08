@@ -18,7 +18,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    source = root / "native/d3d11_amf_pipeline"
+    source = root / "src/native/amd/d3d11_amf_pipeline"
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=True)
     inputs = ["CMakeLists.txt", "src/telem_amd_native.cpp", "src/d3d11_vp_pipeline.cpp",

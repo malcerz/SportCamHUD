@@ -10,7 +10,7 @@ import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = Path("src/native/nvidia/d3d11_nvenc_pipeline")
+SOURCE = Path("src/native/nvidia/d3d11_nvenc_modern")
 DLL = "telem_nvenc_native.dll"
 TOOLCHAIN = "WinLibs 14.2.0posix-19.1.1-12.0.0-ucrt-r2 x86_64"
 SDK = "13.1"

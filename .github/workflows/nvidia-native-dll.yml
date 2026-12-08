@@ -8,7 +8,7 @@ on:
       - tools/build_nvidia_native.py
       - tools/provision_runtime.py
       - runtime/runtime_manifest.json
-      - src/native/nvidia/d3d11_nvenc_pipeline/**
+      - src/native/nvidia/d3d11_nvenc_modern/**
   workflow_dispatch:
 
 permissions:

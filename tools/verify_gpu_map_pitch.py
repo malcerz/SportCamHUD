@@ -258,7 +258,7 @@ def main():
     print("SPORTCAMHUD — NATIVE D3D11 GPU TRACK-UP + PITCH VERIFICATION")
     print("=" * 80)
 
-    test_dll_path = ROOT / "native/d3d11_amf_pipeline/bin_test/telem_amd_native.dll"
+    test_dll_path = ROOT / "src/native/amd/d3d11_amf_pipeline/bin_test/telem_amd_native.dll"
     prod_dll_path = ROOT / "runtime/amd/bin/telem_amd_native.dll"
 
     print(f"[TEST DLL] Path: {test_dll_path}")

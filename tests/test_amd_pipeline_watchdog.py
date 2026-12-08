@@ -98,7 +98,7 @@ def test_progress_callback_cannot_block_render_caller():
 
 def test_native_live_mux_write_is_overlapped_bounded_and_checked():
     source = Path(
-        "native/d3d11_amf_pipeline/src/telem_amd_native.cpp"
+        "src/native/amd/d3d11_amf_pipeline/src/telem_amd_native.cpp"
     ).read_text(encoding="utf-8")
     assert "FILE_FLAG_OVERLAPPED" in source
     assert "WaitForSingleObject(ctx->h265PipeEvent, 15000)" in source
@@ -109,7 +109,7 @@ def test_native_live_mux_write_is_overlapped_bounded_and_checked():
 
 def test_profiling_gpu_queries_have_a_deadline():
     source = Path(
-        "native/d3d11_amf_pipeline/src/d3d11_vp_pipeline.cpp"
+        "src/native/amd/d3d11_amf_pipeline/src/d3d11_vp_pipeline.cpp"
     ).read_text(encoding="utf-8")
     assert "std::chrono::seconds(15)" in source
     assert "while (m_context->GetData" not in source

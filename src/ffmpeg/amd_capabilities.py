@@ -190,7 +190,7 @@ def get_capabilities_cache_path() -> Path:
 def _query_binary() -> Path | None:
     repo_root = Path(__file__).resolve().parents[2]
     candidates = (
-        repo_root / "native" / "d3d11_amf_pipeline" / "bin" / "query_amf_caps.exe",
+        repo_root / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "bin" / "query_amf_caps.exe",
         repo_root / "scratch" / "query_amf_caps.exe",
     )
     return next((p for p in candidates if p.exists()), None)
@@ -383,7 +383,7 @@ def _probe_via_native_dll() -> dict[str, Any] | None:
         import ctypes
         repo_root = Path(__file__).resolve().parents[2]
         candidates = [
-            repo_root / "native" / "d3d11_amf_pipeline" / "bin" / "telem_amd_native.dll",
+            repo_root / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "bin" / "telem_amd_native.dll",
             repo_root / "runtime" / "amd" / "bin" / "telem_amd_native.dll",
         ]
         dll_path = next((p for p in candidates if p.exists()), None)

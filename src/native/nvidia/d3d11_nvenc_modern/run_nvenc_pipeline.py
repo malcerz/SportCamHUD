@@ -13,131 +13,28 @@ import ctypes
 from datetime import timedelta
 
 # Ensure repo root is on sys.path
-ROOT = Path(__file__).resolve().parent.parent.parent
+ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT))
 
-# ── CTYPES STRUCTURES ─────────────────────────────────────────────────────────
+from src.ffmpeg.nvidia_config import (
+    TelemFrameState,
+    TelemNvencConfig,
+    TelemPipelineStats,
+    TelemProgressInfo,
+    load_native_pipeline,
+    telemetry_array_for_dll,
+)
 
-class TelemFrameState(ctypes.Structure):
-    _pack_ = 1
-    _fields_ = [
-        ('frame_index', ctypes.c_uint32),
-        ('timestamp_sec', ctypes.c_double),
-        ('speed_kmh', ctypes.c_float),
-        ('heart_rate_bpm', ctypes.c_float),
-        ('time_str', ctypes.c_char * 32),
-        ('speed_str', ctypes.c_char * 32),
-        ('hr_str', ctypes.c_char * 32),
-    ]
-
-class TelemNvencConfig(ctypes.Structure):
-    _pack_ = 1
-    _fields_ = [
-        ('width', ctypes.c_uint32),
-        ('height', ctypes.c_uint32),
-        ('fps_num', ctypes.c_uint32),
-        ('fps_den', ctypes.c_uint32),
-        ('ring_size', ctypes.c_uint32),
-        ('bit_depth', ctypes.c_uint32),
-        ('preset_p1_to_p7', ctypes.c_uint32),
-        ('tuning_info', ctypes.c_uint32),
-        ('async_nvenc', ctypes.c_int32),
-        ('enable_debug_layer', ctypes.c_int32),
-    ]
-
-class TelemProgressInfo(ctypes.Structure):
-    _pack_ = 1
-    _fields_ = [
-        ('completed_frames', ctypes.c_uint32),
-        ('total_frames', ctypes.c_uint32),
-        ('elapsed_sec', ctypes.c_double),
-        ('current_fps', ctypes.c_double),
-        ('is_active', ctypes.c_int32),
-        ('is_cancelled', ctypes.c_int32),
-        ('is_finished', ctypes.c_int32),
-        ('error_code', ctypes.c_int32),
-        ('error_message', ctypes.c_char * 256),
-    ]
-
-class TelemPipelineStats(ctypes.Structure):
-    _pack_ = 1
-    _fields_ = [
-        ('completed_frames', ctypes.c_uint32),
-        ('wall_time_sec', ctypes.c_double),
-        ('throughput_fps', ctypes.c_double),
-        ('total_bitstream_bytes', ctypes.c_uint64),
-        ('bitrate_mbps', ctypes.c_double),
-        
-        ('avg_latency_ms', ctypes.c_double),
-        ('median_latency_ms', ctypes.c_double),
-        ('p95_latency_ms', ctypes.c_double),
-        ('p99_latency_ms', ctypes.c_double),
-        ('max_latency_ms', ctypes.c_double),
-        
-        ('decode_acquire_ms', ctypes.c_double),
-        ('telemetry_lookup_ms', ctypes.c_double),
-        ('hud_d2d_ms', ctypes.c_double),
-        ('vp_composite_ms', ctypes.c_double),
-        ('nvenc_submit_ms', ctypes.c_double),
-        ('bitstream_handling_ms', ctypes.c_double),
-        
-        ('ram_start_bytes', ctypes.c_uint64),
-        ('ram_peak_bytes', ctypes.c_uint64),
-        ('ram_end_bytes', ctypes.c_uint64),
-        ('vram_budget_bytes', ctypes.c_uint64),
-        ('vram_usage_bytes', ctypes.c_uint64),
-    ]
-
-# ── NATIVE DLL BINDINGS ───────────────────────────────────────────────────────
 
 class NativeNvencPipeline:
     def __init__(self, dll_path: Path):
         self.handle = None
         if not dll_path.exists():
             raise FileNotFoundError(f"Native DLL not found at: {dll_path}")
-        try:
-            os.add_dll_directory(str(dll_path.parent))
-        except (AttributeError, OSError):
-            pass
-        self.dll = ctypes.CDLL(str(dll_path))
-        self._bind_functions()
+        self.dll = load_native_pipeline(dll_path)
         self.handle = self.dll.telem_nvenc_create()
         if not self.handle:
             raise RuntimeError("Failed to create native telem_nvenc instance")
-
-    def _bind_functions(self):
-        self.dll.telem_nvenc_create.restype = ctypes.c_void_p
-        self.dll.telem_nvenc_create.argtypes = []
-
-        self.dll.telem_nvenc_configure.restype = ctypes.c_int
-        self.dll.telem_nvenc_configure.argtypes = [ctypes.c_void_p, ctypes.POINTER(TelemNvencConfig)]
-
-        self.dll.telem_nvenc_open_video.restype = ctypes.c_int
-        self.dll.telem_nvenc_open_video.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
-
-        self.dll.telem_nvenc_set_telemetry.restype = ctypes.c_int
-        self.dll.telem_nvenc_set_telemetry.argtypes = [ctypes.c_void_p, ctypes.POINTER(TelemFrameState), ctypes.c_uint32]
-
-        self.dll.telem_nvenc_start_export.restype = ctypes.c_int
-        self.dll.telem_nvenc_start_export.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int]
-
-        self.dll.telem_nvenc_cancel.restype = None
-        self.dll.telem_nvenc_cancel.argtypes = [ctypes.c_void_p]
-
-        self.dll.telem_nvenc_wait_completion.restype = ctypes.c_int
-        self.dll.telem_nvenc_wait_completion.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
-
-        self.dll.telem_nvenc_get_progress.restype = None
-        self.dll.telem_nvenc_get_progress.argtypes = [ctypes.c_void_p, ctypes.POINTER(TelemProgressInfo)]
-
-        self.dll.telem_nvenc_get_stats.restype = None
-        self.dll.telem_nvenc_get_stats.argtypes = [ctypes.c_void_p, ctypes.POINTER(TelemPipelineStats)]
-
-        self.dll.telem_nvenc_close_video.restype = None
-        self.dll.telem_nvenc_close_video.argtypes = [ctypes.c_void_p]
-
-        self.dll.telem_nvenc_destroy.restype = None
-        self.dll.telem_nvenc_destroy.argtypes = [ctypes.c_void_p]
 
     def configure(self, config: TelemNvencConfig) -> bool:
         return bool(self.dll.telem_nvenc_configure(self.handle, ctypes.byref(config)))
@@ -147,7 +44,8 @@ class NativeNvencPipeline:
 
     def set_telemetry(self, states_array) -> bool:
         count = len(states_array)
-        ptr = (TelemFrameState * count)(*states_array)
+        states = (TelemFrameState * count)(*states_array)
+        ptr = telemetry_array_for_dll(self.dll, states, count)
         return bool(self.dll.telem_nvenc_set_telemetry(self.handle, ptr, count))
 
     def start_export(self, output_path: str, start_frame: int, frame_count: int, include_hud: bool = True) -> bool:
@@ -220,7 +118,7 @@ def precompute_telemetry(fit_path: str, total_frames: int = 5395, fps_num: int =
             timestamp_sec=t_sec,
             speed_kmh=spd,
             heart_rate_bpm=hr,
-            time_str=time_str.encode('utf-8'),
+            time_display_time=time_str.encode('utf-8'),
             speed_str=speed_str.encode('utf-8'),
             hr_str=hr_str.encode('utf-8'),
         )
@@ -233,7 +131,7 @@ def precompute_telemetry(fit_path: str, total_frames: int = 5395, fps_num: int =
 # ── RUN BENCHMARK FUNCTION ────────────────────────────────────────────────────
 
 def run_pipeline(mode: str, frames: int, out_hevc: str, fit_path: str = None, cancel_after: float = 0.0, debug_layer: bool = False):
-    dll_path = ROOT / "native" / "d3d11_nvenc_pipeline" / "bin" / "telem_nvenc_native.dll"
+    dll_path = Path(__file__).resolve().parent / "bin" / "telem_nvenc_native.dll"
     video_path = str(ROOT / "Video" / "GX030120.MP4")
     if not fit_path:
         fit_path = str(ROOT / "Video" / "Popoludniowa_jazda_na_rowerze_solar_battery.fit")

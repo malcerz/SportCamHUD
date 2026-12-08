@@ -4,7 +4,7 @@ from src.ffmpeg.amd_native_exporter import AMD_NATIVE_ABI_VERSION, _AMD_HUD_MODE
 
 
 ROOT = Path(__file__).resolve().parents[1]
-NATIVE = ROOT / "native" / "d3d11_amf_pipeline" / "src"
+NATIVE = ROOT / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "src"
 
 
 def test_etap2_uses_new_abi_and_explicit_modes():

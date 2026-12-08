@@ -1,4 +1,4 @@
-"""ABI guard: Python TelemFrameState must match native/d3d11_nvenc_modern/include/telem_nvenc_api.h.
+"""ABI guard: Python TelemFrameState must match src/native/nvidia/d3d11_nvenc_modern/include/telem_nvenc_api.h.
 
 A 648-byte Python struct against the 656-byte DLL struct made telem_nvenc_set_telemetry read
 count * 8 bytes past the array (access violation for ~55k states, silent field skew before that).
@@ -14,7 +14,10 @@ from src.ffmpeg.nvidia_config import (
     telemetry_array_for_dll,
 )
 
-HEADER = Path(__file__).resolve().parents[1] / "native" / "d3d11_nvenc_modern" / "include" / "telem_nvenc_api.h"
+ROOT = Path(__file__).resolve().parents[1]
+NVIDIA = ROOT / "src/native/nvidia"
+HEADER = NVIDIA / "d3d11_nvenc_modern/include/telem_nvenc_api.h"
+PASCAL_HEADER = NVIDIA / "d3d11_nvenc_pascal/include/telem_nvenc_api.h"
 
 _C_SIZES = {"uint32_t": 4, "int32_t": 4, "float": 4, "double": 8}
 
@@ -33,18 +36,17 @@ def _header_frame_state_size(header=HEADER) -> int:
 def test_frame_state_matches_native_header():
     assert ctypes.sizeof(TelemFrameState) == _header_frame_state_size() == 656
 
-SRC_HEADER = Path(__file__).resolve().parents[1] / "src" / "native" / "nvidia" / "d3d11_nvenc_pipeline" / "include" / "telem_nvenc_api.h"
-PASCAL_HEADER = Path(__file__).resolve().parents[1] / "native" / "d3d11_nvenc_pipeline" / "include" / "telem_nvenc_api.h"
-
 
 def test_production_build_source_header_matches_python_abi():
-    """tools/build_nvidia_native.py compiles src/native/nvidia/...: its TelemFrameState must be the 656-byte layout
-    Python uploads to telem_nvenc_native.dll (a 648-byte build desynchronised every state after the first)."""
-    assert _header_frame_state_size(SRC_HEADER) == ctypes.sizeof(TelemFrameState) == 656
+    from tools.build_nvidia_native import SOURCE
+
+    header = ROOT / SOURCE / "include/telem_nvenc_api.h"
+    assert header == HEADER
+    assert _header_frame_state_size(header) == ctypes.sizeof(TelemFrameState) == 656
 
 
 def test_pascal_source_header_stays_648_bytes():
-    """native/d3d11_nvenc_pipeline builds telem_nvenc_p400.dll: TelemFrameState must remain 648 bytes."""
+    """src/native/nvidia/d3d11_nvenc_pascal builds telem_nvenc_p400.dll: TelemFrameState must remain 648 bytes."""
     assert _header_frame_state_size(PASCAL_HEADER) == TELEM_FRAME_STATE_LEGACY_SIZE == 648
 
 

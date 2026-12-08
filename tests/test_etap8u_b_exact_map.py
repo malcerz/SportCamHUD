@@ -80,7 +80,7 @@ def _load_native_dll():
             os.add_dll_directory(mingw_bin)
         except Exception:
             pass
-    dll_path = root / "native" / "d3d11_amf_pipeline" / "bin" / "telem_amd_native.dll"
+    dll_path = root / "src" / "native" / "amd" / "d3d11_amf_pipeline" / "bin" / "telem_amd_native.dll"
     if not dll_path.exists():
         pytest.skip("telem_amd_native.dll not built.")
     try:

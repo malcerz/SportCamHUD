@@ -1,4 +1,3 @@
-import os
 import sys
 import hashlib
 import argparse
@@ -6,9 +5,12 @@ import subprocess
 import time
 from pathlib import Path
 
-CLANGXX = r"C:\_DEV\SportCamHUD\scratch\intel_vbr_deps\llvm-mingw-20261006-ucrt-x86_64\bin\clang++.exe"
-BASE_DIR = Path(r"C:\_DEV\SportCamHUD")
-SRC_DIR = BASE_DIR / "src" / "native" / "nvidia" / "d3d11_nvenc_pipeline"
+from provision_runtime import entries, matches
+
+
+BASE_DIR = Path(__file__).resolve().parents[1]
+TOOLCHAIN = BASE_DIR / "scratch" / "intel_vbr_deps" / "llvm-mingw-20261006-ucrt-x86_64"
+SRC_DIR = BASE_DIR / "src" / "native" / "nvidia" / "d3d11_nvenc_pascal"
 
 ORIG_PROD_DLL = BASE_DIR / "runtime" / "nvidia" / "bin" / "telem_nvenc_p400.dll"
 ORIG_PROD_SHA256 = "b6255731c3104bff8b358abbdc6741b726ed20d7dae17613914b7d6a1acaa79b"
@@ -86,7 +88,7 @@ def compare_coff_objects(obj_a: Path, obj_b: Path) -> dict:
     }
 
 
-def build_variant(variant: str, out_dll: Path, build_dir: Path) -> dict:
+def build_variant(variant: str, out_dll: Path, build_dir: Path, clangxx: Path) -> dict:
     assert out_dll.resolve() != ORIG_PROD_DLL.resolve(), (
         f"SAFETY BLOCK: Refusing to overwrite original Pascal DLL {ORIG_PROD_DLL}"
     )
@@ -106,14 +108,14 @@ def build_variant(variant: str, out_dll: Path, build_dir: Path) -> dict:
     for src in SOURCES:
         obj = build_dir / f"{src.stem}.o"
         obj_files.append(obj)
-        cmd = [CLANGXX, *flags, *INCLUDES, str(src), "-o", str(obj)]
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        cmd = [str(clangxx), *flags, *INCLUDES, str(src), "-o", str(obj)]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
         if res.returncode != 0:
             print(f"Error compiling {src.name}:\n{res.stderr}")
             sys.exit(1)
 
-    link_cmd = [CLANGXX, "-shared", "-o", str(out_dll), *[str(o) for o in obj_files], *LIBS]
-    res = subprocess.run(link_cmd, capture_output=True, text=True)
+    link_cmd = [str(clangxx), "-shared", "-o", str(out_dll), *[str(o) for o in obj_files], *LIBS]
+    res = subprocess.run(link_cmd, capture_output=True, text=True, timeout=180)
     if res.returncode != 0:
         print(f"Error linking:\n{res.stderr}")
         sys.exit(1)
@@ -136,26 +138,34 @@ def main():
     parser = argparse.ArgumentParser(description="Reproducible builder for Pascal P400 baseline and cull DLL variants.")
     parser.add_argument("--variant", choices=["cull", "baseline", "verify-both"], default="cull")
     parser.add_argument("--out", type=str, default=None, help="Optional custom output DLL path")
+    parser.add_argument("--toolchain", type=Path, default=TOOLCHAIN,
+                        help="Root of the pinned LLVM-MinGW 20261006 UCRT x86_64 toolchain")
     args = parser.parse_args()
+    clangxx = args.toolchain.resolve() / "bin" / "clang++.exe"
 
-    # Safety check: verify original production DLL is intact before doing anything
-    if ORIG_PROD_DLL.exists():
-        actual_orig = sha256_file(ORIG_PROD_DLL)
-        if actual_orig != ORIG_PROD_SHA256:
-            print(f"CRITICAL ERROR: {ORIG_PROD_DLL} SHA-256 mismatch! Expected {ORIG_PROD_SHA256}, got {actual_orig}")
-            sys.exit(2)
-
+    # Use the runtime manifest for the current production DLL. The hashes
+    # below belong to the historical byte-for-byte reproduction experiment.
+    if args.variant != "verify-both" and ORIG_PROD_DLL.exists():
+        production = next(e for e in entries() if e["path"] == ORIG_PROD_DLL.relative_to(BASE_DIR).as_posix())
+        if not matches(ORIG_PROD_DLL, production):
+            parser.exit(2, f"Production Pascal DLL differs from runtime_manifest.json: {ORIG_PROD_DLL}\n")
     if args.variant == "verify-both":
+        if not CULL_PROD_DLL.is_file() or sha256_file(CULL_PROD_DLL) != CULL_PROD_SHA256:
+            parser.exit(2, "Historical cull reference is required for --variant verify-both.\n")
+        if not ORIG_PROD_DLL.is_file() or sha256_file(ORIG_PROD_DLL) != ORIG_PROD_SHA256:
+            parser.exit(2, "Historical baseline reference is required for --variant verify-both.\n")
         repro_root = BASE_DIR / "scratch" / "p15_repro_verify"
         base_info = build_variant(
             "baseline",
             repro_root / "baseline" / "telem_nvenc_p400.dll",
             repro_root / "baseline" / "obj",
+            clangxx,
         )
         cull_info = build_variant(
             "cull",
             repro_root / "cull" / "telem_nvenc_p400_cull.dll",
             repro_root / "cull" / "obj",
+            clangxx,
         )
         ref_base_obj = BASE_DIR / "scratch" / "nvenc_p400_build"
         ref_cull_obj = BASE_DIR / "scratch" / "nvenc_p400_cull_build"
@@ -192,11 +202,11 @@ def main():
     if args.variant == "cull":
         out = Path(args.out) if args.out else CULL_PROD_DLL
         bdir = BASE_DIR / "scratch" / "nvenc_p400_cull_build"
-        build_variant("cull", out, bdir)
+        build_variant("cull", out, bdir, clangxx)
     else:
         out = Path(args.out) if args.out else (BASE_DIR / "scratch" / "p15_repro_verify" / "baseline" / "telem_nvenc_p400_baseline_repro.dll")
         bdir = BASE_DIR / "scratch" / "p15_repro_verify" / "baseline" / "obj"
-        build_variant("baseline", out, bdir)
+        build_variant("baseline", out, bdir, clangxx)
 
 
 if __name__ == "__main__":

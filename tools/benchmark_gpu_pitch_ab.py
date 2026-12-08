@@ -31,7 +31,7 @@ FFMPEG_EXE = ROOT / "ffmpeg.exe"
 FFPROBE_EXE = ROOT / "ffprobe.exe"
 
 PROD_DLL = ROOT / "runtime/amd/bin/telem_amd_native.dll"
-TEST_DLL = ROOT / "native/d3d11_amf_pipeline/bin_test/telem_amd_native.dll"
+TEST_DLL = ROOT / "src/native/amd/d3d11_amf_pipeline/bin_test/telem_amd_native.dll"
 
 EXPECTED_PROD_SHA = "e359d7784d2ff3d2b1aefb6cf56dc1ba3c38a67260fd8d87e27851ef0d55ee89"
 EXPECTED_TEST_SHA = "6ace4d05b75fbf58cf6477b4c1571f4ce5e972a2377f0d85bae84e839ca9d4b7"

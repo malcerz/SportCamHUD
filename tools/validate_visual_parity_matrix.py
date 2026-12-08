@@ -36,7 +36,7 @@ from src.indicators.helpers import (
 )
 
 FFMPEG_EXE = ROOT / "ffmpeg.exe"
-TEST_DLL_PATH = ROOT / "native/d3d11_amf_pipeline/bin_test/telem_amd_native.dll"
+TEST_DLL_PATH = ROOT / "src/native/amd/d3d11_amf_pipeline/bin_test/telem_amd_native.dll"
 PROD_DLL_PATH = ROOT / "runtime/amd/bin/telem_amd_native.dll"
 
 

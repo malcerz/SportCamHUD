@@ -10,8 +10,10 @@ from PySide6.QtGui import QCloseEvent
 def test_pascal_header_declares_gauge_needle_style_and_keeps_648_abi():
     header = (
         Path(__file__).resolve().parents[1]
+        / "src"
         / "native"
-        / "d3d11_nvenc_pipeline"
+        / "nvidia"
+        / "d3d11_nvenc_pascal"
         / "include"
         / "telem_nvenc_api.h"
     ).read_text(encoding="utf-8")

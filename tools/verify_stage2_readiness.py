@@ -75,7 +75,7 @@ checks["nvidia_compass_heading_channel"] = {
 }
 
 # 7. Optymalizacja mapy Q
-map_ind_path = PROJECT_ROOT / "src" / "native" / "nvidia" / "d3d11_nvenc_pipeline" / "src" / "indicators" / "map_indicator.cpp"
+map_ind_path = PROJECT_ROOT / "src" / "native" / "nvidia" / "d3d11_nvenc_modern" / "src" / "indicators" / "map_indicator.cpp"
 has_map_q = map_ind_path.exists() and "TELEM_NV_MAP_ROUTE_CULL" in map_ind_path.read_text(encoding="utf-8", errors="ignore")
 checks["map_q_optimization"] = {
     "present": has_map_q,

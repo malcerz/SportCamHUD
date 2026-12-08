@@ -833,14 +833,14 @@ class TelemFrameState(ctypes.Structure):
         ("lean_roll_deg", ctypes.c_float),
         ("lean_str", ctypes.c_char * 32),
         # Garmin FIT ambient temperature (fit_temperature_text). ABI of telem_nvenc_native.dll
-        # (native/d3d11_nvenc_modern): sizeof == 656. The Pascal telem_nvenc_p400*.dll has no
+        # (src/native/nvidia/d3d11_nvenc_modern): sizeof == 656. The Pascal telem_nvenc_p400*.dll has no
         # such tail (sizeof == 648) - see telemetry_array_for_dll().
         ("fit_temperature_c", ctypes.c_float),
         ("has_fit_temperature", ctypes.c_int32),
     ]
 
 
-TELEM_FRAME_STATE_LEGACY_SIZE = 648  # native/d3d11_nvenc_pipeline (Pascal telem_nvenc_p400*.dll)
+TELEM_FRAME_STATE_LEGACY_SIZE = 648  # src/native/nvidia/d3d11_nvenc_pascal (Pascal telem_nvenc_p400*.dll)
 
 
 def telemetry_array_for_dll(dll: Any, states: Any, count: int) -> Any:

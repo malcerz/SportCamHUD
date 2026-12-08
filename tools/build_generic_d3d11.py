@@ -120,7 +120,7 @@ def find_vcvars() -> str:
 
 
 def gpu_hud_sources() -> list[Path]:
-    indicators = ROOT / "src/native/nvidia/d3d11_nvenc_pipeline/src/indicators"
+    indicators = ROOT / "src/native/nvidia/d3d11_nvenc_modern/src/indicators"
     names = ("font_cache", "icon_cache", "text_indicator", "time_display_indicator", "bar_indicator",
              "segment_bar_indicator", "gauge_indicator", "chart_indicator", "map_indicator", "lean_indicator")
     return [SRC.parent / "tg_gpu_hud.cpp", *[indicators / f"{name}.cpp" for name in names]]
@@ -135,7 +135,7 @@ def write_build_manifest(out_dll: Path, toolchain: str, gpu_hud: bool,
     if include_paths is None:
         # Non-MSVC builders: conservative closure, explicitly identified as such.
         for directory in (DEFAULT_INCLUDE, AMF_INCLUDE, SRC.parent,
-                          ROOT / "src/native/nvidia/d3d11_nvenc_pipeline"):
+                          ROOT / "src/native/nvidia/d3d11_nvenc_modern"):
             dependencies.update(p for p in directory.rglob("*")
                                 if p.is_file() and p.suffix.lower() in (".h", ".hpp", ".inl", ".hlsl"))
     else:
@@ -265,7 +265,7 @@ def main() -> int:
     libs = [make_import_lib(vcvars, OUT_DIR / name) for name in LINK_DLLS]
     destination.mkdir(parents=True, exist_ok=True)
     out_dll = destination / "telem_d3d11_generic.dll"
-    native = ROOT / "src/native/nvidia/d3d11_nvenc_pipeline"
+    native = ROOT / "src/native/nvidia/d3d11_nvenc_modern"
     gpu_options = (f'/DTG_ENABLE_GPU_HUD=1 /DTELEM_NVENC_ENABLE_ROUTE_CULL=1 /DNOMINMAX '
                    f'/D_WIN32_WINNT=0x0A00 /DNTDDI_VERSION=0x0A000000 '
                    f'/I"{native / "include"}" /I"{native / "src"}" /I"{native / "src/indicators"}" ') if args.gpu_hud else ""
