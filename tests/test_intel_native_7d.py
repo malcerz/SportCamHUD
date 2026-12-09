@@ -16,7 +16,7 @@ from src.ffmpeg.intel_native_exporter import _load_native_intel_dll, IntelNative
 
 
 def test_intel_native_7d_dll_load_and_signatures():
-    """Verify that the compiled telem_intel_native.dll exposes all 7D pipeline entrypoints."""
+    """Verify that the compiled sc_h_intel_native.dll exposes all 7D pipeline entrypoints."""
     dll = _load_native_intel_dll()
     assert dll is not None
 

@@ -37,8 +37,9 @@ def main():
         env.pop(key, None)
     if args.qp_off:
         env["TELEM_INTEL_QUANT_TELEMETRY"] = "0"
-    native_dll = args.native_dll.resolve() if args.native_dll else ROOT / "runtime/intel/bin/telem_intel_native.dll"
-    env["TELEM_INTEL_NATIVE_DLL"] = str(native_dll)
+    native_dll = args.native_dll.resolve() if args.native_dll else ROOT / "runtime/intel/bin/sc_h_intel_native.dll"
+    env["SC_H_INTEL_NATIVE_DLL"] = str(native_dll)
+    env.pop("TELEM_INTEL_NATIVE_DLL", None)
     cmd = [sys.executable, str(ROOT / "SportCamHUD.py"), "--test-intel-export",
            "--intel-path", "native", "--codec", "hevc", "--profile", "fast",
            "--frames", str(args.frames), "--bitrate", "40M", "--video", r"C:\GoPro\GX010378.MP4",

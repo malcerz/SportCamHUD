@@ -223,15 +223,16 @@ def run(variant: str, rep: int, settle_s: float, tag: str = "") -> dict:
         time.sleep(settle_s)
     env = os.environ.copy()
     for key in list(env):
-        if key.startswith("TELEM_INTEL_") and key not in ("TELEM_INTEL_NATIVE_DLL",):
+        if (key.startswith("TELEM_INTEL_") or key.startswith("SC_H_INTEL_")) and key not in ("SC_H_INTEL_NATIVE_DLL", "TELEM_INTEL_NATIVE_DLL"):
             env.pop(key)
     env.pop("TELEM_PIPELINE_AUDIT", None)
+    env.pop("SC_H_PIPELINE_AUDIT", None)
     env.update(QT_QPA_PLATFORM="offscreen", APPDATA=str(ROOT / "scratch/qsvbench-profile"),
                LOCALAPPDATA=str(ROOT / "scratch/qsvbench-local"))
     env.update(extra_env)
     if CANDIDATE_DLL and variant not in ("A", "A_def") and (extra_env or tag == "cand_"):
-        env["TELEM_INTEL_NATIVE_DLL"] = str(CANDIDATE_DLL)
-    native_dll = Path(env.get("TELEM_INTEL_NATIVE_DLL") or ROOT / "runtime/intel/bin/telem_intel_native.dll")
+        env["SC_H_INTEL_NATIVE_DLL"] = str(CANDIDATE_DLL)
+    native_dll = Path(env.get("SC_H_INTEL_NATIVE_DLL") or env.get("TELEM_INTEL_NATIVE_DLL") or ROOT / "runtime/intel/bin/sc_h_intel_native.dll")
     layout = FULL_LAYOUT
     if variant in ("B", "D"):
         layout = _empty_layout(out)

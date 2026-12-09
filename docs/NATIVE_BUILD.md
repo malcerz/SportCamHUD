@@ -18,6 +18,11 @@ NVIDIA Modern uses a 656-byte `ScHFrameState` (`sc_h_nvenc_api.h`, NVENC SDK 13.
 The Pascal CMake target writes `sc_h_nvenc_p400.dll`. The modern target writes
 `sc_h_nvenc_native.dll`. The Pascal candidate builder accepts `--toolchain`
 when the pinned LLVM-MinGW is installed outside the checkout.
+Intel Native (`src/native/intel/d3d11_intel_pipeline/sc_h_intel_native.c`)
+builds into `sc_h_intel_native.dll` via `tools/build_intel_native.py` using
+LLVM-MinGW 20261006 + pinned `libvpl` + FFmpeg 9.0.1 headers, preserving the
+38 `intel_*` C ABI entry points and reading `SC_H_INTEL_*` env vars with
+`TELEM_INTEL_*` fallback.
 
 Generic D3D11 uses the AMF headers from the canonical AMD tree and the opt-in
 HUD build uses the indicators in the NVIDIA Modern tree. The NVIDIA workflow

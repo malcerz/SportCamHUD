@@ -187,10 +187,11 @@ def format_render_progress_status(snapshot: RenderProgressState, translate=None)
         status = translate(snapshot.finalization_stage or "Finalizacja...")
     else:
         status = translate("Renderowanie...")
-    cur_qp = getattr(snapshot, "qp", None)
-    avg_qp = getattr(snapshot, "avg_qp", None)
-    is_cqp = getattr(snapshot, "is_cqp", False)
-    comp_txt = getattr(snapshot, "compression_text", "") or ""
+    has_rc = bool(str(getattr(snapshot, "rate_control", "") or "").strip())
+    cur_qp = getattr(snapshot, "qp", None) if has_rc else None
+    avg_qp = getattr(snapshot, "avg_qp", None) if has_rc else None
+    is_cqp = getattr(snapshot, "is_cqp", False) if has_rc else False
+    comp_txt = (getattr(snapshot, "compression_text", "") or "") if has_rc else ""
 
     qp_str = ""
     if comp_txt:

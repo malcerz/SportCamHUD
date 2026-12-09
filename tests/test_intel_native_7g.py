@@ -74,7 +74,7 @@ class ConsumerCapacityResults(ctypes.Structure):
     ]
 
 def test_intel_native_7g_dll_symbols():
-    """Verify telem_intel_native.dll exports all required 7G symbols."""
+    """Verify sc_h_intel_native.dll exports all required 7G symbols."""
     dll_path = get_intel_native_dll()
     assert dll_path.exists(), f"Missing DLL at {dll_path}"
     

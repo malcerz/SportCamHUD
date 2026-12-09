@@ -227,7 +227,7 @@ elif mode == 'generic_to_nvidia':
 
 targets = [
     'avcodec-63.dll', 'avformat-63.dll', 'avutil-61.dll', 'libvpl.dll',
-    'telem_intel_native.dll', 'sc_h_amd_native.dll', '{nvidia_dll.name}', 'telem_d3d11_generic.dll'
+    'sc_h_intel_native.dll', 'sc_h_amd_native.dll', '{nvidia_dll.name}', 'telem_d3d11_generic.dll'
 ]
 name_buf = ctypes.create_unicode_buffer(1024)
 res = {{}}

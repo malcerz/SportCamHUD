@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = (ROOT / "src/native/intel/d3d11_intel_pipeline/telem_intel_native.c").read_text(encoding="utf-8", errors="replace")
+SRC = (ROOT / "src/native/intel/d3d11_intel_pipeline/sc_h_intel_native.c").read_text(encoding="utf-8", errors="replace")
 
 
 def _function_body(name: str) -> str:
@@ -56,7 +56,7 @@ def test_exporter_turns_failed_finalization_into_error():
 
 
 def test_installed_dll_finish_without_pipeline_is_noop():
-    dll = ROOT / "runtime/intel/bin/telem_intel_native.dll"
+    dll = ROOT / "runtime/intel/bin/sc_h_intel_native.dll"
     if not dll.exists():
         pytest.skip("Intel native runtime not present")
     try:

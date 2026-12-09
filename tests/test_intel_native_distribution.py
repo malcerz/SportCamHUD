@@ -26,7 +26,7 @@ def test_pins_match_runtime_manifest():
 
 
 def test_pinned_source_is_the_checked_in_source():
-    # A changed telem_intel_native.c needs a new DLL pin (manifest + pins file).
+    # A changed sc_h_intel_native.c needs a new DLL pin (manifest + pins file).
     src = ROOT / PINS["source"]["path"]
     assert hashlib.sha256(src.read_bytes()).hexdigest() == PINS["source"]["sha256"]
 
@@ -56,8 +56,8 @@ def test_dead_backups_detected(name):
 
 
 @pytest.mark.parametrize("name", [
-    "telem_intel_native.dll", "libc++.dll.a", "oleacc.dll.tlb", "SportCamHUD.exe.manifest",
-    "avcodec-63.dll", "telem_gpmf_native.pyd", "python3.dll",
+    "sc_h_intel_native.dll", "telem_intel_native.dll", "libc++.dll.a", "oleacc.dll.tlb",
+    "SportCamHUD.exe.manifest", "avcodec-63.dll", "telem_gpmf_native.pyd", "python3.dll",
 ])
 def test_regular_files_kept(name):
     assert not is_dead_backup(name)
@@ -69,11 +69,11 @@ def test_verify_dist_flags_backup_and_missing_intel_dll(tmp_path):
     result = verify_dist(tmp_path)
     assert not result["ok"]
     assert any("dead backup" in p for p in result["problems"])
-    assert any("missing intel/bin/telem_intel_native.dll" in p for p in result["problems"])
+    assert any("missing intel/bin/sc_h_intel_native.dll" in p for p in result["problems"])
 
 
 def test_verify_dist_rejects_wrong_intel_dll(tmp_path):
     (tmp_path / "runtime/intel/bin").mkdir(parents=True)
-    (tmp_path / "runtime/intel/bin/telem_intel_native.dll").write_bytes(b"not the release build")
+    (tmp_path / "runtime/intel/bin/sc_h_intel_native.dll").write_bytes(b"not the release build")
     result = verify_dist(tmp_path)
-    assert any("mismatch runtime/intel/bin/telem_intel_native.dll" in p for p in result["problems"])
+    assert any("mismatch runtime/intel/bin/sc_h_intel_native.dll" in p for p in result["problems"])

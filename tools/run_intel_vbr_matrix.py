@@ -101,9 +101,10 @@ def main():
     layout=ROOT/"Raporty/intel_vbr_qp_20261017/layout.json"
     ffmpeg=ROOT/"runtime/common/ffmpeg/ffmpeg.exe"; ffprobe=ffmpeg.with_name("ffprobe.exe")
     env=os.environ.copy(); env["QT_QPA_PLATFORM"]="offscreen"
-    for name in ("TELEM_INTEL_TARGET_USAGE","TELEM_INTEL_QSV_BITRATE_MBPS","TELEM_INTEL_QP_TRACE","TELEM_INTEL_FORCE_SERIAL_7D"):
+    for name in ("SC_H_INTEL_TARGET_USAGE","SC_H_INTEL_QSV_BITRATE_MBPS","SC_H_INTEL_QP_TRACE","SC_H_INTEL_FORCE_SERIAL_7D",
+                 "TELEM_INTEL_TARGET_USAGE","TELEM_INTEL_QSV_BITRATE_MBPS","TELEM_INTEL_QP_TRACE","TELEM_INTEL_FORCE_SERIAL_7D"):
         env.pop(name,None)
-    env["TELEM_INTEL_NATIVE_DLL"]=str(ROOT/"runtime/intel/bin/telem_intel_native.dll")
+    env["SC_H_INTEL_NATIVE_DLL"]=str(ROOT/"runtime/intel/bin/sc_h_intel_native.dll")
     all_results=[]
     for phase, frames in (("smoke",args.smoke_frames),("benchmark",args.frames)):
         if args.phase not in (phase,"both"): continue

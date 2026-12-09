@@ -1,4 +1,4 @@
-"""Production Native Intel D3D11 + in-process HEVC decode + direct oneVPL AV1 export pipeline via telem_intel_native.dll.
+"""Production Native Intel D3D11 + in-process HEVC decode + direct oneVPL AV1 export pipeline via sc_h_intel_native.dll.
 
 
 
@@ -81,7 +81,7 @@ class IntelNativeStepError(RuntimeError):
     pass
 
 
-# telem_intel_native.dll (pinned release build) allocates a 16 MiB (16,777,216 B)
+# sc_h_intel_native.dll (pinned release build) allocates a 16 MiB (16,777,216 B)
 # mfxBitstream buffer per encode slot. oneVPL EncodeFrameAsync requires
 # bs.MaxLength >= BufferSizeInKB * BRCParamMultiplier * 1000 bytes; above ~67.1 Mb/s
 # a 2-second VBV (>16,777 KB) exceeds 16 MiB and triggers MFX_ERR_NOT_ENOUGH_BUFFER (-5)
@@ -957,7 +957,7 @@ def _load_native_intel_dll() -> ctypes.CDLL:
 
     if not dll_path.exists():
 
-        raise FileNotFoundError(f"telem_intel_native.dll not found in Intel runtime: {dll_path}")
+        raise FileNotFoundError(f"sc_h_intel_native.dll not found in Intel runtime: {dll_path}")
 
 
 
@@ -2256,7 +2256,7 @@ def build_intel_hud_data(ctx: dict, *, complete: bool = False, progress_cb=None)
 
     # job carries its own frame record, so workers never receive the full
 
-    # per-frame table.  TELEM_INTEL_PROGRESSIVE_TELEMETRY=0 restores the
+    # per-frame table.  SC_H_INTEL_PROGRESSIVE_TELEMETRY=0 restores the
 
     # previous single synchronous build.
 
@@ -3900,7 +3900,7 @@ def export_intel_native_d3d11(
 
     elif use_legacy_post_mux:
 
-        render_print(f"[STREAM INTEL] DIAGNOSTIC: TELEM_INTEL_LEGACY_POST_MUX=1 active - using legacy 2-pass IVF post-mux path", flush=True)
+        render_print(f"[STREAM INTEL] DIAGNOSTIC: SC_H_INTEL_LEGACY_POST_MUX=1 active - using legacy 2-pass IVF post-mux path", flush=True)
 
         temp_encoded_path = str((temp_dir / f"temp_native_{codec_name.lower()}_{os.getpid()}_{int(time.time())}{temp_ext}").resolve())
 
@@ -4036,7 +4036,7 @@ def export_intel_native_d3d11(
 
         k32.CloseHandle.restype = wintypes.BOOL
 
-        pipe_name = rf"\\.\pipe\telem_intel_live_{os.getpid()}_{int(time.time()*1000)}"
+        pipe_name = rf"\\.\pipe\sc_h_intel_live_{os.getpid()}_{int(time.time()*1000)}"
 
         hPipe = k32.CreateNamedPipeW(
 
@@ -4884,7 +4884,7 @@ def export_intel_native_d3d11(
     # GUI progress = frames actually encoded (bitstream drain counter in the DLL),
     # not frames merely submitted. Plain stats memcpy (no GPU sync), at most ~10 Hz.
     _enc_live_stats = IntelNativePipelineStats()
-    # TELEM_PROGRESS_ENCODED=0: diagnostic A/B fallback to the submitted-frame count.
+    # SC_H_PROGRESS_ENCODED=0: diagnostic A/B fallback to the submitted-frame count.
     _enc_live = {"t": 0.0, "n": 0, "ok": sc_h_env("PROGRESS_ENCODED", "1") != "0",
                  "trace": sc_h_env("PROGRESS_TRACE") == "1"}
 

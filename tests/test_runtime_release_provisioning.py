@@ -33,7 +33,7 @@ def _package(zip_path, members, manifest_files=None):
 def test_every_shipped_component_has_a_release_source():
     names = {e["path"] for e in pr.entries()}
     for required in ("runtime/generic/bin/telem_d3d11_generic.dll", "runtime/generic/bin/sc_h_trackup_rotate.dll",
-                     "runtime/amd/bin/sc_h_amd_native.dll", "runtime/intel/bin/telem_intel_native.dll",
+                     "runtime/amd/bin/sc_h_amd_native.dll", "runtime/intel/bin/sc_h_intel_native.dll",
                      "runtime/nvidia/bin/sc_h_nvenc_native.dll", "runtime/nvidia/bin/sc_h_nvenc_p400.dll",
                      "runtime/common/ffmpeg/ffmpeg.exe", "runtime/common/ffmpeg/ffprobe.exe",
                      "runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd",

@@ -50,14 +50,28 @@ def test_intel_native_7h_proof_keys_contract():
     for key in required_7h_keys:
         assert f'"{key}"' in source, f"Missing 7H INTEL_PROOF key: {key}"
 
-def test_intel_native_7h_env_controls():
-    """Verify environment variable controls for HUD workers, prefetch, and decoder threads."""
+def test_intel_native_7h_env_controls(monkeypatch):
+    """Verify environment variable controls for HUD workers, prefetch, and max frames via sc_h_env."""
+    from src.ffmpeg.intel_config import resolve_intel_production_config
     from src.ffmpeg.intel_native_exporter import export_intel_native_d3d11
-    source = inspect.getsource(export_intel_native_d3d11)
 
-    assert "TELEM_INTEL_HUD_WORKERS" in source
-    assert "TELEM_INTEL_HUD_PREFETCH" in source
-    assert "TELEM_MAX_FRAMES" in source
+    source = inspect.getsource(export_intel_native_d3d11)
+    assert "resolve_intel_production_config" in source
+    assert 'sc_h_env("MAX_FRAMES")' in source
+
+    for key in ("SC_H_INTEL_HUD_WORKERS", "TELEM_INTEL_HUD_WORKERS", "SC_H_INTEL_HUD_PREFETCH", "TELEM_INTEL_HUD_PREFETCH"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("TELEM_INTEL_HUD_WORKERS", "2")
+    monkeypatch.setenv("TELEM_INTEL_HUD_PREFETCH", "7")
+    cfg_legacy = resolve_intel_production_config()
+    assert cfg_legacy.hud_workers == 2
+    assert cfg_legacy.hud_prefetch == 7
+
+    monkeypatch.setenv("SC_H_INTEL_HUD_WORKERS", "6")
+    monkeypatch.setenv("SC_H_INTEL_HUD_PREFETCH", "14")
+    cfg_sc = resolve_intel_production_config()
+    assert cfg_sc.hud_workers == 6
+    assert cfg_sc.hud_prefetch == 14
 
 def test_intel_native_7h_rational_drift_zero():
     """Verify rational 30000/1001 timebase accumulates 0.0 drift over 1 hour."""

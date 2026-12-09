@@ -52,7 +52,7 @@ def test_intel_native_7i_prefetch_contract():
     assert "max(8, n_workers * 2)" in source, "Prefetch contract must enforce max(8, n_workers * 2)"
 
 def test_intel_native_7i_cycle_instrumentation_exported():
-    """Verify telem_intel_native.dll exports QueryThreadCycleTime instrumentation stats."""
+    """Verify sc_h_intel_native.dll exports QueryThreadCycleTime instrumentation stats."""
     from src.ffmpeg.intel_native_exporter import IntelNativePipelineStats, _load_native_intel_dll
     dll = _load_native_intel_dll()
     assert hasattr(dll, "intel_native_pipeline_get_stats")

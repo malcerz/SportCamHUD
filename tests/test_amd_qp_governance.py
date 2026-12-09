@@ -221,6 +221,7 @@ def test_qp_formatting_constant_vs_dynamic():
         qp=28.0,
         avg_qp=28.0,
         is_cqp=True,
+        rate_control="CQP",
     )
     status_cqp = format_render_progress_status(snap_cqp)
     assert "QP avg: 28.0" in status_cqp
@@ -237,6 +238,7 @@ def test_qp_formatting_constant_vs_dynamic():
         qp=24.0,
         avg_qp=27.2,
         is_cqp=False,
+        rate_control="VBR",
     )
     status_dyn = format_render_progress_status(snap_dyn)
     assert "QP: 24 (avg: 27.2)" in status_dyn
@@ -252,6 +254,7 @@ def test_qp_formatting_constant_vs_dynamic():
         qp=None,
         avg_qp=28.0,
         is_cqp=False,
+        rate_control="VBR",
     )
     status_avg = format_render_progress_status(snap_avg_only)
     assert "QP avg: 28.0" in status_avg

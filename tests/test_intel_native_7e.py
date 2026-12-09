@@ -20,7 +20,7 @@ from src.ffmpeg.intel_native_exporter import (
 
 
 def test_native_intel_dll_loads_and_has_7e_symbols():
-    """Verify telem_intel_native.dll exports the required 7E symbols."""
+    """Verify sc_h_intel_native.dll exports the required 7E symbols."""
     dll = _load_native_intel_dll()
     assert hasattr(dll, "intel_native_pipeline_init")
     assert hasattr(dll, "intel_native_pipeline_step")

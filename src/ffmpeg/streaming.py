@@ -156,7 +156,10 @@ def _probe_intel_cpu_download_format(
 
 def _flag_on_env(name: str) -> bool:
     """ASCII-safe env flag: default ON, accepts 0/false/off as OFF."""
-    return os.environ.get(name, "1").strip().lower() not in ("0", "false", "off")
+    from src.sc_h_env import sc_h_env
+
+    raw = sc_h_env(name, "1")
+    return (raw if raw is not None else "1").strip().lower() not in ("0", "false", "off")
 
 
 def resolve_intel_qsv_bitrate(video_bitrate: str):
@@ -164,7 +167,7 @@ def resolve_intel_qsv_bitrate(video_bitrate: str):
 
     Returns (effective_bitrate, rc_source):
       - rc_source="application"  -> GUI/CLI video_bitrate unchanged
-      - rc_source="env_override" -> TELEM_INTEL_QSV_BITRATE_MBPS wins
+      - rc_source="env_override" -> SC_H_INTEL_QSV_BITRATE_MBPS wins
         (Intel-only diagnostic/experimental override; invalid values are
         ignored and fall back to the application bitrate).
     """
@@ -195,7 +198,7 @@ def _intel_hud_region_decision(
     above FULL speed up to the measured maximum ratios on both 1080p and 4K,
     so the conservative geometric gate is kept. Override only for experiments:
 
-        TELEM_INTEL_CPU_REF_HUD_REGION_MAX_RATIO=0.0..1.0
+        SC_H_INTEL_CPU_REF_HUD_REGION_MAX_RATIO=0.0..1.0
     """
     bx, by, bw, bh = get_layout_hud_bbox(layout, canvas_w, canvas_h)
     x1 = max(0, min(canvas_w, int(bx)))
@@ -214,8 +217,10 @@ def _intel_hud_region_decision(
     full_area = canvas_w * canvas_h
     ratio = region_area / full_area if full_area else 1.0
     try:
-        threshold = float(os.environ.get(
-            "TELEM_INTEL_CPU_REF_HUD_REGION_MAX_RATIO", "0.85"))
+        from src.sc_h_env import sc_h_env
+
+        threshold = float(sc_h_env(
+            "INTEL_CPU_REF_HUD_REGION_MAX_RATIO", "0.85") or "0.85")
     except ValueError:
         threshold = 0.85
     if region_area <= 0:
@@ -233,9 +238,9 @@ def _intel_hud_region_gate(
 ) -> bool:
     """ETAP 3C/4A shared bounded-HUD gate for the Intel paths.
 
-    - Native (GPU-resident): ETAP 3C switch ``TELEM_INTEL_HUD_REGION``
+    - Native (GPU-resident): ETAP 3C switch ``SC_H_INTEL_HUD_REGION``
       (default ON), unchanged.
-    - CPU_REFERENCE (ETAP 4A): own switch ``TELEM_INTEL_CPU_REF_HUD_REGION``
+    - CPU_REFERENCE (ETAP 4A): own switch ``SC_H_INTEL_CPU_REF_HUD_REGION``
       (default ON).
       ETAP 5D: the Intel pipeline imports sources with autorotate ON (no
       ``-noautorotate``, no manual vflip/hflip), so the base video enters the
@@ -249,13 +254,13 @@ def _intel_hud_region_gate(
     """
 
     if intel_gpu_resident:
-        return _flag_on_env("TELEM_INTEL_HUD_REGION")
+        return _flag_on_env("INTEL_HUD_REGION")
     if encoder == "intel":
-        return _flag_on_env("TELEM_INTEL_CPU_REF_HUD_REGION")
+        return _flag_on_env("INTEL_CPU_REF_HUD_REGION")
     return (
         rotation_degrees == 0
         and container_rotation == 0
-        and _flag_on_env("TELEM_INTEL_CPU_REF_HUD_REGION")
+        and _flag_on_env("INTEL_CPU_REF_HUD_REGION")
     )
 
 
@@ -1704,7 +1709,7 @@ def stream_overlay_to_ffmpeg(
 
         # ETAP 4K: single bitrate source of truth + one-shot RC contract
         # diagnostics (GUI video_bitrate wins unless the diagnostic env
-        # override TELEM_INTEL_QSV_BITRATE_MBPS is set; Intel-only).
+        # override SC_H_INTEL_QSV_BITRATE_MBPS is set; Intel-only).
         video_bitrate, intel_rc_source = resolve_intel_qsv_bitrate(
             video_bitrate)
         print(f"[INTEL] QSV encoder: {codec.upper()}", flush=True)
@@ -1963,8 +1968,9 @@ def stream_overlay_to_ffmpeg(
         hud_x, hud_y, stream_w, stream_h, ratio, mode = \
             _intel_hud_region_decision(layout, overlay_w, overlay_h)
         full_area = overlay_w * overlay_h
-        threshold_txt = os.environ.get(
-            "TELEM_INTEL_CPU_REF_HUD_REGION_MAX_RATIO", "0.85")
+        from src.sc_h_env import sc_h_env
+        threshold_txt = sc_h_env(
+            "INTEL_CPU_REF_HUD_REGION_MAX_RATIO", "0.85") or "0.85"
         if mode == "region":
             hud_bbox = (hud_x, hud_y, stream_w, stream_h)
             hud_regions = None

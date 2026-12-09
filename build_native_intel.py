@@ -1,9 +1,9 @@
-"""Build script for Intel native pipeline (telem_intel_native.dll).
+"""Build script for Intel native pipeline (sc_h_intel_native.dll).
 
 Contract:
-- Source: src/native/intel/d3d11_intel_pipeline/telem_intel_native.c
+- Source: src/native/intel/d3d11_intel_pipeline/sc_h_intel_native.c
 - Output directory: runtime/intel/bin/
-- Output binary: runtime/intel/bin/telem_intel_native.dll
+- Output binary: runtime/intel/bin/sc_h_intel_native.dll
 - Copies Intel FFmpeg runtime dependencies into runtime/intel/bin/
 """
 
@@ -32,10 +32,10 @@ def build():
 
     out_dir = root / "runtime" / "intel" / "bin"
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_dll = out_dir / "telem_intel_native.dll"
-    src_c = root / "src" / "native" / "intel" / "d3d11_intel_pipeline" / "telem_intel_native.c"
+    out_dll = out_dir / "sc_h_intel_native.dll"
+    src_c = root / "src" / "native" / "intel" / "d3d11_intel_pipeline" / "sc_h_intel_native.c"
 
-    # Copy FFmpeg runtime DLLs to output directory so they are alongside telem_intel_native.dll
+    # Copy FFmpeg runtime DLLs to output directory so they are alongside sc_h_intel_native.dll
     if ff_bin.exists():
         for f in ff_bin.glob("*.dll"):
             dest_file = out_dir / f.name

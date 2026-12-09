@@ -418,6 +418,17 @@ def main() -> int:
                             pass
                 return orig_on_frame(raw, width, height)
             win._render_tab._on_amd_gpu_preview_frame = capture_preview_frame
+            def _on_sig_preview(payload):
+                if isinstance(payload, tuple) and len(payload) >= 5 and payload[1] == "intel_tap":
+                    preview_times.append(time.time())
+                    if args.capture_preview:
+                        path = args.out_dir / "preview_first.bgra"
+                        if not path.exists():
+                            try:
+                                path.write_bytes(bytes(payload[2]))
+                            except Exception:
+                                pass
+            win._render_tab.signals.sig_export_preview_ready.connect(_on_sig_preview)
             win._render_tab._start_render(options)
         else:
             ctrl.signals.sig_render_requested.emit(options)

@@ -114,6 +114,7 @@ def test_amd_runtime_isolated(app_root: Path) -> None:
 
     # Verify no foreign vendor files exist in AMD bin
     forbidden_in_amd = [
+        "sc_h_intel_native.dll",
         "telem_intel_native.dll",
         "sc_h_nvenc_native.dll",
         "telem_nvenc_native.dll",
@@ -130,13 +131,14 @@ def test_intel_runtime_isolated(app_root: Path) -> None:
     intel_bin = app_root / "runtime" / "intel" / "bin"
     assert intel_bin.is_dir()
 
-    intel_dll = intel_bin / "telem_intel_native.dll"
+    intel_dll = intel_bin / "sc_h_intel_native.dll"
     if _is_portable_package(app_root) or "intel" in _host_gpu_vendors():
         assert intel_dll.is_file(), f"Missing required Intel native DLL: {intel_dll}"
     if intel_dll.is_file():
         _assert_file_matches_manifest_entry(
-            intel_dll, _manifest_entry(app_root, "intel", "intel/bin/telem_intel_native.dll")
+            intel_dll, _manifest_entry(app_root, "intel", "intel/bin/sc_h_intel_native.dll")
         )
+    assert not (intel_bin / "telem_intel_native.dll").exists(), "Legacy telem_intel_native.dll must not be shipped in Intel runtime"
 
     # Verify no foreign vendor files exist in Intel bin
     forbidden_in_intel = [
@@ -158,6 +160,7 @@ def test_nvidia_runtime_isolated(app_root: Path) -> None:
     forbidden_in_nvidia = [
         "sc_h_amd_native.dll",
         "telem_amd_native.dll",
+        "sc_h_intel_native.dll",
         "telem_intel_native.dll",
         "libwinpthread-1.dll",
         "avcodec-63.dll",
@@ -174,6 +177,7 @@ def test_common_runtime_contains_no_vendor_native_dll(app_root: Path) -> None:
     vendor_native_names = {
         "sc_h_amd_native.dll",
         "telem_amd_native.dll",
+        "sc_h_intel_native.dll",
         "telem_intel_native.dll",
         "sc_h_nvenc_native.dll",
         "telem_nvenc_native.dll",
@@ -195,9 +199,11 @@ def test_vendor_dirs_do_not_mix_known_native_dlls(app_root: Path) -> None:
     intel_files = {p.name.lower() for p in (runtime / "intel" / "bin").glob("*")}
     nvidia_files = {p.name.lower() for p in (runtime / "nvidia" / "bin").glob("*")}
 
+    assert "sc_h_intel_native.dll" not in amd_files
     assert "telem_intel_native.dll" not in amd_files
     assert "sc_h_amd_native.dll" not in intel_files
     assert "sc_h_amd_native.dll" not in nvidia_files
+    assert "sc_h_intel_native.dll" not in nvidia_files
     assert "telem_intel_native.dll" not in nvidia_files
 
 
@@ -205,7 +211,7 @@ def test_intel_loader_uses_only_intel_runtime(app_root: Path) -> None:
     """Verify that get_intel_native_dll points strictly to runtime/intel/bin."""
     dll_path = runtime_paths.get_intel_native_dll()
     norm = str(dll_path.resolve()).replace("\\", "/")
-    assert norm.endswith("runtime/intel/bin/telem_intel_native.dll")
+    assert norm.endswith("runtime/intel/bin/sc_h_intel_native.dll")
     if _is_portable_package(app_root) or "intel" in _host_gpu_vendors():
         assert dll_path.is_file(), f"Intel DLL does not exist: {dll_path}"
 
@@ -428,7 +434,7 @@ def test_portable_package_mandatory_libraries_contract(app_root: Path, tmp_path:
     assert res_missing["ok"] is False
     for must_report in (
         "missing amd/bin/sc_h_amd_native.dll",
-        "missing intel/bin/telem_intel_native.dll",
+        "missing intel/bin/sc_h_intel_native.dll",
         "missing nvidia/bin/sc_h_nvenc_native.dll",
         "missing generic/bin/telem_d3d11_generic.dll",
         "missing common/ffmpeg/ffmpeg.exe",

@@ -1,6 +1,6 @@
 """Build the Intel Native DLL reproducibly from pinned inputs and verify it.
 
-The production DLL (runtime/intel/bin/telem_intel_native.dll) is not stored in
+The production DLL (runtime/intel/bin/sc_h_intel_native.dll) is not stored in
 Git.  Its SHA-256 is pinned in runtime/runtime_manifest.json, and every build
 input is pinned in tools/intel_native_build_pins.json:
 
@@ -201,7 +201,7 @@ def main() -> int:
     if source_sha != pins["source"]["sha256"]:
         problems.append(f"source {source_sha[:12]} is not the pinned release source {pins['source']['sha256'][:12]} "
                         f"(a changed source needs a new DLL pin in runtime_manifest.json and the pins file)")
-    dll_out = out / "telem_intel_native.dll"
+    dll_out = out / "sc_h_intel_native.dll"
     cmd = [str(tool / "clang.exe"), *pins["clang_args"],
            "-I" + str(out / "include"), "-I" + str(args.ffmpeg_headers.resolve()), "-I" + str(args.vpl_headers.resolve()),
            str(source), "-L" + str(out), *pins["link_libs"], "-o", str(dll_out)]

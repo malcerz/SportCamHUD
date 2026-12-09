@@ -105,6 +105,7 @@ def test_progress_status_formats_vbr_and_na():
         qp=None,
         avg_qp=None,
         is_cqp=False,
+        rate_control="VBR",
         compression_text="QP avg: N/A",
     )
     status_text = format_render_progress_status(state)
@@ -126,6 +127,7 @@ def test_progress_status_formats_dynamic_qp_when_available():
         qp=24.0,
         avg_qp=25.8,
         is_cqp=False,
+        rate_control="VBR",
         compression_text="QP: 24 (avg: 25.8)",
     )
     status_text = format_render_progress_status(state)

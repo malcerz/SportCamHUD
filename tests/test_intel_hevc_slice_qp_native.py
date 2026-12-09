@@ -1,4 +1,4 @@
-"""Native HEVC Slice QP parser (telem_intel_native.dll) against real bitstreams.
+"""Native HEVC Slice QP parser (sc_h_intel_native.dll) against real bitstreams.
 
 Reference per frame: FFmpeg ``trace_headers`` (independent CBS parser), from
 which SliceQpY = 26 + init_qp_minus26 + slice_qp_delta is weighted by the CTUs
@@ -20,7 +20,7 @@ except ImportError:  # helpers are reused by tools/run_intel_hevc_qp_ab.py outsi
     pytest = None
 
 class IntelHevcSliceQpStats(ctypes.Structure):
-    """Mirror of IntelHevcSliceQpStats (telem_intel_native.c): HEVC SliceQpY
+    """Mirror of IntelHevcSliceQpStats (sc_h_intel_native.c): HEVC SliceQpY
     parsed from encoded slice headers, plus the oneVPL frame-info cross-check."""
     _fields_ = [
         ("valid", ctypes.c_int),
@@ -54,7 +54,7 @@ class IntelHevcSliceQpStats(ctypes.Structure):
     ]
 
 ROOT = Path(__file__).resolve().parents[1]
-DLL = Path(os.environ.get("TELEM_INTEL_NATIVE_DLL", ROOT / "runtime/intel/bin/telem_intel_native.dll"))
+DLL = Path(os.environ.get("SC_H_INTEL_NATIVE_DLL") or os.environ.get("TELEM_INTEL_NATIVE_DLL", ROOT / "runtime/intel/bin/sc_h_intel_native.dll"))
 FFMPEG = ROOT / "runtime/common/ffmpeg/ffmpeg.exe"
 INTEL_SAMPLE = ROOT / "Raporty/intel_hevc_qp_20261017/ab/hevc_fast_on_0.mp4"
 

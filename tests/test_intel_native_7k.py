@@ -33,7 +33,7 @@ def test_intel_7k_stats_struct_fields():
 
 
 def test_intel_7k_dll_load_and_exports():
-    """Verify that telem_intel_native.dll loads and exposes all required 7K entrypoints."""
+    """Verify that sc_h_intel_native.dll loads and exposes all required 7K entrypoints."""
     lib = _load_native_intel_dll()
     assert hasattr(lib, "intel_d3d11_vp_init")
     assert hasattr(lib, "intel_d3d11_vp_cleanup")
@@ -45,20 +45,16 @@ def test_intel_7k_dll_load_and_exports():
     assert hasattr(lib, "intel_native_pipeline_get_stats")
 
 
-def test_intel_7k_dual_device_toggle():
-    """Verify that TELEM_INTEL_DUAL_DEVICE environment variable is respected."""
+def test_intel_7k_dual_device_toggle(monkeypatch):
+    """Verify that SC_H_INTEL_DUAL_DEVICE / TELEM_INTEL_DUAL_DEVICE env vars are respected."""
     lib = _load_native_intel_dll()
-    
-    # Init with DUAL_DEVICE=0
-    os.environ["TELEM_INTEL_DUAL_DEVICE"] = "0"
-    ret0 = lib.intel_d3d11_vp_init()
-    assert ret0 == 0
+    monkeypatch.delenv("SC_H_INTEL_DUAL_DEVICE", raising=False)
+    monkeypatch.setenv("TELEM_INTEL_DUAL_DEVICE", "0")
+    assert lib.intel_d3d11_vp_init() == 0
     lib.intel_d3d11_vp_cleanup()
 
-    # Init with DUAL_DEVICE=1
-    os.environ["TELEM_INTEL_DUAL_DEVICE"] = "1"
-    ret1 = lib.intel_d3d11_vp_init()
-    assert ret1 == 0
+    monkeypatch.setenv("SC_H_INTEL_DUAL_DEVICE", "1")
+    assert lib.intel_d3d11_vp_init() == 0
     lib.intel_d3d11_vp_cleanup()
 
 

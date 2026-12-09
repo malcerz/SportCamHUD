@@ -222,7 +222,7 @@ def plan_intel_native_color(
     codec: Any,
     clips: Iterable[VideoColorInfo],
     color_caps: int,
-    dll_name: str = "telem_intel_native.dll",
+    dll_name: str = "sc_h_intel_native.dll",
 ) -> IntelColorPlan:
     """Validate source clips + output codec against Intel Native DLL colour capabilities."""
     family, out_bits, codec_key = requested_intel_output(codec)

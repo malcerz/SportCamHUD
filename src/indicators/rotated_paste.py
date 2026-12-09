@@ -68,7 +68,7 @@ def get_intel_hud_compositor_fastpath_config() -> tuple[bool, str]:
         _WARNED_UNKNOWN_COMPOSITOR_FASTPATH = True
         import warnings
         warnings.warn(
-            f"TELEM_INTEL_HUD_COMPOSITOR_FASTPATH has unrecognized value {raw!r}; using default Compositor Fastpath (OFF/Legacy).",
+            f"SC_H_INTEL_HUD_COMPOSITOR_FASTPATH has unrecognized value {raw!r}; using default Compositor Fastpath (OFF/Legacy).",
             UserWarning,
             stacklevel=2,
         )

@@ -26,6 +26,8 @@
 #include <vpl/mfxdispatcher.h>
 #include <vpl/mfxmemory.h>
 
+#include "sc_h_intel_env.h"
+
 static enum AVPixelFormat get_hw_format(AVCodecContext *ctx, const enum AVPixelFormat *pix_fmts) {
     const enum AVPixelFormat *p;
     for (p = pix_fmts; *p != -1; p++) {
@@ -554,7 +556,7 @@ typedef struct {
     ID3D11Texture2D* pHudTex;
     ID3D11VideoProcessorInputView* pHudInputView;
 
-    // 1D.1 Staged HUD Upload Ring (TELEM_INTEL_HUD_STAGED_RING=1)
+    // 1D.1 Staged HUD Upload Ring (SC_H_INTEL_HUD_STAGED_RING=1)
     // Two STAGING textures rotate: Map+memcpy+Unmap -> CopyResource to pHudTex
     // Legacy DEFAULT UpdateSubresource path active when hud_staged_ring_enabled=false
     ID3D11Texture2D* pHudStagingRing[2];
@@ -823,7 +825,8 @@ static DWORD WINAPI decode_producer_thread_func(LPVOID lpParam) {
                 ctx->dec_ctx->get_format = ctx->sdr_shader_active ? get_hw_format_sdr : get_hw_format;
                 ctx->dec_ctx->extra_hw_frames = 8;
             } else {
-                const char* env_th = getenv("TELEM_INTEL_DECODER_THREADS");
+                char env_th_buf[64];
+                const char* env_th = sc_h_intel_env("SC_H_INTEL_DECODER_THREADS", "TELEM_INTEL_DECODER_THREADS", env_th_buf, sizeof(env_th_buf));
                 ctx->dec_ctx->thread_count = (env_th && atoi(env_th) > 0) ? atoi(env_th) : 0;
             }
             if (avcodec_open2(ctx->dec_ctx, dec, NULL) < 0) break;
@@ -1946,8 +1949,7 @@ __declspec(dllexport) int intel_d3d11_vp_init_ex(int codec_id) {
         return -3;
     }
 
-    const char* env_dual = getenv("TELEM_INTEL_DUAL_DEVICE");
-    g_pipe.use_dual_device = (!g_pipe.sdr_shader_active && env_dual && strcmp(env_dual, "1") == 0) ? true : false;
+    g_pipe.use_dual_device = !g_pipe.sdr_shader_active && sc_h_intel_env_bool("SC_H_INTEL_DUAL_DEVICE", "TELEM_INTEL_DUAL_DEVICE", false);
 
     if (g_pipe.use_dual_device) {
         LARGE_INTEGER t_dev_start, t_dev_end;
@@ -2076,7 +2078,8 @@ __declspec(dllexport) int intel_d3d11_vp_init_ex(int codec_id) {
         texDesc.Format = out_fmt;
         texDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
 
-        const char* env_vp_ring = getenv("TELEM_INTEL_VP_RING_DEPTH");
+        char env_vp_ring_buf[64];
+        const char* env_vp_ring = sc_h_intel_env("SC_H_INTEL_VP_RING_DEPTH", "TELEM_INTEL_VP_RING_DEPTH", env_vp_ring_buf, sizeof(env_vp_ring_buf));
         int vp_depth = (env_vp_ring && atoi(env_vp_ring) > 0) ? atoi(env_vp_ring) : 4;
         if (vp_depth > MAX_VP_RING_SIZE) vp_depth = MAX_VP_RING_SIZE;
         g_pipe.vp_ring_size = vp_depth;
@@ -2142,9 +2145,8 @@ __declspec(dllexport) int intel_d3d11_vp_init_ex(int codec_id) {
 
     g_pipe.initialized = true;
 
-    // 1D.1 Staged HUD Upload Ring â€” allocate if requested
-    const char* env_staged_ring = getenv("TELEM_INTEL_HUD_STAGED_RING");
-    g_pipe.hud_staged_ring_enabled = (env_staged_ring && strcmp(env_staged_ring, "1") == 0);
+    // 1D.1 Staged HUD Upload Ring — allocate if requested
+    g_pipe.hud_staged_ring_enabled = sc_h_intel_env_bool("SC_H_INTEL_HUD_STAGED_RING", "TELEM_INTEL_HUD_STAGED_RING", false);
     g_pipe.hud_staged_ring_idx = 0;
     g_pipe.pHudStagingRing[0] = NULL;
     g_pipe.pHudStagingRing[1] = NULL;
@@ -2174,8 +2176,7 @@ __declspec(dllexport) int intel_d3d11_vp_init_ex(int codec_id) {
     }
 
     // 2A Contention Deep Instrumentation Toggle
-    const char* env_contention = getenv("TELEM_INTEL_CONTENTION_INSTRUMENTATION");
-    g_pipe.contention_instrumentation_enabled = (env_contention && strcmp(env_contention, "1") == 0);
+    g_pipe.contention_instrumentation_enabled = sc_h_intel_env_bool("SC_H_INTEL_CONTENTION_INSTRUMENTATION", "TELEM_INTEL_CONTENTION_INSTRUMENTATION", false);
     if (g_pipe.contention_instrumentation_enabled) {
         printf("[STREAM INTEL] CONTENTION_INSTRUMENTATION: ENABLED (deep profiling active)\n");
     } else {
@@ -2592,7 +2593,8 @@ static void sync_oldest_encode_slot(IntelNativeContext* ctx) {
 
 
 static mfxU16 resolve_target_usage(bool force_serial_7d) {
-    const char* env_tu = getenv("TELEM_INTEL_TARGET_USAGE");
+    char env_tu_buf[64];
+    const char* env_tu = sc_h_intel_env("SC_H_INTEL_TARGET_USAGE", "TELEM_INTEL_TARGET_USAGE", env_tu_buf, sizeof(env_tu_buf));
     if (env_tu) {
         int tu = atoi(env_tu);
         if (tu >= 1 && tu <= 7) {
@@ -2617,8 +2619,7 @@ __declspec(dllexport) int intel_native_pipeline_init_multi_ex(
     int ret = intel_d3d11_vp_init_ex(codec_id);
     if (ret != 0) return ret;
 
-    const char* env_serial = getenv("TELEM_INTEL_FORCE_SERIAL_7D");
-    bool force_serial_7d = (env_serial && strcmp(env_serial, "1") == 0);
+    bool force_serial_7d = sc_h_intel_env_bool("SC_H_INTEL_FORCE_SERIAL_7D", "TELEM_INTEL_FORCE_SERIAL_7D", false);
 
     int saved_mt_active = g_pipe.stats.d3d11_mt_protection_active;
     int saved_mt_qi_hr = g_pipe.stats.d3d11_mt_qi_hresult;
@@ -2627,18 +2628,19 @@ __declspec(dllexport) int intel_native_pipeline_init_multi_ex(
     g_pipe.stats.d3d11_mt_qi_hresult = saved_mt_qi_hr;
     g_pipe.cancelled = false;
     memset(&g_pipe.stage, 0, sizeof(g_pipe.stage));
-    const char* env_depth = getenv("TELEM_INTEL_MFX_ASYNC_DEPTH");
+    char env_depth_buf[64];
+    const char* env_depth = sc_h_intel_env("SC_H_INTEL_MFX_ASYNC_DEPTH", "TELEM_INTEL_MFX_ASYNC_DEPTH", env_depth_buf, sizeof(env_depth_buf));
     int mfx_depth = (env_depth && atoi(env_depth) > 0) ? atoi(env_depth) : (force_serial_7d ? 1 : 8);
     if (mfx_depth > ENCODE_POOL_SIZE) mfx_depth = ENCODE_POOL_SIZE;
     g_pipe.async_depth = mfx_depth;
 
-    const char* env_watermark = getenv("TELEM_INTEL_APP_DRAIN_WATERMARK");
+    char env_watermark_buf[64];
+    const char* env_watermark = sc_h_intel_env("SC_H_INTEL_APP_DRAIN_WATERMARK", "TELEM_INTEL_APP_DRAIN_WATERMARK", env_watermark_buf, sizeof(env_watermark_buf));
     int app_watermark = (env_watermark && atoi(env_watermark) > 0) ? atoi(env_watermark) : g_pipe.async_depth;
     if (app_watermark > ENCODE_POOL_SIZE) app_watermark = ENCODE_POOL_SIZE;
     g_pipe.app_drain_watermark = app_watermark;
 
-    const char* env_late_drain = getenv("TELEM_INTEL_LATE_DRAIN");
-    g_pipe.late_drain_enabled = (env_late_drain && strcmp(env_late_drain, "1") == 0);
+    g_pipe.late_drain_enabled = sc_h_intel_env_bool("SC_H_INTEL_LATE_DRAIN", "TELEM_INTEL_LATE_DRAIN", false);
 
     g_pipe.pool_size = force_serial_7d ? 1 : ENCODE_POOL_SIZE; // 16
     g_pipe.num_sync_samples = 0;
@@ -2647,8 +2649,7 @@ __declspec(dllexport) int intel_native_pipeline_init_multi_ex(
     g_pipe.stats.app_drain_watermark_param = g_pipe.app_drain_watermark;
     g_pipe.stats.late_drain_active = g_pipe.late_drain_enabled ? 1 : 0;
 
-    const char* env_direct_vp = getenv("TELEM_INTEL_DIRECT_VP_SURFACE");
-    g_pipe.use_direct_vp_surface = (env_direct_vp && strcmp(env_direct_vp, "0") == 0) ? false : true;
+    g_pipe.use_direct_vp_surface = sc_h_intel_env_bool("SC_H_INTEL_DIRECT_VP_SURFACE", "TELEM_INTEL_DIRECT_VP_SURFACE", true);
     g_pipe.num_cached_out_views = 0;
     memset(g_pipe.cached_out_views, 0, sizeof(g_pipe.cached_out_views));
 
@@ -2883,8 +2884,7 @@ __declspec(dllexport) int intel_native_pipeline_init_multi_ex(
     g_pipe.dec_ctx = avcodec_alloc_context3(dec);
     avcodec_parameters_to_context(g_pipe.dec_ctx, st->codecpar);
 
-    const char* env_hw_dec = getenv("TELEM_INTEL_HEVC_HW_DECODE");
-    bool allow_hw_decode = (env_hw_dec == NULL || strcmp(env_hw_dec, "0") != 0);
+    bool allow_hw_decode = sc_h_intel_env_bool("SC_H_INTEL_HEVC_HW_DECODE", "TELEM_INTEL_HEVC_HW_DECODE", true);
     bool is_hevc = (st->codecpar->codec_id == AV_CODEC_ID_HEVC);
     bool is_h264 = (st->codecpar->codec_id == AV_CODEC_ID_H264);
     bool hw_dec_eligible = is_hevc || (g_pipe.sdr_shader_active && is_h264);
@@ -2935,7 +2935,8 @@ __declspec(dllexport) int intel_native_pipeline_init_multi_ex(
     }
 
     if (!g_pipe.hw_decode_active) {
-        const char* env_dec_th = getenv("TELEM_INTEL_DECODER_THREADS");
+        char env_dec_th_buf[64];
+        const char* env_dec_th = sc_h_intel_env("SC_H_INTEL_DECODER_THREADS", "TELEM_INTEL_DECODER_THREADS", env_dec_th_buf, sizeof(env_dec_th_buf));
         g_pipe.dec_ctx->thread_count = (env_dec_th && atoi(env_dec_th) > 0) ? atoi(env_dec_th) : 0;
     }
     if (avcodec_open2(g_pipe.dec_ctx, dec, NULL) < 0) {
@@ -2957,7 +2958,8 @@ __declspec(dllexport) int intel_native_pipeline_init_multi_ex(
                     av_buffer_unref(&g_pipe.dec_ctx->hw_device_ctx);
                 }
                 g_pipe.dec_ctx->get_format = NULL;
-                const char* env_dec_th = getenv("TELEM_INTEL_DECODER_THREADS");
+                char env_dec_th_buf[64];
+                const char* env_dec_th = sc_h_intel_env("SC_H_INTEL_DECODER_THREADS", "TELEM_INTEL_DECODER_THREADS", env_dec_th_buf, sizeof(env_dec_th_buf));
                 g_pipe.dec_ctx->thread_count = (env_dec_th && atoi(env_dec_th) > 0) ? atoi(env_dec_th) : 0;
                 if (avcodec_open2(g_pipe.dec_ctx, dec, NULL) < 0) return -22;
             } else {
@@ -2987,13 +2989,14 @@ __declspec(dllexport) int intel_native_pipeline_init_multi_ex(
     g_pipe.frame = av_frame_alloc();
 
     // Allocate Decode Ring Buffer (Dual-Device Shared P010 Ring or Single-Device Staging Ring)
-    const char* env_no_staging = getenv("TELEM_INTEL_DISABLE_STAGING_RING");
-    g_pipe.use_staging_ring = (env_no_staging && strcmp(env_no_staging, "1") == 0) ? false : true;
+    g_pipe.use_staging_ring = !sc_h_intel_env_bool("SC_H_INTEL_DISABLE_STAGING_RING", "TELEM_INTEL_DISABLE_STAGING_RING", false);
 
-    const char* env_topo = getenv("TELEM_INTEL_TOPOLOGY");
+    char env_topo_buf[64];
+    const char* env_topo = sc_h_intel_env("SC_H_INTEL_TOPOLOGY", "TELEM_INTEL_TOPOLOGY", env_topo_buf, sizeof(env_topo_buf));
     g_pipe.topology_mode = (env_topo && (strcmp(env_topo, "C") == 0 || strcmp(env_topo, "PACK_IN_CONSUMER") == 0)) ? 1 : 0;
 
-    const char* env_slots = getenv("TELEM_INTEL_SHARED_RING_SLOTS");
+    char env_slots_buf[64];
+    const char* env_slots = sc_h_intel_env("SC_H_INTEL_SHARED_RING_SLOTS", "TELEM_INTEL_SHARED_RING_SLOTS", env_slots_buf, sizeof(env_slots_buf));
     int ring_slots = (env_slots && atoi(env_slots) >= 2 && atoi(env_slots) <= 4) ? atoi(env_slots) : 3;
     g_pipe.shared_ring_slots = ring_slots;
 
@@ -4741,7 +4744,8 @@ __declspec(dllexport) int intel_native_measure_producer_capacity(const char* vid
     const AVCodec* dec = avcodec_find_decoder(st->codecpar->codec_id);
     AVCodecContext* dec_ctx = avcodec_alloc_context3(dec);
     avcodec_parameters_to_context(dec_ctx, st->codecpar);
-    const char* env_p_th = getenv("TELEM_INTEL_DECODER_THREADS");
+    char env_p_th_buf[64];
+    const char* env_p_th = sc_h_intel_env("SC_H_INTEL_DECODER_THREADS", "TELEM_INTEL_DECODER_THREADS", env_p_th_buf, sizeof(env_p_th_buf));
     dec_ctx->thread_count = (env_p_th && atoi(env_p_th) > 0) ? atoi(env_p_th) : 0;
     if (avcodec_open2(dec_ctx, dec, NULL) < 0) {
         avcodec_free_context(&dec_ctx);

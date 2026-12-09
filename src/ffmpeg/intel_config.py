@@ -10,8 +10,8 @@ Centralizes validated production defaults for:
 
 Semantics:
 - Unset environment variables resolve to production defaults.
-- TELEM_INTEL_HUD_MULTIRECT=0 / false / off explicitly disables Multi-Rect.
-- TELEM_INTEL_HUD_WORKERS=<n> explicitly overrides worker count.
+- SC_H_INTEL_HUD_MULTIRECT=0 / false / off explicitly disables Multi-Rect.
+- SC_H_INTEL_HUD_WORKERS=<n> explicitly overrides worker count.
 """
 
 from __future__ import annotations
@@ -212,7 +212,8 @@ INTEL_CODEC_PROFILE_TARGET_USAGE: dict[str, dict[EncoderProfile, int]] = {
 def resolve_intel_target_usage(codec: str, profile: str | EncoderProfile | None) -> int:
     """Resolve effective oneVPL TargetUsage for a given Intel codec and profile.
     
-    Environment variable TELEM_INTEL_TARGET_USAGE provides an immediate diagnostic override.
+    Environment variable SC_H_INTEL_TARGET_USAGE (with TELEM_INTEL_TARGET_USAGE fallback)
+    provides an immediate diagnostic override.
     Unset environment falls back to the canonical codec-profile mapping.
     """
     from src.sc_h_env import sc_h_env

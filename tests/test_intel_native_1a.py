@@ -18,7 +18,7 @@ from src.ffmpeg.intel_native_exporter import (
 
 
 def test_intel_native_1a_dll_load_and_signatures():
-    """Verify telem_intel_native.dll loads and exposes required pipeline symbols."""
+    """Verify sc_h_intel_native.dll loads and exposes required pipeline symbols."""
     dll = _load_native_intel_dll()
     assert dll is not None
     assert hasattr(dll, "intel_native_pipeline_init_multi_ex")

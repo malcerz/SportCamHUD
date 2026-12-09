@@ -21,6 +21,7 @@ def test_invalid_bitrate_is_not_silently_replaced(value):
 
 @pytest.mark.parametrize("profile,tu,preset", [("fast",7,"veryfast"),("balanced",4,"medium"),("quality",1,"veryslow")])
 def test_profiles_change_only_preset_not_vbr_limits(monkeypatch, profile, tu, preset):
+    monkeypatch.delenv("SC_H_INTEL_TARGET_USAGE", raising=False)
     monkeypatch.delenv("TELEM_INTEL_TARGET_USAGE", raising=False)
     assert resolve_intel_target_usage("hevc", profile) == tu
     assert intel_ffmpeg_preset(profile) == preset
@@ -51,9 +52,10 @@ def test_native_qp_parser_and_per_frame_feedback_are_absent():
     from pathlib import Path
     import ctypes
     from src.ffmpeg.intel_native_exporter import _load_native_intel_dll, IntelNativePipelineStats
-    source = (Path(__file__).resolve().parents[1] / "src/native/intel/d3d11_intel_pipeline/telem_intel_native.c").read_text()
+    source = (Path(__file__).resolve().parents[1] / "src/native/intel/d3d11_intel_pipeline/sc_h_intel_native.c").read_text()
     for removed in ("record_slot_qp", "hevc_slice_qp_record", "av1_extract_base_q_idx",
-                    "MFX_EXTBUFF_ENCODED_FRAME_INFO", "TELEM_INTEL_QUANT_TELEMETRY"):
+                    "MFX_EXTBUFF_ENCODED_FRAME_INFO", "TELEM_INTEL_QUANT_TELEMETRY",
+                    "SC_H_INTEL_QUANT_TELEMETRY"):
         assert removed not in source
     lib = _load_native_intel_dll()
     assert not hasattr(lib, "intel_native_get_hevc_slice_qp")

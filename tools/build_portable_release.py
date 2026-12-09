@@ -49,11 +49,12 @@ EXPECTED_SHA256 = {
     # 15s bounded GPU waits, STOP event handling, EXACT_COMPUTE SDR + HLG preserve preserved;
     # previous telem_amd_native.dll b3004eec in release amd-native-c4abd57f76a3.
     "runtime/amd/bin/sc_h_amd_native.dll": "976dbb905445e92d94685bfede09a22fac0ae55148e7382ef2c99676e6267c56",
-    # Intel Native D3D11/oneVPL, P10.58G: HEVC Main 8-bit SDR (NV12), Main10 SDR/HLG (P010), SDR GPU preview;
-    # previous pin fcf2e445 (2026-11-09, runtime output size) superseded.
-    "runtime/intel/bin/telem_intel_native.dll": "7cc71ac2b9f09a67c9f0d69aed1c1bb12eea565e719d4903c4c27924a22c96c9",
+    # Intel Native D3D11/oneVPL, P10.59E1a: SC_H migration + native SC_H_*>TELEM_* env, ABI preserved;
+    # previous telem_intel_native.dll 7cc71ac2 (P10.58G) superseded.
+    "runtime/intel/bin/sc_h_intel_native.dll": "7110b6c854af7a978b7d0aa397453ace9386e333581ea99000a8dbd57574e5aa",
 }
 FORBIDDEN_SHA256 = {
+    "7cc71ac2b9f09a67c9f0d69aed1c1bb12eea565e719d4903c4c27924a22c96c9",  # Superseded P10.58G telem_intel_native.dll before SC_H migration
     "b3004eec457a08643b5b41d8e630bbce1429e2f52bdc215b74e3282fd38f6272",  # Superseded P10.58D telem_amd_native.dll without bounded LIVE MUX I/O / GPU waits
     "b158f173a09a50ad5e3dcf3240ce2e4fe8bb5daaa529300232b8bf074aa6ce49",  # Intel DLL with hardcoded 4K output (1080p selection encoded 3840x2160)
     "18a0503f4eec574b9a967fb0d1d5ddea6061b6fd3fbccf6c26f8bafd2c4827bb",  # AMD DLL with QP removed (2026-10-19)
@@ -81,8 +82,8 @@ WORKTREE_FILES = [
     ("runtime/common/ffmpeg/ffprobe.exe", "runtime/common/ffmpeg/ffprobe.exe"),
     ("runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd", "runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd"),
     ("runtime/amd/bin/sc_h_amd_native.dll", "runtime/amd/bin/sc_h_amd_native.dll"),
-    ("runtime/intel/bin/telem_intel_native.dll", "runtime/intel/bin/telem_intel_native.dll"),
-    # FFmpeg 9.0.1 imported by telem_intel_native.dll (avformat/avcodec/avutil, avcodec -> swresample) plus swscale;
+    ("runtime/intel/bin/sc_h_intel_native.dll", "runtime/intel/bin/sc_h_intel_native.dll"),
+    # FFmpeg 9.0.1 imported by sc_h_intel_native.dll (avformat/avcodec/avutil, avcodec -> swresample) plus swscale;
     # in the working tree they are the identical files in runtime/generic/bin (manifest "provided_by").
     # avdevice/avfilter are not imported by the Intel chain and are not shipped.
     *[(f"runtime/intel/bin/{n}", f"runtime/intel/bin/{n}") for n in (
@@ -525,7 +526,7 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
         raise RuntimeError("Denylist violations:\n" + "\n".join(violations))
 
     key_files = [
-        "runtime/amd/bin/sc_h_amd_native.dll", "runtime/intel/bin/telem_intel_native.dll",
+        "runtime/amd/bin/sc_h_amd_native.dll", "runtime/intel/bin/sc_h_intel_native.dll",
         "runtime/common/ffmpeg/ffmpeg.exe", "runtime/common/ffmpeg/ffprobe.exe", "libmpv-2.dll",
         "runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd",
         "runtime/common/telemetry/telemetry_parser/telemetry_parser/telemetry_parser.cp314-win_amd64.pyd",

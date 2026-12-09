@@ -53,13 +53,14 @@ def main():
         raise RuntimeError("Isolated Portable runtime unavailable")
     files = ["src/ffmpeg/intel_config.py", "src/ffmpeg/intel_native_exporter.py", "src/ffmpeg/intel_telemetry.py",
              "src/ffmpeg/command_builder.py", "src/ffmpeg/streaming.py", "src/gui/qt/application.py",
-             "src/gui/qt/_mixins/render_mixin.py", "runtime/intel/bin/telem_intel_native.dll"]
+             "src/gui/qt/_mixins/render_mixin.py", "runtime/intel/bin/sc_h_intel_native.dll"]
     for relative in files:
         shutil.copy2(ROOT / relative, portable / relative)
     for codec in ("h264", "hevc"):
         name = "portable_vbr_" + codec
         env = os.environ.copy(); env["QT_QPA_PLATFORM"] = "offscreen"
-        env["TELEM_INTEL_NATIVE_DLL"] = str(portable / "runtime/intel/bin/telem_intel_native.dll")
+        env["SC_H_INTEL_NATIVE_DLL"] = str(portable / "runtime/intel/bin/sc_h_intel_native.dll")
+        env.pop("TELEM_INTEL_NATIVE_DLL", None)
         for key in ("TELEM_INTEL_TARGET_USAGE", "TELEM_PIPELINE_AUDIT", "TELEM_INTEL_QP_TRACE"):
             env.pop(key, None)
         result_path = out / (name + "_result.json")

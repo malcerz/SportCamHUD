@@ -24,7 +24,7 @@ def _get_app():
     return QApplication.instance() or QApplication([])
 
 def test_intel_native_8c_direct_vp_surface_env_and_dll_binding():
-    """Verify telem_intel_native.dll handles direct VP to oneVPL surface."""
+    """Verify sc_h_intel_native.dll handles direct VP to oneVPL surface."""
     dll = _load_native_intel_dll()
     assert hasattr(dll, "intel_native_pipeline_init_multi_ex")
     assert hasattr(dll, "intel_d3d11_vp_init_ex")

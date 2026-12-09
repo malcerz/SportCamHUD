@@ -20,7 +20,7 @@ from src.ffmpeg.intel_native_exporter import (
 
 
 def test_native_intel_dll_loads_and_has_7j_stats_fields():
-    """Verify telem_intel_native.dll exports the required 7J stats fields."""
+    """Verify sc_h_intel_native.dll exports the required 7J stats fields."""
     dll = _load_native_intel_dll()
     assert hasattr(dll, "intel_native_pipeline_get_stats")
 

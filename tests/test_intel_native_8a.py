@@ -42,7 +42,7 @@ def test_intel_native_8a_capability_truth():
 
 
 def test_intel_native_8a_dll_multi_codec_exports():
-    """Verify telem_intel_native.dll exports the 8A multi-codec functions."""
+    """Verify sc_h_intel_native.dll exports the 8A multi-codec functions."""
     dll = _load_native_intel_dll()
     assert hasattr(dll, "intel_d3d11_vp_init_ex")
     assert hasattr(dll, "intel_native_pipeline_init_multi_ex")

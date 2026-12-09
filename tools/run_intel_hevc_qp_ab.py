@@ -18,9 +18,10 @@ sys.path.insert(0, str(ROOT))
 
 def run_one(out: Path, name: str, profile: str, frames: int, telemetry: bool, dll: str) -> dict:
     env = os.environ.copy()
-    env.update(QT_QPA_PLATFORM="offscreen", TELEM_INTEL_NATIVE_DLL=dll,
-               TELEM_INTEL_QUANT_TELEMETRY="1" if telemetry else "0")
-    for key in ("TELEM_INTEL_TARGET_USAGE", "TELEM_INTEL_QSV_BITRATE_MBPS", "TELEM_INTEL_QP_TRACE", "TELEM_INTEL_FORCE_SERIAL_7D"):
+    env.update(QT_QPA_PLATFORM="offscreen", SC_H_INTEL_NATIVE_DLL=dll,
+               SC_H_INTEL_QUANT_TELEMETRY="1" if telemetry else "0")
+    for key in ("SC_H_INTEL_TARGET_USAGE", "SC_H_INTEL_QSV_BITRATE_MBPS", "SC_H_INTEL_QP_TRACE", "SC_H_INTEL_FORCE_SERIAL_7D",
+                "TELEM_INTEL_NATIVE_DLL", "TELEM_INTEL_TARGET_USAGE", "TELEM_INTEL_QSV_BITRATE_MBPS", "TELEM_INTEL_QP_TRACE", "TELEM_INTEL_FORCE_SERIAL_7D"):
         env.pop(key, None)
     mp4, result = out / f"{name}.mp4", out / f"{name}.json"
     result.unlink(missing_ok=True)
@@ -37,7 +38,7 @@ def run_one(out: Path, name: str, profile: str, frames: int, telemetry: bool, dl
 
 def verify_per_frame(mp4: Path, dll: str) -> dict:
     """Native parser vs FFmpeg trace_headers on every frame of the exported stream."""
-    os.environ["TELEM_INTEL_NATIVE_DLL"] = dll
+    os.environ["SC_H_INTEL_NATIVE_DLL"] = dll
     sys.path.insert(0, str(ROOT / "tests"))
     import test_intel_hevc_slice_qp_native as t
     annexb = mp4.with_suffix(".hevc")
@@ -58,7 +59,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--frames", type=int, default=600)
     parser.add_argument("--output", default="Raporty/intel_hevc_qp_20261017/ab")
-    parser.add_argument("--dll", default=str(ROOT / "runtime/intel/bin/telem_intel_native.dll"))
+    parser.add_argument("--dll", default=str(ROOT / "runtime/intel/bin/sc_h_intel_native.dll"))
     parser.add_argument("--repeats", type=int, default=2, help="ABBA blocks per preset")
     args = parser.parse_args()
     out = (ROOT / args.output).resolve(); out.mkdir(parents=True, exist_ok=True)

@@ -151,7 +151,7 @@ def get_intel_chart_fastpath_config(key: str | None = None) -> tuple[bool, str]:
     if not _WARNED_UNKNOWN_CHART_FASTPATH:
         _WARNED_UNKNOWN_CHART_FASTPATH = True
         warnings.warn(
-            f"TELEM_INTEL_CHART_FASTPATH has unrecognized value {raw!r}; using default Chart Fastpath (OFF/Legacy).",
+            f"SC_H_INTEL_CHART_FASTPATH has unrecognized value {raw!r}; using default Chart Fastpath (OFF/Legacy).",
             UserWarning,
             stacklevel=2,
         )

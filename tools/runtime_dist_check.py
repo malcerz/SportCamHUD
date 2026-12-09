@@ -6,7 +6,7 @@ runtime/generic/ffmpeg_runtime_manifest.json:
   * every manifest file present in the distribution has the pinned SHA-256/size;
   * every required file is present (or, for an entry with ``provided_by``, the
     identical file is present at that path);
-  * telem_intel_native.dll is the pinned build and each of its FFmpeg imports
+  * sc_h_intel_native.dll is the pinned build and each of its FFmpeg imports
     (recursively) resolves inside the vendor DLL directories the loader adds;
   * no superseded binary (build_portable_release.FORBIDDEN_SHA256);
   * no dead backups such as ``*.dll.bak_*``, ``*.dll.prev`` or
@@ -30,7 +30,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-INTEL_DLL = "intel/bin/telem_intel_native.dll"
+INTEL_DLL = "intel/bin/sc_h_intel_native.dll"
 # Directories activate_vendor_dll_directory("intel") adds (src/runtime_paths.py).
 INTEL_DLL_DIRS = ("intel/bin", "generic/bin", "common/ffmpeg")
 INTEL_REQUIRED_EXPORTS = ("intel_native_pipeline_init_multi_ex", "intel_native_set_output_size")
@@ -46,6 +46,7 @@ def is_dead_backup(name: str) -> bool:
 
 LEGACY_FORBIDDEN_FILENAMES = {
     "telem_amd_native.dll",
+    "telem_intel_native.dll",
     "telem_nvenc_native.dll",
     "telem_nvenc_p400.dll",
     "telem_gpmf_native.pyd",

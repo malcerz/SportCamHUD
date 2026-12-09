@@ -28,7 +28,7 @@ class StagingBenchmarkResults(ctypes.Structure):
     ]
 
 def test_intel_native_7f_dll_symbols():
-    """Verify telem_intel_native.dll exports all required 7F symbols."""
+    """Verify sc_h_intel_native.dll exports all required 7F symbols."""
     from src.runtime_paths import activate_vendor_dll_directory, get_intel_native_dll
     activate_vendor_dll_directory("intel")
     dll_path = get_intel_native_dll()
