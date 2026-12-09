@@ -1,8 +1,8 @@
-# TeleM — Canonical Benchmark Datasets
+# SportCamHUD — Canonical Benchmark Datasets
 
 ## Purpose
 
-This file defines the canonical VIDEO/FIT pairings used for TeleM development,
+This file defines the canonical VIDEO/FIT pairings used for SportCamHUD development,
 performance testing, synchronization validation, and regression testing.
 
 Agents MUST use these mappings exactly.

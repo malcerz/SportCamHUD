@@ -1,8 +1,10 @@
-﻿"""Intel QP/quantizer diagnostics are removed from production (commit 98848d7).
+"""Intel QP/quantizer diagnostics are removed from production (commit 98848d7).
 
 These tests pin the post-removal contract: legacy QP fields and arguments are
 still accepted for queue-file/API compatibility, but nothing collects, stores
 or displays them. They replace tests of the removed IntelCompressionTracker.
+A real encoder-reported average QP (``average_qp``) is a separate, current field
+(P10.54F): stored and shown for non-AV1 jobs, never for AV1.
 """
 import ctypes
 from unittest.mock import MagicMock
@@ -40,8 +42,14 @@ def test_queue_card_never_shows_qp_or_quantizer_even_for_legacy_fields():
             quant_min=32, quant_max=71, quant_samples=60,
         )
         text = _card_text(job)
-        assert "QP" not in text
+        # P10.54F (490ab06) contract: the queue card shows a real average QP ("Średnie QP") only for
+        # non-AV1 jobs; AV1 base_q_idx is not a QP and is never shown; legacy quantizer_* fields never are.
         assert "Quantizer" not in text
+        assert "quant" not in text.lower()
+        if codec == "av1":
+            assert "QP" not in text
+        else:
+            assert "Średnie QP: 28.4" in text
 
 
 def test_notify_render_done_accepts_but_does_not_store_quant_args(tmp_path):
@@ -57,7 +65,8 @@ def test_notify_render_done_accepts_but_does_not_store_quant_args(tmp_path):
     assert j.render_status == "done"
     assert j.average_fps == 30.0
     assert j.codec == "av1"
-    assert j.average_qp is None
+    # Real average QP reported by the encoder is kept (P10.54F); legacy quantizer arguments are not.
+    assert j.average_qp == 44.1
     assert j.quant_avg is None and j.quant_samples is None
 
 

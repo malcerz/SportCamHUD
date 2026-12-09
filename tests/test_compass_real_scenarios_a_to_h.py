@@ -25,10 +25,8 @@ def test_compass_scenarios_a_to_h_real_media(tmp_path, monkeypatch):
     """Test scenariuszy A-H na rzeczywistych plikach z zachowaniem wszystkich kontraktów."""
     monkeypatch.setenv("TELEM_CACHE_ROOT", str(tmp_path))
 
-    video_path = Path(r"C:\GoPro\2026-11-02\GX010418.MP4")
-    fit_path = Path(r"C:\GoPro\2026-11-02\2026-11-02_14-55-08.fit")
-    assert video_path.exists(), f"Video file not found: {video_path}"
-    assert fit_path.exists(), f"FIT file not found: {fit_path}"
+    from tests import media_paths
+    video_path, fit_path = media_paths.require(media_paths.hlg())
 
     tm = TelemetryDataManager()
     tm.load_fit(video_path, manual_path=fit_path)

@@ -11,7 +11,6 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import pefile
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +54,16 @@ FFMPEG_SHA256 = {
 }
 
 
+def _pefile():
+    """PE checks are a release gate: a missing pefile fails these tests, never skips them,
+    while every other test of this module still collects (P10.59E3)."""
+    try:
+        import pefile
+    except ImportError:
+        pytest.fail("pefile is required for the PE export/import checks: py -m pip install -e .[dev]")
+    return pefile
+
+
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -62,6 +71,7 @@ def _sha256(path: Path) -> str:
 def test_sc_h_generic_dll_has_exact_17_sc_h_exports_and_abi_v2():
     dll = ROOT / "runtime" / "generic" / "bin" / "sc_h_d3d11_generic.dll"
     assert dll.is_file(), f"Missing {dll}"
+    pefile = _pefile()
     pe = pefile.PE(str(dll), fast_load=True)
     pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_EXPORT"]])
     exports = sorted(
@@ -73,11 +83,25 @@ def test_sc_h_generic_dll_has_exact_17_sc_h_exports_and_abi_v2():
     assert exports == EXPECTED_EXPORTS
     assert not any(name.startswith(("tg_", "telem_")) for name in exports)
 
-    lib = tg.load_generic_dll()
-    assert lib.sc_h_generic_get_abi_version() == 2
-    assert tg.color_caps_of(lib) == 0xF
-    abi_msg = tg.verify_libav_abi()
-    assert abi_msg.startswith("ABI_OK"), abi_msg
+    # Loaded in a fresh process: RUNTIME_SEPARATION allows one vendor's FFmpeg per process, and an earlier
+    # test module (e.g. Intel Native) may already hold runtime/intel/bin/avcodec-63.dll here (P10.59E3).
+    probe = (
+        "import ctypes, json, sys; "
+        f"sys.path.insert(0, {str(ROOT)!r}); "
+        "import src.ffmpeg.generic_d3d11 as tg; "
+        "lib = tg.load_generic_dll(); "
+        "print(json.dumps({'abi': lib.sc_h_generic_get_abi_version(), 'caps': tg.color_caps_of(lib), "
+        "'libav': tg.verify_libav_abi(), 'cfg': ctypes.sizeof(tg.ScHGenericPipelineConfig), "
+        "'seg': ctypes.sizeof(tg.ScHGenericSourceSegment)}))"
+    )
+    res = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=60)
+    assert res.returncode == 0, res.stdout + res.stderr
+    live = json.loads(res.stdout.strip().splitlines()[-1])
+    assert live["abi"] == 2
+    assert live["caps"] == 0xF
+    assert live["libav"].startswith("ABI_OK"), live["libav"]
+    assert live["cfg"] == 200
+    assert live["seg"] == 32
     assert ctypes.sizeof(tg.ScHGenericPipelineConfig) == 200
     assert ctypes.sizeof(tg.ScHGenericSourceSegment) == 32
 

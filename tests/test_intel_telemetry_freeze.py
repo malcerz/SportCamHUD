@@ -49,6 +49,10 @@ def _field_samples():
             lst.append((t, v))
     return {
         "heading_samples": heading,
+        # Every enabled compass is hybrid (telemetry_compass_hybrid.hybrid_enabled); its per-frame heading
+        # comes only from the prepared series the GUI builds with telemetry.prepare_compass()
+        # (render_mixin), here the same (dt, heading) rows.
+        "compass_hybrid_samples": list(heading),
         "accel_x_samples": accel_x, "accel_y_samples": accel_y, "accel_z_samples": accel_z,
         "gyro_x_samples": gyro_x, "gyro_y_samples": gyro_y, "gyro_z_samples": gyro_z,
     }
@@ -110,7 +114,7 @@ def test_intel_exporter_initialises_worker_cache_before_precompute():
     assert init_at < build_at
     src = inspect.getsource(intel_native_exporter.export_intel_native_d3d11)
     # Prepared data: the parent WORKER_CACHE is still initialised for this export.
-    assert "init_worker(*_hud_init_args(None), skip_chart_build=True)" in src
+    assert "init_worker(*_hud_init_args(hud_data[\"telemetry_cache\"]), skip_chart_build=True)" in src
     # Workers get the static part; each HUD job carries its frame record.
     assert "init_args = _hud_init_args(worker_telemetry_cache)" in src
     assert "_hud_job(submitted, slot)" in src

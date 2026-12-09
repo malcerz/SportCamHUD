@@ -47,6 +47,19 @@ The first run stages and verifies the FFmpeg DLLs; later runs without `--ffmpeg-
 the staged copies. After linking, the script loads the new DLL and runs `sc_h_generic_verify_libav_abi`
 (majors + struct offsets against the real runtime); a failure returns exit code 2.
 
+## Validation reference values (P10.59E3)
+
+Checklists and measurement scripts compare against these values (`sc_h_d3d11_generic.dll` `8bb2a2a8`):
+
+| Check | Expected |
+|---|---|
+| `sc_h_generic_get_abi_version()` | `2` |
+| `sc_h_generic_get_color_caps()` | **`0x0F`**: `SDR8_BT709 (1<<0) \| HLG10_BT2020 (1<<1) \| SDR10_BT709 (1<<2) \| SIGNAL_FIELD (1<<3)` (`sc_h_d3d11_generic.h`); not `0x1F`, there is no fifth bit |
+| speedometer centre dot outline, `resolve_gauge_marker_outline_px(min_dim)` | **1 / 1 / 2 / 4 px** at 540p / 720p / 1080p / 4K |
+
+`resolve_gauge_marker_outline_px` takes the canvas `min_dim` (and optionally `reference_min_dim`, default 540). Calling it as `resolve_gauge_marker_outline_px(7, h)` passes the marker size as `min_dim` and always returns 1 px; that call produced the constant 1 px outline in the P10.59E2 report. The marker radius is `resolve_gauge_marker_radius_px(marker_size, min_dim)`.
+`--archive-legacy` of `tools/provision_runtime.py` moves superseded `telem_*` builds out of `runtime/` (see the script's help).
+
 ## Diagnostic switches (never set by the application)
 
 | variable | effect |

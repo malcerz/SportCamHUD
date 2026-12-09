@@ -85,7 +85,7 @@ Generic is the recommended general-purpose HEVC backend. Supported resolutions, 
 ### NVIDIA Native AV1 in the Windows x64 distribution
 
 `python tools/build_portable_release.py` downloads and verifies the NVIDIA DLL pinned
-by the selected commit and puts it in `runtime/nvidia/bin/telem_nvenc_native.dll`.
+by the selected commit and puts it in `runtime/nvidia/bin/sc_h_nvenc_native.dll`.
 The assembled app runs without GitHub access. To provision a source checkout, run
 `python tools/provision_runtime.py --vendors nvidia`. Add `--check` to verify the installed DLL.
 

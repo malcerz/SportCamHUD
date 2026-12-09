@@ -9,11 +9,17 @@ runtime/generic/ffmpeg_runtime_manifest.json:
   * sc_h_intel_native.dll is the pinned build and each of its FFmpeg imports
     (recursively) resolves inside the vendor DLL directories the loader adds;
   * no superseded binary (build_portable_release.FORBIDDEN_SHA256);
+  * no pre-SC_H library anywhere in the package, by name (``telem_*.dll`` /
+    ``telem_gpmf_native.pyd``) or by content (any build pinned under an old
+    name, provision_runtime.LEGACY_RUNTIME);
   * no dead backups such as ``*.dll.bak_*``, ``*.dll.prev`` or
     ``*.dll.before-preview-*`` anywhere in the distribution.
 
+The PE import checks need ``pefile``; without it the check FAILS (release gate)
+unless ``--allow-missing-pefile`` is given explicitly (development only).
+
 Usage:
-    python tools/runtime_dist_check.py DIST_DIR [--load-intel] [--json OUT]
+    python tools/runtime_dist_check.py DIST_DIR [--load-intel] [--json OUT] [--allow-missing-pefile]
 --load-intel loads the staged Intel DLL in a child process with only the
 loader's DLL directories and checks the exports used by the exporter.
 """
@@ -49,10 +55,21 @@ LEGACY_FORBIDDEN_FILENAMES = {
     "telem_intel_native.dll",
     "telem_nvenc_native.dll",
     "telem_nvenc_p400.dll",
+    "telem_nvenc_p400_cull.dll",
     "telem_gpmf_native.pyd",
     "telem_trackup_rotate.dll",
     "telem_d3d11_generic.dll",
+    "telem_d3d11_generic_nobind.dll",
 }
+
+
+def _legacy_sha256() -> set[str]:
+    """Every historical build pinned under a pre-SC_H name (provision_runtime.LEGACY_RUNTIME)."""
+    try:
+        from provision_runtime import LEGACY_RUNTIME
+    except Exception:                                  # pragma: no cover - provisioning not importable
+        return set()
+    return {digest for _, known in LEGACY_RUNTIME.values() for digest in known}
 
 
 def sha256(path: Path) -> str:
@@ -70,10 +87,21 @@ def _imports(path: Path) -> list[str]:
     return [e.dll.decode() for e in getattr(pe, "DIRECTORY_ENTRY_IMPORT", [])]
 
 
-def verify_dist(dist: Path) -> dict:
+def verify_dist(dist: Path, *, require_pe: bool = True) -> dict:
+    """Check an assembled distribution; with ``require_pe`` (release default) a missing pefile is a problem.
+
+    The PE import checks are part of the release gate: they are never silently skipped. Only an explicit
+    ``require_pe=False`` (``--allow-missing-pefile``, development use) downgrades them to a note.
+    """
     runtime = dist / "runtime"
     problems: list[str] = []
     notes: list[str] = []
+    try:
+        import pefile  # noqa: F401
+    except ImportError:
+        (problems if require_pe else notes).append(
+            "pefile not installed: PE import checks (Intel FFmpeg imports, native import closure) cannot run "
+            "(pip install pefile, or 'pip install -e .[dev]')")
     checked = 0
     manifest = json.loads((REPO / "runtime" / "runtime_manifest.json").read_text(encoding="utf-8"))
     for vendor in ("common", "amd", "intel", "nvidia", "generic"):
@@ -137,7 +165,7 @@ def verify_dist(dist: Path) -> dict:
             intel_info.update(ffmpeg_imports=resolved)
             problems += [f"Intel Native import {d} not found in {INTEL_DLL_DIRS}" for d in missing]
         except ImportError:
-            notes.append("pefile not installed: Intel import resolution not checked")
+            pass                                       # reported once above (problem or explicit note)
         except Exception as exc:
             problems.append(f"cannot read the imports of {INTEL_DLL}: {exc}")
 
@@ -145,20 +173,27 @@ def verify_dist(dist: Path) -> dict:
         from build_portable_release import FORBIDDEN_SHA256
     except Exception:                                  # pragma: no cover - packager not importable
         FORBIDDEN_SHA256 = set()
-    backups, forbidden, legacy_names = [], [], []
+    legacy_sha256 = _legacy_sha256()
+    backups, forbidden, legacy_names, legacy_content = [], [], [], []
     for p in sorted(dist.rglob("*")):
         if not p.is_file():
             continue
         rel = p.relative_to(dist).as_posix()
         if is_dead_backup(p.name):
             backups.append(rel)
-        if p.name.lower() in LEGACY_FORBIDDEN_FILENAMES and rel.startswith("runtime/"):
+        # anywhere in the package (not only runtime/): the old names must not ship at all
+        if p.name.lower() in LEGACY_FORBIDDEN_FILENAMES:
             legacy_names.append(rel)
-        if p.suffix.lower() in (".dll", ".exe", ".pyd") and rel.startswith("runtime/") and sha256(p) in FORBIDDEN_SHA256:
-            forbidden.append(rel)
+        if p.suffix.lower() in (".dll", ".exe", ".pyd") and not rel.startswith("python/"):
+            digest = sha256(p)
+            if rel.startswith("runtime/") and digest in FORBIDDEN_SHA256:
+                forbidden.append(rel)
+            elif digest in legacy_sha256:
+                legacy_content.append(rel)             # a pre-SC_H build shipped under another name
     problems += [f"dead backup in distribution: {b}" for b in backups]
     problems += [f"legacy renamed binary in distribution: {l}" for l in legacy_names]
     problems += [f"superseded binary in distribution: {f}" for f in forbidden]
+    problems += [f"pre-SC_H legacy build in distribution: {f}" for f in legacy_content]
     closure = native_import_closure(dist)
     problems += closure["problems"]
     notes += closure["notes"]
@@ -176,8 +211,8 @@ def native_import_closure(dist: Path) -> dict:
     problems, notes, checked = [], [], 0
     try:
         import pefile  # noqa: F401
-    except ImportError:
-        return {"problems": [], "notes": ["pefile not installed: native import closure not checked"], "checked": 0}
+    except ImportError:                                # verify_dist reports the missing pefile once
+        return {"problems": [], "notes": [], "checked": 0}
     system32 = Path(__import__("os").environ.get("SystemRoot", r"C:\Windows")) / "System32"
     runtime = dist / "runtime"
     common_dirs = [dist / "python", dist, runtime / "common" / "ffmpeg", runtime / "generic" / "bin"]
@@ -232,9 +267,11 @@ def main() -> int:
     ap.add_argument("dist")
     ap.add_argument("--load-intel", action="store_true")
     ap.add_argument("--json", default="")
+    ap.add_argument("--allow-missing-pefile", action="store_true",
+                    help="development only: report a missing pefile as a note instead of failing")
     args = ap.parse_args()
     dist = Path(args.dist).resolve()
-    result = verify_dist(dist)
+    result = verify_dist(dist, require_pe=not args.allow_missing_pefile)
     if args.load_intel:
         result["intel_load"] = load_intel(dist)
         if not result["intel_load"].get("loaded") or result["intel_load"].get("missing_exports"):

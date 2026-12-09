@@ -62,9 +62,13 @@ def run_gui_queue_validation() -> dict:
     if out2_mp4.exists():
         out2_mp4.unlink()
 
-    video1 = Path(r"C:\GoPro\2026-11-02\GX010418.MP4")
-    video2 = Path(r"C:\GoPro\2026-11-02\GX010417.MP4")
-    fit_path = Path(r"C:\GoPro\2026-11-02\2026-11-02_14-55-08.fit")
+    from tests import media_paths
+    first, second = media_paths.hlg(), media_paths.hlg_second()
+    for media in (first, second):
+        if not media_paths.available(media):
+            raise RuntimeError("test media: " + (media.reason or f"missing {media.video}")
+                               + " (SC_H_TEST_MEDIA_HLG, SC_H_TEST_MEDIA_HLG_2, SC_H_TEST_MEDIA_HLG_FIT)")
+    video1, video2, fit_path = first.video, second.video, first.fit
 
     results: dict = {
         "timestamp_start": datetime.now(timezone.utc).isoformat(),

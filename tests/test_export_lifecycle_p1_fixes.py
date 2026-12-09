@@ -26,6 +26,50 @@ def qapp():
     return QApplication.instance() or QApplication(sys.argv)
 
 
+@pytest.fixture()
+def prepared_hud():
+    """Genuine prepared HUD model (production builder) at the export fps of these tests (30.0).
+
+    export_amd_native_d3d11() refuses to start without one (HUDNotReady, P10.53+ contract, see
+    test_amd_live_mux_audio_finalization.test_amd_refuses_export_without_prepared_hud_model);
+    the cleanup paths below are behind that gate.  Requested first so it is torn down last;
+    an injected exception must not keep its traceback (export frame -> mmapped columns) alive.
+    """
+    from tests.test_amd_direct_mp4_mux import _yield_prepared_hud
+    yield from _yield_prepared_hud(30.0, 90)
+
+
+@pytest.fixture()
+def amd_fake_media(monkeypatch):
+    """Fake 'in.mp4' platform for the mocked-DLL lifecycle tests (same mocks as test_amd_direct_mp4_mux).
+
+    ETAP 5Z.3: HDR classification is fail-closed, so the colour probe reports confirmed SDR; named pipes,
+    the container probe and the AAC feed are mocked so no OS pipe or real media is touched.
+    """
+    import ctypes
+    from src.ffmpeg import hdr_color
+
+    monkeypatch.setattr(hdr_color, "probe_video_color", lambda path, *a, **k: hdr_color.classify_stream(
+        {"codec_name": "hevc", "pix_fmt": "yuv420p", "color_transfer": "bt709", "color_primaries": "bt709",
+         "color_space": "bt709", "color_range": "tv", "width": 1920, "height": 1080,
+         "avg_frame_rate": "30/1"}, str(path)))
+    kernel = MagicMock()
+    kernel.CreateNamedPipeW.return_value = 123
+    kernel.ConnectNamedPipe.return_value = 1
+    kernel.ReadFile.return_value = 0
+    kernel.GetLastError.return_value = 109  # clean pipe EOF
+    kernel.OpenProcess.return_value = 0
+    monkeypatch.setattr(ctypes.windll, "kernel32", kernel)
+    monkeypatch.setattr("src.ffmpeg.amd_native_exporter._probe_video_summary", lambda *args: {
+        "streams": [{"codec_type": "video", "nb_frames": "30"}, {"codec_type": "audio"}]
+    })
+    monkeypatch.setattr("src.ffmpeg.live_mux_common.ffmpeg_supports_input_bsf", lambda *args: True)
+    monkeypatch.setattr("src.ffmpeg.mp4_audio_feed.plan_aac_feed", lambda segments: MagicMock(has_audio=True))
+    monkeypatch.setattr("src.ffmpeg.mp4_audio_feed.AacPipeFeeder", lambda *args: MagicMock(
+        error=None, completed=True, bytes_written=0
+    ))
+
+
 class MockController:
     def __init__(self):
         self.video_duration_s = 10.0
@@ -35,7 +79,7 @@ class MockController:
 
 
 # ===========================================================================
-# TEST 1 — CANCEL THEN IMMEDIATE RENDER (P1-B FIX)
+# TEST 1 â€” CANCEL THEN IMMEDIATE RENDER (P1-B FIX)
 # ===========================================================================
 
 def test_cancel_then_immediate_render_blocked_until_stopped(qapp, modal_spy, render_ready_controller, qt_cleanup):
@@ -95,10 +139,10 @@ def test_cancel_then_immediate_render_blocked_until_stopped(qapp, modal_spy, ren
 
 
 # ===========================================================================
-# TEST 2 — PRODUCER EXCEPTION CLEANUP IN ASYNC (P1-A FIX)
+# TEST 2 â€” PRODUCER EXCEPTION CLEANUP IN ASYNC (P1-A FIX)
 # ===========================================================================
 
-def test_async_producer_exception_cleans_up_resources(monkeypatch, tmp_path):
+def test_async_producer_exception_cleans_up_resources(prepared_hud, monkeypatch, tmp_path, amd_fake_media):
     from src.ffmpeg.amd_native_exporter import export_amd_native_d3d11
 
     # Mock native dll
@@ -147,6 +191,7 @@ def test_async_producer_exception_cleans_up_resources(monkeypatch, tmp_path):
                 layout={"width": 1920, "height": 1080, "indicators": {"speed": {"enabled": True}}},
                 field_samples={},
                 target_fps=30.0,
+                prepared_hud_provider=prepared_hud,
             )
 
     # sc_h_amd_close must have been called exactly once
@@ -155,10 +200,10 @@ def test_async_producer_exception_cleans_up_resources(monkeypatch, tmp_path):
 
 
 # ===========================================================================
-# TEST 3 — SYNC EXCEPTION CLEANUP (P1-A FIX)
+# TEST 3 â€” SYNC EXCEPTION CLEANUP (P1-A FIX)
 # ===========================================================================
 
-def test_sync_exception_cleans_up_resources(monkeypatch, tmp_path):
+def test_sync_exception_cleans_up_resources(prepared_hud, monkeypatch, tmp_path, amd_fake_media):
     from src.ffmpeg.amd_native_exporter import export_amd_native_d3d11
 
     # Mock native dll
@@ -176,7 +221,8 @@ def test_sync_exception_cleans_up_resources(monkeypatch, tmp_path):
     mock_dll.sc_h_amd_set_gauge_mode.return_value = 1
     mock_dll.sc_h_amd_set_source_rotation.return_value = 1
     mock_dll.sc_h_amd_set_decode_mode.return_value = 1
-    mock_dll.sc_h_amd_read_video_sample.side_effect = ValueError("Injected consume failure")
+    injected = ValueError("Injected consume failure")
+    mock_dll.sc_h_amd_read_video_sample.side_effect = injected
     mock_dll.sc_h_amd_close.return_value = 1
 
     monkeypatch.setattr("ctypes.CDLL", lambda path: mock_dll)
@@ -206,18 +252,22 @@ def test_sync_exception_cleans_up_resources(monkeypatch, tmp_path):
             layout={"width": 1920, "height": 1080},
             field_samples={},
             target_fps=30.0,
+            prepared_hud_provider=prepared_hud,
         )
 
     # sc_h_amd_close must have been called exactly once
     assert mock_dll.sc_h_amd_close.call_count == 1
     mock_dll.sc_h_amd_close.assert_called_once_with(67890)
+    # The mock re-raises this one instance; its traceback pins the export frame and the mmapped
+    # telemetry columns of the prepared HUD model, which must be releasable at fixture teardown.
+    injected.__traceback__ = None
 
 
 # ===========================================================================
-# TEST 4 — CANCEL SIGNAL CLEANUP (SYNC & ASYNC)
+# TEST 4 â€” CANCEL SIGNAL CLEANUP (SYNC & ASYNC)
 # ===========================================================================
 
-def test_cancel_event_closes_context_and_kills_proc_dec(monkeypatch, tmp_path):
+def test_cancel_event_closes_context_and_kills_proc_dec(prepared_hud, monkeypatch, tmp_path, amd_fake_media):
     from src.ffmpeg.amd_native_exporter import export_amd_native_d3d11
 
     mock_dll = MagicMock()
@@ -264,6 +314,7 @@ def test_cancel_event_closes_context_and_kills_proc_dec(monkeypatch, tmp_path):
         field_samples={},
         target_fps=30.0,
         cancel_event=cancel_evt,
+        prepared_hud_provider=prepared_hud,
     )
 
     assert result is False
@@ -272,7 +323,7 @@ def test_cancel_event_closes_context_and_kills_proc_dec(monkeypatch, tmp_path):
 
 
 # ===========================================================================
-# TEST 5 — NORMAL EXPORT REAL SMOKE (1 SECOND / 30 FRAMES)
+# TEST 5 â€” NORMAL EXPORT REAL SMOKE (1 SECOND / 30 FRAMES)
 # ===========================================================================
 
 def test_real_smoke_normal_export(tmp_path):
@@ -310,7 +361,7 @@ def test_real_smoke_normal_export(tmp_path):
 
 
 # ===========================================================================
-# TEST 6 — CANCEL + RESTART REAL SMOKE
+# TEST 6 â€” CANCEL + RESTART REAL SMOKE
 # ===========================================================================
 
 def test_real_smoke_cancel_and_restart(tmp_path):

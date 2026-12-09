@@ -27,9 +27,18 @@ Reproducing binaries without an existing installation:
     * Intel Native DLL:   python tools/build_intel_native.py --fetch --verify --install
     * Pascal FFmpeg DLLs: python tools/build_generic_ffmpeg_nvenc13.py --fetch --build --verify --install
 
+Superseded pre-SC_H libraries (telem_*.dll / telem_gpmf_native.pyd, renamed in P10.59D1-E2) are never
+loaded, but provisioning does not remove untracked files, so an updated runtime keeps them. Every run
+(including --check) reports them; nothing is ever deleted. ``--archive-legacy`` moves only exactly
+recognised ones (known path + historically pinned SHA-256, untracked by Git, not a link, not in use,
+current replacement present and matching the manifest) into a new dated directory outside the
+repository, with ``archive_manifest.json`` (original paths, sizes, full SHA-256). Anything else is
+reported and left in place.
+
 Usage:
     python tools/provision_runtime.py [--from C:\\path\\to\\SportCamHUD] [--release-dir DIR]
         [--vendors common,amd,intel,nvidia,generic,generic_pascal,app] [--check] [--no-download]
+        [--archive-legacy [--archive-dir DIR]]
 """
 from __future__ import annotations
 
@@ -71,6 +80,79 @@ PINNED_EXTRA = [
      "sha256": "5df0fc1fd26bea117d03ea8835a64a8147ec91df81f0567772c3b4e9eb75d488",
      "download_url": f"{RELEASE_PREFIX}{RUNTIME_RELEASE_TAG}/sportcamhud-runtime-app-win-x64.zip"},
 ]
+
+
+# Pre-SC_H names of the seven native libraries (P10.59D1-E2): runtime path -> (current replacement, every
+# build ever pinned under the old name in runtime/runtime_manifest.json or tools/build_portable_release.py,
+# sha256 -> size). Only files at exactly these paths (or their ``.prev`` / ``.bak*`` / ``.before-*``
+# copies in the same directory) whose content is one of these builds are archived.
+LEGACY_RUNTIME: dict[str, tuple[str, dict[str, int | None]]] = {
+    "runtime/amd/bin/telem_amd_native.dll": ("runtime/amd/bin/sc_h_amd_native.dll", {
+        "bbca75fbd0dfc5d7cbb61922e92f8d5f049b4305dd18335315667e6e5e54ca5f": 297984,
+        "87ecec8505a11acc02c4a4b680919c1bdf5fcb337a109b4c37b1262669625ebd": 299008,
+        "b3004eec457a08643b5b41d8e630bbce1429e2f52bdc215b74e3282fd38f6272": 313344,
+        # superseded AMD builds listed in build_portable_release.FORBIDDEN_SHA256 (size not recorded: None)
+        "18a0503f4eec574b9a967fb0d1d5ddea6061b6fd3fbccf6c26f8bafd2c4827bb": 1884160,
+        "380f86b044ab61eefb60c0e1d6fd386dcfe0e95d9c12dac756a93bf8e71ea50b": None,
+        "6c43f398fbb1421c6dbb21928309f996e9967afea8040c2d42af6c72ba7f29ca": None,
+        "5ad042bb8f61db32af52df2a3ea1fdd77c40b253866ce28724c6fe01e4a3c0df": None,
+        "2ceb50cc4d85343237f9aaf6634c7a2d93bb8de1375388166533d71227e0761e": None,
+        "e359d7784d2ff3d2b1aefb6cf56dc1ba3c38a67260fd8d87e27851ef0d55ee89": None,
+    }),
+    "runtime/common/telemetry/gpmf/telem_gpmf_native.pyd": ("runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd", {
+        "befea03c3f3001a2ff651f2bae87e787a45fac4853df50224257485bf4fe74b1": 670720,
+        "a47757fcdf26d680a5455f024ea64976d0c923f81184bb83d06391d0afcbdaa0": 392704,
+        "178ad2de77afa72a065bac0b41e9d1dee48080ce8b216b91e33f34a433101f98": 685568,
+        "52bfceb3ca23bcb50e7bd946f6f863aba0a3ccf425187d65af913fafd80a944a": 403456,
+    }),
+    "runtime/generic/bin/telem_d3d11_generic.dll": ("runtime/generic/bin/sc_h_d3d11_generic.dll", {
+        "12b048fe5673b68e8b320b31c058f713368717641fd491bd5f66cd335d463495": 110592,
+        "12bfc1be5adf322a95d3fab70dc419d2a15224b0623e4c0f482c563d9bfb3eca": 104960,
+        # ABI v1 build kept as telem_d3d11_generic.dll.prev (removed from runtime/ in P10.59E2)
+        "b5d74cdf05974738803cf24a98ef33eb46cf9531e190a3eeaac2dbc6a7c1b123": 94720,
+    }),
+    # unbound diagnostic variant removed from runtime/ in P10.59E2
+    "runtime/generic/bin/telem_d3d11_generic_nobind.dll": ("runtime/generic/bin/sc_h_d3d11_generic.dll", {
+        "633e55eba4a0d2162118c64f5d27409af36fda5ec72a633c503cee8b23f2f47f": 683299,
+    }),
+    "runtime/generic/bin/telem_trackup_rotate.dll": ("runtime/generic/bin/sc_h_trackup_rotate.dll", {
+        "8b2e9790c798ad7320c083be426e0e8b2cdbb4cec8de4831ef9718c4403e8a7e": 15872,
+    }),
+    "runtime/intel/bin/telem_intel_native.dll": ("runtime/intel/bin/sc_h_intel_native.dll", {
+        "7cc71ac2b9f09a67c9f0d69aed1c1bb12eea565e719d4903c4c27924a22c96c9": 281600,
+        "fcf2e4450b7c8db60ea72d9e5911449f4fbc95fc2efe058b4904880dc8417106": 254976,
+        "dafa1b9b42dc2af1df23411d5e5d9f9e66556512a3130eb5794e7483cc29c14c": 247808,
+        # superseded Intel builds listed in build_portable_release.FORBIDDEN_SHA256 (size not recorded: None)
+        "b158f173a09a50ad5e3dcf3240ce2e4fe8bb5daaa529300232b8bf074aa6ce49": None,
+        "41658018ae4979071837dfef4e412c40a855771266380cf84595a66bf89c0cca": None,
+    }),
+    "runtime/nvidia/bin/telem_nvenc_native.dll": ("runtime/nvidia/bin/sc_h_nvenc_native.dll", {
+        "406a4099020ae0b372133d8733446a16c6ce83c1e5fcfc53a29ad56d1a4ffe06": 4006029,
+        "050b3d3d282b42e8c8192d85a0faae2aa93aafa75e2489092fcec3c6159d4bb1": 4018638,
+        "e13c9149e18e452d4bdbe440968fa4c55648469ceabe255eead8a75680d23cc3": 3980116,
+        "c7ca0ec8afe43d63fd29276c314482f935aed47c06420923837f2a2810c6797a": 4028460,
+        "037a9dede0fc12cd16eb2a1655c0410f3660fb5e73cab1767afb964a12534e52": 4015109,
+        "67f73fe829be0581195f21e2ed55eb756c4c8a80b1233a1fb26c963c66722b06": 3989262,
+        "d9d2e7c913b9568315a2292ea9f8d834635b42107fa1b41b51673ae090da33c1": 3955304,
+        "b7dedb9a8d19cd777483e70414fdd931d4419790032023fe364011f03ed1e919": 3973199,
+        "db946fc2877964f67367207f67293c6483d4767e90abdafd0100749c925453d1": 3930200,
+        "790de0e9a88535d16b7d6f9b89cf42ccd91170262b188d7f2d063d4b012ced0c": 3975639,
+        "0d515ebfc92f6738cd07516d455d5b70e5a412140ede4e0dedc9613808b1514b": 3980116,
+    }),
+    "runtime/nvidia/bin/telem_nvenc_p400.dll": ("runtime/nvidia/bin/sc_h_nvenc_p400.dll", {
+        "9ae958ea1983b430921e23389365dd81f308897d82744056ebaef353f280ace3": 1745920,
+        "b6255731c3104bff8b358abbdc6741b726ed20d7dae17613914b7d6a1acaa79b": 1783808,
+        "82a5f0a4fbb8294d8cc90dc278ca58939fd5e60b464d43670ba7f8580bd352f8": 1778688,
+        "ad9f178773364d60fb50c40bd2c3bd852aeed847d76dec194e8eee091ac92451": 1757184,
+        "6adff5fede5d97edad954f2cc1dc0fb4fb2e2b9d74d768ad6592bba3c42febda": 1773568,
+    }),
+    # Pascal culling variant (never pinned in the manifest; build removed from runtime/ in P10.59E2)
+    "runtime/nvidia/bin/telem_nvenc_p400_cull.dll": ("runtime/nvidia/bin/sc_h_nvenc_p400.dll", {
+        "ca63aa129c18cc159eb31f5540b2bfbfa1e74bd91020b4142b5eb0a49d7f1234": 1797120,
+    }),
+}
+_LEGACY_COPY_SUFFIX = re.compile(r"^\.(prev|bak(_[\w.-]+)?|before-[\w.-]+)$", re.IGNORECASE)
+LEGACY_ARCHIVE_SCHEMA = "sportcamhud_legacy_runtime_archive_v1"
 
 
 def sha256(path: Path) -> str:
@@ -450,6 +532,196 @@ def _has_pascal_source(path: Path | None) -> bool:
     )
 
 
+def _is_link(path: Path) -> bool:
+    """Symlink, junction or any other reparse point (never followed or moved)."""
+    try:
+        if path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction()):
+            return True
+        attrs = getattr(os.lstat(path), "st_file_attributes", 0)
+        return bool(attrs & 0x400)  # FILE_ATTRIBUTE_REPARSE_POINT
+    except OSError:
+        return True
+
+
+def _file_in_use(path: Path) -> str | None:
+    """None when no process holds ``path``; otherwise the reason it cannot be moved now.
+
+    A DLL mapped by a running process can still be renamed on Windows, so this is checked explicitly:
+    an exclusive read/write open (OPEN_EXISTING, nothing written) fails with a sharing violation while
+    any process has the file open or mapped as an image.
+    """
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                     wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    generic_read_write, open_existing, normal = 0x80000000 | 0x40000000, 3, 0x80
+    handle = kernel32.CreateFileW(str(path), generic_read_write, 0, None, open_existing, normal, None)
+    if handle in (None, wintypes.HANDLE(-1).value):
+        error = ctypes.get_last_error()
+        if error in (32, 33, 1224):  # sharing violation, lock violation, user-mapped file
+            return f"in use (Win32 error {error})"
+        return f"cannot verify that it is unused (Win32 error {error})"
+    kernel32.CloseHandle(handle)
+    return None
+
+
+def _git_tracked(root: Path, rel_paths: list[str]) -> set[str] | None:
+    """Repository-relative paths among ``rel_paths`` tracked by Git; None when Git cannot tell."""
+    if not rel_paths:
+        return set()
+    try:
+        result = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--", *rel_paths],
+                                capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    return {p for p in result.stdout.decode("utf-8", "replace").split("\0") if p}
+
+
+def find_legacy_runtime(root: Path | None = None, all_entries: list[dict] | None = None) -> list[dict]:
+    """Every superseded pre-SC_H library under runtime/, classified; nothing is changed.
+
+    ``archivable`` is True only for a file at an exactly known path (or a ``.prev`` / ``.bak*`` /
+    ``.before-*`` copy of it in the same directory) whose content is a known historical build, that Git
+    does not track, that is not a link, that no process holds, and whose current replacement is present
+    and matches the manifest. ``reason`` says why anything else is left in place.
+    """
+    root = ROOT if root is None else root
+    pins = {e["path"]: e for e in (all_entries if all_entries is not None else entries())}
+    found = []
+    for legacy_rel, (replacement_rel, known) in LEGACY_RUNTIME.items():
+        directory = root / Path(legacy_rel).parent
+        if not directory.is_dir() or _is_link(directory):
+            continue
+        base = Path(legacy_rel).name
+        for p in sorted(directory.iterdir()):
+            name = p.name
+            if name.lower() == base.lower():
+                kind = "legacy"
+            elif name.lower().startswith(base.lower()) and _LEGACY_COPY_SUFFIX.match(name[len(base):]):
+                kind = "legacy_copy"
+            else:
+                continue
+            rel = (Path(legacy_rel).parent / name).as_posix()
+            item = {"path": rel, "kind": kind, "replacement": replacement_rel, "archivable": False}
+            if _is_link(p) or not p.is_file():
+                item["reason"] = "link or not a regular file"
+                found.append(item)
+                continue
+            item["size"] = p.stat().st_size
+            item["sha256"] = sha256(p)
+            if item["sha256"] not in known or known[item["sha256"]] not in (None, item["size"]):
+                item["reason"] = "unknown binary (not a pinned historical build)"
+            found.append(item)
+    tracked = _git_tracked(root, [i["path"] for i in found])
+    for item in found:
+        if "reason" in item:
+            continue
+        if tracked is None:
+            item["reason"] = "Git tracking could not be verified"
+            continue
+        if item["path"] in tracked:
+            item["reason"] = "tracked by Git"
+            continue
+        pin = pins.get(item["replacement"])
+        replacement = root / item["replacement"]
+        if pin is None:
+            item["reason"] = f"replacement {item['replacement']} is not in the manifest"
+            continue
+        if not matches(replacement, pin):
+            item["reason"] = f"replacement {item['replacement']} missing or not the pinned build"
+            continue
+        item["replacement_sha256"] = pin["sha256"]
+        in_use = _file_in_use(root / item["path"])
+        if in_use:
+            item["reason"] = in_use
+            continue
+        item["archivable"] = True
+    return found
+
+
+def report_legacy_runtime(found: list[dict]) -> None:
+    for item in found:
+        state = "ARCHIVABLE" if item["archivable"] else "KEPT"
+        digest = f" sha256={item['sha256'][:12]}" if item.get("sha256") else ""
+        why = "" if item["archivable"] else f" ({item['reason']})"
+        print(f"[{'legacy':14}] {state:10} {item['path']}{digest}{why}")
+    if found:
+        archivable = sum(1 for i in found if i["archivable"])
+        print(f"legacy: {len(found)} superseded pre-SC_H file(s) in runtime/ (never loaded); "
+              f"{archivable} archivable with --archive-legacy, nothing is deleted")
+
+
+def default_archive_dir(root: Path | None = None) -> Path:
+    root = ROOT if root is None else root
+    return root.parent / "_sc_h_legacy_runtime_archive"
+
+
+def archive_legacy_runtime(found: list[dict], archive_dir: Path, root: Path | None = None) -> dict:
+    """Move the archivable files into a new dated directory under ``archive_dir`` (outside the repo).
+
+    The archive manifest (original absolute and repository paths, size, full SHA-256, replacement pin) is
+    written before the first move and rewritten with the outcome; each move is verified by SHA-256.
+    """
+    import datetime
+    root = (ROOT if root is None else root).resolve()
+    archive_dir = archive_dir.resolve()
+    for forbidden in (root, root / "runtime"):
+        if archive_dir == forbidden or forbidden in archive_dir.parents:
+            raise ValueError(f"archive directory {archive_dir} must be outside {root}")
+    stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    target = archive_dir / f"legacy_runtime_{stamp}"
+    target.mkdir(parents=True, exist_ok=False)            # never reuse or overwrite an earlier archive
+    try:
+        commit = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True,
+                                text=True, timeout=30).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        commit = ""
+    record = {"schema": LEGACY_ARCHIVE_SCHEMA, "created": stamp, "repository": str(root),
+              "repository_commit": commit, "archive": str(target), "files": [],
+              "kept": [{k: i.get(k) for k in ("path", "size", "sha256", "reason")} for i in found
+                       if not i["archivable"]]}
+    todo = [i for i in found if i["archivable"]]
+    for item in todo:
+        record["files"].append({"original_path": str(root / item["path"]), "repository_path": item["path"],
+                                "archived_path": str(target / item["path"]), "size": item["size"],
+                                "sha256": item["sha256"], "replacement": item["replacement"],
+                                "replacement_sha256": item["replacement_sha256"], "status": "planned"})
+    manifest_path = target / "archive_manifest.json"
+    manifest_path.write_text(json.dumps(record, indent=2), encoding="utf-8")
+    for entry in record["files"]:
+        src, dst = Path(entry["original_path"]), Path(entry["archived_path"])
+        # re-verify immediately before the move: same content, still unused, still not a link
+        if _is_link(src) or not src.is_file() or sha256(src) != entry["sha256"]:
+            entry["status"] = "skipped: changed since the scan"
+            continue
+        if reason := _file_in_use(src):
+            entry["status"] = f"skipped: {reason}"
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if dst.exists():
+            entry["status"] = "skipped: archive target exists"
+            continue
+        try:
+            os.rename(src, dst)                           # same volume: atomic move
+        except OSError:
+            shutil.copy2(src, dst)                        # other volume: copy, verify, then remove
+            if sha256(dst) != entry["sha256"]:
+                dst.unlink()
+                entry["status"] = "skipped: copy verification failed"
+                continue
+            src.unlink()
+        entry["status"] = "archived" if sha256(dst) == entry["sha256"] else "archived: VERIFY FAILED"
+        manifest_path.write_text(json.dumps(record, indent=2), encoding="utf-8")
+    manifest_path.write_text(json.dumps(record, indent=2), encoding="utf-8")
+    return record
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--from", dest="source", help="installation directory (or .zip for generic_pascal) with the same layout")
@@ -470,7 +742,15 @@ def main() -> int:
     ap.add_argument("--vendors", default="common,amd,generic,app",
                     help="comma list of common, amd, intel, nvidia, generic, generic_pascal, app")
     ap.add_argument("--check", action="store_true", help="only verify, copy nothing")
+    ap.add_argument("--archive-legacy", action="store_true",
+                    help="after provisioning, move exactly recognised superseded telem_* libraries out of "
+                         "runtime/ into a dated archive directory (never deletes)")
+    ap.add_argument("--archive-dir", default="",
+                    help="parent directory for --archive-legacy (outside the repository); default: "
+                         "<repository parent>/_sc_h_legacy_runtime_archive")
     args = ap.parse_args()
+    if args.archive_legacy and args.check:
+        ap.error("--archive-legacy changes runtime/; it cannot be combined with --check")
     wanted = {v.strip() for v in args.vendors.split(",") if v.strip()}
     pascal_needed = ("generic_pascal" in wanted) or ("generic" in wanted and _host_needs_pascal_ffmpeg())
     if pascal_needed:
@@ -547,6 +827,22 @@ def main() -> int:
             if state not in ("ok", "copied", "downloaded", "extracted") and is_required:
                 failures += 1
             print(f"[{e['vendor']:14}] {state:10} {e['path']}")
+        legacy = find_legacy_runtime(ROOT, all_entries)
+        report_legacy_runtime(legacy)
+        if args.archive_legacy:
+            if failures:
+                print("legacy archive: SKIPPED (provisioning problems; replacements must verify first)")
+            elif not any(i["archivable"] for i in legacy):
+                print("legacy archive: nothing to archive")
+            else:
+                archive_root = Path(args.archive_dir) if args.archive_dir else default_archive_dir(ROOT)
+                record = archive_legacy_runtime(legacy, archive_root, ROOT)
+                for f in record["files"]:
+                    print(f"[{'legacy':14}] {f['status']:10} {f['repository_path']} -> {f['archived_path']}")
+                print(f"legacy archive: {sum(f['status'] == 'archived' for f in record['files'])} moved; "
+                      f"manifest {Path(record['archive']) / 'archive_manifest.json'}")
+                if any(f["status"] != "archived" for f in record["files"]):
+                    failures += 1
         print(f"provision: {'OK' if failures == 0 else f'{failures} problem(s)'}")
         return 0 if failures == 0 else 1
     finally:

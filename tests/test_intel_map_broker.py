@@ -17,11 +17,13 @@ def test_broker_deduplicates_workers_and_late_route_tiles(monkeypatch):
     Image.new("RGB", (256, 256), (1, 2, 3)).save(raw, format="PNG")
     requests = []
     lock = threading.Lock()
-    def fetch(url, key):
+    def fetch(url, key, extra_headers=None, return_headers=False, **kwargs):
+        # Current EsriClient._request contract: tile fetches ask for (data, headers).
         with lock:
             requests.append(url)
         time.sleep(.005)
-        return raw.getvalue()
+        headers = {"Content-Type": "image/png", "Cache-Control": "max-age=86400"}
+        return (raw.getvalue(), headers) if return_headers else raw.getvalue()
     monkeypatch.setattr(client, "_request", fetch)
     broker = ExportMapBroker(client)
     endpoint = (broker.address, broker.authkey)
@@ -56,7 +58,7 @@ def test_batch_rate_limit_preserves_backoff(monkeypatch):
     client = esri.EsriClient()
     client._validated_key = "session-key"
     calls = []
-    def limited(url, key):
+    def limited(url, key, extra_headers=None, return_headers=False, **kwargs):
         calls.append(url)
         raise esri.EsriError(esri.error_message(429))
     monkeypatch.setattr(client, "_request", limited)

@@ -92,7 +92,7 @@ Generic jest zalecanym uniwersalnym backendem dla HEVC. Obsługa rozdzielczości
 
 `python tools/build_portable_release.py` pobiera i weryfikuje DLL NVIDIA wskazaną
 przez manifest wybranego commita oraz umieszcza ją w pakiecie pod
-`runtime/nvidia/bin/telem_nvenc_native.dll`. Gotowy pakiet uruchamia się bez dostępu
+`runtime/nvidia/bin/sc_h_nvenc_native.dll`. Gotowy pakiet uruchamia się bez dostępu
 do GitHub. Dla instalacji z checkoutu użyj `python tools/provision_runtime.py --vendors nvidia`,
 a następnie dodaj `--check`, aby sprawdzić zainstalowaną DLL.
 

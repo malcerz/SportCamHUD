@@ -90,11 +90,17 @@ def test_flush_batching_above_lifecycle():
     f1 = {"extra_indicators": {"fit_solar_pct_text": (50.0, "%", "Solar")}}
     img1 = compose_overlay(3840, 2160, layout, "assets/Roboto-Bold.ttf", "2026-08-19", "10:00:00", 0.0, 0.0, reuse_canvas="above", **f1)
     assert img1.getbbox() is not None
-    
-    # Frame 2: None (missing)
+    img1_bytes = img1.tobytes()  # reuse_canvas="above" returns the same persistent canvas object
+
+    # Frame 2: None (missing). Production contract (compositor.py): missing data is drawn explicitly
+    # as the "--" placeholder, so the frame is not empty; the ABOVE regional clear must leave exactly
+    # what a fresh render of the missing state produces (no ghost of the frame-1 value).
     f2 = {"extra_indicators": {"fit_solar_pct_text": None}}
     img2 = compose_overlay(3840, 2160, layout, "assets/Roboto-Bold.ttf", "2026-08-19", "10:00:01", 0.0, 0.0, reuse_canvas="above", **f2)
-    assert img2.getbbox() is None, "Frame with None must be completely transparent!"
+    fresh = compose_overlay(3840, 2160, layout, "assets/Roboto-Bold.ttf", "2026-08-19", "10:00:01", 0.0, 0.0, reuse_canvas=False, **f2)
+    assert img2.getbbox() is not None, "missing data must render the explicit '--' placeholder"
+    assert img2.tobytes() == fresh.tobytes(), "ABOVE reuse left pixels of the previous value (ghosting)"
+    assert img2.tobytes() != img1_bytes, "frame with missing data still shows the frame-1 value"
 
 
 def test_flush_batching_pixel_parity():

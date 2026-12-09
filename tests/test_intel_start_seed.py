@@ -36,9 +36,21 @@ def _tile_bytes() -> bytes:
 
 
 def test_session_seed_requires_same_credential(monkeypatch):
+    """A worker accepts a session seed only for the same credential.
+
+    Current contract: EsriClient.session_seed() publishes only tiles that are also in the persistent
+    shared tile cache, and cached_image() is disk-authoritative (the Esri user_context of the key is
+    re-checked on every read).  The tile is therefore stored in the (test-isolated, conftest) shared
+    cache under the worker key's user_context, as the producing process does after a fetch.
+    """
     import hashlib
+    from src.integrations import credential_store
+    from src.moving_map import get_shared_tile_cache
     client = esri.EsriClient()
     monkeypatch.setattr(esri, "get_map_api_key", lambda provider: "worker-key")
+    monkeypatch.setattr(credential_store, "get_map_api_key", lambda provider: "worker-key")
+    get_shared_tile_cache().put(16, 1, 2, "satellite", _tile_bytes(),
+                                user_context=esri.get_esri_user_context())
     seed = {"key_sha256": hashlib.sha256(b"other-key").hexdigest(), "attribution": "A",
             "tiles": {(16, 1, 2): _tile_bytes()}}
     assert client.apply_session_seed(seed) == 0

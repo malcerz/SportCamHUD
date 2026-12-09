@@ -30,8 +30,10 @@ from src.indicators.bar import _resolve_major_tick_plan
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MEDIA_VIDEO = Path(r"C:\GoPro\2026-11-02\GX010418.MP4")
-MEDIA_FIT = Path(r"C:\GoPro\2026-11-02\2026-11-02_14-55-08.fit")
+from tests import media_paths  # noqa: E402
+
+_MEDIA = media_paths.hlg()  # SC_H_TEST_MEDIA_HLG / SC_H_TEST_MEDIA_HLG_FIT
+MEDIA_VIDEO, MEDIA_FIT = _MEDIA.video, _MEDIA.fit
 
 
 @pytest.fixture(scope="module")

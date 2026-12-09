@@ -15,11 +15,6 @@ import urllib.error
 import urllib.request
 import pytest
 
-from cryptography import x509
-from cryptography.x509.oid import NameOID
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
-
 from src.gui.map_viewport_prefetch import (
     preview_viewport_prefetch,
     get_prefetch_opener,
@@ -33,6 +28,15 @@ from src.moving_map import set_map_network_allowed, is_map_network_allowed
 @pytest.fixture(scope="module")
 def tls_cert_files(tmp_path_factory):
     """Generate self-signed certificate and key for local HTTPS tests."""
+    # dev dependency (pyproject [dev]); imported here so a missing package fails the TLS tests instead of
+    # aborting collection of the whole suite (P10.59E3)
+    try:
+        from cryptography import x509
+        from cryptography.x509.oid import NameOID
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+    except ImportError:
+        pytest.fail("cryptography is required for the local HTTPS tests: py -m pip install -e .[dev]")
     tmp = tmp_path_factory.mktemp("tls_certs")
     key_path = tmp / "server.key"
     cert_path = tmp / "server.crt"

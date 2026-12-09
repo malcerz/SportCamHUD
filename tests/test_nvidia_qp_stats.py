@@ -157,6 +157,9 @@ def test_qp_stats_real_4k_export(tmp_path):
         options["enable_compression_analysis"] = True
         options["compression_csv_path"] = str(csv_path)
         options["_export_log_path"] = str(log_path)
+        # Export logs are opt-in (1.16.1, src/export_log.py): the job snapshot enables the log this
+        # test reads, independent of the machine's preference (default off).
+        options["export_logging_enabled"] = True
 
         active_process_holder = {}
         options["active_process_holder"] = active_process_holder

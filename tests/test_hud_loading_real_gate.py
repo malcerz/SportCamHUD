@@ -12,8 +12,10 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-VIDEO = Path(r"C:\GoPro\2026-11-02\GX010418.MP4")
-FIT = Path(r"C:\GoPro\2026-11-02\2026-11-02_14-55-08.fit")
+from tests import media_paths  # noqa: E402
+
+_MEDIA = media_paths.hlg()
+VIDEO, FIT = _MEDIA.video, _MEDIA.fit
 
 def _run_bounded(command, log_path, env, timeout):
     """Keep output outside a pipe and terminate the whole process tree on timeout."""
@@ -31,7 +33,7 @@ def _run_bounded(command, log_path, env, timeout):
             raise
 
 
-@pytest.mark.skipif(not (VIDEO.exists() and FIT.exists()), reason="development clip not available")
+@pytest.mark.skipif(not media_paths.available(_MEDIA), reason=_MEDIA.reason or "development clip not available")
 def test_project_tab_opens_only_after_hud_ready(tmp_path):
     out = tmp_path / "probe.json"
     log = tmp_path / "probe.log"

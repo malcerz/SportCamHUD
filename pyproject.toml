@@ -26,6 +26,7 @@ dev = [
     "pytest>=8.0",
     "cryptography>=42",  # tests/test_socket_ssl_safety.py (self-signed TLS server)
     "pybind11>=2.12",    # tests/test_native_gpmf_build_guard.py (build_native_gpmf.py configuration)
+    "pefile>=2023.2.7",  # tests/test_p10_59e1_*/test_p10_59e2_* PE export checks (fail without it)
 ]
 
 tools = [

@@ -30,10 +30,8 @@ def test_true_single_pass_gpmf_zero_additional_ffmpeg_calls(tmp_path, monkeypatc
     monkeypatch.setenv("TELEM_CACHE_ROOT", str(tmp_path))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
 
-    video_path = Path(r"C:\GoPro\2026-11-02\GX010418.MP4")
-    fit_path = Path(r"C:\GoPro\2026-11-02\2026-11-02_14-55-08.fit")
-    if not video_path.exists() or not fit_path.exists():
-        pytest.skip("Test media not present on local test machine")
+    from tests import media_paths
+    video_path, fit_path = media_paths.require(media_paths.hlg())
 
     from src.gui.telemetry_manager import TelemetryDataManager
     from src.telemetry_gpmf_new import gpmf_to_exiftool_json
@@ -272,10 +270,8 @@ def test_compass_calibration_hardware_agnostic_parity(mock_backend, tmp_path, mo
     """Verify that compass calibration results are 100% identical regardless of chosen GPU/CPU encoder backend."""
     monkeypatch.setenv("TELEM_CACHE_ROOT", str(tmp_path))
 
-    video_path = Path(r"C:\GoPro\2026-11-02\GX010418.MP4")
-    fit_path = Path(r"C:\GoPro\2026-11-02\2026-11-02_14-55-08.fit")
-    if not video_path.exists() or not fit_path.exists():
-        pytest.skip("Test media not present on local test machine")
+    from tests import media_paths
+    video_path, fit_path = media_paths.require(media_paths.hlg())
 
     from src.gui.telemetry_manager import TelemetryDataManager
     from src.multifile import VideoClip, VideoTimeline
@@ -336,9 +332,10 @@ def test_canonical_export_60_frames_intel_qsv(tmp_path):
     app_root = Path(__file__).resolve().parents[1]
     ffmpeg_exe = app_root / "runtime" / "common" / "ffmpeg" / "ffmpeg.exe"
     ffprobe_exe = app_root / "runtime" / "common" / "ffmpeg" / "ffprobe.exe"
-    src_mp4 = Path(r"C:\GoPro\2026-11-02\GX010418.MP4")
-    if not src_mp4.exists() or not ffmpeg_exe.exists() or not ffprobe_exe.exists():
-        pytest.skip("Test media or ffmpeg binary not present on local machine")
+    from tests import media_paths
+    src_mp4, _ = media_paths.require(media_paths.hlg(need_fit=False))
+    if not ffmpeg_exe.exists() or not ffprobe_exe.exists():
+        pytest.skip("ffmpeg binary not present on local machine")
 
     out_mp4 = tmp_path / "canonical_export_60f_intel_qsv.mp4"
     cmd = [
@@ -375,9 +372,10 @@ def test_canonical_export_60_frames_generic_d3d11(tmp_path):
     app_root = Path(__file__).resolve().parents[1]
     ffmpeg_exe = app_root / "runtime" / "common" / "ffmpeg" / "ffmpeg.exe"
     ffprobe_exe = app_root / "runtime" / "common" / "ffmpeg" / "ffprobe.exe"
-    src_mp4 = Path(r"C:\GoPro\2026-11-02\GX010418.MP4")
-    if not src_mp4.exists() or not ffmpeg_exe.exists() or not ffprobe_exe.exists():
-        pytest.skip("Test media or ffmpeg binary not present on local machine")
+    from tests import media_paths
+    src_mp4, _ = media_paths.require(media_paths.hlg(need_fit=False))
+    if not ffmpeg_exe.exists() or not ffprobe_exe.exists():
+        pytest.skip("ffmpeg binary not present on local machine")
 
     plan = gx.plan_generic_export(
         ffmpeg_exe=str(ffmpeg_exe),

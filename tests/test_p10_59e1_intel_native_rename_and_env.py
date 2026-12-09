@@ -8,12 +8,21 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pefile
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 DLL_PATH = ROOT / "runtime" / "intel" / "bin" / "sc_h_intel_native.dll"
 SRC_DIR = ROOT / "src" / "native" / "intel" / "d3d11_intel_pipeline"
+
+
+def _pefile():
+    """PE checks are a release gate: a missing pefile fails these tests, never skips them,
+    while every other test of this module still collects (P10.59E3)."""
+    try:
+        import pefile
+    except ImportError:
+        pytest.fail("pefile is required for the PE export/import checks: py -m pip install -e .[dev]")
+    return pefile
 
 EXPECTED_38_EXPORTS = {
     "intel_d3d11_benchmark_staging_base_path",
@@ -69,6 +78,7 @@ def test_source_renamed_and_no_legacy_getenv():
 def test_dll_exports_38_plus_4_and_abi_structs():
     if not DLL_PATH.is_file():
         pytest.skip("Intel native DLL not present")
+    pefile = _pefile()
     pe = pefile.PE(str(DLL_PATH), fast_load=True)
     pe.parse_data_directories(directories=[
         pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_EXPORT"],

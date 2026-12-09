@@ -49,12 +49,28 @@ def test_is_admin_returns_bool():
     assert isinstance(res, bool)
 
 
-def test_get_intel_cpu_label():
-    """Verify CPU label detection identifies Intel CPU models."""
-    label = get_intel_cpu_label()
-    assert isinstance(label, str)
-    assert len(label) > 0
-    assert "Intel" in label or "i7" in label or "Core" in label or "CPU" in label
+def test_get_intel_cpu_label(monkeypatch):
+    """CPU label: Intel brand strings are shortened to the model, any other CPU keeps its cleaned name.
+
+    The registry value is injected so the contract is checked on every host (the old assertion only
+    held on Intel machines and failed on the AMD Ryzen station); the live host is checked too.
+    """
+    import winreg
+
+    real_label = get_intel_cpu_label()
+    assert isinstance(real_label, str) and real_label
+
+    def fake_registry(name):
+        monkeypatch.setattr(winreg, "OpenKey", lambda *a, **k: object())
+        monkeypatch.setattr(winreg, "QueryValueEx", lambda key, value: (name, 1))
+        monkeypatch.setattr(winreg, "CloseKey", lambda key: None)
+
+    fake_registry("12th Gen Intel(R) Core(TM) i7-1265U")
+    assert get_intel_cpu_label() == "Intel i7-1265U"
+    fake_registry("Intel(R) Core(TM) Ultra 7 155H")
+    assert get_intel_cpu_label() == "Intel Ultra 7 155H"
+    fake_registry("AMD Ryzen 7 7730U with Radeon Graphics         ")
+    assert get_intel_cpu_label() == "AMD Ryzen 7 7730U with Radeon Graphics"
 
 
 def test_real_hardware_level_zero_without_admin():
@@ -363,6 +379,8 @@ def test_export_log_contains_intel_power_and_admin_status(tmp_path):
         },
     )
     final_content = log_file.read_text(encoding="utf-8")
-    assert "Moc (Intel Level Zero Package (SoC/RAPL))" in final_content
+    # P10.30 contract (src/monitoring/power_stats.format_power): non-CPU sources are labelled
+    # "GPU Board Power — <source>" so they are never confused with CPU Package Power.
+    assert "Moc (GPU Board Power — Intel Level Zero Package (SoC/RAPL))" in final_content
     assert "13.8 W" in final_content
     assert "0.452 Wh" in final_content
