@@ -1,8 +1,8 @@
 """P10.53E: Generic D3D11 10-bit SDR — bit depth decoupled from HLG.
 
 Covers export planning (source classification -> main10 / colour signal), the encoder/MP4 colour tags,
-the TgPipelineConfig/TgPipelineStats ABI (color_signal occupies the former reserved[0], sizes unchanged),
-capability detection of the loaded DLL and safe behaviour with an older DLL (no tg_get_color_caps).
+the ScHGenericPipelineConfig/ScHGenericPipelineStats ABI (color_signal occupies the former reserved[0], sizes unchanged),
+capability detection of the loaded DLL and safe behaviour with an older DLL (no sc_h_generic_get_color_caps).
 No GPU work: the real-DLL checks stop at argument validation before any device is created.
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ from src.ffmpeg import generic_d3d11_exporter as gx
 from src.ffmpeg.hdr_color import classify_stream
 
 ROOT = Path(__file__).resolve().parents[1]
-HEADER = ROOT / "src" / "native" / "generic" / "d3d11_generic" / "telem_d3d11_generic.h"
+HEADER = ROOT / "src" / "native" / "generic" / "d3d11_generic" / "sc_h_d3d11_generic.h"
 ALL_CAPS = (tg.COLOR_CAP_SDR8_BT709 | tg.COLOR_CAP_HLG10_BT2020 | tg.COLOR_CAP_SDR10_BT709
             | tg.COLOR_CAP_SIGNAL_FIELD)
 
@@ -188,7 +188,7 @@ def test_mux_colour_tags_follow_signal_not_bit_depth(monkeypatch, signal, full, 
 # ---- ABI ------------------------------------------------------------------------------------------------------
 
 def test_pipeline_config_color_signal_replaces_reserved0_without_size_change():
-    c = tg.TgPipelineConfig
+    c = tg.ScHGenericPipelineConfig
     assert ctypes.sizeof(c) == 200
     assert c.color_signal.offset == c.quality.offset + ctypes.sizeof(ctypes.c_char_p)
     assert c.reserved.offset == c.color_signal.offset + 4
@@ -199,21 +199,21 @@ def test_pipeline_config_color_signal_replaces_reserved0_without_size_change():
 def test_pipeline_stats_color_signal_replaces_reserved0_without_size_change():
     class Old(ctypes.Structure):
         _fields_ = [f if f[0] != "color_signal" else ("reserved_old0", ctypes.c_int32)
-                    for f in tg.TgPipelineStats._fields_ if f[0] != "reserved"] + [("reserved", ctypes.c_int32 * 1)]
-    assert ctypes.sizeof(tg.TgPipelineStats) == ctypes.sizeof(Old)
-    assert tg.TgPipelineStats.color_signal.offset == tg.TgPipelineStats.amf_runtime_version.offset + 8
-    assert "color_signal" in tg.struct_to_dict(tg.TgPipelineStats())
+                    for f in tg.ScHGenericPipelineStats._fields_ if f[0] != "reserved"] + [("reserved", ctypes.c_int32 * 1)]
+    assert ctypes.sizeof(tg.ScHGenericPipelineStats) == ctypes.sizeof(Old)
+    assert tg.ScHGenericPipelineStats.color_signal.offset == tg.ScHGenericPipelineStats.amf_runtime_version.offset + 8
+    assert "color_signal" in tg.struct_to_dict(tg.ScHGenericPipelineStats())
 
 
 def test_header_constants_match_python_binding():
     text = HEADER.read_text(encoding="utf-8")
-    defs = {m.group(1): m.group(2) for m in re.finditer(r"#define\s+(TG_COLOR_\w+)\s+(\S+(?:\s*<<\s*\d+\))?)", text)}
-    assert defs["TG_COLOR_SIGNAL_LEGACY"] == "0"
-    assert defs["TG_COLOR_SIGNAL_SDR_BT709"] == str(tg.COLOR_SIGNAL_SDR_BT709)
-    assert defs["TG_COLOR_SIGNAL_HLG_BT2020"] == str(tg.COLOR_SIGNAL_HLG_BT2020)
+    defs = {m.group(1): m.group(2) for m in re.finditer(r"#define\s+(SC_H_GENERIC_COLOR_\w+)\s+(\S+(?:\s*<<\s*\d+\))?)", text)}
+    assert defs["SC_H_GENERIC_COLOR_SIGNAL_LEGACY"] == "0"
+    assert defs["SC_H_GENERIC_COLOR_SIGNAL_SDR_BT709"] == str(tg.COLOR_SIGNAL_SDR_BT709)
+    assert defs["SC_H_GENERIC_COLOR_SIGNAL_HLG_BT2020"] == str(tg.COLOR_SIGNAL_HLG_BT2020)
     for name, value in (("SDR8_BT709", tg.COLOR_CAP_SDR8_BT709), ("HLG10_BT2020", tg.COLOR_CAP_HLG10_BT2020),
                         ("SDR10_BT709", tg.COLOR_CAP_SDR10_BT709), ("SIGNAL_FIELD", tg.COLOR_CAP_SIGNAL_FIELD)):
-        shift = int(re.search(r"<<\s*(\d+)", defs[f"TG_COLOR_CAP_{name}"]).group(1))
+        shift = int(re.search(r"<<\s*(\d+)", defs[f"SC_H_GENERIC_COLOR_CAP_{name}"]).group(1))
         assert 1 << shift == value
     assert re.search(r"int32_t color_signal;.*\n\s*int32_t reserved\[15\];", text)
     assert re.search(r"int32_t color_signal;.*\n\s*int32_t reserved\[1\];", text)
@@ -293,37 +293,44 @@ def _locate_or_fetch_prev_generic_dll(request, tmp_path: Path) -> tuple[bytes, P
 
 
 def test_previous_production_dll_has_no_color_caps(request, tmp_path):
-    """The pre-P10.53E DLL (12bfc1be, verified by SHA-256) has no tg_get_color_caps: binding treats it as legacy."""
+    """The pre-P10.53E DLL (12bfc1be, verified by SHA-256) lacks SC_H exports (rejected by load_generic_dll) and has no color caps."""
     import subprocess
     import sys
 
     data, dll_path = _locate_or_fetch_prev_generic_dll(request, tmp_path)
     assert len(data) == PREV_GENERIC_DLL_SIZE
-    assert b"tg_get_color_caps" not in data and b"tg_pipeline_open" in data
+    assert b"sc_h_generic_get_color_caps" not in data and b"tg_get_color_caps" not in data and b"tg_pipeline_open" in data
 
-    # Verify in an isolated subprocess (avoids binding FFmpeg twice in the current test process)
-    # that loading 12bfc1be via TELEM_GENERIC_DLL_OVERRIDE reports ABI 2 and LEGACY_COLOR_CAPS.
+    # Verify in an isolated subprocess:
+    # 1) load_generic_dll() rejects legacy telem_d3d11_generic.dll ABI;
+    # 2) raw CDLL + color_caps_of still reports LEGACY_COLOR_CAPS and no color caps export.
     probe_code = (
-        "import json, os, sys; "
-        f"sys.path.insert(0, {str(ROOT)!r}); "
-        f"os.environ['TELEM_GENERIC_DLL_OVERRIDE'] = {str(dll_path)!r}; "
-        "from src.ffmpeg import generic_d3d11 as tg; "
-        "lib = tg.load_generic_dll(); "
-        "print(json.dumps({'abi': tg.loaded_generic_abi(), 'caps': tg.color_caps_of(lib), "
-        "'has_export': hasattr(lib, 'tg_get_color_caps')}))"
+        "import ctypes, json, os, sys\n"
+        f"sys.path.insert(0, {str(ROOT)!r})\n"
+        f"os.environ['SC_H_GENERIC_DLL_OVERRIDE'] = {str(dll_path)!r}\n"
+        "from src.ffmpeg import generic_d3d11 as tg\n"
+        "rejected = False\n"
+        "try:\n"
+        "    tg.load_generic_dll()\n"
+        "except RuntimeError:\n"
+        "    rejected = True\n"
+        f"os.add_dll_directory({str((ROOT / 'runtime' / 'generic' / 'bin').resolve())!r})\n"
+        "lib = ctypes.CDLL(os.environ['SC_H_GENERIC_DLL_OVERRIDE'])\n"
+        "print(json.dumps({'rejected': rejected, 'caps': tg.color_caps_of(lib), "
+        "'has_sc_export': hasattr(lib, 'sc_h_generic_get_color_caps'), 'has_tg_export': hasattr(lib, 'tg_get_color_caps')}))\n"
     )
     proc = subprocess.run([sys.executable, "-c", probe_code], capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, f"Isolated legacy DLL probe failed: {proc.stderr}"
     import json
     info = json.loads(proc.stdout.strip().splitlines()[-1])
-    assert info == {"abi": 2, "caps": tg.LEGACY_COLOR_CAPS, "has_export": False}
+    assert info == {"rejected": True, "caps": tg.LEGACY_COLOR_CAPS, "has_sc_export": False, "has_tg_export": False}
 
 
 def test_loaded_dll_reports_sdr10_capability_and_validates_color_signal():
     lib = tg.load_generic_dll()
     caps = tg.color_caps_of(lib)
     assert caps == ALL_CAPS
-    cfg = tg.TgPipelineConfig()
+    cfg = tg.ScHGenericPipelineConfig()
     cfg.struct_size = ctypes.sizeof(cfg)
     cfg.abi_version = tg.ABI_VERSION
     cfg.input_path = b"not-opened.mp4"
@@ -331,8 +338,8 @@ def test_loaded_dll_reports_sdr10_capability_and_validates_color_signal():
     cfg.out_width, cfg.out_height, cfg.hud_width, cfg.hud_height = 64, 64, 64, 64
     cfg.fps_num, cfg.fps_den, cfg.target_kbps = 30, 1, 1000
     cfg.color_signal = 7
-    assert lib.tg_pipeline_open(ctypes.byref(cfg)) == -1           # TG_ERR_ARGS, before any device/file work
-    assert b"color_signal" in lib.tg_get_last_error()
+    assert lib.sc_h_generic_pipeline_open(ctypes.byref(cfg)) == -1           # SC_H_GENERIC_ERR_ARGS, before any device/file work
+    assert b"color_signal" in lib.sc_h_generic_get_last_error()
     cfg.color_signal, cfg.main10 = tg.COLOR_SIGNAL_HLG_BT2020, 0
-    assert lib.tg_pipeline_open(ctypes.byref(cfg)) == -1
-    assert b"HLG" in lib.tg_get_last_error()
+    assert lib.sc_h_generic_pipeline_open(ctypes.byref(cfg)) == -1
+    assert b"HLG" in lib.sc_h_generic_get_last_error()

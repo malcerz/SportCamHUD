@@ -6,7 +6,7 @@ Usage:
         [--bitrate 40M] [--rotation auto|0|180]
 
 Writes OUT_DIR/export.mp4, OUT_DIR/export_stats.json and, for the generic
-backend, OUT_DIR/generic_stats.json (TELEM_GENERIC_STATS_JSON).
+backend, OUT_DIR/generic_stats.json (SC_H_GENERIC_STATS_JSON).
 """
 from __future__ import annotations
 
@@ -73,8 +73,8 @@ def finalize_harness_session(app, ctrl, win, owned_temp_dirs: set[Path] | None =
             pass
         try:
             from src.ffmpeg.generic_d3d11 import _lib as _tg_lib
-            if _tg_lib is not None and hasattr(_tg_lib, "tg_pipeline_cancel"):
-                _tg_lib.tg_pipeline_cancel()
+            if _tg_lib is not None and hasattr(_tg_lib, "sc_h_generic_pipeline_cancel"):
+                _tg_lib.sc_h_generic_pipeline_cancel()
         except Exception:
             pass
         deadline = time.monotonic() + cancel_timeout_s

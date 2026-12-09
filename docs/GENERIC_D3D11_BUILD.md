@@ -4,10 +4,10 @@
 
 | path | content |
 |---|---|
-| `src/native/generic/d3d11_generic/` | DLL source (C++17, C ABI v1) |
+| `src/native/generic/d3d11_generic/` | DLL source (C++17, C ABI v2) |
 | `third_party/ffmpeg-headers/` | the 35 FFmpeg public headers the DLL includes (provenance in `PROVENANCE.md`) |
 | `runtime/generic/ffmpeg_runtime_manifest.json` | pinned FFmpeg 9.0.1 runtime (size + SHA-256 per DLL) |
-| `runtime/generic/bin/telem_d3d11_generic.dll` | built DLL (force-added like the other backend DLLs) |
+| `runtime/generic/bin/sc_h_d3d11_generic.dll` | built DLL (force-added like the other backend DLLs) |
 | `tools/build_generic_d3d11.py` | reproducible MSVC build |
 
 ## Not in git (provisioned, like for the other backends)
@@ -44,7 +44,7 @@ differs; existing files are verified, never overwritten. (The FFmpeg 9.0.1 share
 files as `runtime/intel/bin` of an Intel installation.)
 
 The first run stages and verifies the FFmpeg DLLs; later runs without `--ffmpeg-bin` re-verify
-the staged copies. After linking, the script loads the new DLL and runs `tg_verify_libav_abi`
+the staged copies. After linking, the script loads the new DLL and runs `sc_h_generic_verify_libav_abi`
 (majors + struct offsets against the real runtime); a failure returns exit code 2.
 
 ## Diagnostic switches (never set by the application)
@@ -53,22 +53,22 @@ the staged copies. After linking, the script loads the new DLL and runs `tg_veri
 |---|---|
 | `SC_H_*` (`TELEM_*` legacy fallback) | Uwaga: w P10.59B zmienne środowiskowe w warstwie Pythona preferują prefiks `SC_H_*` z zachowaniem pełnej kompatybilności `TELEM_*` (w tym propagacji do aktualnych natywnych DLL). |
 | `SC_H_GENERIC_D3D11_DIAGNOSTIC=1` (`TELEM_GENERIC_D3D11_DIAGNOSTIC=1`) | shows `generic` in the encoder list |
-| `TELEM_GENERIC_ADAPTER` | adapter index, LUID `hhhhhhhh:llllllll`, vendor name or `warp` |
-| `TELEM_GENERIC_ENCODER` | force one encoder; `none` forces the CPU path; `amf_native` = experimental native AMF HEVC (P2.A, Main10 without any version override) |
-| `TELEM_GENERIC_AMF_FLUSH=0` | `amf_native` only: skip the per-frame D3D11 `Flush` before `SubmitInput` (P2.A experiment: no gain, the wait moves into `SubmitInput`; default on) |
-| `TELEM_GENERIC_AMF_DLL` | `amf_native` only, regression tests: load this file instead of `amfrt64.dll` (simulates a missing AMF runtime) |
-| `TELEM_GENERIC_HUD_MODE` | P2.B **DIAGNOSTIC ONLY**: `full` (default), `none` (no HUD, no-HUD shader), `static` (first HUD frame uploaded once), `static_upload` (first HUD frame re-uploaded every frame) |
-| `TELEM_GENERIC_FRAME_CSV` | P2.B: per-frame DLL stage times (decode, HUD upload, composite, AMF flush/submit/collect, in-flight, GPU timestamps) written at finish |
-| `TELEM_GENERIC_GPU_TIMING=1` | P2.B: D3D11 timestamp/disjoint queries per frame (16-slot ring, `DONOTFLUSH` readback, never waited on during the export) |
-| `TELEM_GENERIC_DECODE_SRV` | P2.B O1: composite straight from the D3D11VA decoder surface (no per-frame copy of the decoded frame); bit-identical output. Default **on for `amf_native`**, off for other encoders; `1` forces it on, `0` off |
-| `TELEM_GENERIC_HUD_TILE_DIFF=1` | P2.B O2 (experimental, off): upload only changed 64x64 HUD tiles; bit-identical, but slower on the AMD APU (GPU clocks drop) |
-| `TELEM_CPU_WORKERS=N` | HUD worker count (existing override, same meaning for every CPU-HUD path). **P2.C:** without it a Generic export picks the count once at start (`src/ffmpeg/generic_hud_workers.py`): 2 below a ~0.75 x 4K HUD canvas, otherwise `min(4, physical cores // 2, logical CPUs // 4)` reduced one by one while free RAM minus 0.9 GB per extra worker would drop below 6 GB; never below 2. Other backends and the CPU x265 fallback are not affected. The choice is logged as `[GENERIC D3D11] HUD workers: ...` |
-| `TELEM_GENERIC_HUD_PROFILE`, `TELEM_GENERIC_HUD_START_FRAME` | P2.D diagnostics (off): per-widget/memory/cache profile of the HUD workers; HUD of frames N.. on the unchanged video (not a valid export) |
-| `TELEM_GENERIC_TRACKUP_FAST` | P2.E: bit-exact native (AVX2/scalar) replacement of Pillow's BICUBIC Track-Up map rotation in the HUD workers (`runtime/generic/bin/sc_h_trackup_rotate.dll`, built by `tools/build_generic_trackup.py`). Default **on** for Generic exports, `0` = Pillow. Output is byte-identical; a missing DLL silently keeps Pillow. Workers see it as `SC_H_HUD_TRACKUP_FAST=1` (and legacy `TELEM_HUD_TRACKUP_FAST=1`, set and restored by the export) |
-| `TELEM_PIPELINE_AUDIT=1` | per-frame producer audit (worker render, SHM, writer), now also for the Generic adapter; `TELEM_PIPELINE_AUDIT_PATH` sets the JSON path |
-| `TELEM_GENERIC_ALLOW_MF=1` | adds `hevc_mf` (off by default: hang observed) |
-| `TELEM_GENERIC_PROBE_TIMEOUT_S` | probe child timeout (default 25 s) |
-| `TELEM_GENERIC_AMF_MAIN10_GATE=override` | **DIAGNOSTIC ONLY**: lifts FFmpeg's AMF runtime-version gate for Main10; exports are labelled diagnostic |
-| `TELEM_GENERIC_HUD_RECTS=1` | experimental layout-rectangle HUD upload (unsafe: misses painted pixels; full canvas is the default) |
-| `TELEM_GENERIC_HUD_RECT_AUDIT=1` | per-frame check that no HUD pixel lies outside the uploaded rectangles |
-| `TELEM_GENERIC_SCALER` | `lanczos` (default) or `bilinear` for scaled outputs |
+| `SC_H_GENERIC_ADAPTER` | adapter index, LUID `hhhhhhhh:llllllll`, vendor name or `warp` |
+| `SC_H_GENERIC_ENCODER` | force one encoder; `none` forces the CPU path; `amf_native` = experimental native AMF HEVC (P2.A, Main10 without any version override) |
+| `SC_H_GENERIC_AMF_FLUSH=0` | `amf_native` only: skip the per-frame D3D11 `Flush` before `SubmitInput` (P2.A experiment: no gain, the wait moves into `SubmitInput`; default on) |
+| `SC_H_GENERIC_AMF_DLL` | `amf_native` only, regression tests: load this file instead of `amfrt64.dll` (simulates a missing AMF runtime) |
+| `SC_H_GENERIC_HUD_MODE` | P2.B **DIAGNOSTIC ONLY**: `full` (default), `none` (no HUD, no-HUD shader), `static` (first HUD frame uploaded once), `static_upload` (first HUD frame re-uploaded every frame) |
+| `SC_H_GENERIC_FRAME_CSV` | P2.B: per-frame DLL stage times (decode, HUD upload, composite, AMF flush/submit/collect, in-flight, GPU timestamps) written at finish |
+| `SC_H_GENERIC_GPU_TIMING=1` | P2.B: D3D11 timestamp/disjoint queries per frame (16-slot ring, `DONOTFLUSH` readback, never waited on during the export) |
+| `SC_H_GENERIC_DECODE_SRV` | P2.B O1: composite straight from the D3D11VA decoder surface (no per-frame copy of the decoded frame); bit-identical output. Default **on for `amf_native`**, off for other encoders; `1` forces it on, `0` off |
+| `SC_H_GENERIC_HUD_TILE_DIFF=1` | P2.B O2 (experimental, off): upload only changed 64x64 HUD tiles; bit-identical, but slower on the AMD APU (GPU clocks drop) |
+| `SC_H_CPU_WORKERS=N` | HUD worker count (existing override, same meaning for every CPU-HUD path). **P2.C:** without it a Generic export picks the count once at start (`src/ffmpeg/generic_hud_workers.py`): 2 below a ~0.75 x 4K HUD canvas, otherwise `min(4, physical cores // 2, logical CPUs // 4)` reduced one by one while free RAM minus 0.9 GB per extra worker would drop below 6 GB; never below 2. Other backends and the CPU x265 fallback are not affected. The choice is logged as `[GENERIC D3D11] HUD workers: ...` |
+| `SC_H_GENERIC_HUD_PROFILE`, `SC_H_GENERIC_HUD_START_FRAME` | P2.D diagnostics (off): per-widget/memory/cache profile of the HUD workers; HUD of frames N.. on the unchanged video (not a valid export) |
+| `SC_H_GENERIC_TRACKUP_FAST` | P2.E: bit-exact native (AVX2/scalar) replacement of Pillow's BICUBIC Track-Up map rotation in the HUD workers (`runtime/generic/bin/sc_h_trackup_rotate.dll`, built by `tools/build_generic_trackup.py`). Default **on** for Generic exports, `0` = Pillow. Output is byte-identical; a missing DLL silently keeps Pillow. Workers see it as `SC_H_HUD_TRACKUP_FAST=1` (and legacy `TELEM_HUD_TRACKUP_FAST=1`, set and restored by the export) |
+| `SC_H_PIPELINE_AUDIT=1` | per-frame producer audit (worker render, SHM, writer), now also for the Generic adapter; `SC_H_PIPELINE_AUDIT_PATH` sets the JSON path |
+| `SC_H_GENERIC_ALLOW_MF=1` | adds `hevc_mf` (off by default: hang observed) |
+| `SC_H_GENERIC_PROBE_TIMEOUT_S` | probe child timeout (default 25 s) |
+| `SC_H_GENERIC_AMF_MAIN10_GATE=override` | **DIAGNOSTIC ONLY**: lifts FFmpeg's AMF runtime-version gate for Main10; exports are labelled diagnostic |
+| `SC_H_GENERIC_HUD_RECTS=1` | experimental layout-rectangle HUD upload (unsafe: misses painted pixels; full canvas is the default) |
+| `SC_H_GENERIC_HUD_RECT_AUDIT=1` | per-frame check that no HUD pixel lies outside the uploaded rectangles |
+| `SC_H_GENERIC_SCALER` | `lanczos` (default) or `bilinear` for scaled outputs |

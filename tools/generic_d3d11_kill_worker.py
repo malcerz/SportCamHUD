@@ -32,7 +32,7 @@ def main() -> int:
     a = ap.parse_args()
     a.out_dir.mkdir(parents=True, exist_ok=True)
     log = a.out_dir / "run.log"
-    env = dict(os.environ, PYTHONIOENCODING="utf-8", TELEM_GENERIC_ENCODER="amf_native")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", SC_H_GENERIC_ENCODER="amf_native")
     cmd = [sys.executable, "tools/generic_d3d11_real_export.py", str(a.out_dir), "--video", a.video, "--fit", a.fit,
            "--frames", str(a.frames), "--encoder", "generic", "--resolution", "source"]
     t0 = time.time()

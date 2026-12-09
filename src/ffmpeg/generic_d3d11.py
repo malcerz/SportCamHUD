@@ -1,4 +1,4 @@
-"""ctypes binding of runtime/generic/bin/telem_d3d11_generic.dll (ABI 1).
+"""ctypes binding of runtime/generic/bin/sc_h_d3d11_generic.dll (ABI 2).
 
 Generic D3D11 is the vendor-neutral backend for GPUs without a dedicated
 native backend.  This module owns:
@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Optional
 
 ABI_VERSION = 2
-DLL_NAME = "telem_d3d11_generic.dll"
+DLL_NAME = "sc_h_d3d11_generic.dll"
 FFMPEG_RUNTIME = ("avcodec-63.dll", "avformat-63.dll", "avutil-61.dll")
 FFMPEG_PRELOAD_ORDER = ("avutil-61.dll", "swresample-7.dll", "swscale-10.dll", "avcodec-63.dll", "avformat-63.dll")
 _NVENC_13_1_MIN_DRIVER_MAJOR = 610
@@ -35,7 +35,7 @@ class PascalRuntimeMissingError(FileNotFoundError):
 
 VENDOR_NAMES = {0x10DE: "NVIDIA", 0x1002: "AMD", 0x1022: "AMD", 0x8086: "Intel", 0x1414: "Microsoft"}
 # Vendor-native encoder first.  Media Foundation is opt-in only
-# (TELEM_GENERIC_ALLOW_MF=1): on AMD 31.0.21925, once AMF had been initialised
+# (SC_H_GENERIC_ALLOW_MF=1): on AMD 31.0.21925, once AMF had been initialised
 # in the process, hevc_mf opened Main10 with D3D11 input and then blocked on
 # the first encode; a hung native probe cannot be cancelled safely.
 VENDOR_ENCODERS = {0x10DE: ["hevc_nvenc"], 0x1002: ["hevc_amf", "amf_native"],
@@ -51,30 +51,42 @@ D3D11_FORMAT_SUPPORT_TEXTURE2D = 0x20
 D3D11_FORMAT_SUPPORT_RENDER_TARGET = 0x4000
 D3D11_FORMAT_SUPPORT_SHADER_LOAD = 0x100
 
-TG_HUD_CAP_D3D11_BGRA = 1 << 0
-TG_HUD_CAP_DXGI_DEVICE = 1 << 1
-TG_HUD_CAP_D2D1_DEVICE = 1 << 2
-TG_HUD_CAP_D2D1_CONTEXT = 1 << 3
-TG_HUD_CAP_D2D1_TARGET = 1 << 4
-TG_HUD_CAP_D2D1_EFFECTS = 1 << 5
-TG_HUD_CAP_DWRITE = 1 << 6
-TG_HUD_CAP_WIC = 1 << 7
-TG_HUD_CAP_COMPILED_IN = 1 << 8
+SC_H_GENERIC_HUD_CAP_D3D11_BGRA = 1 << 0
+SC_H_GENERIC_HUD_CAP_DXGI_DEVICE = 1 << 1
+SC_H_GENERIC_HUD_CAP_D2D1_DEVICE = 1 << 2
+SC_H_GENERIC_HUD_CAP_D2D1_CONTEXT = 1 << 3
+SC_H_GENERIC_HUD_CAP_D2D1_TARGET = 1 << 4
+SC_H_GENERIC_HUD_CAP_D2D1_EFFECTS = 1 << 5
+SC_H_GENERIC_HUD_CAP_DWRITE = 1 << 6
+SC_H_GENERIC_HUD_CAP_WIC = 1 << 7
+SC_H_GENERIC_HUD_CAP_COMPILED_IN = 1 << 8
 
-TG_HUD_CAP_LABELS = (
-    (TG_HUD_CAP_D3D11_BGRA, "D3D11_BGRA_SUPPORT"),
-    (TG_HUD_CAP_DXGI_DEVICE, "IDXGIDevice"),
-    (TG_HUD_CAP_D2D1_DEVICE, "D2D1CreateDevice"),
-    (TG_HUD_CAP_D2D1_CONTEXT, "ID2D1DeviceContext"),
-    (TG_HUD_CAP_D2D1_TARGET, "D2D1_BGRA_PREMUL_TARGET"),
-    (TG_HUD_CAP_D2D1_EFFECTS, "D2D1_EFFECTS"),
-    (TG_HUD_CAP_DWRITE, "DirectWrite"),
-    (TG_HUD_CAP_WIC, "WIC"),
-    (TG_HUD_CAP_COMPILED_IN, "TG_ENABLE_GPU_HUD"),
+SC_H_GENERIC_HUD_CAP_LABELS = (
+    (SC_H_GENERIC_HUD_CAP_D3D11_BGRA, "D3D11_BGRA_SUPPORT"),
+    (SC_H_GENERIC_HUD_CAP_DXGI_DEVICE, "IDXGIDevice"),
+    (SC_H_GENERIC_HUD_CAP_D2D1_DEVICE, "D2D1CreateDevice"),
+    (SC_H_GENERIC_HUD_CAP_D2D1_CONTEXT, "ID2D1DeviceContext"),
+    (SC_H_GENERIC_HUD_CAP_D2D1_TARGET, "D2D1_BGRA_PREMUL_TARGET"),
+    (SC_H_GENERIC_HUD_CAP_D2D1_EFFECTS, "D2D1_EFFECTS"),
+    (SC_H_GENERIC_HUD_CAP_DWRITE, "DirectWrite"),
+    (SC_H_GENERIC_HUD_CAP_WIC, "WIC"),
+    (SC_H_GENERIC_HUD_CAP_COMPILED_IN, "SC_H_GENERIC_ENABLE_GPU_HUD"),
 )
 
+# Python compatibility aliases (types only, no legacy C symbols)
+TG_HUD_CAP_D3D11_BGRA = SC_H_GENERIC_HUD_CAP_D3D11_BGRA
+TG_HUD_CAP_DXGI_DEVICE = SC_H_GENERIC_HUD_CAP_DXGI_DEVICE
+TG_HUD_CAP_D2D1_DEVICE = SC_H_GENERIC_HUD_CAP_D2D1_DEVICE
+TG_HUD_CAP_D2D1_CONTEXT = SC_H_GENERIC_HUD_CAP_D2D1_CONTEXT
+TG_HUD_CAP_D2D1_TARGET = SC_H_GENERIC_HUD_CAP_D2D1_TARGET
+TG_HUD_CAP_D2D1_EFFECTS = SC_H_GENERIC_HUD_CAP_D2D1_EFFECTS
+TG_HUD_CAP_DWRITE = SC_H_GENERIC_HUD_CAP_DWRITE
+TG_HUD_CAP_WIC = SC_H_GENERIC_HUD_CAP_WIC
+TG_HUD_CAP_COMPILED_IN = SC_H_GENERIC_HUD_CAP_COMPILED_IN
+TG_HUD_CAP_LABELS = SC_H_GENERIC_HUD_CAP_LABELS
 
-class TgAdapterInfo(ctypes.Structure):
+
+class ScHGenericAdapterInfo(ctypes.Structure):
     _fields_ = [
         ("struct_size", ctypes.c_int32), ("index", ctypes.c_int32), ("name", ctypes.c_char * 128),
         ("vendor_id", ctypes.c_uint32), ("device_id", ctypes.c_uint32), ("subsys_id", ctypes.c_uint32),
@@ -95,7 +107,7 @@ class TgAdapterInfo(ctypes.Structure):
     ]
 
 
-class TgEncoderProbe(ctypes.Structure):
+class ScHGenericEncoderProbe(ctypes.Structure):
     _fields_ = [
         ("struct_size", ctypes.c_int32), ("status", ctypes.c_int32), ("opened", ctypes.c_int32),
         ("frames_sent", ctypes.c_int32), ("packets", ctypes.c_int32), ("hw_frames_input", ctypes.c_int32),
@@ -109,12 +121,12 @@ class TgEncoderProbe(ctypes.Structure):
     ]
 
 
-class TgSourceSegment(ctypes.Structure):
+class ScHGenericSourceSegment(ctypes.Structure):
     _fields_ = [("struct_size", ctypes.c_int32), ("input_path", ctypes.c_char_p),
                 ("first_frame", ctypes.c_int64), ("frame_count", ctypes.c_int64)]
 
 
-class TgPipelineConfig(ctypes.Structure):
+class ScHGenericPipelineConfig(ctypes.Structure):
     _fields_ = [
         ("struct_size", ctypes.c_int32), ("abi_version", ctypes.c_int32), ("adapter_index", ctypes.c_int32),
         ("luid_low", ctypes.c_uint32), ("luid_high", ctypes.c_int32),
@@ -128,11 +140,11 @@ class TgPipelineConfig(ctypes.Structure):
         ("allow_hw_decode", ctypes.c_int32), ("max_frames", ctypes.c_int32),
         # P10.53E: color_signal occupies the former reserved[0]; struct size and offsets are unchanged.
         ("quality", ctypes.c_char_p), ("color_signal", ctypes.c_int32), ("reserved", ctypes.c_int32 * 15),
-        ("segment_count", ctypes.c_int32), ("segments", ctypes.POINTER(TgSourceSegment)),
+        ("segment_count", ctypes.c_int32), ("segments", ctypes.POINTER(ScHGenericSourceSegment)),
     ]
 
 
-# Output colour signal (telem_d3d11_generic.h TG_COLOR_SIGNAL_* / TG_COLOR_CAP_*, P10.53E).
+# Output colour signal (sc_h_d3d11_generic.h SC_H_GENERIC_COLOR_SIGNAL_* / SC_H_GENERIC_COLOR_CAP_*, P10.53E).
 COLOR_SIGNAL_LEGACY = 0       # main10 => HLG BT.2020, else SDR BT.709 (older DLLs only know this)
 COLOR_SIGNAL_SDR_BT709 = 1
 COLOR_SIGNAL_HLG_BT2020 = 2
@@ -143,11 +155,11 @@ COLOR_CAP_SIGNAL_FIELD = 1 << 3
 LEGACY_COLOR_CAPS = COLOR_CAP_SDR8_BT709 | COLOR_CAP_HLG10_BT2020
 
 
-class TgRect(ctypes.Structure):
+class ScHGenericRect(ctypes.Structure):
     _fields_ = [("x", ctypes.c_int32), ("y", ctypes.c_int32), ("w", ctypes.c_int32), ("h", ctypes.c_int32)]
 
 
-class TgPipelineStats(ctypes.Structure):
+class ScHGenericPipelineStats(ctypes.Structure):
     _fields_ = [
         ("struct_size", ctypes.c_int32), ("adapter_name", ctypes.c_char * 128),
         ("vendor_id", ctypes.c_uint32), ("device_id", ctypes.c_uint32),
@@ -181,7 +193,7 @@ class TgPipelineStats(ctypes.Structure):
     ]
 
 
-class TgPreviewConfig(ctypes.Structure):
+class ScHGenericPreviewConfig(ctypes.Structure):
     _fields_ = [
         ("struct_size", ctypes.c_int32), ("width", ctypes.c_int32), ("height", ctypes.c_int32),
         ("every_n_frames", ctypes.c_int32), ("rot180", ctypes.c_int32), ("enabled", ctypes.c_int32),
@@ -189,14 +201,14 @@ class TgPreviewConfig(ctypes.Structure):
     ]
 
 
-class TgPreviewFrame(ctypes.Structure):
+class ScHGenericPreviewFrame(ctypes.Structure):
     _fields_ = [
         ("struct_size", ctypes.c_int32), ("width", ctypes.c_int32), ("height", ctypes.c_int32),
         ("frame_index", ctypes.c_int32), ("sequence", ctypes.c_int64), ("reserved", ctypes.c_int32 * 4),
     ]
 
 
-class TgPreviewStats(ctypes.Structure):
+class ScHGenericPreviewStats(ctypes.Structure):
     _fields_ = [
         ("struct_size", ctypes.c_int32), ("offered", ctypes.c_int32), ("captured", ctypes.c_int32),
         ("ready", ctypes.c_int32), ("dropped_busy", ctypes.c_int32), ("errors", ctypes.c_int32),
@@ -204,6 +216,17 @@ class TgPreviewStats(ctypes.Structure):
         ("sum_capture_cpu_ms", ctypes.c_double), ("max_capture_cpu_ms", ctypes.c_double),
         ("sum_collect_cpu_ms", ctypes.c_double), ("reserved", ctypes.c_int32 * 8),
     ]
+
+
+TgAdapterInfo = ScHGenericAdapterInfo
+TgEncoderProbe = ScHGenericEncoderProbe
+TgSourceSegment = ScHGenericSourceSegment
+TgPipelineConfig = ScHGenericPipelineConfig
+TgRect = ScHGenericRect
+TgPipelineStats = ScHGenericPipelineStats
+TgPreviewConfig = ScHGenericPreviewConfig
+TgPreviewFrame = ScHGenericPreviewFrame
+TgPreviewStats = ScHGenericPreviewStats
 
 
 def struct_to_dict(s: ctypes.Structure) -> dict:
@@ -433,7 +456,7 @@ def _find_iat_entries(base: int, target_dll: str, target_funcs: tuple[str, ...])
 
 
 def _install_qsv_compatibility_hooks(lib_handle: int) -> None:
-    """Apply surgical in-memory IAT patches to telem_d3d11_generic.dll:
+    """Apply surgical in-memory IAT patches to sc_h_d3d11_generic.dll:
     1) av_hwdevice_ctx_create_derived: Clear qsv_hwctx.loader = NULL when deriving AV_HWDEVICE_TYPE_QSV.
        avutil-61.dll and avcodec-63.dll statically link separate oneVPL dispatchers.
        When loader is NULL, avcodec creates its own hardware MFX session (MFXLoad/API 2.15)
@@ -522,9 +545,9 @@ def loaded_generic_abi() -> int:
 
 
 def color_caps_of(lib) -> int:
-    """TG_COLOR_CAP_* of a loaded DLL.  A DLL without ``tg_get_color_caps`` (before P10.53E) ignores
-    TgPipelineConfig.color_signal and couples Main10 to HLG: it supports 8-bit SDR and 10-bit HLG only."""
-    fn = getattr(lib, "tg_get_color_caps", None)
+    """SC_H_GENERIC_COLOR_CAP_* of a loaded DLL.  A DLL without ``sc_h_generic_get_color_caps`` ignores
+    ScHGenericPipelineConfig.color_signal and couples Main10 to HLG: it supports 8-bit SDR and 10-bit HLG only."""
+    fn = getattr(lib, "sc_h_generic_get_color_caps", None)
     if fn is None:
         return LEGACY_COLOR_CAPS
     fn.restype = ctypes.c_int
@@ -550,7 +573,7 @@ def load_generic_dll():
     with _lib_lock:
         if _lib is not None:
             return _lib
-        from src.sc_h_env import sc_h_env, sc_h_sync_dll_env
+        from src.sc_h_env import sc_h_env
 
         bin_dir = runtime_dir()
         dll_path = bin_dir / DLL_NAME
@@ -582,8 +605,13 @@ def load_generic_dll():
         os.add_dll_directory(str(bin_dir))
         if override and dll_path.parent.resolve() != bin_dir.resolve():
             os.add_dll_directory(str(dll_path.parent.resolve()))
-        sc_h_sync_dll_env()
         lib = ctypes.CDLL(str(dll_path))
+        required_exports = ("sc_h_generic_get_abi_version", "sc_h_generic_pipeline_open", "sc_h_generic_verify_libav_abi")
+        missing_exports = [sym for sym in required_exports if not hasattr(lib, sym)]
+        if missing_exports:
+            raise RuntimeError(
+                f"{dll_path} lacks {', '.join(missing_exports)} (legacy telem_d3d11_generic.dll ABI is not supported)"
+            )
         _install_qsv_compatibility_hooks(lib._handle)
         for name in FFMPEG_RUNTIME:
             loaded = _module_path(name)
@@ -591,28 +619,28 @@ def load_generic_dll():
                 raise RuntimeError(f"RUNTIME_SEPARATION: {name} resolved to {loaded or 'nothing'}")
         print(f"[GENERIC D3D11] FFmpeg runtime: variant={ffmpeg_variant} dir={expected_ff_dir} ({ffmpeg_reason})",
               flush=True)
-        lib.tg_get_abi_version.restype = ctypes.c_int
-        lib.tg_get_last_error.restype = ctypes.c_char_p
-        lib.tg_get_libav_version.restype = ctypes.c_char_p
-        lib.tg_enumerate_adapters.argtypes = [ctypes.POINTER(TgAdapterInfo), ctypes.c_int]
-        lib.tg_probe_encoder.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
-                                         ctypes.c_int, ctypes.POINTER(TgEncoderProbe)]
-        lib.tg_pipeline_open.argtypes = [ctypes.POINTER(TgPipelineConfig)]
-        lib.tg_pipeline_step.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(TgRect), ctypes.c_int]
-        lib.tg_pipeline_finish.argtypes = [ctypes.POINTER(TgPipelineStats)]
-        lib.tg_pipeline_get_stats.argtypes = [ctypes.POINTER(TgPipelineStats)]
-        lib.tg_pipeline_cancel.argtypes = []
-        lib.tg_pipeline_cancel.restype = None
-        lib.tg_debug_composite_still.argtypes = [ctypes.POINTER(TgPipelineConfig), ctypes.c_int, ctypes.c_void_p,
-                                                 ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
+        lib.sc_h_generic_get_abi_version.restype = ctypes.c_int
+        lib.sc_h_generic_get_last_error.restype = ctypes.c_char_p
+        lib.sc_h_generic_get_libav_version.restype = ctypes.c_char_p
+        lib.sc_h_generic_enumerate_adapters.argtypes = [ctypes.POINTER(ScHGenericAdapterInfo), ctypes.c_int]
+        lib.sc_h_generic_probe_encoder.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                                   ctypes.c_int, ctypes.POINTER(ScHGenericEncoderProbe)]
+        lib.sc_h_generic_pipeline_open.argtypes = [ctypes.POINTER(ScHGenericPipelineConfig)]
+        lib.sc_h_generic_pipeline_step.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(ScHGenericRect), ctypes.c_int]
+        lib.sc_h_generic_pipeline_finish.argtypes = [ctypes.POINTER(ScHGenericPipelineStats)]
+        lib.sc_h_generic_pipeline_get_stats.argtypes = [ctypes.POINTER(ScHGenericPipelineStats)]
+        lib.sc_h_generic_pipeline_cancel.argtypes = []
+        lib.sc_h_generic_pipeline_cancel.restype = None
+        lib.sc_h_generic_debug_composite_still.argtypes = [ctypes.POINTER(ScHGenericPipelineConfig), ctypes.c_int, ctypes.c_void_p,
+                                                           ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
         # Display-only preview tap (additive exports; an older DLL simply lacks them).
-        if hasattr(lib, "tg_preview_poll"):
-            lib.tg_preview_configure.argtypes = [ctypes.POINTER(TgPreviewConfig)]
-            lib.tg_preview_set_enabled.argtypes = [ctypes.c_int]
-            lib.tg_preview_set_enabled.restype = None
-            lib.tg_preview_poll.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(TgPreviewFrame)]
-            lib.tg_preview_get_stats.argtypes = [ctypes.POINTER(TgPreviewStats)]
-        abi = lib.tg_get_abi_version()
+        if hasattr(lib, "sc_h_generic_preview_poll"):
+            lib.sc_h_generic_preview_configure.argtypes = [ctypes.POINTER(ScHGenericPreviewConfig)]
+            lib.sc_h_generic_preview_set_enabled.argtypes = [ctypes.c_int]
+            lib.sc_h_generic_preview_set_enabled.restype = None
+            lib.sc_h_generic_preview_poll.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(ScHGenericPreviewFrame)]
+            lib.sc_h_generic_preview_get_stats.argtypes = [ctypes.POINTER(ScHGenericPreviewStats)]
+        abi = lib.sc_h_generic_get_abi_version()
         if abi not in (1, 2):
             raise RuntimeError(f"Generic D3D11 ABI {abi}, expected 1 or {ABI_VERSION}")
         _loaded_abi = abi
@@ -627,7 +655,7 @@ def load_generic_dll():
 
 
 def last_error(lib) -> str:
-    return (lib.tg_get_last_error() or b"").decode("utf-8", "replace")
+    return (lib.sc_h_generic_get_last_error() or b"").decode("utf-8", "replace")
 
 
 @dataclass
@@ -674,13 +702,13 @@ class AdapterCaps:
 
     def gpu_hud_missing_caps(self) -> list[str]:
         caps = int(self.info.get("gpu_hud_caps", 0) or 0)
-        return [label for bit, label in TG_HUD_CAP_LABELS if (caps & bit) == 0]
+        return [label for bit, label in SC_H_GENERIC_HUD_CAP_LABELS if (caps & bit) == 0]
 
 
 def explain_gpu_hud_support(adapter: AdapterCaps, lib=None) -> tuple[bool, str]:
     """Return (ready, reason) for Generic GPU HUD on ``adapter``."""
-    if lib is not None and not hasattr(lib, "tg_hud_is_supported"):
-        return False, "loaded Generic D3D11 DLL lacks tg_hud_is_supported (GPU HUD not compiled in)"
+    if lib is not None and not hasattr(lib, "sc_h_generic_hud_is_supported"):
+        return False, "loaded Generic D3D11 DLL lacks sc_h_generic_hud_is_supported (GPU HUD not compiled in)"
     if not adapter.info.get("d3d11_ok"):
         return False, f"adapter {adapter.name!r} failed D3D11 device creation"
     if adapter.gpu_hud_ok:
@@ -750,11 +778,11 @@ def _driver_str(v: int) -> str:
 
 def enumerate_adapters() -> list[AdapterCaps]:
     lib = load_generic_dll()
-    arr = (TgAdapterInfo * 16)()
-    arr[0].struct_size = ctypes.sizeof(TgAdapterInfo)
-    n = lib.tg_enumerate_adapters(arr, 16)
+    arr = (ScHGenericAdapterInfo * 16)()
+    arr[0].struct_size = ctypes.sizeof(ScHGenericAdapterInfo)
+    n = lib.sc_h_generic_enumerate_adapters(arr, 16)
     if n < 0:
-        raise RuntimeError(f"tg_enumerate_adapters failed: {n} {last_error(lib)}")
+        raise RuntimeError(f"sc_h_generic_enumerate_adapters failed: {n} {last_error(lib)}")
     out = []
     for i in range(n):
         d = struct_to_dict(arr[i])
@@ -771,9 +799,9 @@ def enumerate_adapters() -> list[AdapterCaps]:
 def probe_encoder(adapter_index: int, encoder: str, width: int, height: int, main10: bool,
                   target_kbps: int) -> dict:
     lib = load_generic_dll()
-    pr = TgEncoderProbe()
-    pr.struct_size = ctypes.sizeof(TgEncoderProbe)
-    lib.tg_probe_encoder(adapter_index, encoder.encode(), width, height, int(main10), target_kbps, ctypes.byref(pr))
+    pr = ScHGenericEncoderProbe()
+    pr.struct_size = ctypes.sizeof(ScHGenericEncoderProbe)
+    lib.sc_h_generic_probe_encoder(adapter_index, encoder.encode(), width, height, int(main10), target_kbps, ctypes.byref(pr))
     d = struct_to_dict(pr)
     d.update(encoder=encoder, adapter_index=adapter_index, width=width, height=height, main10=bool(main10),
              ok=pr.status == 0)
@@ -789,13 +817,13 @@ def probe_encoder_isolated(adapter: AdapterCaps, encoder: str, width: int, heigh
 
     A driver or Media Foundation hang inside the probe cannot be cancelled in
     process (the native call never returns); the child is killed instead and
-    the encoder counts as failed.  TELEM_GENERIC_PROBE_INPROC=1 probes in
+    the encoder counts as failed.  SC_H_GENERIC_PROBE_INPROC=1 probes in
     process (diagnostics only).
     """
     import subprocess
     import sys
     import time
-    from src.sc_h_env import sc_h_env, sc_h_sync_legacy_env
+    from src.sc_h_env import sc_h_env
 
     if (sc_h_env("GENERIC_PROBE_INPROC", "") or "").strip() == "1":
         res = probe_encoder(adapter.index, encoder, width, height, main10, target_kbps)
@@ -811,9 +839,8 @@ def probe_encoder_isolated(adapter: AdapterCaps, encoder: str, width: int, heigh
             "hw_frames_input": 0, "open_ms": 0.0, "amf_main10_gate_overridden": 0}
     t0 = time.perf_counter()
     try:
-        child_env = sc_h_sync_legacy_env(os.environ.copy())
         out = subprocess.run(cmd, cwd=str(get_app_root()), capture_output=True, text=True, timeout=timeout,
-                             env=child_env,
+                             env=os.environ.copy(),
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except subprocess.TimeoutExpired:
         base.update(status=-99, message=f"probe child timed out after {timeout:.0f} s (encoder hang); killed",
@@ -1054,16 +1081,16 @@ def capability_matrix(width: int = 3840, height: int = 2160, target_kbps: int = 
                 for m10 in (True, False):
                     row["encoders"].append(probe_encoder_isolated(a, enc, width, height, m10, target_kbps))
         rows.append(row)
-    return {"abi": lib.tg_get_abi_version(), "libav": lib.tg_get_libav_version().decode(),
+    return {"abi": lib.sc_h_generic_get_abi_version(), "libav": lib.sc_h_generic_get_libav_version().decode(),
             "libav_abi_check": verify_libav_abi(), "runtime_dir": str(runtime_dir()),
             "ffmpeg_runtime": loaded_ffmpeg_runtime_info(), "adapters": rows}
 
 
 def verify_libav_abi() -> str:
     lib = load_generic_dll()
-    lib.tg_verify_libav_abi.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    lib.sc_h_generic_verify_libav_abi.argtypes = [ctypes.c_char_p, ctypes.c_int]
     buf = ctypes.create_string_buffer(1024)
-    lib.tg_verify_libav_abi(buf, len(buf))
+    lib.sc_h_generic_verify_libav_abi(buf, len(buf))
     return buf.value.decode("utf-8", "replace")
 
 def resolve_generic_dll_quality(profile: Any) -> str:

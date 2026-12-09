@@ -31,8 +31,8 @@ This unified integration branch (`feature/unified-generic-p10-30`) consolidates 
 
 ### D. Direct2D Prototype Decoupling
 - `SC_H_GENERIC_GPU_HUD` (legacy fallback: `TELEM_GENERIC_GPU_HUD`) defaults to `0` (disabled).
-- Production DLLs do not export `tg_hud_*`.
-- Prototype Direct2D implementation files (`tg_gpu_hud.cpp`, `tg_gpu_hud.h`) and experimental RC2 test harnesses are excluded from production builds.
+- Production DLLs do not export `sc_h_generic_hud_*`.
+- Prototype Direct2D implementation files (`sc_h_generic_gpu_hud.cpp`, `sc_h_generic_gpu_hud.h`) and experimental RC2 test harnesses are excluded from production builds.
 
 ---
 

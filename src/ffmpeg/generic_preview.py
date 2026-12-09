@@ -1,6 +1,6 @@
 """Display-only export preview for the Generic D3D11 backend (post-composite GPU tap).
 
-``telem_d3d11_generic.dll`` renders a small BGRA copy of the composited encoder
+``sc_h_d3d11_generic.dll`` renders a small BGRA copy of the composited encoder
 surface on the GPU every N output frames (box downscale, YUV->RGB, upright for a
 180 degree container flag) and reads it back asynchronously.  This object is the
 GUI-side handle: it configures the tap once the pipeline is open, polls the DLL
@@ -57,15 +57,15 @@ class GenericNativePreviewTap:
             lib, on = self._lib, self._enabled
         if lib is not None:
             try:
-                lib.tg_preview_set_enabled(1 if on else 0)
+                lib.sc_h_generic_preview_set_enabled(1 if on else 0)
             except Exception:
                 pass
 
     # -- export side ------------------------------------------------------------
     def attach(self, lib, fps_num: int, fps_den: int, rot180: bool) -> bool:
-        """Called by the export right after ``tg_pipeline_open``; returns False (no preview) on any problem."""
-        if not hasattr(lib, "tg_preview_poll"):
-            self._last_error = "telem_d3d11_generic.dll has no preview tap exports (older build)"
+        """Called by the export right after ``sc_h_generic_pipeline_open``; returns False (no preview) on any problem."""
+        if not hasattr(lib, "sc_h_generic_preview_poll"):
+            self._last_error = "sc_h_d3d11_generic.dll has no preview tap exports (older build)"
             print(f"[GENERIC PREVIEW] unavailable: {self._last_error}", flush=True)
             return False
         with self._lock:
@@ -74,15 +74,15 @@ class GenericNativePreviewTap:
             enabled = self._enabled
         fps = float(fps_num) / float(fps_den) if fps_den else 30.0
         every = max(1, int(round(fps / self.target_fps)))
-        cfg = tg.TgPreviewConfig()
-        cfg.struct_size = ctypes.sizeof(tg.TgPreviewConfig)
+        cfg = tg.ScHGenericPreviewConfig()
+        cfg.struct_size = ctypes.sizeof(tg.ScHGenericPreviewConfig)
         cfg.width, cfg.height = self.width, self.height
         cfg.every_n_frames = every
         cfg.rot180 = 1 if rot180 else 0
         cfg.enabled = 1 if enabled else 0
-        rc = lib.tg_preview_configure(ctypes.byref(cfg))
+        rc = lib.sc_h_generic_preview_configure(ctypes.byref(cfg))
         if rc != 0:
-            self._last_error = f"tg_preview_configure failed ({rc}): {tg.last_error(lib)}"
+            self._last_error = f"sc_h_generic_preview_configure failed ({rc}): {tg.last_error(lib)}"
             print(f"[GENERIC PREVIEW] unavailable: {self._last_error} (export continues without preview)", flush=True)
             return False
         self._lib = lib
@@ -99,8 +99,8 @@ class GenericNativePreviewTap:
         lib = self._lib
         size = self.width * self.height * 4
         buf = (ctypes.c_char * size)()
-        info = tg.TgPreviewFrame()
-        info.struct_size = ctypes.sizeof(tg.TgPreviewFrame)
+        info = tg.ScHGenericPreviewFrame()
+        info.struct_size = ctypes.sizeof(tg.ScHGenericPreviewFrame)
         while not self._stop.is_set():
             try:
                 got = self._poll_once(lib, buf, size, info)
@@ -111,7 +111,7 @@ class GenericNativePreviewTap:
                 self._stop.wait(0.02)
 
     def _poll_once(self, lib, buf, size: int, info) -> bool:
-        rc = lib.tg_preview_poll(ctypes.addressof(buf), size, ctypes.byref(info))
+        rc = lib.sc_h_generic_preview_poll(ctypes.addressof(buf), size, ctypes.byref(info))
         if rc != 1:
             return False
         if self.is_enabled() and self.on_frame is not None:
@@ -127,7 +127,7 @@ class GenericNativePreviewTap:
         return True
 
     def detach(self) -> None:
-        """Stop polling and keep the DLL-side counters; call before ``tg_pipeline_finish``."""
+        """Stop polling and keep the DLL-side counters; call before ``sc_h_generic_pipeline_finish``."""
         if not self._attached:
             return
         self._stop.set()
@@ -137,9 +137,9 @@ class GenericNativePreviewTap:
         lib = self._lib
         if lib is not None:
             try:
-                st = tg.TgPreviewStats()
-                st.struct_size = ctypes.sizeof(tg.TgPreviewStats)
-                if lib.tg_preview_get_stats(ctypes.byref(st)) == 0:
+                st = tg.ScHGenericPreviewStats()
+                st.struct_size = ctypes.sizeof(tg.ScHGenericPreviewStats)
+                if lib.sc_h_generic_preview_get_stats(ctypes.byref(st)) == 0:
                     self._dll_stats = tg.struct_to_dict(st)
             except Exception:
                 pass

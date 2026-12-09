@@ -53,7 +53,7 @@ public:
         return true;
     }
 
-#ifdef TG_ENABLE_GPU_HUD
+#ifdef SC_H_GENERIC_ENABLE_GPU_HUD
     // Generic renders a reference HUD while selecting tiles at output resolution.
     void SetWorldScale(float scale) { m_world_scale = scale; }
 #endif
@@ -89,7 +89,7 @@ private:
                         float cx, float cy, float w, float h, bool overscan);
 
 private:
-#ifdef TG_ENABLE_GPU_HUD
+#ifdef SC_H_GENERIC_ENABLE_GPU_HUD
     float m_world_scale = 1.0f;
 #endif
     ScHIndicatorDesc m_desc;

@@ -214,8 +214,8 @@ def main():
                     options["start_frame"] = int(start_frame)
                 if max_frames is not None:
                     options["max_frames"] = int(max_frames)
-                    # Intel/AMD Native exporters read the frame limit only from TELEM_MAX_FRAMES (P10.47).
-                    os.environ["TELEM_MAX_FRAMES"] = str(int(max_frames))
+                    # Intel/AMD Native exporters read the frame limit from SC_H_MAX_FRAMES (fallback TELEM_MAX_FRAMES).
+                    os.environ["SC_H_MAX_FRAMES"] = str(int(max_frames))
                 return _real_start_render(options, job)
 
             render_tab._start_render = _ranged_start_render
@@ -439,9 +439,9 @@ def main():
                 result["then_ctrl_cuts"] = [list(c) for c in ctrl._cut_regions]
                 render_tab.edit_output.setText(str(then_out))
                 # Keep per-attempt native finish evidence instead of overwriting A.
-                stats_path = os.environ.get("TELEM_GENERIC_STATS_JSON")
+                stats_path = os.environ.get("SC_H_GENERIC_STATS_JSON") or os.environ.get("TELEM_GENERIC_STATS_JSON")
                 if stats_path:
-                    os.environ["TELEM_GENERIC_STATS_JSON"] = str(Path(stats_path).with_name("attempt_B_generic_stats.json"))
+                    os.environ["SC_H_GENERIC_STATS_JSON"] = str(Path(stats_path).with_name("attempt_B_generic_stats.json"))
                 del finished[:]
                 assert not errors, errors
                 render_tab.btn_queue_add.click()

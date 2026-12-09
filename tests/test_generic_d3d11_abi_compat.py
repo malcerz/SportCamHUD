@@ -10,8 +10,8 @@ import pytest
 
 from src.ffmpeg.generic_d3d11 import (
     ABI_VERSION,
-    TgSourceSegment,
-    TgPipelineConfig,
+    ScHGenericSourceSegment,
+    ScHGenericPipelineConfig,
     load_generic_dll,
     loaded_generic_abi,
 )
@@ -19,29 +19,29 @@ from src.ffmpeg.generic_d3d11_exporter import GenericFallback, plan_generic_expo
 from src.multifile import VideoClip, VideoTimeline
 
 
-def test_tg_source_segment_layout():
-    """Verify TgSourceSegment size and offsets match C++ struct layout."""
-    assert ctypes.sizeof(TgSourceSegment) == 32
-    assert TgSourceSegment.struct_size.offset == 0
-    assert TgSourceSegment.input_path.offset == 8
-    assert TgSourceSegment.first_frame.offset == 16
-    assert TgSourceSegment.frame_count.offset == 24
+def test_sc_h_generic_source_segment_layout():
+    """Verify ScHGenericSourceSegment size and offsets match C++ struct layout."""
+    assert ctypes.sizeof(ScHGenericSourceSegment) == 32
+    assert ScHGenericSourceSegment.struct_size.offset == 0
+    assert ScHGenericSourceSegment.input_path.offset == 8
+    assert ScHGenericSourceSegment.first_frame.offset == 16
+    assert ScHGenericSourceSegment.frame_count.offset == 24
 
 
-def test_tg_pipeline_config_layout():
-    """Verify TgPipelineConfig size and offsets for ABI v1 and v2."""
-    assert ctypes.sizeof(TgPipelineConfig) == 200
-    assert TgPipelineConfig.struct_size.offset == 0
-    assert TgPipelineConfig.abi_version.offset == 4
+def test_sc_h_generic_pipeline_config_layout():
+    """Verify ScHGenericPipelineConfig size and offsets for ABI v1 and v2."""
+    assert ctypes.sizeof(ScHGenericPipelineConfig) == 200
+    assert ScHGenericPipelineConfig.struct_size.offset == 0
+    assert ScHGenericPipelineConfig.abi_version.offset == 4
     # Up to reserved[16], offset is 184 (the ABI v1 size)
-    assert TgPipelineConfig.segment_count.offset == 184
-    assert TgPipelineConfig.segments.offset == 192
+    assert ScHGenericPipelineConfig.segment_count.offset == 184
+    assert ScHGenericPipelineConfig.segments.offset == 192
 
 
 def test_current_dll_is_abi_v2():
     """Verify that current production DLL reports ABI version 2."""
     lib = load_generic_dll()
-    abi = lib.tg_get_abi_version()
+    abi = lib.sc_h_generic_get_abi_version()
     assert abi == 2
     assert loaded_generic_abi() == 2
 
@@ -55,8 +55,8 @@ def test_backup_dll_is_abi_v1_and_detected():
     root = Path(__file__).resolve().parents[1]
     gen_bin = root / "runtime" / "generic" / "bin"
     candidates = [
-        p for p in sorted(gen_bin.glob("telem_d3d11_generic.dll*"))
-        if p.is_file() and p.name.lower() != "telem_d3d11_generic.dll"
+        p for p in sorted(gen_bin.glob("sc_h_d3d11_generic.dll*"))
+        if p.is_file() and p.name.lower() != "sc_h_d3d11_generic.dll"
     ] if gen_bin.is_dir() else []
 
     abi_v1_found = None
@@ -64,10 +64,10 @@ def test_backup_dll_is_abi_v1_and_detected():
         probe = (
             "import ctypes, json, os, sys; "
             f"sys.path.insert(0, {str(root)!r}); "
-            f"os.environ['TELEM_GENERIC_DLL_OVERRIDE'] = {str(cand.resolve())!r}; "
+            f"os.environ['SC_H_GENERIC_DLL_OVERRIDE'] = {str(cand.resolve())!r}; "
             "from src.ffmpeg.generic_d3d11 import load_generic_dll, loaded_generic_abi; "
             "lib = load_generic_dll(); "
-            "print(json.dumps({'abi': int(lib.tg_get_abi_version()), 'loaded_abi': int(loaded_generic_abi())}))"
+            "print(json.dumps({'abi': int(lib.sc_h_generic_get_abi_version()), 'loaded_abi': int(loaded_generic_abi())}))"
         )
         res = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=30)
         if res.returncode == 0 and res.stdout.strip():
@@ -107,10 +107,10 @@ def test_abi_v1_falls_back_cleanly_on_cuts(monkeypatch):
 def test_invalid_abi_raises_runtime_error(monkeypatch):
     """When DLL reports unsupported ABI (e.g. 0 or 3), load_generic_dll raises RuntimeError."""
     from unittest.mock import MagicMock
-    monkeypatch.setenv("TELEM_GENERIC_FFMPEG_VARIANT", "default")
+    monkeypatch.setenv("SC_H_GENERIC_FFMPEG_VARIANT", "default")
     monkeypatch.setattr("src.ffmpeg.generic_d3d11._lib", None)
     mock_lib = MagicMock()
-    mock_lib.tg_get_abi_version.return_value = 99
+    mock_lib.sc_h_generic_get_abi_version.return_value = 99
     monkeypatch.setattr(ctypes, "CDLL", lambda *a, **k: mock_lib)
     monkeypatch.setattr("src.ffmpeg.generic_d3d11._module_path", lambda name: str(Path("runtime/generic/bin").resolve() / name))
     monkeypatch.setattr("src.ffmpeg.generic_d3d11._install_qsv_compatibility_hooks", lambda h: None)
@@ -221,9 +221,9 @@ def test_abi_v2_single_cut_path(monkeypatch):
     assert len(plan.segments) == 2
     # Verify conversion to ctypes array
     paths = [s.path.encode("utf-8") for s in plan.segments]
-    c_segments = (TgSourceSegment * len(plan.segments))()
+    c_segments = (ScHGenericSourceSegment * len(plan.segments))()
     for i, seg in enumerate(plan.segments):
-        c_segments[i] = TgSourceSegment(ctypes.sizeof(TgSourceSegment), paths[i], seg.first, seg.frames)
+        c_segments[i] = ScHGenericSourceSegment(ctypes.sizeof(ScHGenericSourceSegment), paths[i], seg.first, seg.frames)
         assert c_segments[i].struct_size == 32
         assert c_segments[i].input_path == b"dummy.mp4"
         assert c_segments[i].first_frame == seg.first
@@ -268,9 +268,9 @@ def test_abi_v2_multiple_cuts_path(monkeypatch):
     assert plan.segments is not None
     assert len(plan.segments) == 3
     paths = [s.path.encode("utf-8") for s in plan.segments]
-    c_segments = (TgSourceSegment * len(plan.segments))()
+    c_segments = (ScHGenericSourceSegment * len(plan.segments))()
     for i, seg in enumerate(plan.segments):
-        c_segments[i] = TgSourceSegment(ctypes.sizeof(TgSourceSegment), paths[i], seg.first, seg.frames)
+        c_segments[i] = ScHGenericSourceSegment(ctypes.sizeof(ScHGenericSourceSegment), paths[i], seg.first, seg.frames)
         assert c_segments[i].struct_size == 32
         assert c_segments[i].frame_count == seg.frames
 
@@ -315,9 +315,9 @@ def test_abi_v2_multiple_files_path(monkeypatch):
     assert plan.segments[0].path == "clip1.mp4"
     assert plan.segments[1].path == "clip2.mp4"
     paths = [s.path.encode("utf-8") for s in plan.segments]
-    c_segments = (TgSourceSegment * len(plan.segments))()
+    c_segments = (ScHGenericSourceSegment * len(plan.segments))()
     for i, seg in enumerate(plan.segments):
-        c_segments[i] = TgSourceSegment(ctypes.sizeof(TgSourceSegment), paths[i], seg.first, seg.frames)
+        c_segments[i] = ScHGenericSourceSegment(ctypes.sizeof(ScHGenericSourceSegment), paths[i], seg.first, seg.frames)
         assert c_segments[i].struct_size == 32
         assert c_segments[i].input_path == paths[i]
 
@@ -328,13 +328,14 @@ def test_generic_direct2d_prototype_not_activated_by_default(monkeypatch):
     from src.ffmpeg.generic_gpu_hud import generic_gpu_hud_enabled, dll_supports_gpu_hud
 
     # 1. Environment flag is OFF by default
+    monkeypatch.delenv("SC_H_GENERIC_GPU_HUD", raising=False)
     monkeypatch.delenv("TELEM_GENERIC_GPU_HUD", raising=False)
     assert generic_gpu_hud_enabled() is False
 
     # 2. Production DLL does not expose Direct2D HUD entrypoints
     lib = load_generic_dll()
     assert dll_supports_gpu_hud(lib) is False
-    assert not hasattr(lib, "tg_hud_is_supported")
+    assert not hasattr(lib, "sc_h_generic_hud_is_supported")
 
     # 3. Adapter probe confirms gpu_hud_ok is False
     adapters = enumerate_adapters()

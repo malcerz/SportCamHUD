@@ -4,7 +4,7 @@ The CPU reference path composites with FFmpeg ``overlay=0:0:format=yuv420p10``
 (RGBA HUD onto the 10-bit base).  This tool feeds the SAME dumped HUD frame to
 
 * the reference: FFmpeg decode of source frame N + that overlay, and
-* the DLL: tg_debug_composite_still (D3D11VA decode of frame N + shader),
+* the DLL: sc_h_generic_debug_composite_still (D3D11VA decode of frame N + shader),
 
 and reports max_diff / MAE / different_pixels for Y, U and V, overall, inside
 the HUD (alpha > 0 in the block) and outside it (must be bit-exact: the base
@@ -13,8 +13,8 @@ video passes through unchanged).
 Usage:
     python tools/generic_d3d11_parity.py --video V --hud-dir DIR --frames 0,30
         [--width 3840 --height 2160] [--adapter 0] [--out JSON]
-HUD frames are DIR/export_hud_f{N}.rgba (TELEM_CPU_DIAG_DUMP_DIR /
-TELEM_CPU_DIAG_DUMP_FRAMES of the export path).
+HUD frames are DIR/export_hud_f{N}.rgba (SC_H_CPU_DIAG_DUMP_DIR /
+SC_H_CPU_DIAG_DUMP_FRAMES of the export path).
 """
 from __future__ import annotations
 
@@ -50,8 +50,8 @@ def reference(video: str, frame: int, hud_path: Path, w: int, h: int, full_range
 
 
 def generic(lib, tg, video: str, frame: int, hud: bytes, w: int, h: int, adapter: int, full_range: bool) -> np.ndarray:
-    cfg = tg.TgPipelineConfig()
-    cfg.struct_size = ctypes.sizeof(tg.TgPipelineConfig)
+    cfg = tg.ScHGenericPipelineConfig()
+    cfg.struct_size = ctypes.sizeof(tg.ScHGenericPipelineConfig)
     cfg.abi_version = tg.ABI_VERSION
     cfg.adapter_index = adapter
     vb, eb = video.encode(), b"none"  # composite-only pipeline, no encoder
@@ -62,9 +62,9 @@ def generic(lib, tg, video: str, frame: int, hud: bytes, w: int, h: int, adapter
     cfg.gop, cfg.fps_num, cfg.fps_den, cfg.allow_hw_decode = 60, 30000, 1001, 1
     out = (ctypes.c_uint8 * (w * h * 3))()
     hud_buf = (ctypes.c_uint8 * len(hud)).from_buffer_copy(hud)
-    rc = lib.tg_debug_composite_still(ctypes.byref(cfg), frame, hud_buf, w * 4, out, len(out))
+    rc = lib.sc_h_generic_debug_composite_still(ctypes.byref(cfg), frame, hud_buf, w * 4, out, len(out))
     if rc != 0:
-        raise RuntimeError(f"tg_debug_composite_still rc={rc}: {tg.last_error(lib)}")
+        raise RuntimeError(f"sc_h_generic_debug_composite_still rc={rc}: {tg.last_error(lib)}")
     p010 = np.frombuffer(out, np.uint16) >> 6
     y = p010[:w * h]
     uv = p010[w * h:].reshape(h // 2, w // 2, 2)

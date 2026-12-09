@@ -3422,7 +3422,7 @@ class RenderTab(QWidget):
 
         elif is_generic:
 
-            # Default: post-composite GPU tap inside telem_d3d11_generic.dll (no extra decode).
+            # Default: post-composite GPU tap inside sc_h_d3d11_generic.dll (no extra decode).
 
             # SC_H_GENERIC_PREVIEW_MODE=ffmpeg keeps the old HEVC re-decode branch for A/B diagnostics only.
 

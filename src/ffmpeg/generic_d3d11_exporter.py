@@ -6,7 +6,7 @@ Only the FFmpeg child (decode + overlay + x265) is replaced by
 ``GenericD3D11Process``, a process-like adapter:
 
     RGBA HUD frame (stdin.buffer.write)
-      -> telem_d3d11_generic.dll: D3D11VA decode, shader composite, HW encode
+      -> sc_h_d3d11_generic.dll: D3D11VA decode, shader composite, HW encode
       -> Annex-B HEVC written straight into the stdin pipe of the live-mux
          FFmpeg (-c:v copy + audio copied from the original MP4, one pass).
 
@@ -49,7 +49,7 @@ class GenericPlan:
     buffer_kbits: int
     rotation: int
     selection: dict = field(default_factory=dict)
-    # True when the passing probe needed TELEM_GENERIC_AMF_MAIN10_GATE=override:
+    # True when the passing probe needed SC_H_GENERIC_AMF_MAIN10_GATE=override:
     # such exports are diagnostics, never production results.
     diagnostic_only: bool = False
     encoder_profile: str = "balanced"
@@ -94,7 +94,7 @@ def resolve_generic_color(color: Any, color_caps: Any = None) -> tuple[bool, str
     with complete BT.709 signalling -> Main10/BT.709, 10-bit HLG BT.2020 -> Main10/HLG.  A 10-bit file is never
     assumed to be HLG; PQ/HDR10, wide-gamut SDR, incomplete tags or an unknown range are refused, never guessed.
     The video codes are composited unchanged, so the output keeps the source's signalling.  ``color_caps``
-    (int or zero-argument callable) is the loaded DLL's TG_COLOR_CAP_* mask; it is only consulted for 10-bit SDR.
+    (int or zero-argument callable) is the loaded DLL's SC_H_GENERIC_COLOR_CAP_* mask; it is only consulted for 10-bit SDR.
     """
     from src.ffmpeg.hdr_color import KIND_PQ, KIND_SDR10
     summary = color.summary() if callable(getattr(color, "summary", None)) else str(color)
@@ -125,8 +125,8 @@ def resolve_generic_color(color: Any, color_caps: Any = None) -> tuple[bool, str
     caps = color_caps() if callable(color_caps) else color_caps
     if caps is None or not int(caps) & tg.COLOR_CAP_SDR10_BT709:
         raise GenericFallback(
-            "załadowana biblioteka telem_d3d11_generic.dll nie obsługuje 10-bit SDR (brak tg_get_color_caps / "
-            "TG_COLOR_CAP_SDR10_BT709; wymagana wersja P10.53E) — eksport nie zmieni HLG ani nie obniży do 8-bit")
+            "załadowana biblioteka sc_h_d3d11_generic.dll nie obsługuje 10-bit SDR (brak sc_h_generic_get_color_caps / "
+            "SC_H_GENERIC_COLOR_CAP_SDR10_BT709; wymagana wersja P10.53E) — eksport nie zmieni HLG ani nie obniży do 8-bit")
     return True, COLOR_SDR_BT709
 
 
@@ -241,7 +241,7 @@ def plan_generic_export(
     diagnostic_only = any(p.get("ok") and p.get("amf_main10_gate_overridden") for p in sel.probes)
     if diagnostic_only:
         print("[GENERIC D3D11] DIAGNOSTIC ONLY: hevc_amf Main10 passed only with "
-              "TELEM_GENERIC_AMF_MAIN10_GATE=override; not a production result", flush=True)
+              "SC_H_GENERIC_AMF_MAIN10_GATE=override; not a production result", flush=True)
     return GenericPlan(
         input_path=str(Path(clips[0]).resolve()), adapter_index=sel.adapter.index, adapter_name=sel.adapter.name,
         encoder=sel.encoder, main10=main10, full_range=full_range, out_w=render_w, out_h=render_h,
@@ -1305,8 +1305,8 @@ def select_generic_hud_rects(
     matching entry, export immediately uses ``FULL_CANVAS`` while queuing
     pre-validation asynchronously.
 
-    ``TELEM_GENERIC_HUD_RECTS=0`` always forces full-canvas upload.
-    ``TELEM_GENERIC_HUD_RECTS=1`` explicitly requests rects (blocking if uncached).
+    ``SC_H_GENERIC_HUD_RECTS=0`` always forces full-canvas upload.
+    ``SC_H_GENERIC_HUD_RECTS=1`` explicitly requests rects (blocking if uncached).
     """
     from src.sc_h_env import sc_h_env
 
@@ -1408,7 +1408,7 @@ def select_generic_hud_rects(
     return rects, decision
 
 
-# P2.B diagnostic HUD modes (TELEM_GENERIC_HUD_MODE); never set by the application.
+# P2.B diagnostic HUD modes (SC_H_GENERIC_HUD_MODE); never set by the application.
 #   full          - every frame uploaded whole (default, production behaviour)
 #   none          - no HUD at all: no upload, the DLL compiles the no-HUD shader
 #   static        - the first HUD frame uploaded once, later frames reuse the texture
@@ -1463,7 +1463,7 @@ class GenericD3D11Process:
         self.gpu_hud = bool(gpu_hud)
         self.gpu_hud_summary: Optional[dict] = None
         # Post-composite GPU preview tap (GenericNativePreviewTap); preview_port is the legacy
-        # FFmpeg re-decode branch, kept only for explicit A/B diagnostics (TELEM_GENERIC_PREVIEW_MODE=ffmpeg).
+        # FFmpeg re-decode branch, kept only for explicit A/B diagnostics (SC_H_GENERIC_PREVIEW_MODE=ffmpeg).
         self._preview_tap = preview_tap
         self.total_frames = total_frames
         self.hud_w, self.hud_h = hud_w, hud_h
@@ -1473,7 +1473,7 @@ class GenericD3D11Process:
         self._n_rects = 0
         self.rect_area_pct = 100.0
         if hud_rects:
-            self._rects = (tg.TgRect * len(hud_rects))(*[tg.TgRect(*r) for r in hud_rects])
+            self._rects = (tg.ScHGenericRect * len(hud_rects))(*[tg.ScHGenericRect(*r) for r in hud_rects])
             self._n_rects = len(hud_rects)
             self.rect_area_pct = 100.0 * sum(r[2] * r[3] for r in hud_rects) / float(hud_w * hud_h)
         self._audit_mask = None
@@ -1528,14 +1528,14 @@ class GenericD3D11Process:
             from src.ffmpeg.generic_gpu_hud import dll_supports_gpu_hud
             if not dll_supports_gpu_hud(self._lib):
                 self._kill_mux()
-                raise RuntimeError("TELEM_GENERIC_GPU_HUD=1 requested, but loaded DLL lacks tg_hud_is_supported")
-        dll_abi = self._lib.tg_get_abi_version()
-        cfg = tg.TgPipelineConfig()
+                raise RuntimeError("SC_H_GENERIC_GPU_HUD=1 requested, but loaded DLL lacks sc_h_generic_hud_is_supported")
+        dll_abi = self._lib.sc_h_generic_get_abi_version()
+        cfg = tg.ScHGenericPipelineConfig()
         if dll_abi == 1:
             cfg.struct_size = 184
             cfg.abi_version = 1
         else:
-            cfg.struct_size = ctypes.sizeof(tg.TgPipelineConfig)
+            cfg.struct_size = ctypes.sizeof(tg.ScHGenericPipelineConfig)
             cfg.abi_version = 2
         cfg.adapter_index = plan.adapter_index
         _ad_info = ((plan.selection or {}).get("adapter") or {}).get("info") or {}
@@ -1563,7 +1563,7 @@ class GenericD3D11Process:
         cfg.hud_width, cfg.hud_height = hud_w, hud_h
         cfg.main10 = int(plan.main10)
         cfg.full_range = int(plan.full_range)
-        # P10.53E: explicit colour signal for a DLL that reports TG_COLOR_CAP_SIGNAL_FIELD; an older DLL keeps
+        # P10.53E: explicit colour signal for a DLL that reports SC_H_GENERIC_COLOR_CAP_SIGNAL_FIELD; an older DLL keeps
         # the legacy field value 0 (main10 => HLG), which plan_generic_export only allows for 8-bit SDR / HLG.
         color_caps = tg.color_caps_of(self._lib)
         self._color_signal_requested = 0
@@ -1579,38 +1579,37 @@ class GenericD3D11Process:
         cfg.target_kbps, cfg.max_kbps, cfg.buffer_kbits = plan.target_kbps, plan.max_kbps, plan.buffer_kbits
         cfg.gop = int(round(2 * plan.fps_num / plan.fps_den))
         cfg.fps_num, cfg.fps_den = plan.fps_num, plan.fps_den
-        from src.sc_h_env import sc_h_env, sc_h_sync_dll_env
+        from src.sc_h_env import sc_h_env
 
         cfg.allow_hw_decode = 0 if sc_h_env("GENERIC_HW_DECODE", "1") == "0" else 1
         cfg.max_frames = total_frames
         cfg.quality = self._quality_b
         if plan.segments and dll_abi >= 2:
             self._segment_paths = [s.path.encode("utf-8") for s in plan.segments]
-            self._segments = (tg.TgSourceSegment * len(plan.segments))()
+            self._segments = (tg.ScHGenericSourceSegment * len(plan.segments))()
             for i, segment in enumerate(plan.segments):
-                self._segments[i] = tg.TgSourceSegment(ctypes.sizeof(tg.TgSourceSegment), self._segment_paths[i],
-                                                        segment.first, segment.frames)
+                self._segments[i] = tg.ScHGenericSourceSegment(ctypes.sizeof(tg.ScHGenericSourceSegment), self._segment_paths[i],
+                                                                segment.first, segment.frames)
             cfg.segment_count = len(plan.segments)
             cfg.segments = self._segments
         else:
             cfg.segment_count = 0
             cfg.segments = None
-        sc_h_sync_dll_env()
         t0 = time.perf_counter()
-        rc = self._lib.tg_pipeline_open(ctypes.byref(cfg))
+        rc = self._lib.sc_h_generic_pipeline_open(ctypes.byref(cfg))
         self.open_ms = (time.perf_counter() - t0) * 1000.0
         if rc != 0:
             err = tg.last_error(self._lib)
             self._kill_mux()
             raise RuntimeError(f"Generic D3D11 pipeline open failed ({rc}): {err}")
-        st = tg.TgPipelineStats()
-        st.struct_size = ctypes.sizeof(tg.TgPipelineStats)
-        self._lib.tg_pipeline_get_stats(ctypes.byref(st))
+        st = tg.ScHGenericPipelineStats()
+        st.struct_size = ctypes.sizeof(tg.ScHGenericPipelineStats)
+        self._lib.sc_h_generic_pipeline_get_stats(ctypes.byref(st))
         info = tg.struct_to_dict(st)
         self.pipeline_info = info
         if self._color_signal_requested and int(info.get("color_signal", 0)) != self._color_signal_requested:
-            self._lib.tg_pipeline_cancel()
-            self._lib.tg_pipeline_finish(None)
+            self._lib.sc_h_generic_pipeline_cancel()
+            self._lib.sc_h_generic_pipeline_finish(None)
             self._kill_mux()
             raise RuntimeError(f"Generic D3D11 applied color_signal={info.get('color_signal')} instead of "
                                f"{self._color_signal_requested} ({plan.format_label})")
@@ -1668,7 +1667,7 @@ class GenericD3D11Process:
         t0 = time.perf_counter()
         # addressof, not ctypes.cast: the cast result forms a reference cycle that keeps the exported
         # SHM buffer alive until the cyclic GC runs (BufferError at SharedFramePool.close)
-        rc = self._lib.tg_pipeline_step(ctypes.addressof(buf) if buf is not None else None,
+        rc = self._lib.sc_h_generic_pipeline_step(ctypes.addressof(buf) if buf is not None else None,
                                         self.hud_w * 4, self._rects, self._n_rects)
         self._t_step_end = time.perf_counter()
         self.step_ms.append((self._t_step_end - t0) * 1000.0)
@@ -1678,7 +1677,7 @@ class GenericD3D11Process:
             print(f"[GENERIC D3D11] source EOF after {self.frames_in} frames", flush=True)
             return mv.nbytes
         if rc != 0:
-            self._failed = f"tg_pipeline_step failed ({rc}): {tg.last_error(self._lib)}"
+            self._failed = f"sc_h_generic_pipeline_step failed ({rc}): {tg.last_error(self._lib)}"
             print(f"[GENERIC D3D11] {self._failed}", flush=True)
             raise BrokenPipeError(self._failed)
         self.frames_in += 1
@@ -1709,9 +1708,9 @@ class GenericD3D11Process:
                     preview_stats = self._preview_tap.stats()
                 except Exception as exc:
                     preview_stats = {"error": repr(exc)}
-            st = tg.TgPipelineStats()
-            st.struct_size = ctypes.sizeof(tg.TgPipelineStats)
-            rc = self._lib.tg_pipeline_finish(ctypes.byref(st))
+            st = tg.ScHGenericPipelineStats()
+            st.struct_size = ctypes.sizeof(tg.ScHGenericPipelineStats)
+            rc = self._lib.sc_h_generic_pipeline_finish(ctypes.byref(st))
             self.stats = tg.struct_to_dict(st)
             self.stats["finish_rc"] = rc
             self.stats["python_open_ms"] = self.open_ms
@@ -1748,7 +1747,7 @@ class GenericD3D11Process:
                 Path(dump).write_text(json.dumps({"plan": self.plan.__dict__, "stats": self.stats}, indent=2,
                                                  default=str), encoding="utf-8")
             if rc != 0 and not self._failed:
-                self._failed = f"tg_pipeline_finish failed ({rc}): {tg.last_error(self._lib)}"
+                self._failed = f"sc_h_generic_pipeline_finish failed ({rc}): {tg.last_error(self._lib)}"
             return rc
 
     def _close_input(self) -> None:
@@ -1787,7 +1786,7 @@ class GenericD3D11Process:
             pass
 
     def terminate(self) -> None:
-        self._lib.tg_pipeline_cancel()
+        self._lib.sc_h_generic_pipeline_cancel()
         self._finish_pipeline()
         try:
             self._mux.terminate()
@@ -1795,6 +1794,6 @@ class GenericD3D11Process:
             pass
 
     def kill(self) -> None:
-        self._lib.tg_pipeline_cancel()
+        self._lib.sc_h_generic_pipeline_cancel()
         self._finish_pipeline()
         self._kill_mux()

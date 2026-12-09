@@ -733,7 +733,7 @@ SC_H_NVENC_API int         sc_h_nvenc_set_chart_samples(HScHNvenc handle, const 
 // the reference chart layer for chart widgets, the reference icon for text widgets.
 SC_H_NVENC_API int         sc_h_nvenc_set_chart_static(HScHNvenc handle, const char* indicator_key, const void* rgba, uint32_t width, uint32_t height, float x, float y);
 // P10.57D (additive): Pillow needle of a reference speed gauge (gauge.py needle_tip_width / show_marker),
-// the same style the Generic DLL takes through tg_hud_set_gauge_needle_style. Output px; tip 0 = sharp
+// the same style the Generic DLL takes through sc_h_generic_hud_set_gauge_needle_style. Output px; tip 0 = sharp
 // triangle, marker radius 0 = no centre marker. Call before sc_h_nvenc_set_indicators.
 SC_H_NVENC_API int         sc_h_nvenc_set_gauge_needle_style(HScHNvenc handle, const char* indicator_key, float tip_width_px, float marker_radius_px, uint32_t marker_argb);
 SC_H_NVENC_API int         sc_h_nvenc_set_map_route(HScHNvenc handle, const double* lats, const double* lons, uint32_t count);

@@ -10,15 +10,15 @@ diagnostic HUD modes run with no HUD rendering on the CPU at all:
     static         one real HUD frame uploaded once, then reused
     static_upload  the same HUD frame re-uploaded whole every frame
 
-The HUD frame is an RGBA dump of the export path (TELEM_CPU_DIAG_DUMP_DIR /
-TELEM_CPU_DIAG_DUMP_FRAMES), in the output orientation and size.
+The HUD frame is an RGBA dump of the export path (SC_H_CPU_DIAG_DUMP_DIR /
+SC_H_CPU_DIAG_DUMP_FRAMES), in the output orientation and size.
 
 Usage:
     python tools/generic_d3d11_hud_bench.py OUT_DIR --video V --mode MODE
         [--hud-rgba FILE] [--frames 300] [--resolution source|1080p] [--bitrate 40M]
 
 Writes OUT_DIR/export.mp4, generic_stats.json, frames.csv and bench.json.
-Encoder selection follows the environment (TELEM_GENERIC_ENCODER=amf_native).
+Encoder selection follows the environment (SC_H_GENERIC_ENCODER=amf_native).
 """
 from __future__ import annotations
 
@@ -69,9 +69,9 @@ def main() -> int:
     out_mp4 = (args.out_dir / "export.mp4").resolve()
     if out_mp4.exists():
         raise SystemExit(f"{out_mp4} exists; use a fresh OUT_DIR")
-    os.environ["TELEM_GENERIC_HUD_MODE"] = args.mode
-    os.environ.setdefault("TELEM_GENERIC_STATS_JSON", str((args.out_dir / "generic_stats.json").resolve()))
-    os.environ.setdefault("TELEM_GENERIC_FRAME_CSV", str((args.out_dir / "frames.csv").resolve()))
+    os.environ["SC_H_GENERIC_HUD_MODE"] = args.mode
+    os.environ.setdefault("SC_H_GENERIC_STATS_JSON", str((args.out_dir / "generic_stats.json").resolve()))
+    os.environ.setdefault("SC_H_GENERIC_FRAME_CSV", str((args.out_dir / "frames.csv").resolve()))
 
     from src.ffmpeg.generic_d3d11_exporter import GenericD3D11Process, plan_generic_export
 

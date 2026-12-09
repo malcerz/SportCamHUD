@@ -38,7 +38,7 @@ from provision_runtime import NVIDIA_DLL, matches, provision_nvidia
 REPO = Path(__file__).resolve().parents[1]
 
 GENERIC_NATIVE_SHA256 = {
-    "runtime/generic/bin/telem_d3d11_generic.dll": "12b048fe5673b68e8b320b31c058f713368717641fd491bd5f66cd335d463495",  # P10.53E (10-bit SDR); previous 12bfc1be in runtime-p10-48
+    "runtime/generic/bin/sc_h_d3d11_generic.dll": "8bb2a2a8d26eb4de7898b4361688a83e1ba9db8c5482c8be25209b01ee90fc73",  # P10.59E2 (SC_H rename + Win32 env); previous telem_d3d11_generic.dll 12b048fe
     "runtime/generic/bin/sc_h_trackup_rotate.dll": "9a521957808d82b0b2824f186fd39814c03bbadfa024c9a409f5a75af2ab6077",  # P10.59D1; previous telem_trackup_rotate.dll 8b2e9790 in runtime-p10-48
 }
 
@@ -54,6 +54,7 @@ EXPECTED_SHA256 = {
     "runtime/intel/bin/sc_h_intel_native.dll": "7110b6c854af7a978b7d0aa397453ace9386e333581ea99000a8dbd57574e5aa",
 }
 FORBIDDEN_SHA256 = {
+    "12b048fe5673b68e8b320b31c058f713368717641fd491bd5f66cd335d463495",  # Superseded P10.53E telem_d3d11_generic.dll before SC_H migration
     "7cc71ac2b9f09a67c9f0d69aed1c1bb12eea565e719d4903c4c27924a22c96c9",  # Superseded P10.58G telem_intel_native.dll before SC_H migration
     "b3004eec457a08643b5b41d8e630bbce1429e2f52bdc215b74e3282fd38f6272",  # Superseded P10.58D telem_amd_native.dll without bounded LIVE MUX I/O / GPU waits
     "b158f173a09a50ad5e3dcf3240ce2e4fe8bb5daaa529300232b8bf074aa6ce49",  # Intel DLL with hardcoded 4K output (1080p selection encoded 3840x2160)

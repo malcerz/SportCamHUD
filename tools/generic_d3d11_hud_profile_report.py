@@ -1,4 +1,4 @@
-"""P2.D: aggregate TELEM_GENERIC_HUD_PROFILE worker files (src/ffmpeg/hud_profile.py).
+"""P2.D: aggregate SC_H_GENERIC_HUD_PROFILE worker files (src/ffmpeg/hud_profile.py).
 
 Usage: python tools/generic_d3d11_hud_profile_report.py PROF_DIR [--bin 300] [--json OUT.json]
 PROF_DIR contains w.<pid>.jsonl files of one run.  Prints render ms per frame bin, the widgets that

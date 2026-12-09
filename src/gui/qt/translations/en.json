@@ -1605,7 +1605,7 @@
   "zakres ±{0} s": "range ±{0} s",
   "zaloguj": "sign in",
   "zapis cache...": "writing cache...",
-  "załadowana biblioteka telem_d3d11_generic.dll nie obsługuje 10-bit SDR (brak tg_get_color_caps / TG_COLOR_CAP_SDR10_BT709; wymagana wersja P10.53E) — eksport nie zmieni HLG ani nie obniży do 8-bit": "the loaded telem_d3d11_generic.dll library does not support 10-bit SDR (tg_get_color_caps / TG_COLOR_CAP_SDR10_BT709 missing; version P10.53E required) — the export will not change HLG or reduce it to 8-bit",
+  "załadowana biblioteka sc_h_d3d11_generic.dll nie obsługuje 10-bit SDR (brak sc_h_generic_get_color_caps / SC_H_GENERIC_COLOR_CAP_SDR10_BT709; wymagana wersja P10.53E) — eksport nie zmieni HLG ani nie obniży do 8-bit": "the loaded sc_h_d3d11_generic.dll library does not support 10-bit SDR (sc_h_generic_get_color_caps / SC_H_GENERIC_COLOR_CAP_SDR10_BT709 missing; version P10.53E required) — the export will not change HLG or reduce it to 8-bit",
   "{0}   (etap {1} z {2})": "{0}   (stage {1} of {2})",
   "{0} (Zalecany)": "{0} (Recommended)",
   "{0} ({1} kafelków)": "{0} ({1} tiles)",

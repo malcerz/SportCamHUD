@@ -1,12 +1,12 @@
-"""Build telem_d3d11_generic.dll with LLVM clang (mingw-w64 / WinLibs) when Visual Studio C++ is not installed.
+"""Build sc_h_d3d11_generic.dll with LLVM clang (mingw-w64 / WinLibs) when Visual Studio C++ is not installed.
 
 The production build is ``tools/build_generic_d3d11.py`` (MSVC).  This script exists for machines that only
 have clang from WinLibs: same source, same C ABI, same FFmpeg 9.0.1 import surface, libstdc++/winpthread linked
 statically so the DLL needs nothing beyond the system and the pinned FFmpeg DLLs.
 
 By default the DLL is written to ``build/generic_d3d11_clang/`` and the runtime folder is not touched; use
-``--install`` to replace ``runtime/generic/bin/telem_d3d11_generic.dll`` (the previous file is kept as
-``telem_d3d11_generic.dll.prev``).  ``TELEM_GENERIC_DLL_OVERRIDE=<path>`` loads any build for A/B work.
+``--install`` to replace ``runtime/generic/bin/sc_h_d3d11_generic.dll`` (the previous file is kept as
+``sc_h_d3d11_generic.dll.prev``).  ``SC_H_GENERIC_DLL_OVERRIDE=<path>`` (or legacy ``TELEM_GENERIC_DLL_OVERRIDE``) loads any build for A/B work.
 
 Usage: python tools/build_generic_d3d11_clang.py [--install] [--clang PATH]
 """
@@ -52,7 +52,7 @@ def main() -> int:
     ap.add_argument("--clang", default="")
     ap.add_argument("--cxx", default="", help="explicit clang++ or MinGW g++ executable")
     ap.add_argument("--ffmpeg-include", default=str(msvc.DEFAULT_INCLUDE))
-    ap.add_argument("--install", action="store_true", help="replace runtime/generic/bin/telem_d3d11_generic.dll")
+    ap.add_argument("--install", action="store_true", help="replace runtime/generic/bin/sc_h_d3d11_generic.dll")
     ap.add_argument("--no-verify", action="store_true")
     ap.add_argument("--output-dir", type=Path, help="isolated prototype build directory")
     ap.add_argument("--gpu-hud", action="store_true", help="compile experimental Direct2D HUD; requires --output-dir")
@@ -70,14 +70,14 @@ def main() -> int:
     is_gcc = Path(clangxx).name.lower() in ("g++.exe", "g++")
     gendef, dlltool = tool("gendef"), tool("dlltool")
     libs = [make_import_lib(msvc.OUT_DIR / name, gendef, dlltool) for name in msvc.LINK_DLLS]
-    out_dll = OUT_DIR / "telem_d3d11_generic.dll"
+    out_dll = OUT_DIR / "sc_h_d3d11_generic.dll"
     generic_dir = msvc.SRC.parent
     nv_dir = msvc.ROOT / "src" / "native" / "nvidia" / "d3d11_nvenc_modern"
     ind_dir = nv_dir / "src" / "indicators"
     hud_sources = msvc.gpu_hud_sources() if args.gpu_hud else []
     cmd = [
         clangxx, "-O2", "-std=c++17", "-shared", "-D_CRT_SECURE_NO_WARNINGS",
-        *(["-DTG_ENABLE_GPU_HUD=1", "-DTELEM_NVENC_ENABLE_ROUTE_CULL=1"] if args.gpu_hud else []),
+        *(["-DSC_H_GENERIC_ENABLE_GPU_HUD=1", "-DSC_H_NVENC_ENABLE_ROUTE_CULL=1"] if args.gpu_hud else []),
         "-Wno-everything",
         "-I", args.ffmpeg_include, "-I", str(msvc.AMF_INCLUDE), "-I", str(generic_dir),
         "-I", str(nv_dir / "include"), "-I", str(nv_dir / "src"), "-I", str(ind_dir),
@@ -100,7 +100,7 @@ def main() -> int:
         return 2
     msvc.write_build_manifest(out_dll, "clang-mingw" if not is_gcc else "gcc-mingw", args.gpu_hud)
     if args.install:
-        dst = msvc.OUT_DIR / "telem_d3d11_generic.dll"
+        dst = msvc.OUT_DIR / "sc_h_d3d11_generic.dll"
         if dst.exists():
             shutil.copy2(dst, dst.with_suffix(".dll.prev"))
         shutil.copy2(out_dll, dst)

@@ -51,6 +51,7 @@ LEGACY_FORBIDDEN_FILENAMES = {
     "telem_nvenc_p400.dll",
     "telem_gpmf_native.pyd",
     "telem_trackup_rotate.dll",
+    "telem_d3d11_generic.dll",
 }
 
 

@@ -24,8 +24,10 @@ LLVM-MinGW 20261006 + pinned `libvpl` + FFmpeg 9.0.1 headers, preserving the
 38 `intel_*` C ABI entry points and reading `SC_H_INTEL_*` env vars with
 `TELEM_INTEL_*` fallback.
 
-Generic D3D11 uses the AMF headers from the canonical AMD tree and the opt-in
-HUD build uses the indicators in the NVIDIA Modern tree. The NVIDIA workflow
+Generic D3D11 (`src/native/generic/d3d11_generic/sc_h_d3d11_generic.cpp`) builds into
+`sc_h_d3d11_generic.dll` (17 `sc_h_generic_*` C ABI v2 exports, reading `SC_H_GENERIC_*`
+with `TELEM_GENERIC_*` fallback) via `tools/build_generic_d3d11.py`, using the AMF headers from
+the canonical AMD tree; the opt-in HUD build uses the indicators in the NVIDIA Modern tree. The NVIDIA workflow
 uses the Modern build script. VS Code's default CMake source is the AMD tree.
 
 Production DLL and PYD locations and release provenance are recorded in

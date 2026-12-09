@@ -436,7 +436,7 @@ def test_portable_package_mandatory_libraries_contract(app_root: Path, tmp_path:
         "missing amd/bin/sc_h_amd_native.dll",
         "missing intel/bin/sc_h_intel_native.dll",
         "missing nvidia/bin/sc_h_nvenc_native.dll",
-        "missing generic/bin/telem_d3d11_generic.dll",
+        "missing generic/bin/sc_h_d3d11_generic.dll",
         "missing common/ffmpeg/ffmpeg.exe",
         "missing common/telemetry/gpmf/sc_h_gpmf_native.pyd",
     ):

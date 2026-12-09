@@ -192,7 +192,7 @@ def load_intel():
 
 def load_generic():
     activate_vendor_dll_directory('common')
-    p = get_runtime_dir() / 'generic' / 'bin' / 'telem_d3d11_generic.dll'
+    p = get_runtime_dir() / 'generic' / 'bin' / 'sc_h_d3d11_generic.dll'
     return ctypes.WinDLL(str(p))
 
 def load_amd():
@@ -227,7 +227,7 @@ elif mode == 'generic_to_nvidia':
 
 targets = [
     'avcodec-63.dll', 'avformat-63.dll', 'avutil-61.dll', 'libvpl.dll',
-    'sc_h_intel_native.dll', 'sc_h_amd_native.dll', '{nvidia_dll.name}', 'telem_d3d11_generic.dll'
+    'sc_h_intel_native.dll', 'sc_h_amd_native.dll', '{nvidia_dll.name}', 'sc_h_d3d11_generic.dll'
 ]
 name_buf = ctypes.create_unicode_buffer(1024)
 res = {{}}

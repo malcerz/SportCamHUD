@@ -8,10 +8,10 @@ Priority for reads:
 Presence checks (``key in env``) preserve empty strings (``""``), ``"0"``,
 ``"false"``, and unset (``None``) semantics without falsy coercion.
 
-Current native DLLs still read ``TELEM_*`` via C ``getenv()`` across UCRT/MSVC
-CRTs and spawned child processes. Helpers here synchronize ``SC_H_*`` overrides
-into ``TELEM_*`` both for child-process environment dictionaries and for
-in-process Win32 / loaded-CRT environment tables before DLL load/invocation.
+Active native DLLs (AMD, Intel, NVIDIA, Generic D3D11) read ``SC_H_*`` > ``TELEM_*``
+directly via Win32 ``GetEnvironmentVariableA()``. Legacy mirror helpers
+(``sc_h_sync_dll_env()`` / ``sc_h_sync_legacy_env()``) remain available for
+backward compatibility and existing callers/tests.
 """
 
 from __future__ import annotations

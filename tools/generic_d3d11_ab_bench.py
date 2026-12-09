@@ -14,7 +14,7 @@ Results go to OUT_DIR/summary.json and OUT_DIR/summary.csv.
 steady_fps_gui: slope of the GUI progress signal (frames done vs. its elapsed
 time) between 10 % and 90 % of the frames — the same metric for every backend.
 steady_fps_dll (P2.B): the same window measured on the DLL's per-frame step
-start times (TELEM_GENERIC_FRAME_CSV) — identical for app and bench runs.
+start times (SC_H_GENERIC_FRAME_CSV) — identical for app and bench runs.
 """
 from __future__ import annotations
 
@@ -215,11 +215,11 @@ def main() -> int:
         if (rdir / "supervise.json").exists():
             print(f"[AB] skip existing {run['label']}", flush=True)
         else:
-            env = {k: v for k, v in os.environ.items() if not k.startswith("TELEM_")}
+            env = {k: v for k, v in os.environ.items() if not (k.startswith("SC_H_") or k.startswith("TELEM_"))}
             env.update(run.get("env", {}))
             env["PYTHONIOENCODING"] = "utf-8"
-            env["TELEM_GENERIC_FRAME_CSV"] = str((rdir / "frames.csv").resolve())
-            env["TELEM_PIPELINE_AUDIT_PATH"] = str((rdir / "pipeline_audit.json").resolve())
+            env["SC_H_GENERIC_FRAME_CSV"] = str((rdir / "frames.csv").resolve())
+            env["SC_H_PIPELINE_AUDIT_PATH"] = str((rdir / "pipeline_audit.json").resolve())
             if kind == "bench":
                 driver = ["tools/generic_d3d11_hud_bench.py", str(rdir), "--video", plan["video"],
                           "--mode", run["mode"], "--frames", str(run["frames"]), "--resolution", run["resolution"]]
@@ -235,7 +235,7 @@ def main() -> int:
             subprocess.run(cmd, cwd=run["tree"], env=env)
         sup = json.loads((rdir / "supervise.json").read_text(encoding="utf-8"))
         row = {"label": run["label"], "kind": kind, "mode": run.get("mode", run.get("env", {}).get(
-                   "TELEM_GENERIC_HUD_MODE", "full")), "encoder": run["encoder"], "frames": run["frames"],
+                   "SC_H_GENERIC_HUD_MODE", run.get("env", {}).get("TELEM_GENERIC_HUD_MODE", "full"))), "encoder": run["encoder"], "frames": run["frames"],
                "resolution": run["resolution"], "exit_code": sup["exit_code"], "wall_s": sup["wall_s"],
                "start_epoch": sup.get("t0_epoch")}
         row.update(steady_from_log(rdir / "run.log"))
@@ -276,7 +276,7 @@ def main() -> int:
         row.update(interval_fps(rdir / "frames.csv", int(run.get("interval", 300))))
         m = re.search(r"workers=(\d+) \| MAX_IN_FLIGHT=(\d+)", (rdir / "run.log").read_text(encoding="utf-8", errors="replace"))
         row.update(workers_logged=int(m.group(1)) if m else None, max_in_flight=int(m.group(2)) if m else None,
-                   workers_env=run.get("env", {}).get("TELEM_CPU_WORKERS"))
+                   workers_env=run.get("env", {}).get("SC_H_CPU_WORKERS", run.get("env", {}).get("TELEM_CPU_WORKERS")))
         sh = re.search(r"SHM pool: (\d+) slots .* = (\d+) MB total", (rdir / "run.log").read_text(encoding="utf-8", errors="replace"))
         row.update(shm_slots=int(sh.group(1)) if sh else None, shm_mb=int(sh.group(2)) if sh else None)
         bj = rdir / "bench.json"

@@ -260,10 +260,11 @@ def run_verification(target_dir: str) -> bool:
     print("\n--- Suite 6: Streaming Routing & Block on Silent CPU Fallback ---")
     suite_6_ok = True
     try:
-        old_val = os.environ.get("TELEM_GENERIC_ALLOW_CPU_FALLBACK")
+        old_val = os.environ.get("SC_H_GENERIC_ALLOW_CPU_FALLBACK")
+        old_legacy_val = os.environ.get("TELEM_GENERIC_ALLOW_CPU_FALLBACK")
         try:
-            if "TELEM_GENERIC_ALLOW_CPU_FALLBACK" in os.environ:
-                del os.environ["TELEM_GENERIC_ALLOW_CPU_FALLBACK"]
+            os.environ.pop("SC_H_GENERIC_ALLOW_CPU_FALLBACK", None)
+            os.environ.pop("TELEM_GENERIC_ALLOW_CPU_FALLBACK", None)
             from src.ffmpeg.streaming import stream_overlay_to_ffmpeg
             # Calling with encoder="generic" without mock D3D11 device will fail plan_generic_export
             # and must raise RuntimeError (SILENT_CPU_FALLBACK=NO)
@@ -300,7 +301,9 @@ def run_verification(target_dir: str) -> bool:
                     print(f"  [NOTE] Streaming caught exception: {other_exc}")
         finally:
             if old_val is not None:
-                os.environ["TELEM_GENERIC_ALLOW_CPU_FALLBACK"] = old_val
+                os.environ["SC_H_GENERIC_ALLOW_CPU_FALLBACK"] = old_val
+            if old_legacy_val is not None:
+                os.environ["TELEM_GENERIC_ALLOW_CPU_FALLBACK"] = old_legacy_val
 
     except Exception as exc:
         print(f"  [FAIL] Suite 6 error: {exc}")

@@ -11,9 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import build_portable_release as bpr  # noqa: E402
 import provision_runtime as pr  # noqa: E402
 
-GENERIC_DLL_REL = "runtime/generic/bin/telem_d3d11_generic.dll"
-GENERIC_DLL_SHA = "12b048fe5673b68e8b320b31c058f713368717641fd491bd5f66cd335d463495"
-GENERIC_DLL_SIZE = 110592
+GENERIC_DLL_REL = "runtime/generic/bin/sc_h_d3d11_generic.dll"
+GENERIC_DLL_SHA = "8bb2a2a8d26eb4de7898b4361688a83e1ba9db8c5482c8be25209b01ee90fc73"
+GENERIC_DLL_SIZE = 116736
 
 
 def _entry(path, data, url):
@@ -32,7 +32,7 @@ def _package(zip_path, members, manifest_files=None):
 
 def test_every_shipped_component_has_a_release_source():
     names = {e["path"] for e in pr.entries()}
-    for required in ("runtime/generic/bin/telem_d3d11_generic.dll", "runtime/generic/bin/sc_h_trackup_rotate.dll",
+    for required in ("runtime/generic/bin/sc_h_d3d11_generic.dll", "runtime/generic/bin/sc_h_trackup_rotate.dll",
                      "runtime/amd/bin/sc_h_amd_native.dll", "runtime/intel/bin/sc_h_intel_native.dll",
                      "runtime/nvidia/bin/sc_h_nvenc_native.dll", "runtime/nvidia/bin/sc_h_nvenc_p400.dll",
                      "runtime/common/ffmpeg/ffmpeg.exe", "runtime/common/ffmpeg/ffprobe.exe",
@@ -57,7 +57,7 @@ def test_generic_dll_pin_is_the_verified_build():
     # 2. Independent raw runtime/runtime_manifest.json check
     raw_manifest = json.loads((pr.ROOT / "runtime" / "runtime_manifest.json").read_text(encoding="utf-8"))
     raw_entry = next(
-        item for item in raw_manifest["generic"] if item["path"] == "generic/bin/telem_d3d11_generic.dll"
+        item for item in raw_manifest["generic"] if item["path"] == "generic/bin/sc_h_d3d11_generic.dll"
     )
     assert (raw_entry["sha256"], raw_entry["size"]) == (GENERIC_DLL_SHA, GENERIC_DLL_SIZE)
 

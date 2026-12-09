@@ -639,7 +639,7 @@ void MapIndicator::DrawMapContent(ID2D1DeviceContext* pD2D, const ScHFrameState&
     }
 
     float world_scale = 1.0f;
-#ifdef TG_ENABLE_GPU_HUD
+#ifdef SC_H_GENERIC_ENABLE_GPU_HUD
     world_scale = m_world_scale;
 #endif
     D2D1_MATRIX_3X2_F mapTransform =

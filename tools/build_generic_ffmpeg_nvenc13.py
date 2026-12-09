@@ -595,8 +595,8 @@ def verify_bin_dir(bin_dir: Path, strict_hash: bool = False) -> dict:
             report["errors"].append(f"{name}: SHA-256 mismatch (got {digest}, pinned {pinned['sha256']})")
         report["files"][name] = {"size": size, "sha256": digest, "matches_manifest": hash_match, "imports": imports}
 
-    # Check tg_verify_libav_abi against Generic D3D11 DLL if present
-    tg_dll = ROOT / "runtime" / "generic" / "bin" / "telem_d3d11_generic.dll"
+    # Check sc_h_generic_verify_libav_abi against Generic D3D11 DLL if present
+    tg_dll = ROOT / "runtime" / "generic" / "bin" / "sc_h_d3d11_generic.dll"
     if tg_dll.is_file() and report["ok"]:
         script = f"""
 import ctypes, os, sys
@@ -608,9 +608,9 @@ for n in ("avutil-61.dll", "swresample-7.dll", "swscale-10.dll", "avcodec-63.dll
     if os.path.isfile(p):
         ctypes.CDLL(p)
 lib = ctypes.CDLL(tg)
-lib.tg_verify_libav_abi.argtypes = [ctypes.c_char_p, ctypes.c_int]
+lib.sc_h_generic_verify_libav_abi.argtypes = [ctypes.c_char_p, ctypes.c_int]
 buf = ctypes.create_string_buffer(1024)
-rc = lib.tg_verify_libav_abi(buf, len(buf))
+rc = lib.sc_h_generic_verify_libav_abi(buf, len(buf))
 print(rc, buf.value.decode("utf-8", "replace"))
 sys.exit(0 if rc == 0 else 1)
 """
@@ -618,7 +618,7 @@ sys.exit(0 if rc == 0 else 1)
         report["abi"] = (proc.stdout or proc.stderr).strip()
         if proc.returncode != 0:
             report["ok"] = False
-            report["errors"].append(f"tg_verify_libav_abi failed: {report['abi']}")
+            report["errors"].append(f"sc_h_generic_verify_libav_abi failed: {report['abi']}")
     return report
 
 

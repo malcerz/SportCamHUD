@@ -1,16 +1,16 @@
-"""Build the vendor-neutral Generic D3D11 pipeline (telem_d3d11_generic.dll).
+"""Build the vendor-neutral Generic D3D11 pipeline (sc_h_d3d11_generic.dll).
 
 Contract:
-- Source: src/native/generic/d3d11_generic/telem_d3d11_generic.cpp
+- Source: src/native/generic/d3d11_generic/sc_h_d3d11_generic.cpp
 - Headers: third_party/ffmpeg-headers/include (provenance in PROVENANCE.md)
-- Output: runtime/generic/bin/telem_d3d11_generic.dll
+- Output: runtime/generic/bin/sc_h_d3d11_generic.dll
 - FFmpeg 9.0.1 shared runtime in runtime/generic/bin, pinned by
   runtime/generic/ffmpeg_runtime_manifest.json (size + SHA-256).  The DLLs
   are not in git: stage them once with --ffmpeg-bin DIR (any directory with
   the official gyan.dev 9.0.1 full_build-shared DLLs).  Runtime separation:
   the backend never loads DLLs from another vendor's runtime folder.
 - Import libraries are generated from the DLL export tables (dumpbin + lib).
-- After linking, tg_verify_libav_abi() is run against the staged runtime.
+- After linking, sc_h_generic_verify_libav_abi() is run against the staged runtime.
 
 Requirements: Visual Studio 2022 (BuildTools or IDE) with the x64 C++ tools
 and a Windows 10/11 SDK; Python 3.11+.
@@ -32,7 +32,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "src" / "native" / "generic" / "d3d11_generic" / "telem_d3d11_generic.cpp"
+SRC = ROOT / "src" / "native" / "generic" / "d3d11_generic" / "sc_h_d3d11_generic.cpp"
 OUT_DIR = ROOT / "runtime" / "generic" / "bin"
 MANIFEST = ROOT / "runtime" / "generic" / "ffmpeg_runtime_manifest.json"
 DEFAULT_INCLUDE = ROOT / "third_party" / "ffmpeg-headers" / "include"
@@ -123,7 +123,7 @@ def gpu_hud_sources() -> list[Path]:
     indicators = ROOT / "src/native/nvidia/d3d11_nvenc_modern/src/indicators"
     names = ("font_cache", "icon_cache", "text_indicator", "time_display_indicator", "bar_indicator",
              "segment_bar_indicator", "gauge_indicator", "chart_indicator", "map_indicator", "lean_indicator")
-    return [SRC.parent / "tg_gpu_hud.cpp", *[indicators / f"{name}.cpp" for name in names]]
+    return [SRC.parent / "sc_h_generic_gpu_hud.cpp", *[indicators / f"{name}.cpp" for name in names]]
 
 
 def write_build_manifest(out_dll: Path, toolchain: str, gpu_hud: bool,
@@ -223,18 +223,18 @@ def make_import_lib(vcvars: str, dll: Path) -> Path:
 def verify_abi(out_dll: Path) -> int:
     os.add_dll_directory(str(OUT_DIR))
     lib = ctypes.CDLL(str(out_dll))
-    lib.tg_verify_libav_abi.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    lib.sc_h_generic_verify_libav_abi.argtypes = [ctypes.c_char_p, ctypes.c_int]
     buf = ctypes.create_string_buffer(1024)
-    rc = lib.tg_verify_libav_abi(buf, len(buf))
-    print(f"tg_verify_libav_abi rc={rc}: {buf.value.decode(errors='replace')}")
+    rc = lib.sc_h_generic_verify_libav_abi(buf, len(buf))
+    print(f"sc_h_generic_verify_libav_abi rc={rc}: {buf.value.decode(errors='replace')}")
     return rc
 
 
 def main() -> int:
     global OBJ_DIR
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ffmpeg-include", default=os.environ.get("TELEM_FFMPEG_INCLUDE", str(DEFAULT_INCLUDE)))
-    ap.add_argument("--ffmpeg-bin", default=os.environ.get("TELEM_FFMPEG_SHARED_BIN", ""),
+    ap.add_argument("--ffmpeg-include", default=os.environ.get("SC_H_FFMPEG_INCLUDE") or os.environ.get("TELEM_FFMPEG_INCLUDE", str(DEFAULT_INCLUDE)))
+    ap.add_argument("--ffmpeg-bin", default=os.environ.get("SC_H_FFMPEG_SHARED_BIN") or os.environ.get("TELEM_FFMPEG_SHARED_BIN", ""),
                     help="directory with the pinned FFmpeg 9.0.1 shared DLLs to stage")
     ap.add_argument("--no-verify", action="store_true", help="skip the post-build ABI check")
     ap.add_argument("--gpu-hud", action="store_true", help="opt-in prototype sources; requires isolated --output-dir")
@@ -264,9 +264,9 @@ def main() -> int:
 
     libs = [make_import_lib(vcvars, OUT_DIR / name) for name in LINK_DLLS]
     destination.mkdir(parents=True, exist_ok=True)
-    out_dll = destination / "telem_d3d11_generic.dll"
+    out_dll = destination / "sc_h_d3d11_generic.dll"
     native = ROOT / "src/native/nvidia/d3d11_nvenc_modern"
-    gpu_options = (f'/DTG_ENABLE_GPU_HUD=1 /DTELEM_NVENC_ENABLE_ROUTE_CULL=1 /DNOMINMAX '
+    gpu_options = (f'/DSC_H_GENERIC_ENABLE_GPU_HUD=1 /DSC_H_NVENC_ENABLE_ROUTE_CULL=1 /DNOMINMAX '
                    f'/D_WIN32_WINNT=0x0A00 /DNTDDI_VERSION=0x0A000000 '
                    f'/I"{native / "include"}" /I"{native / "src"}" /I"{native / "src/indicators"}" ') if args.gpu_hud else ""
     sources = [SRC, *(gpu_hud_sources() if args.gpu_hud else [])]
@@ -274,7 +274,7 @@ def main() -> int:
         f'cl /nologo /showIncludes /O2 /W3 /EHsc /std:c++17 /MD /LD /D_CRT_SECURE_NO_WARNINGS '
         f'/I"{include}" /I"{AMF_INCLUDE}" /I"{SRC.parent}" {gpu_options}/Fo"{OBJ_DIR}\\\\" ' +
         " ".join(f'"{source}"' for source in sources) + f' /Fe"{out_dll}" ' +
-        f'/link /NOLOGO /IMPLIB:"{OBJ_DIR / "telem_d3d11_generic.lib"}" ' + " ".join(f'"{lib}"' for lib in libs) +
+        f'/link /NOLOGO /IMPLIB:"{OBJ_DIR / "sc_h_d3d11_generic.lib"}" ' + " ".join(f'"{lib}"' for lib in libs) +
         ' d3d11.lib dxgi.lib d2d1.lib dxguid.lib ole32.lib' +
         (' dwrite.lib windowscodecs.lib uuid.lib gdi32.lib' if args.gpu_hud else '')
     )

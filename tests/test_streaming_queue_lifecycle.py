@@ -344,7 +344,7 @@ def test_concurrent_close_waits_for_native_finish_before_mux_eof():
         order.append('native finish end')
         # Stop after the actual native call, before incidental stats formatting.
         raise RuntimeError('finish result')
-    proc._lib = SimpleNamespace(tg_pipeline_finish=native_finish)
+    proc._lib = SimpleNamespace(sc_h_generic_pipeline_finish=native_finish)
     proc._mux = SimpleNamespace(stdin=SimpleNamespace(close=lambda: order.append('mux EOF')))
     first = background(proc._close_input)
     assert entered.wait(WAIT)

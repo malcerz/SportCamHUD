@@ -1,4 +1,4 @@
-// telem_d3d11_generic.cpp - vendor-neutral Generic D3D11 export pipeline.
+// sc_h_d3d11_generic.cpp - vendor-neutral Generic D3D11 export pipeline.
 //
 // One code path for every D3D11 GPU:
 //   libavformat demux -> libavcodec decode (D3D11VA on the selected adapter,
@@ -40,9 +40,13 @@ extern "C" {
 #include <libavutil/pixdesc.h>
 }
 
-#include "telem_d3d11_generic.h"
-#ifdef TG_ENABLE_GPU_HUD
-#include "tg_gpu_hud.h"
+#include "sc_h_d3d11_generic.h"
+#include "sc_h_generic_env.h"
+
+static_assert(sizeof(ScHGenericSourceSegment) == 32, "ScHGenericSourceSegment must be 32 bytes");
+static_assert(sizeof(ScHGenericPipelineConfig) == 200, "ScHGenericPipelineConfig must be 200 bytes");
+#ifdef SC_H_GENERIC_ENABLE_GPU_HUD
+#include "sc_h_generic_gpu_hud.h"
 #endif
 
 // AMF SDK headers (header-only; the runtime is the display driver's
@@ -56,10 +60,10 @@ extern "C" {
 // last used it has come back; one extra slot keeps a margin.
 #define AMF_RING 8
 
-// Preview tap: staging slots read back asynchronously (see tg_preview_*).
+// Preview tap: staging slots read back asynchronously (see sc_h_generic_preview_*).
 #define PV_RING 3
 
-#define TG_EXPORT extern "C" __declspec(dllexport)
+#define SC_H_GENERIC_EXPORT extern "C" __declspec(dllexport)
 #define SAFE_RELEASE(p) do { if (p) { (p)->Release(); (p) = nullptr; } } while (0)
 
 // ---------------------------------------------------------------------------
@@ -68,7 +72,7 @@ extern "C" {
 
 static char g_last_error[512];
 
-static void tg_log(const char* fmt, ...) {
+static void sc_h_generic_log(const char* fmt, ...) {
     char buf[1024];
     va_list ap;
     va_start(ap, fmt);
@@ -78,12 +82,12 @@ static void tg_log(const char* fmt, ...) {
     fflush(stderr);
 }
 
-static int tg_fail(int code, const char* fmt, ...) {
+static int sc_h_generic_fail(int code, const char* fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(g_last_error, sizeof(g_last_error), fmt, ap);
     va_end(ap);
-    tg_log("ERROR %d: %s", code, g_last_error);
+    sc_h_generic_log("ERROR %d: %s", code, g_last_error);
     return code;
 }
 
@@ -166,7 +170,7 @@ static int test_planar_views(ID3D11Device* dev, DXGI_FORMAT fmt) {
     return ok;
 }
 
-static void probe_d2d_capabilities(ID3D11Device* dev, TgAdapterInfo* info) {
+static void probe_d2d_capabilities(ID3D11Device* dev, ScHGenericAdapterInfo* info) {
     if (!dev || !info) return;
     uint32_t caps = 0;
 
@@ -179,7 +183,7 @@ static void probe_d2d_capabilities(ID3D11Device* dev, TgAdapterInfo* info) {
     if ((dev->GetCreationFlags() & D3D11_CREATE_DEVICE_BGRA_SUPPORT) != 0 &&
         SUCCEEDED(dev->CreateTexture2D(&td, nullptr, &tex)) &&
         SUCCEEDED(tex->QueryInterface(__uuidof(IDXGISurface1), (void**)&surf))) {
-        caps |= TG_HUD_CAP_D3D11_BGRA;
+        caps |= SC_H_GENERIC_HUD_CAP_D3D11_BGRA;
     }
 
     // 1) Basic Direct2D 1.0 (DXGI surface render target)
@@ -198,14 +202,13 @@ static void probe_d2d_capabilities(ID3D11Device* dev, TgAdapterInfo* info) {
     }
 
     // Explicit diagnostic fault injection for D2D 1.1 / GPU HUD probe tests.
-    char fail_probe[16] = {};
-    const bool inject_fail =
-        GetEnvironmentVariableA("TELEM_GENERIC_TEST_D2D_FAIL", fail_probe, sizeof(fail_probe)) && fail_probe[0] == '1';
+    auto fail_probe = sc_h_generic_env("SC_H_GENERIC_TEST_D2D_FAIL", "TELEM_GENERIC_TEST_D2D_FAIL");
+    const bool inject_fail = fail_probe && !fail_probe->empty() && fail_probe->c_str()[0] == '1';
 
     // 2) Direct2D 1.1 (IDXGIDevice -> D2D1CreateDevice -> ID2D1DeviceContext -> BGRA premultiplied target -> Effects)
     IDXGIDevice* dxgi_dev = nullptr;
     if (!inject_fail && SUCCEEDED(dev->QueryInterface(__uuidof(IDXGIDevice), (void**)&dxgi_dev))) {
-        caps |= TG_HUD_CAP_DXGI_DEVICE;
+        caps |= SC_H_GENERIC_HUD_CAP_DXGI_DEVICE;
     }
 
     typedef HRESULT(WINAPI* PFN_D2D1CreateDevice)(IDXGIDevice*, const D2D1_CREATION_PROPERTIES*, ID2D1Device**);
@@ -217,9 +220,9 @@ static void probe_d2d_capabilities(ID3D11Device* dev, TgAdapterInfo* info) {
     ID2D1Bitmap1* d2d_target = nullptr;
     if (!inject_fail && dxgi_dev && pfnCreateDevice &&
         SUCCEEDED(pfnCreateDevice(dxgi_dev, nullptr, &d2d_dev)) && d2d_dev) {
-        caps |= TG_HUD_CAP_D2D1_DEVICE;
+        caps |= SC_H_GENERIC_HUD_CAP_D2D1_DEVICE;
         if (SUCCEEDED(d2d_dev->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &d2d_ctx)) && d2d_ctx) {
-            caps |= TG_HUD_CAP_D2D1_CONTEXT;
+            caps |= SC_H_GENERIC_HUD_CAP_D2D1_CONTEXT;
             if (surf) {
                 D2D1_BITMAP_PROPERTIES1 bp = {};
                 bp.pixelFormat.format = DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -230,7 +233,7 @@ static void probe_d2d_capabilities(ID3D11Device* dev, TgAdapterInfo* info) {
                 if (SUCCEEDED(d2d_ctx->CreateBitmapFromDxgiSurface(surf, &bp, &d2d_target)) && d2d_target) {
                     d2d_ctx->SetTarget(d2d_target);
                     d2d_ctx->SetTarget(nullptr);
-                    caps |= TG_HUD_CAP_D2D1_TARGET;
+                    caps |= SC_H_GENERIC_HUD_CAP_D2D1_TARGET;
                 }
             }
             const IID req_fx[] = {
@@ -247,7 +250,7 @@ static void probe_d2d_capabilities(ID3D11Device* dev, TgAdapterInfo* info) {
                 }
                 SAFE_RELEASE(fx);
             }
-            if (fx_ok) caps |= TG_HUD_CAP_D2D1_EFFECTS;
+            if (fx_ok) caps |= SC_H_GENERIC_HUD_CAP_D2D1_EFFECTS;
         }
     }
     if (d2d_ctx) d2d_ctx->SetTarget(nullptr);
@@ -269,7 +272,7 @@ static void probe_d2d_capabilities(ID3D11Device* dev, TgAdapterInfo* info) {
         dw_factory &&
         SUCCEEDED(dw_factory->QueryInterface(__uuidof(IDWriteFactory3), (void**)&dw_factory3)) &&
         dw_factory3) {
-        caps |= TG_HUD_CAP_DWRITE;
+        caps |= SC_H_GENERIC_HUD_CAP_DWRITE;
     }
     SAFE_RELEASE(dw_factory3);
     SAFE_RELEASE(dw_factory);
@@ -304,7 +307,7 @@ static void probe_d2d_capabilities(ID3D11Device* dev, TgAdapterInfo* info) {
         if (SUCCEEDED(CoCreateInstance(kClsidWicImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
                                        __uuidof(IWICImagingFactory), (void**)&wic)) &&
             wic && SUCCEEDED(wic->CreateFormatConverter(&conv)) && conv) {
-            caps |= TG_HUD_CAP_WIC;
+            caps |= SC_H_GENERIC_HUD_CAP_WIC;
         }
         SAFE_RELEASE(conv);
         SAFE_RELEASE(wic);
@@ -313,14 +316,14 @@ static void probe_d2d_capabilities(ID3D11Device* dev, TgAdapterInfo* info) {
     }
     if (hOle32) FreeLibrary(hOle32);
 
-#ifdef TG_ENABLE_GPU_HUD
-    caps |= TG_HUD_CAP_COMPILED_IN;
+#ifdef SC_H_GENERIC_ENABLE_GPU_HUD
+    caps |= SC_H_GENERIC_HUD_CAP_COMPILED_IN;
 #endif
 
-    const uint32_t d2d11_req = TG_HUD_CAP_D3D11_BGRA | TG_HUD_CAP_DXGI_DEVICE | TG_HUD_CAP_D2D1_DEVICE |
-                               TG_HUD_CAP_D2D1_CONTEXT | TG_HUD_CAP_D2D1_TARGET;
-    const uint32_t hud_req = d2d11_req | TG_HUD_CAP_D2D1_EFFECTS | TG_HUD_CAP_DWRITE |
-                             TG_HUD_CAP_WIC | TG_HUD_CAP_COMPILED_IN;
+    const uint32_t d2d11_req = SC_H_GENERIC_HUD_CAP_D3D11_BGRA | SC_H_GENERIC_HUD_CAP_DXGI_DEVICE | SC_H_GENERIC_HUD_CAP_D2D1_DEVICE |
+                               SC_H_GENERIC_HUD_CAP_D2D1_CONTEXT | SC_H_GENERIC_HUD_CAP_D2D1_TARGET;
+    const uint32_t hud_req = d2d11_req | SC_H_GENERIC_HUD_CAP_D2D1_EFFECTS | SC_H_GENERIC_HUD_CAP_DWRITE |
+                             SC_H_GENERIC_HUD_CAP_WIC | SC_H_GENERIC_HUD_CAP_COMPILED_IN;
     info->d2d11_ok = ((caps & d2d11_req) == d2d11_req) ? 1 : 0;
     info->gpu_hud_caps = caps;
     info->gpu_hud_ok = ((caps & hud_req) == hud_req) ? 1 : 0;
@@ -329,7 +332,7 @@ static void probe_d2d_capabilities(ID3D11Device* dev, TgAdapterInfo* info) {
     SAFE_RELEASE(tex);
 }
 
-static void probe_video(ID3D11Device* dev, TgAdapterInfo* info) {
+static void probe_video(ID3D11Device* dev, ScHGenericAdapterInfo* info) {
     ID3D11VideoDevice* vd = nullptr;
     if (FAILED(dev->QueryInterface(__uuidof(ID3D11VideoDevice), (void**)&vd))) return;
     info->video_device_ok = 1;
@@ -505,35 +508,35 @@ static int verify_libav_abi(void) {
     return g_abi_state;
 }
 
-TG_EXPORT int tg_verify_libav_abi(char* report, int size) {
+SC_H_GENERIC_EXPORT int sc_h_generic_verify_libav_abi(char* report, int size) {
     int r = verify_libav_abi();
     if (report && size > 0) snprintf(report, (size_t)size, "%s", g_abi_report);
-    return r == 1 ? TG_OK : TG_ERR_ABI;
+    return r == 1 ? SC_H_GENERIC_OK : SC_H_GENERIC_ERR_ABI;
 }
 
-TG_EXPORT int tg_get_abi_version(void) { return TG_ABI_VERSION; }
+SC_H_GENERIC_EXPORT int sc_h_generic_get_abi_version(void) { return SC_H_GENERIC_ABI_VERSION; }
 
-// P10.53E: which output colour signals this build honours (TG_COLOR_CAP_*).
+// P10.53E: which output colour signals this build honours (SC_H_GENERIC_COLOR_CAP_*).
 // Absent in older DLLs, which only know the legacy main10 => HLG coupling.
-TG_EXPORT int tg_get_color_caps(void) {
-    return (int)(TG_COLOR_CAP_SDR8_BT709 | TG_COLOR_CAP_HLG10_BT2020 | TG_COLOR_CAP_SDR10_BT709 |
-                 TG_COLOR_CAP_SIGNAL_FIELD);
+SC_H_GENERIC_EXPORT int sc_h_generic_get_color_caps(void) {
+    return (int)(SC_H_GENERIC_COLOR_CAP_SDR8_BT709 | SC_H_GENERIC_COLOR_CAP_HLG10_BT2020 | SC_H_GENERIC_COLOR_CAP_SDR10_BT709 |
+                 SC_H_GENERIC_COLOR_CAP_SIGNAL_FIELD);
 }
 
-TG_EXPORT const char* tg_get_last_error(void) { return g_last_error; }
+SC_H_GENERIC_EXPORT const char* sc_h_generic_get_last_error(void) { return g_last_error; }
 
-TG_EXPORT const char* tg_get_libav_version(void) { return av_version_info(); }
+SC_H_GENERIC_EXPORT const char* sc_h_generic_get_libav_version(void) { return av_version_info(); }
 
-TG_EXPORT int tg_enumerate_adapters(TgAdapterInfo* out, int max_count) {
-    if (!out || max_count <= 0 || out[0].struct_size < (int)sizeof(TgAdapterInfo)) return TG_ERR_ABI;
+SC_H_GENERIC_EXPORT int sc_h_generic_enumerate_adapters(ScHGenericAdapterInfo* out, int max_count) {
+    if (!out || max_count <= 0 || out[0].struct_size < (int)sizeof(ScHGenericAdapterInfo)) return SC_H_GENERIC_ERR_ABI;
     IDXGIFactory1* factory = nullptr;
-    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&factory))) return TG_ERR_ADAPTER;
+    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&factory))) return SC_H_GENERIC_ERR_ADAPTER;
     int count = 0;
     IDXGIAdapter1* adapter = nullptr;
     for (UINT i = 0; count < max_count && factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i) {
-        TgAdapterInfo* info = &out[count];
+        ScHGenericAdapterInfo* info = &out[count];
         memset(info, 0, sizeof(*info));
-        info->struct_size = sizeof(TgAdapterInfo);
+        info->struct_size = sizeof(ScHGenericAdapterInfo);
         info->index = (int)i;
         DXGI_ADAPTER_DESC1 d;
         adapter->GetDesc1(&d);
@@ -590,13 +593,13 @@ cbuffer Params : register(b0) {
     float4 sizes;   // out_w, out_h, hud_w, hud_h
     float4 base;    // base_w, base_h, base_scaled, lanczos
 };
-// TG_BASE_ARRAY (P2.B O1, TELEM_GENERIC_DECODE_SRV=1): the base planes are
+// SC_H_GENERIC_BASE_ARRAY (P2.B O1, SC_H_GENERIC_DECODE_SRV=1): the base planes are
 // one-slice views of a texture array - the D3D11VA decoder surface itself, or
 // the one-slice base texture of the copy fallback.  Same texels either way.
-#ifndef TG_BASE_ARRAY
-#define TG_BASE_ARRAY 0
+#ifndef SC_H_GENERIC_BASE_ARRAY
+#define SC_H_GENERIC_BASE_ARRAY 0
 #endif
-#if TG_BASE_ARRAY
+#if SC_H_GENERIC_BASE_ARRAY
 Texture2DArray<float>  BaseY  : register(t0);
 Texture2DArray<float2> BaseUV : register(t1);
 #define BASEY_LOAD(q) BaseY.Load(int4((q), 0, 0))
@@ -647,7 +650,7 @@ float4 hud_at(int2 p) {
     } else {
         v = Hud.Load(int3(c, 0));
     }
-#if TG_HUD_PREMUL
+#if SC_H_GENERIC_HUD_PREMUL
     if (v.a > (0.5 / 255.0)) v.rgb = saturate(v.rgb / v.a);
     else v.rgb = float3(0.0, 0.0, 0.0);
 #endif
@@ -662,22 +665,22 @@ float alpha_code(float a8) {
 // Separable resampling: source position of destination index d along an axis.
 float src_pos(int d, float src_len, float dst_len) { return (d + 0.5) * src_len / dst_len - 0.5; }
 
-// TG_LANCZOS is a compile-time permutation: the unscaled path must not carry
+// SC_H_GENERIC_LANCZOS is a compile-time permutation: the unscaled path must not carry
 // the lanczos loops (register pressure measurably slowed 4K, P1.D bisect).
-#ifndef TG_LANCZOS
-#define TG_LANCZOS 0
+#ifndef SC_H_GENERIC_LANCZOS
+#define SC_H_GENERIC_LANCZOS 0
 #endif
-// TG_NO_HUD: diagnostic permutation (TELEM_GENERIC_HUD_MODE=none) - the video
+// SC_H_GENERIC_NO_HUD: diagnostic permutation (SC_H_GENERIC_HUD_MODE=none) - the video
 // conversion passes without any HUD sampling or blending.
-#ifndef TG_NO_HUD
-#define TG_NO_HUD 0
+#ifndef SC_H_GENERIC_NO_HUD
+#define SC_H_GENERIC_NO_HUD 0
 #endif
-#ifndef TG_HUD_PREMUL
-#define TG_HUD_PREMUL 0
+#ifndef SC_H_GENERIC_HUD_PREMUL
+#define SC_H_GENERIC_HUD_PREMUL 0
 #endif
 
 float base_y(int2 p, float2 uv) {
-#if TG_LANCZOS
+#if SC_H_GENERIC_LANCZOS
     {  // vertical lanczos over the horizontal pass
         float scale = max(1.0, base.y / sizes.y);
         float sy = src_pos(p.y, base.y, sizes.y);
@@ -697,7 +700,7 @@ float base_y(int2 p, float2 uv) {
 }
 
 float2 base_uv(int2 p, float2 uv) {
-#if TG_LANCZOS
+#if SC_H_GENERIC_LANCZOS
     {
         float scale = max(1.0, (base.y * 0.5) / (sizes.y * 0.5));
         float sy = src_pos(p.y, base.y * 0.5, sizes.y * 0.5);
@@ -755,7 +758,7 @@ float2 PS_HUV(VSOut i) : SV_Target {
 float PS_Y(VSOut i) : SV_Target {
     int2 p = int2(i.pos.xy);
     float yb = base_y(p, i.uv);
-#if TG_NO_HUD
+#if SC_H_GENERIC_NO_HUD
     return from_code(yb);
 #else
     float4 h = hud_at(p);
@@ -776,7 +779,7 @@ static const float taps[8] = { -0.0141703, -0.0419944, 0.1201205, 0.4360334,
 float2 PS_UV(VSOut i) : SV_Target {
     int2 c = int2(i.pos.xy);
     float2 b = base_uv(c, i.uv);
-#if TG_NO_HUD
+#if SC_H_GENERIC_NO_HUD
     return float2(from_code(b.x), from_code(b.y));
 #else
     int2 p0 = c * 2;
@@ -804,7 +807,7 @@ float2 PS_UV(VSOut i) : SV_Target {
 typedef HRESULT(WINAPI* PFN_D3DCompile)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADER_MACRO*, ID3DInclude*, LPCSTR,
                                         LPCSTR, UINT, UINT, ID3DBlob**, ID3DBlob**);
 
-static bool g_base_array;  // TG_BASE_ARRAY for the pipeline being opened (O1)
+static bool g_base_array;  // SC_H_GENERIC_BASE_ARRAY for the pipeline being opened (O1)
 
 static HRESULT compile(const char* entry, const char* target, ID3DBlob** blob, bool lanczos = false,
                        bool no_hud = false, bool premul_hud = false) {
@@ -817,15 +820,15 @@ static HRESULT compile(const char* entry, const char* target, ID3DBlob** blob, b
     }
     ID3DBlob* err = nullptr;
     const D3D_SHADER_MACRO defines[] = {
-        { "TG_LANCZOS", lanczos ? "1" : "0" },
-        { "TG_NO_HUD", no_hud ? "1" : "0" },
-        { "TG_BASE_ARRAY", g_base_array ? "1" : "0" },
-        { "TG_HUD_PREMUL", premul_hud ? "1" : "0" },
+        { "SC_H_GENERIC_LANCZOS", lanczos ? "1" : "0" },
+        { "SC_H_GENERIC_NO_HUD", no_hud ? "1" : "0" },
+        { "SC_H_GENERIC_BASE_ARRAY", g_base_array ? "1" : "0" },
+        { "SC_H_GENERIC_HUD_PREMUL", premul_hud ? "1" : "0" },
         { nullptr, nullptr },
     };
-    HRESULT hr = fn(kShaderSrc, strlen(kShaderSrc), "tg_compositor", defines, nullptr, entry, target,
+    HRESULT hr = fn(kShaderSrc, strlen(kShaderSrc), "sc_h_generic_compositor", defines, nullptr, entry, target,
                     D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, blob, &err);
-    if (FAILED(hr) && err) tg_log("shader %s: %s", entry, (const char*)err->GetBufferPointer());
+    if (FAILED(hr) && err) sc_h_generic_log("shader %s: %s", entry, (const char*)err->GetBufferPointer());
     SAFE_RELEASE(err);
     return hr;
 }
@@ -844,8 +847,8 @@ struct RtvCacheEntry {
     ID3D11RenderTargetView* rtv[2];
 };
 
-// P2.B diagnostics.  Per-frame CPU stage times (TELEM_GENERIC_FRAME_CSV) and
-// D3D11 timestamp queries (TELEM_GENERIC_GPU_TIMING=1).  The queries are read
+// P2.B diagnostics.  Per-frame CPU stage times (SC_H_GENERIC_FRAME_CSV) and
+// D3D11 timestamp queries (SC_H_GENERIC_GPU_TIMING=1).  The queries are read
 // back with D3D11_ASYNC_GETDATA_DONOTFLUSH, never waited on during the export:
 // a slot whose result is not ready when it is reused is dropped, not awaited.
 struct FrameTiming {
@@ -873,7 +876,7 @@ struct GpuTimer {
 struct Pipeline {
     bool open;
     volatile LONG cancelled;
-    TgPipelineConfig cfg;
+    ScHGenericPipelineConfig cfg;
     char encoder_name[32];
     HANDLE out_handle;
     bool own_out_handle;
@@ -902,7 +905,7 @@ struct Pipeline {
     bool demux_eof, decoder_flushed;
     int src_w, src_h;
     int64_t next_pts;
-    TgSourceSegment* segments;
+    ScHGenericSourceSegment* segments;
     int segment_index;
     int64_t segment_frame;
     int64_t seek_target_pts;
@@ -943,13 +946,13 @@ struct Pipeline {
     int64_t amf_submitted, amf_received;
     double amf_flush_ms, amf_create_ms, amf_submit_ms;  // split of sum_encode_send_ms
 
-    TgPipelineStats st;
+    ScHGenericPipelineStats st;
     double t_open0;
 
-    bool hud_none;                      // TELEM_GENERIC_HUD_MODE=none
-    bool gpu_hud;                       // TELEM_GENERIC_GPU_HUD=1 (prototype Direct2D HUD)
-    struct TgGpuHud* gpu_hud_ctx;
-    // TELEM_GENERIC_DEBUG_DUMP_DIR + TELEM_GENERIC_DEBUG_DUMP_FRAMES="0,59,60" (diagnostic, off by default):
+    bool hud_none;                      // SC_H_GENERIC_HUD_MODE=none
+    bool gpu_hud;                       // SC_H_GENERIC_GPU_HUD=1 (prototype Direct2D HUD)
+    struct ScHGenericGpuHud* gpu_hud_ctx;
+    // SC_H_GENERIC_DEBUG_DUMP_DIR + SC_H_GENERIC_DEBUG_DUMP_FRAMES="0,59,60" (diagnostic, off by default):
     // pre-encode readback of the HUD texture and of the composited encoder surface of those OUTPUT frames.
     char dbg_dump_dir[512];
     int dbg_dump_frames[64];
@@ -959,20 +962,20 @@ struct Pipeline {
     FrameTiming* cur_ft;                // record of the step in progress
     GpuTimer* gt;
 
-    // O1 (TELEM_GENERIC_DECODE_SRV=1): composite straight from the decoder
+    // O1 (SC_H_GENERIC_DECODE_SRV=1): composite straight from the decoder
     // surface (texture array slice) instead of copying it into base_tex.
     bool dec_srv;                       // decoder frames were created with SHADER_RESOURCE
     ID3D11Texture2D* dec_srv_tex;       // decoder array the cached views belong to
     ID3D11ShaderResourceView* dec_srv_cache[64][2];
     ID3D11ShaderResourceView* cur_base_srv[2];
     int64_t dec_srv_frames, dec_copy_frames;
-    // O2 (TELEM_GENERIC_HUD_TILE_DIFF=1): upload only 64x64 tiles whose bytes
+    // O2 (SC_H_GENERIC_HUD_TILE_DIFF=1): upload only 64x64 tiles whose bytes
     // differ from the previous frame (shadow copy of what the texture holds).
     bool tile_diff;
     uint8_t* hud_shadow;
     int64_t tiles_total, tiles_changed;
 
-    // Display-only preview tap (tg_preview_*): GPU downscale of the composited
+    // Display-only preview tap (sc_h_generic_preview_*): GPU downscale of the composited
     // encoder surface + asynchronous staging readback.  Never touches the encode.
     bool pv_ready;
     volatile LONG pv_enabled;
@@ -991,17 +994,17 @@ struct Pipeline {
 };
 
 // P10.53E: bit depth (cfg.main10) and colour signalling are independent.  The
-// effective signal of a pipeline; TG_COLOR_SIGNAL_LEGACY keeps the historical
+// effective signal of a pipeline; SC_H_GENERIC_COLOR_SIGNAL_LEGACY keeps the historical
 // coupling (main10 => HLG BT.2020) for callers that predate the field.
-static int effective_color_signal(const TgPipelineConfig* c) {
-    if (c->color_signal == TG_COLOR_SIGNAL_LEGACY)
-        return c->main10 ? TG_COLOR_SIGNAL_HLG_BT2020 : TG_COLOR_SIGNAL_SDR_BT709;
+static int effective_color_signal(const ScHGenericPipelineConfig* c) {
+    if (c->color_signal == SC_H_GENERIC_COLOR_SIGNAL_LEGACY)
+        return c->main10 ? SC_H_GENERIC_COLOR_SIGNAL_HLG_BT2020 : SC_H_GENERIC_COLOR_SIGNAL_SDR_BT709;
     return c->color_signal;
 }
 // BT.2020 primaries/matrix + ARIB STD-B67 (HLG) vs BT.709 primaries/matrix/transfer.
-static bool out_is_hlg(const Pipeline* p) { return effective_color_signal(&p->cfg) == TG_COLOR_SIGNAL_HLG_BT2020; }
+static bool out_is_hlg(const Pipeline* p) { return effective_color_signal(&p->cfg) == SC_H_GENERIC_COLOR_SIGNAL_HLG_BT2020; }
 static const char* color_signal_name(int s) {
-    return s == TG_COLOR_SIGNAL_HLG_BT2020 ? "HLG/BT.2020" : (s == TG_COLOR_SIGNAL_SDR_BT709 ? "SDR/BT.709" : "?");
+    return s == SC_H_GENERIC_COLOR_SIGNAL_HLG_BT2020 ? "HLG/BT.2020" : (s == SC_H_GENERIC_COLOR_SIGNAL_SDR_BT709 ? "SDR/BT.709" : "?");
 }
 
 static void amf_close(struct Pipeline* p);
@@ -1051,8 +1054,8 @@ static void release_pipeline(Pipeline* p) {
     SAFE_RELEASE(p->base_srv[1]);
     SAFE_RELEASE(p->base_tex);
     SAFE_RELEASE(p->base_staging);
-#ifdef TG_ENABLE_GPU_HUD
-    tg_gpu_hud_destroy(&p->gpu_hud_ctx);
+#ifdef SC_H_GENERIC_ENABLE_GPU_HUD
+    sc_h_generic_gpu_hud_destroy(&p->gpu_hud_ctx);
 #endif
     SAFE_RELEASE(p->hud_srv);
     SAFE_RELEASE(p->hud_tex);
@@ -1121,14 +1124,14 @@ static void diag_close(Pipeline* p) {
     p->cur_ft = nullptr;
 }
 
-static bool env_is(const char* name, const char* value) {
-    const char* v = getenv(name);
-    return v && _stricmp(v, value) == 0;
+static bool env_is(const char* sc_name, const char* legacy_name, const char* value) {
+    return sc_h_generic_env_is(sc_name, legacy_name, value);
 }
 
 static void diag_open(Pipeline* p) {
-    bool gpu = env_is("TELEM_GENERIC_GPU_TIMING", "1");
-    if (!gpu && !getenv("TELEM_GENERIC_FRAME_CSV")) return;
+    bool gpu = env_is("SC_H_GENERIC_GPU_TIMING", "TELEM_GENERIC_GPU_TIMING", "1");
+    auto csv_opt = sc_h_generic_env("SC_H_GENERIC_FRAME_CSV", "TELEM_GENERIC_FRAME_CSV");
+    if (!gpu && !(csv_opt && !csv_opt->empty())) return;
     p->ft_cap = p->cfg.max_frames > 0 ? p->cfg.max_frames : 65536;
     p->ft = (FrameTiming*)calloc((size_t)p->ft_cap, sizeof(FrameTiming));
     if (!p->ft) { p->ft_cap = 0; return; }
@@ -1147,7 +1150,7 @@ static void diag_open(Pipeline* p) {
         for (int k = 0; k < GT_MARKS; ++k) ok = ok && SUCCEEDED(p->dev->CreateQuery(&qd, &g->ts[i][k]));
     }
     if (!ok) {
-        tg_log("GPU timing: query creation failed - GPU stage times NOT MEASURED");
+        sc_h_generic_log("GPU timing: query creation failed - GPU stage times NOT MEASURED");
         for (int i = 0; i < GT_SLOTS; ++i) {
             SAFE_RELEASE(g->disjoint[i]);
             for (int k = 0; k < GT_MARKS; ++k) SAFE_RELEASE(g->ts[i][k]);
@@ -1156,11 +1159,11 @@ static void diag_open(Pipeline* p) {
         p->gt = nullptr;
         return;
     }
-    tg_log("GPU timing: D3D11 timestamp queries on (%d slots, DONOTFLUSH readback, no added sync)", GT_SLOTS);
+    sc_h_generic_log("GPU timing: D3D11 timestamp queries on (%d slots, DONOTFLUSH readback, no added sync)", GT_SLOTS);
 }
 
 // Reads one slot.  block=false never waits (and never flushes); block=true is
-// used only after the encoder has been drained in tg_pipeline_finish.
+// used only after the encoder has been drained in sc_h_generic_pipeline_finish.
 static bool gt_collect(Pipeline* p, int slot, bool block) {
     GpuTimer* g = p->gt;
     int f = g->frame[slot];
@@ -1256,7 +1259,7 @@ static void diag_finish(Pipeline* p) {
     if (p->gt) {
         for (int i = 0; i < GT_SLOTS; ++i)
             if (p->gt->frame[i] >= 0 && !gt_collect(p, i, true)) p->gt->dropped++;
-        tg_log("GPU timing: measured=%lld dropped=%lld disjoint=%lld", (long long)p->gt->measured,
+        sc_h_generic_log("GPU timing: measured=%lld dropped=%lld disjoint=%lld", (long long)p->gt->measured,
                (long long)p->gt->dropped, (long long)p->gt->disjoint_frames);
     }
     if (!p->ft) return;
@@ -1282,11 +1285,12 @@ static void diag_finish(Pipeline* p) {
         len += snprintf(line + len, sizeof(line) - (size_t)len, " %s=%.2f/%.2f/%.2f", f[i].name, r[0], r[1], r[2]);
         if (len >= (int)sizeof(line) - 64) break;
     }
-    tg_log("%s", line);
-    const char* path = getenv("TELEM_GENERIC_FRAME_CSV");
-    if (!path) return;
+    sc_h_generic_log("%s", line);
+    auto path_opt = sc_h_generic_env("SC_H_GENERIC_FRAME_CSV", "TELEM_GENERIC_FRAME_CSV");
+    if (!path_opt || path_opt->empty()) return;
+    const char* path = path_opt->c_str();
     FILE* out = fopen(path, "w");
-    if (!out) { tg_log("cannot write %s", path); return; }
+    if (!out) { sc_h_generic_log("cannot write %s", path); return; }
     fprintf(out, "frame,t_start_ms,step_ms,decode_ms,base_ms,hud_upload_ms,composite_ms,amf_wait_ms,flush_ms,"
                  "create_ms,submit_ms,collect_ms,inflight,hud_bytes,gpu_valid,gpu_t0_ms,gpu_base_ms,gpu_hud_ms,"
                  "gpu_lanczos_ms,gpu_comp_ms,gpu_total_ms\n");
@@ -1307,7 +1311,7 @@ static void diag_finish(Pipeline* p) {
 static int open_device(Pipeline* p, int adapter_index, uint32_t luid_low, int32_t luid_high) {
     double t0 = qpc_ms();
     if (FAILED(get_adapter(adapter_index, luid_low, luid_high, &p->adapter)))
-        return tg_fail(TG_ERR_ADAPTER, "adapter index=%d luid=%08x:%08x not found", adapter_index, luid_high, luid_low);
+        return sc_h_generic_fail(SC_H_GENERIC_ERR_ADAPTER, "adapter index=%d luid=%08x:%08x not found", adapter_index, luid_high, luid_low);
     DXGI_ADAPTER_DESC1 d;
     p->adapter->GetDesc1(&d);
     utf8_from_wide(d.Description, p->st.adapter_name, sizeof(p->st.adapter_name));
@@ -1315,7 +1319,7 @@ static int open_device(Pipeline* p, int adapter_index, uint32_t luid_low, int32_
     p->st.luid_low = d.AdapterLuid.LowPart; p->st.luid_high = d.AdapterLuid.HighPart;
     HRESULT hr = create_device(p->adapter, true, &p->dev, &p->ctx, &p->fl);
     if (FAILED(hr)) hr = create_device(p->adapter, false, &p->dev, &p->ctx, &p->fl);
-    if (FAILED(hr)) return tg_fail(TG_ERR_DEVICE, "D3D11CreateDevice failed hr=0x%08lx", (unsigned long)hr);
+    if (FAILED(hr)) return sc_h_generic_fail(SC_H_GENERIC_ERR_DEVICE, "D3D11CreateDevice failed hr=0x%08lx", (unsigned long)hr);
     p->st.feature_level = (int)p->fl;
     ID3D10Multithread* mt = nullptr;
     if (SUCCEEDED(p->ctx->QueryInterface(__uuidof(ID3D10Multithread), (void**)&mt))) {
@@ -1325,7 +1329,7 @@ static int open_device(Pipeline* p, int adapter_index, uint32_t luid_low, int32_
     p->adapter->QueryInterface(__uuidof(IDXGIAdapter3), (void**)&p->adapter3);
 
     p->hw_device = av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_D3D11VA);
-    if (!p->hw_device) return tg_fail(TG_ERR_HWDEVICE, "av_hwdevice_ctx_alloc(D3D11VA) failed");
+    if (!p->hw_device) return sc_h_generic_fail(SC_H_GENERIC_ERR_HWDEVICE, "av_hwdevice_ctx_alloc(D3D11VA) failed");
     AVHWDeviceContext* hd = (AVHWDeviceContext*)p->hw_device->data;
     AVD3D11VADeviceContext* d3d = (AVD3D11VADeviceContext*)hd->hwctx;
     d3d->device = p->dev;
@@ -1334,14 +1338,14 @@ static int open_device(Pipeline* p, int adapter_index, uint32_t luid_low, int32_
     if (r < 0) {
         // No D3D11 video device (WARP, very old GPUs): software decode and the
         // shader compositor still work; encoders needing D3D11 surfaces do not.
-        tg_log("D3D11VA device context unavailable (%d): software decode only, no D3D11 encoder input", r);
+        sc_h_generic_log("D3D11VA device context unavailable (%d): software decode only, no D3D11 encoder input", r);
         av_buffer_unref(&p->hw_device);
     }
     p->st.t_device_ms = qpc_ms() - t0;
-    tg_log("adapter='%s' vendor=0x%04x device=0x%04x luid=%08x:%08x fl=0x%x",
+    sc_h_generic_log("adapter='%s' vendor=0x%04x device=0x%04x luid=%08x:%08x fl=0x%x",
            p->st.adapter_name, d.VendorId, d.DeviceId, (unsigned)d.AdapterLuid.HighPart,
            (unsigned)d.AdapterLuid.LowPart, (unsigned)p->fl);
-    return TG_OK;
+    return SC_H_GENERIC_OK;
 }
 
 // hw-device lock shared with libavcodec (decoder/encoder use the same context).
@@ -1364,38 +1368,37 @@ static bool is_name(const char* a, const char* b) { return a && strcmp(a, b) == 
 
 static void set_opt(AVCodecContext* c, const char* key, const char* val) {
     int r = av_opt_set(c->priv_data, key, val, 0);
-    tg_log("encoder option %s=%s -> %s", key, val, r < 0 ? "REJECTED" : "set");
+    sc_h_generic_log("encoder option %s=%s -> %s", key, val, r < 0 ? "REJECTED" : "set");
 }
 
 static void apply_av_log_level(void) {
-    const char* v = getenv("TELEM_GENERIC_AV_LOG");
-    av_log_set_level(v && *v ? atoi(v) : AV_LOG_WARNING);
+    auto v = sc_h_generic_env("SC_H_GENERIC_AV_LOG", "TELEM_GENERIC_AV_LOG");
+    av_log_set_level(v && !v->empty() ? atoi(v->c_str()) : AV_LOG_WARNING);
 }
 
 // FFmpeg's hevc_amf refuses P010 when the AMF runtime is older than 1.4.32
 // (driver 23.30) although older runtimes can encode Main10 (ETAP 5Z: AMF
 // 1.4.31 on Vega gfx90c, profile_idc=2, 10-bit SPS/VUI).  Explicit diagnostic
-// opt-in only (TELEM_GENERIC_AMF_MAIN10_GATE=override): an AMF device derived
+// opt-in only (SC_H_GENERIC_AMF_MAIN10_GATE=override): an AMF device derived
 // from the export's D3D11 device gets its recorded runtime version raised to
 // the gate value.  The produced SPS is still verified per export.
 static bool amf_main10_gate_override(Pipeline* p, AVBufferRef** out) {
-    const char* v = getenv("TELEM_GENERIC_AMF_MAIN10_GATE");
-    if (!v || strcmp(v, "override") != 0) return false;
+    if (!sc_h_generic_env_is("SC_H_GENERIC_AMF_MAIN10_GATE", "TELEM_GENERIC_AMF_MAIN10_GATE", "override")) return false;
     AVBufferRef* amf = nullptr;
     int r = av_hwdevice_ctx_create_derived(&amf, AV_HWDEVICE_TYPE_AMF, p->hw_device, 0);
-    if (r < 0) { tg_log("AMF gate override: derived AMF device failed (%d)", r); return false; }
+    if (r < 0) { sc_h_generic_log("AMF gate override: derived AMF device failed (%d)", r); return false; }
     // AVAMFDeviceContext { void* library; void* factory; void* trace_writer; int64_t version; ... }
     int64_t* version = (int64_t*)((uint8_t*)((AVHWDeviceContext*)amf->data)->hwctx + 3 * sizeof(void*));
     int64_t ver = *version;
     int major = (int)((ver >> 48) & 0xffff), minor = (int)((ver >> 32) & 0xffff), sub = (int)((ver >> 16) & 0xffff);
     if (major != 1 || minor != 4 || sub >= 32 || sub < 20) {
-        tg_log("AMF gate override: runtime version %d.%d.%d not in the overridable range; untouched", major, minor, sub);
+        sc_h_generic_log("AMF gate override: runtime version %d.%d.%d not in the overridable range; untouched", major, minor, sub);
         *out = amf;
         return true;
     }
     *version = (1LL << 48) | (4LL << 32) | (32LL << 16);
     p->st.amf_main10_gate_overridden = 1;
-    tg_log("AMF gate override ACTIVE: AMF runtime %d.%d.%d reported to FFmpeg as 1.4.32 (diagnostic)", major, minor, sub);
+    sc_h_generic_log("AMF gate override ACTIVE: AMF runtime %d.%d.%d reported to FFmpeg as 1.4.32 (diagnostic)", major, minor, sub);
     *out = amf;
     return true;
 }
@@ -1407,12 +1410,12 @@ static int open_encoder(Pipeline* p, const char* name, int w, int h, int main10,
     if (is_name(name, "amf_native"))
         return amf_open(p, w, h, main10, full_range, target_kbps, max_kbps, buffer_kbits, gop, fps_num, fps_den, quality);
     const AVCodec* codec = avcodec_find_encoder_by_name(name);
-    if (!codec) return tg_fail(TG_ERR_ENCODER_MISSING, "encoder %s not present in libavcodec", name);
-    if (!p->hw_device) return tg_fail(TG_ERR_HWDEVICE, "adapter has no D3D11 video device for encoder surfaces");
+    if (!codec) return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODER_MISSING, "encoder %s not present in libavcodec", name);
+    if (!p->hw_device) return sc_h_generic_fail(SC_H_GENERIC_ERR_HWDEVICE, "adapter has no D3D11 video device for encoder surfaces");
     enum AVPixelFormat sw_fmt = main10 ? AV_PIX_FMT_P010 : AV_PIX_FMT_NV12;
 
     p->enc_frames = av_hwframe_ctx_alloc(p->hw_device);
-    if (!p->enc_frames) return tg_fail(TG_ERR_ENCODER_FRAMES, "av_hwframe_ctx_alloc failed");
+    if (!p->enc_frames) return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODER_FRAMES, "av_hwframe_ctx_alloc failed");
     AVHWFramesContext* fc = (AVHWFramesContext*)p->enc_frames->data;
     fc->format = AV_PIX_FMT_D3D11;
     fc->sw_format = sw_fmt;
@@ -1425,7 +1428,7 @@ static int open_encoder(Pipeline* p, const char* name, int w, int h, int main10,
     AVD3D11VAFramesContext* fh = (AVD3D11VAFramesContext*)fc->hwctx;
     fh->BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
     int r = av_hwframe_ctx_init(p->enc_frames);
-    if (r < 0) return tg_fail(TG_ERR_ENCODER_FRAMES, "D3D11 encoder frame pool (%s %dx%d) failed (%d)",
+    if (r < 0) return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODER_FRAMES, "D3D11 encoder frame pool (%s %dx%d) failed (%d)",
                               av_get_pix_fmt_name(sw_fmt), w, h, r);
 
     p->enc = avcodec_alloc_context3(codec);
@@ -1476,7 +1479,7 @@ static int open_encoder(Pipeline* p, const char* name, int w, int h, int main10,
         if (r >= 0)
             r = av_hwframe_ctx_create_derived(&p->enc_qsv_frames, AV_PIX_FMT_QSV, p->qsv_device, p->enc_frames,
                                               AV_HWFRAME_MAP_DIRECT);
-        if (r < 0) return tg_fail(TG_ERR_ENCODER_FRAMES, "QSV derivation from the D3D11 device failed (%d)", r);
+        if (r < 0) return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODER_FRAMES, "QSV derivation from the D3D11 device failed (%d)", r);
         c->pix_fmt = AV_PIX_FMT_QSV;
         c->hw_frames_ctx = av_buffer_ref(p->enc_qsv_frames);
     } else {
@@ -1493,7 +1496,7 @@ static int open_encoder(Pipeline* p, const char* name, int w, int h, int main10,
     if (r < 0 && is_name(name, "hevc_mf")) {
         // Media Foundation may refuse D3D11 input; it then receives system-memory
         // frames (one counted GPU->CPU download per frame).
-        tg_log("hevc_mf rejected D3D11 surfaces (%d); retrying with system-memory frames", r);
+        sc_h_generic_log("hevc_mf rejected D3D11 surfaces (%d); retrying with system-memory frames", r);
         avcodec_free_context(&p->enc);
         p->enc = c = avcodec_alloc_context3(codec);
         c->width = w; c->height = h;
@@ -1518,7 +1521,7 @@ static int open_encoder(Pipeline* p, const char* name, int w, int h, int main10,
     if (r < 0) {
         char e[128];
         av_strerror(r, e, sizeof(e));
-        return tg_fail(TG_ERR_ENCODER_OPEN, "avcodec_open2(%s, %s %dx%d) failed: %s", name,
+        return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODER_OPEN, "avcodec_open2(%s, %s %dx%d) failed: %s", name,
                        av_get_pix_fmt_name(sw_fmt), w, h, e);
     }
     if (!p->out_pkt) p->out_pkt = av_packet_alloc();
@@ -1528,12 +1531,12 @@ static int open_encoder(Pipeline* p, const char* name, int w, int h, int main10,
     p->st.zero_copy_encode = p->enc_hw_input ? 1 : 0;
     snprintf(p->st.encoder_name, sizeof(p->st.encoder_name), "%s", name);
     p->st.t_encoder_open_ms = qpc_ms() - t0;
-    tg_log("encoder %s opened: %s %s %dx%d %s bitrate=%lld max=%lld buffer=%d gop=%d input=%s (%.1f ms)", name,
+    sc_h_generic_log("encoder %s opened: %s %s %dx%d %s bitrate=%lld max=%lld buffer=%d gop=%d input=%s (%.1f ms)", name,
            main10 ? "Main10" : "Main", color_signal_name(effective_color_signal(&p->cfg)), w, h,
            av_get_pix_fmt_name(sw_fmt), (long long)c->bit_rate,
            (long long)c->rc_max_rate, c->rc_buffer_size, c->gop_size, p->enc_hw_input ? "D3D11" : "SYSTEM",
            p->st.t_encoder_open_ms);
-    return TG_OK;
+    return SC_H_GENERIC_OK;
 }
 
 // HEVC SPS: general_profile_idc and bit depths (emulation prevention removed).
@@ -1609,7 +1612,7 @@ static int create_compositor(Pipeline* p, int main10) {
     td.Format = p->frame_fmt; td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_DEFAULT;
     td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
     hr = p->dev->CreateTexture2D(&td, nullptr, &p->base_tex);  // ArraySize 1: also valid as a 1-slice array
-    if (FAILED(hr)) return tg_fail(TG_ERR_PLANAR_VIEWS, "base texture %s %dx%d hr=0x%08lx",
+    if (FAILED(hr)) return sc_h_generic_fail(SC_H_GENERIC_ERR_PLANAR_VIEWS, "base texture %s %dx%d hr=0x%08lx",
                                    main10 ? "P010" : "NV12", p->src_w, p->src_h, (unsigned long)hr);
     for (int i = 0; i < 2; ++i) {
         D3D11_SHADER_RESOURCE_VIEW_DESC sd = {};
@@ -1621,43 +1624,42 @@ static int create_compositor(Pipeline* p, int main10) {
             sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; sd.Texture2D.MipLevels = 1;
         }
         hr = p->dev->CreateShaderResourceView(p->base_tex, &sd, &p->base_srv[i]);
-        if (FAILED(hr)) return tg_fail(TG_ERR_PLANAR_VIEWS, "planar SRV %d hr=0x%08lx", i, (unsigned long)hr);
+        if (FAILED(hr)) return sc_h_generic_fail(SC_H_GENERIC_ERR_PLANAR_VIEWS, "planar SRV %d hr=0x%08lx", i, (unsigned long)hr);
     }
     td.Width = p->cfg.hud_width; td.Height = p->cfg.hud_height;
     td.Format = p->gpu_hud ? DXGI_FORMAT_B8G8R8A8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
     td.BindFlags = D3D11_BIND_SHADER_RESOURCE | (p->gpu_hud ? D3D11_BIND_RENDER_TARGET : 0);
     hr = p->dev->CreateTexture2D(&td, nullptr, &p->hud_tex);
-    if (FAILED(hr)) return tg_fail(TG_ERR_PLANAR_VIEWS, "HUD texture hr=0x%08lx", (unsigned long)hr);
+    if (FAILED(hr)) return sc_h_generic_fail(SC_H_GENERIC_ERR_PLANAR_VIEWS, "HUD texture hr=0x%08lx", (unsigned long)hr);
     hr = p->dev->CreateShaderResourceView(p->hud_tex, nullptr, &p->hud_srv);
-    if (FAILED(hr)) return tg_fail(TG_ERR_PLANAR_VIEWS, "HUD SRV hr=0x%08lx", (unsigned long)hr);
-#ifdef TG_ENABLE_GPU_HUD
+    if (FAILED(hr)) return sc_h_generic_fail(SC_H_GENERIC_ERR_PLANAR_VIEWS, "HUD SRV hr=0x%08lx", (unsigned long)hr);
+#ifdef SC_H_GENERIC_ENABLE_GPU_HUD
     if (p->gpu_hud) {
-        p->gpu_hud_ctx = tg_gpu_hud_create(p->dev, p->hud_tex, p->cfg.hud_width, p->cfg.hud_height,
+        p->gpu_hud_ctx = sc_h_generic_gpu_hud_create(p->dev, p->hud_tex, p->cfg.hud_width, p->cfg.hud_height,
                                            p->cfg.out_width, p->cfg.out_height);
         if (!p->gpu_hud_ctx) {
-            const char* detail = tg_gpu_hud_last_error();
-            return tg_fail(TG_ERR_SHADERS, "GPU HUD Direct2D initialization failed: %s",
+            const char* detail = sc_h_generic_gpu_hud_last_error();
+            return sc_h_generic_fail(SC_H_GENERIC_ERR_SHADERS, "GPU HUD Direct2D initialization failed: %s",
                            (detail && detail[0]) ? detail : "unknown");
         }
-        tg_log("GPU HUD Direct2D initialized (%dx%d B8G8R8A8_UNORM)", p->cfg.hud_width, p->cfg.hud_height);
+        sc_h_generic_log("GPU HUD Direct2D initialized (%dx%d B8G8R8A8_UNORM)", p->cfg.hud_width, p->cfg.hud_height);
     }
 #endif
 
     ID3DBlob *bvs = nullptr, *by = nullptr, *buv = nullptr;
     bool scaled = p->src_w != p->cfg.out_width || p->src_h != p->cfg.out_height;
-    const char* scaler = getenv("TELEM_GENERIC_SCALER");
-    p->lanczos = scaled && !(scaler && strcmp(scaler, "bilinear") == 0);
+    p->lanczos = scaled && !sc_h_generic_env_is("SC_H_GENERIC_SCALER", "TELEM_GENERIC_SCALER", "bilinear");
     if (FAILED(compile("VS", "vs_4_0", &bvs)) ||
         FAILED(compile("PS_Y", "ps_4_0", &by, p->lanczos, p->hud_none, p->gpu_hud)) ||
         FAILED(compile("PS_UV", "ps_4_0", &buv, p->lanczos, p->hud_none, p->gpu_hud))) {
         SAFE_RELEASE(bvs); SAFE_RELEASE(by); SAFE_RELEASE(buv);
-        return tg_fail(TG_ERR_SHADERS, "compositor shader compilation failed");
+        return sc_h_generic_fail(SC_H_GENERIC_ERR_SHADERS, "compositor shader compilation failed");
     }
     hr = p->dev->CreateVertexShader(bvs->GetBufferPointer(), bvs->GetBufferSize(), nullptr, &p->vs);
     if (SUCCEEDED(hr)) hr = p->dev->CreatePixelShader(by->GetBufferPointer(), by->GetBufferSize(), nullptr, &p->ps_y);
     if (SUCCEEDED(hr)) hr = p->dev->CreatePixelShader(buv->GetBufferPointer(), buv->GetBufferSize(), nullptr, &p->ps_uv);
     SAFE_RELEASE(bvs); SAFE_RELEASE(by); SAFE_RELEASE(buv);
-    if (FAILED(hr)) return tg_fail(TG_ERR_SHADERS, "shader objects hr=0x%08lx", (unsigned long)hr);
+    if (FAILED(hr)) return sc_h_generic_fail(SC_H_GENERIC_ERR_SHADERS, "shader objects hr=0x%08lx", (unsigned long)hr);
 
     D3D11_SAMPLER_DESC sd = {};
     sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -1689,7 +1691,7 @@ static int create_compositor(Pipeline* p, int main10) {
     sp.base[0] = (float)p->src_w; sp.base[1] = (float)p->src_h;
     sp.base[2] = (p->src_w != p->cfg.out_width || p->src_h != p->cfg.out_height) ? 1.f : 0.f;
     sp.base[3] = p->lanczos ? 1.f : 0.f;
-    if (sp.base[2] > 0.5f) tg_log("base scaler: %s (%dx%d -> %dx%d)", p->lanczos ? "LANCZOS3 (2-pass)" : "BILINEAR",
+    if (sp.base[2] > 0.5f) sc_h_generic_log("base scaler: %s (%dx%d -> %dx%d)", p->lanczos ? "LANCZOS3 (2-pass)" : "BILINEAR",
                                   p->src_w, p->src_h, p->cfg.out_width, p->cfg.out_height);
     if (p->lanczos) {
         // Horizontal-pass targets: luma (out_w x src_h), chroma (out_w/2 x src_h/2), float codes.
@@ -1712,14 +1714,14 @@ static int create_compositor(Pipeline* p, int main10) {
         if (SUCCEEDED(hr)) hr = p->dev->CreatePixelShader(bh->GetBufferPointer(), bh->GetBufferSize(), nullptr, &p->ps_hy);
         if (SUCCEEDED(hr)) hr = p->dev->CreatePixelShader(bhuv->GetBufferPointer(), bhuv->GetBufferSize(), nullptr, &p->ps_huv);
         SAFE_RELEASE(bh); SAFE_RELEASE(bhuv);
-        if (FAILED(hr)) return tg_fail(TG_ERR_SHADERS, "lanczos resources hr=0x%08lx", (unsigned long)hr);
+        if (FAILED(hr)) return sc_h_generic_fail(SC_H_GENERIC_ERR_SHADERS, "lanczos resources hr=0x%08lx", (unsigned long)hr);
     }
     D3D11_BUFFER_DESC bd = {};
     bd.ByteWidth = sizeof(ShaderParams); bd.Usage = D3D11_USAGE_IMMUTABLE; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     D3D11_SUBRESOURCE_DATA init = { &sp, 0, 0 };
     hr = p->dev->CreateBuffer(&bd, &init, &p->cb);
-    if (FAILED(hr)) return tg_fail(TG_ERR_SHADERS, "constant buffer hr=0x%08lx", (unsigned long)hr);
-    return TG_OK;
+    if (FAILED(hr)) return sc_h_generic_fail(SC_H_GENERIC_ERR_SHADERS, "constant buffer hr=0x%08lx", (unsigned long)hr);
+    return SC_H_GENERIC_OK;
 }
 
 static RtvCacheEntry* rtv_for(Pipeline* p, ID3D11Texture2D* tex, int index) {
@@ -1832,7 +1834,7 @@ static uint8_t* g_pv_out;
 static size_t g_pv_cap;
 static int g_pv_w, g_pv_h, g_pv_frame;
 static int64_t g_pv_seq, g_pv_taken;
-static TgPreviewStats g_pv_st;
+static ScHGenericPreviewStats g_pv_st;
 
 static void pv_release(Pipeline* p) {
     for (int i = 0; i < p->pv_srv_count; ++i) {
@@ -1858,10 +1860,10 @@ static void pv_release(Pipeline* p) {
     ReleaseSRWLockExclusive(&g_pv_lock);
 }
 
-static int pv_open(Pipeline* p, const TgPreviewConfig* c) {
-    if (p->pv_ready) return tg_fail(TG_ERR_STATE, "preview already configured");
+static int pv_open(Pipeline* p, const ScHGenericPreviewConfig* c) {
+    if (p->pv_ready) return sc_h_generic_fail(SC_H_GENERIC_ERR_STATE, "preview already configured");
     if (c->width < 16 || c->height < 16 || c->width > 4096 || c->height > 4096 || (c->width & 1) || (c->height & 1))
-        return tg_fail(TG_ERR_ARGS, "invalid preview size %dx%d", c->width, c->height);
+        return sc_h_generic_fail(SC_H_GENERIC_ERR_ARGS, "invalid preview size %dx%d", c->width, c->height);
     p->pv_w = c->width; p->pv_h = c->height;
     p->pv_every = c->every_n_frames > 0 ? c->every_n_frames : 1;
     p->pv_rot180 = c->rot180 ? 1 : 0;
@@ -1890,9 +1892,9 @@ static int pv_open(Pipeline* p, const TgPreviewConfig* c) {
             if (m) fn = (PFN_D3DCompile)GetProcAddress(m, "D3DCompile");
         }
         ID3DBlob* err = nullptr;
-        hr = fn ? fn(kPreviewShaderSrc, strlen(kPreviewShaderSrc), "tg_preview", nullptr, nullptr, "PS_PV", "ps_4_0",
+        hr = fn ? fn(kPreviewShaderSrc, strlen(kPreviewShaderSrc), "sc_h_generic_preview", nullptr, nullptr, "PS_PV", "ps_4_0",
                      D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &blob, &err) : E_FAIL;
-        if (FAILED(hr) && err) tg_log("preview shader: %s", (const char*)err->GetBufferPointer());
+        if (FAILED(hr) && err) sc_h_generic_log("preview shader: %s", (const char*)err->GetBufferPointer());
         SAFE_RELEASE(err);
     }
     if (SUCCEEDED(hr)) hr = p->dev->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &p->pv_ps);
@@ -1920,7 +1922,7 @@ static int pv_open(Pipeline* p, const TgPreviewConfig* c) {
     }
     if (FAILED(hr)) {
         pv_release(p);
-        return tg_fail(TG_ERR_SHADERS, "preview resources hr=0x%08lx", (unsigned long)hr);
+        return sc_h_generic_fail(SC_H_GENERIC_ERR_SHADERS, "preview resources hr=0x%08lx", (unsigned long)hr);
     }
     AcquireSRWLockExclusive(&g_pv_lock);
     g_pv_cap = (size_t)c->width * c->height * 4;
@@ -1931,11 +1933,11 @@ static int pv_open(Pipeline* p, const TgPreviewConfig* c) {
     g_pv_st.struct_size = sizeof(g_pv_st);
     const bool alloc_ok = g_pv_out != nullptr;
     ReleaseSRWLockExclusive(&g_pv_lock);
-    if (!alloc_ok) { pv_release(p); return tg_fail(TG_ERR_STATE, "preview buffer allocation failed"); }
+    if (!alloc_ok) { pv_release(p); return sc_h_generic_fail(SC_H_GENERIC_ERR_STATE, "preview buffer allocation failed"); }
     p->pv_ready = true;
-    tg_log("preview tap: %dx%d every %d frames rot180=%d enabled=%d (GPU box downscale, async staging x%d)", c->width,
+    sc_h_generic_log("preview tap: %dx%d every %d frames rot180=%d enabled=%d (GPU box downscale, async staging x%d)", c->width,
            c->height, p->pv_every, p->pv_rot180, c->enabled ? 1 : 0, PV_RING);
-    return TG_OK;
+    return SC_H_GENERIC_OK;
 }
 
 // Reads back finished slots into the CPU-side latest frame.  Never waits: a
@@ -2014,7 +2016,7 @@ static void pv_capture(Pipeline* p, ID3D11Texture2D* tex, int index, int frame) 
         if (++p->pv_fail >= 3) {
             InterlockedExchange(&p->pv_enabled, 0);
             g_pv_st.disabled_after_errors = 1;
-            tg_log("preview tap disabled after repeated SRV failures (export continues)");
+            sc_h_generic_log("preview tap disabled after repeated SRV failures (export continues)");
         }
         return;
     }
@@ -2065,13 +2067,13 @@ static enum AVPixelFormat get_hw_format_srv(AVCodecContext* ctx, const enum AVPi
                 av_buffer_unref(&ctx->hw_frames_ctx);
                 ctx->hw_frames_ctx = fr;
                 if (p) p->dec_srv = true;
-                tg_log("O1 decode SRV: decoder pool %d x %dx%d with SHADER_RESOURCE", fc->initial_pool_size,
+                sc_h_generic_log("O1 decode SRV: decoder pool %d x %dx%d with SHADER_RESOURCE", fc->initial_pool_size,
                        fc->width, fc->height);
                 return *f;
             }
             av_buffer_unref(&fr);
         }
-        tg_log("O1 decode SRV: SHADER_RESOURCE decoder frames refused - copy path");
+        sc_h_generic_log("O1 decode SRV: SHADER_RESOURCE decoder frames refused - copy path");
         return *f;
     }
     return fmts[0];
@@ -2086,24 +2088,24 @@ static enum AVPixelFormat get_hw_format(AVCodecContext*, const enum AVPixelForma
 static int open_decoder(Pipeline* p) {
     double t0 = qpc_ms();
     int r = avformat_open_input(&p->fmt, p->cfg.input_path, nullptr, nullptr);
-    if (r < 0) return tg_fail(TG_ERR_INPUT, "cannot open %s (%d)", p->cfg.input_path, r);
+    if (r < 0) return sc_h_generic_fail(SC_H_GENERIC_ERR_INPUT, "cannot open %s (%d)", p->cfg.input_path, r);
     r = avformat_find_stream_info(p->fmt, nullptr);
-    if (r < 0) return tg_fail(TG_ERR_INPUT, "stream info failed (%d)", r);
+    if (r < 0) return sc_h_generic_fail(SC_H_GENERIC_ERR_INPUT, "stream info failed (%d)", r);
     p->vstream = av_find_best_stream(p->fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
-    if (p->vstream < 0) return tg_fail(TG_ERR_NO_VIDEO, "no video stream");
+    if (p->vstream < 0) return sc_h_generic_fail(SC_H_GENERIC_ERR_NO_VIDEO, "no video stream");
     for (unsigned i = 0; i < p->fmt->nb_streams; ++i)
         if ((int)i != p->vstream) p->fmt->streams[i]->discard = AVDISCARD_ALL;
     AVStream* st = p->fmt->streams[p->vstream];
     const AVCodec* dc = avcodec_find_decoder(st->codecpar->codec_id);
-    if (!dc) return tg_fail(TG_ERR_DECODER, "no decoder for codec id %d", (int)st->codecpar->codec_id);
+    if (!dc) return sc_h_generic_fail(SC_H_GENERIC_ERR_DECODER, "no decoder for codec id %d", (int)st->codecpar->codec_id);
     p->src_w = st->codecpar->width;
     p->src_h = st->codecpar->height;
     const AVPixFmtDescriptor* desc = av_pix_fmt_desc_get((enum AVPixelFormat)st->codecpar->format);
     int depth = desc ? desc->comp[0].depth : 8;
     if (p->cfg.main10 && depth < 10)
-        return tg_fail(TG_ERR_SOURCE_FORMAT, "Main10 requested but source is %d-bit (no silent upconversion)", depth);
+        return sc_h_generic_fail(SC_H_GENERIC_ERR_SOURCE_FORMAT, "Main10 requested but source is %d-bit (no silent upconversion)", depth);
     if (!p->cfg.main10 && depth > 8)
-        return tg_fail(TG_ERR_SOURCE_FORMAT, "8-bit output requested for a %d-bit source (no silent downconversion)", depth);
+        return sc_h_generic_fail(SC_H_GENERIC_ERR_SOURCE_FORMAT, "8-bit output requested for a %d-bit source (no silent downconversion)", depth);
 
     for (int attempt = 0; attempt < 2; ++attempt) {
         bool hw = attempt == 0 && p->cfg.allow_hw_decode && p->hw_device;
@@ -2121,7 +2123,7 @@ static int open_decoder(Pipeline* p) {
         }
         r = avcodec_open2(p->dec, dc, nullptr);
         if (r >= 0) { p->hw_decode = hw; break; }
-        tg_log("decoder open (%s) failed (%d)", hw ? "D3D11VA" : "software", r);
+        sc_h_generic_log("decoder open (%s) failed (%d)", hw ? "D3D11VA" : "software", r);
         avcodec_free_context(&p->dec);
         if (!hw) break;
     }
@@ -2133,38 +2135,38 @@ static int open_decoder(Pipeline* p) {
         if (avcodec_open2(p->dec, dc, nullptr) < 0) avcodec_free_context(&p->dec);
         p->hw_decode = false;
     }
-    if (!p->dec) return tg_fail(TG_ERR_DECODER, "decoder open failed");
+    if (!p->dec) return sc_h_generic_fail(SC_H_GENERIC_ERR_DECODER, "decoder open failed");
     if (!p->pkt) p->pkt = av_packet_alloc();
     if (!p->dec_frame) p->dec_frame = av_frame_alloc();
     if (!p->sw_frame) p->sw_frame = av_frame_alloc();
     p->st.t_decoder_open_ms = qpc_ms() - t0;
-    tg_log("input %dx%d %s %d-bit, decoder=%s (%.1f ms)", p->src_w, p->src_h, dc->name, depth,
+    sc_h_generic_log("input %dx%d %s %d-bit, decoder=%s (%.1f ms)", p->src_w, p->src_h, dc->name, depth,
            p->hw_decode ? "D3D11VA" : "SOFTWARE", p->st.t_decoder_open_ms);
-    return TG_OK;
+    return SC_H_GENERIC_OK;
 }
 
-// Returns TG_OK with p->dec_frame filled, TG_EOF, or an error.
+// Returns SC_H_GENERIC_OK with p->dec_frame filled, SC_H_GENERIC_EOF, or an error.
 static int decode_next_raw(Pipeline* p) {
     for (;;) {
         av_frame_unref(p->dec_frame);
         int r = avcodec_receive_frame(p->dec, p->dec_frame);
-        if (r >= 0) return TG_OK;
-        if (r == AVERROR_EOF) return TG_EOF;
-        if (r != AVERROR(EAGAIN)) return tg_fail(TG_ERR_DECODE, "avcodec_receive_frame (%d)", r);
+        if (r >= 0) return SC_H_GENERIC_OK;
+        if (r == AVERROR_EOF) return SC_H_GENERIC_EOF;
+        if (r != AVERROR(EAGAIN)) return sc_h_generic_fail(SC_H_GENERIC_ERR_DECODE, "avcodec_receive_frame (%d)", r);
         if (p->demux_eof) {
-            if (p->decoder_flushed) return TG_EOF;
+            if (p->decoder_flushed) return SC_H_GENERIC_EOF;
             avcodec_send_packet(p->dec, nullptr);
             p->decoder_flushed = true;
             continue;
         }
         r = av_read_frame(p->fmt, p->pkt);
         if (r == AVERROR_EOF) { p->demux_eof = true; continue; }
-        if (r < 0) return tg_fail(TG_ERR_DECODE, "av_read_frame (%d)", r);
+        if (r < 0) return sc_h_generic_fail(SC_H_GENERIC_ERR_DECODE, "av_read_frame (%d)", r);
         if (p->pkt->stream_index == p->vstream) {
             r = avcodec_send_packet(p->dec, p->pkt);
             if (r < 0 && r != AVERROR(EAGAIN) && r != AVERROR_INVALIDDATA) {
                 av_packet_unref(p->pkt);
-                return tg_fail(TG_ERR_DECODE, "avcodec_send_packet (%d)", r);
+                return sc_h_generic_fail(SC_H_GENERIC_ERR_DECODE, "avcodec_send_packet (%d)", r);
             }
         }
         av_packet_unref(p->pkt);
@@ -2173,7 +2175,7 @@ static int decode_next_raw(Pipeline* p) {
 
 static int seek_segment(Pipeline* p, int index, bool reopen) {
     double started = qpc_ms();
-    TgSourceSegment* s = &p->segments[index];
+    ScHGenericSourceSegment* s = &p->segments[index];
     if (reopen) {
         int old_w = p->src_w, old_h = p->src_h;
         av_frame_unref(p->dec_frame);
@@ -2187,16 +2189,16 @@ static int seek_segment(Pipeline* p, int index, bool reopen) {
         p->cfg.input_path = s->input_path;
         int r = open_decoder(p);
         p->cfg.input_path = nullptr;
-        if (r != TG_OK) return r;
+        if (r != SC_H_GENERIC_OK) return r;
         if (p->src_w != old_w || p->src_h != old_h || !p->hw_decode)
-            return tg_fail(TG_ERR_SOURCE_FORMAT, "segment changed dimensions or lost D3D11VA");
+            return sc_h_generic_fail(SC_H_GENERIC_ERR_SOURCE_FORMAT, "segment changed dimensions or lost D3D11VA");
     }
     AVStream* st = p->fmt->streams[p->vstream];
     AVRational frame_tb = { p->cfg.fps_den, p->cfg.fps_num };
     int64_t origin = st->start_time == AV_NOPTS_VALUE ? 0 : st->start_time;
     p->seek_target_pts = origin + av_rescale_q(s->first_frame, frame_tb, st->time_base);
     int r = av_seek_frame(p->fmt, p->vstream, p->seek_target_pts, AVSEEK_FLAG_BACKWARD);
-    if (r < 0) return tg_fail(TG_ERR_DECODE, "segment %d seek failed (%d)", index + 1, r);
+    if (r < 0) return sc_h_generic_fail(SC_H_GENERIC_ERR_DECODE, "segment %d seek failed (%d)", index + 1, r);
     avcodec_flush_buffers(p->dec);
     av_packet_unref(p->pkt);
     av_frame_unref(p->dec_frame);
@@ -2204,42 +2206,42 @@ static int seek_segment(Pipeline* p, int index, bool reopen) {
     p->segment_index = index;
     p->segment_frame = 0;
     p->seek_pending = true;
-    tg_log("CUT seek segment=%d/%d path=%s source_first=%lld frames=%lld output_first=%d seek_ms=%.3f",
+    sc_h_generic_log("CUT seek segment=%d/%d path=%s source_first=%lld frames=%lld output_first=%d seek_ms=%.3f",
            index + 1, p->cfg.segment_count, s->input_path, (long long)s->first_frame,
            (long long)s->frame_count, p->st.frames_encoded, qpc_ms() - started);
-    return TG_OK;
+    return SC_H_GENERIC_OK;
 }
 
 static int decode_next(Pipeline* p) {
     if (!p->cfg.segment_count) return decode_next_raw(p);
-    TgSourceSegment* s = &p->segments[p->segment_index];
+    ScHGenericSourceSegment* s = &p->segments[p->segment_index];
     if (p->segment_frame == s->frame_count) {
         int next = p->segment_index + 1;
-        if (next == p->cfg.segment_count) return TG_EOF;
+        if (next == p->cfg.segment_count) return SC_H_GENERIC_EOF;
         bool reopen = strcmp(s->input_path, p->segments[next].input_path) != 0;
         int r = seek_segment(p, next, reopen);
-        if (r != TG_OK) return r;
+        if (r != SC_H_GENERIC_OK) return r;
         s = &p->segments[next];
     }
     for (;;) {
-        if (p->cancelled) return TG_ERR_CANCELLED;
+        if (p->cancelled) return SC_H_GENERIC_ERR_CANCELLED;
         int r = decode_next_raw(p);
-        if (r != TG_OK) return tg_fail(TG_ERR_DECODE, "segment ended before its planned last frame (%d)", r);
+        if (r != SC_H_GENERIC_OK) return sc_h_generic_fail(SC_H_GENERIC_ERR_DECODE, "segment ended before its planned last frame (%d)", r);
         int64_t pts = p->dec_frame->best_effort_timestamp;
-        if (pts == AV_NOPTS_VALUE) return tg_fail(TG_ERR_DECODE, "segment requires source timestamps");
+        if (pts == AV_NOPTS_VALUE) return sc_h_generic_fail(SC_H_GENERIC_ERR_DECODE, "segment requires source timestamps");
         if (p->seek_pending && pts < p->seek_target_pts) continue;  // GOP preroll only
         AVStream* st = p->fmt->streams[p->vstream];
         int64_t origin = st->start_time == AV_NOPTS_VALUE ? 0 : st->start_time;
         AVRational frame_tb = { p->cfg.fps_den, p->cfg.fps_num };
         if (av_compare_ts(pts - origin, st->time_base, s->first_frame + p->segment_frame, frame_tb) != 0)
-            return tg_fail(TG_ERR_DECODE, "segment CFR frame boundary mismatch: source=%lld pts=%lld",
+            return sc_h_generic_fail(SC_H_GENERIC_ERR_DECODE, "segment CFR frame boundary mismatch: source=%lld pts=%lld",
                            (long long)(s->first_frame + p->segment_frame), (long long)pts);
         p->seek_pending = false;
         if (!p->segment_frame || p->segment_frame == s->frame_count - 1)
-            tg_log("CUT decoded segment=%d source_frame=%lld output_frame=%d", p->segment_index + 1,
+            sc_h_generic_log("CUT decoded segment=%d source_frame=%lld output_frame=%d", p->segment_index + 1,
                    (long long)(s->first_frame + p->segment_frame), p->st.frames_encoded);
         ++p->segment_frame;
-        return TG_OK;
+        return SC_H_GENERIC_OK;
     }
 }
 
@@ -2250,10 +2252,10 @@ static int upload_sw_frame(Pipeline* p, AVFrame* f) {
         td.Width = p->src_w; td.Height = p->src_h; td.MipLevels = 1; td.ArraySize = 1; td.Format = p->frame_fmt;
         td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_STAGING; td.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
         if (FAILED(p->dev->CreateTexture2D(&td, nullptr, &p->base_staging)))
-            return tg_fail(TG_ERR_DECODE, "staging texture for software decode failed");
+            return sc_h_generic_fail(SC_H_GENERIC_ERR_DECODE, "staging texture for software decode failed");
     }
     D3D11_MAPPED_SUBRESOURCE m;
-    if (FAILED(p->ctx->Map(p->base_staging, 0, D3D11_MAP_WRITE, 0, &m))) return tg_fail(TG_ERR_DECODE, "Map staging");
+    if (FAILED(p->ctx->Map(p->base_staging, 0, D3D11_MAP_WRITE, 0, &m))) return sc_h_generic_fail(SC_H_GENERIC_ERR_DECODE, "Map staging");
     uint8_t* dst = (uint8_t*)m.pData;
     int w = p->src_w, h = p->src_h;
     bool ten = p->frame_fmt == DXGI_FORMAT_P010;
@@ -2288,7 +2290,7 @@ static int upload_sw_frame(Pipeline* p, AVFrame* f) {
     p->ctx->Unmap(p->base_staging, 0);
     p->ctx->CopyResource(p->base_tex, p->base_staging);
     p->st.base_upload_bytes += (int64_t)w * h * 3 / 2 * (ten ? 2 : 1);
-    return TG_OK;
+    return SC_H_GENERIC_OK;
 }
 
 // ---------------------------------------------------------------------------
@@ -2300,13 +2302,13 @@ static int write_out(Pipeline* p, const uint8_t* data, int size) {
     while (size > 0) {
         DWORD wrote = 0;
         if (!WriteFile(p->out_handle, data, (DWORD)size, &wrote, nullptr) || wrote == 0)
-            return tg_fail(TG_ERR_WRITE, "WriteFile failed (err=%lu)", GetLastError());
+            return sc_h_generic_fail(SC_H_GENERIC_ERR_WRITE, "WriteFile failed (err=%lu)", GetLastError());
         data += wrote;
         size -= (int)wrote;
         p->st.bytes_written += wrote;
     }
     p->st.sum_write_ms += qpc_ms() - t0;
-    return TG_OK;
+    return SC_H_GENERIC_OK;
 }
 
 static int drain_packets(Pipeline* p) {
@@ -2314,8 +2316,8 @@ static int drain_packets(Pipeline* p) {
         double t0 = qpc_ms();
         int r = avcodec_receive_packet(p->enc, p->out_pkt);
         p->st.sum_encode_receive_ms += qpc_ms() - t0;
-        if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) return TG_OK;
-        if (r < 0) return tg_fail(TG_ERR_ENCODE, "avcodec_receive_packet (%d)", r);
+        if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) return SC_H_GENERIC_OK;
+        if (r < 0) return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODE, "avcodec_receive_packet (%d)", r);
         if (p->st.packets_written == 0) {
             p->st.t_first_encoded_ms = qpc_ms() - p->t_open0;
             int prof = 0, dl = 0, dc = 0;
@@ -2323,17 +2325,17 @@ static int drain_packets(Pipeline* p) {
                 p->st.sps_profile_idc = prof;
                 p->st.sps_bit_depth_luma = dl;
                 p->sps_depth_chroma = dc;
-                tg_log("first packet SPS: profile_idc=%d bit_depth luma=%d chroma=%d", prof, dl, dc);
+                sc_h_generic_log("first packet SPS: profile_idc=%d bit_depth luma=%d chroma=%d", prof, dl, dc);
             }
             if (p->cfg.main10 && (prof != 2 || dl != 10)) {
                 av_packet_unref(p->out_pkt);
-                return tg_fail(TG_ERR_ENCODER_PROFILE, "encoder produced profile_idc=%d depth=%d instead of Main10",
+                return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODER_PROFILE, "encoder produced profile_idc=%d depth=%d instead of Main10",
                                prof, dl);
             }
         }
         int wr = write_out(p, p->out_pkt->data, p->out_pkt->size);
         av_packet_unref(p->out_pkt);
-        if (wr != TG_OK) return wr;
+        if (wr != SC_H_GENERIC_OK) return wr;
         p->st.packets_written++;
     }
 }
@@ -2347,7 +2349,7 @@ static int send_to_encoder(Pipeline* p, AVFrame* frame) {
         mapped->format = AV_PIX_FMT_QSV;
         mapped->hw_frames_ctx = av_buffer_ref(p->enc_qsv_frames);
         int r = av_hwframe_map(mapped, frame, AV_HWFRAME_MAP_DIRECT | AV_HWFRAME_MAP_READ);
-        if (r < 0) { av_frame_free(&mapped); return tg_fail(TG_ERR_ENCODE, "D3D11->QSV map failed (%d)", r); }
+        if (r < 0) { av_frame_free(&mapped); return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODE, "D3D11->QSV map failed (%d)", r); }
         av_frame_copy_props(mapped, frame);
         to_send = mapped;
     } else if (frame && !p->enc_hw_input) {
@@ -2355,7 +2357,7 @@ static int send_to_encoder(Pipeline* p, AVFrame* frame) {
         hw_lock(p);
         int r = av_hwframe_transfer_data(sw, frame, 0);
         hw_unlock(p);
-        if (r < 0) { av_frame_free(&sw); return tg_fail(TG_ERR_ENCODE, "GPU->CPU download for encoder (%d)", r); }
+        if (r < 0) { av_frame_free(&sw); return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODE, "GPU->CPU download for encoder (%d)", r); }
         av_frame_copy_props(sw, frame);
         to_send = sw;
     }
@@ -2366,12 +2368,12 @@ static int send_to_encoder(Pipeline* p, AVFrame* frame) {
         if (r == AVERROR(EAGAIN)) {
             p->st.encoder_eagain++;
             int d = drain_packets(p);
-            if (d != TG_OK) { av_frame_free(&mapped); av_frame_free(&sw); return d; }
+            if (d != SC_H_GENERIC_OK) { av_frame_free(&mapped); av_frame_free(&sw); return d; }
             continue;
         }
         av_frame_free(&mapped);
         av_frame_free(&sw);
-        if (r < 0 && !(frame == nullptr && r == AVERROR_EOF)) return tg_fail(TG_ERR_ENCODE, "avcodec_send_frame (%d)", r);
+        if (r < 0 && !(frame == nullptr && r == AVERROR_EOF)) return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODE, "avcodec_send_frame (%d)", r);
         return drain_packets(p);
     }
 }
@@ -2414,38 +2416,39 @@ static void amf_close(Pipeline* p) {
 static int amf_set(Pipeline* p, const wchar_t* name, amf_int64 v, bool required) {
     AMF_RESULT r = p->amf_enc->SetProperty(name, v);
     if (r != AMF_OK && required)
-        return tg_fail(TG_ERR_ENCODER_OPEN, "AMF SetProperty(%ls=%lld) failed: %s (%d)", name, (long long)v,
+        return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODER_OPEN, "AMF SetProperty(%ls=%lld) failed: %s (%d)", name, (long long)v,
                        amf_result_name(r), (int)r);
-    if (r != AMF_OK) tg_log("AMF optional property %ls=%lld not accepted: %s", name, (long long)v, amf_result_name(r));
-    return TG_OK;
+    if (r != AMF_OK) sc_h_generic_log("AMF optional property %ls=%lld not accepted: %s", name, (long long)v, amf_result_name(r));
+    return SC_H_GENERIC_OK;
 }
 
 static int amf_open(Pipeline* p, int w, int h, int main10, int full_range, int target_kbps, int max_kbps,
                     int buffer_kbits, int gop, int fps_num, int fps_den, const char* quality) {
     double t0 = qpc_ms();
-    // TELEM_GENERIC_AMF_DLL: diagnostic only (regression test of a missing runtime).
+    // SC_H_GENERIC_AMF_DLL: diagnostic only (regression test of a missing runtime).
     wchar_t dll[MAX_PATH] = AMF_DLL_NAME;
-    if (const char* v = getenv("TELEM_GENERIC_AMF_DLL")) MultiByteToWideChar(CP_UTF8, 0, v, -1, dll, MAX_PATH);
+    if (auto v = sc_h_generic_env("SC_H_GENERIC_AMF_DLL", "TELEM_GENERIC_AMF_DLL"); v && !v->empty())
+        MultiByteToWideChar(CP_UTF8, 0, v->c_str(), -1, dll, MAX_PATH);
     p->amf_lib = LoadLibraryW(dll);
-    if (!p->amf_lib) return tg_fail(TG_ERR_ENCODER_MISSING, "AMF runtime %ls not found (no AMD driver)", dll);
+    if (!p->amf_lib) return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODER_MISSING, "AMF runtime %ls not found (no AMD driver)", dll);
     AMFQueryVersion_Fn query = (AMFQueryVersion_Fn)GetProcAddress(p->amf_lib, AMF_QUERY_VERSION_FUNCTION_NAME);
     AMFInit_Fn init = (AMFInit_Fn)GetProcAddress(p->amf_lib, AMF_INIT_FUNCTION_NAME);
-    if (!query || !init) return tg_fail(TG_ERR_ENCODER_MISSING, "AMF runtime exports missing");
+    if (!query || !init) return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODER_MISSING, "AMF runtime exports missing");
     amf_uint64 ver = 0;
     query(&ver);
     p->st.amf_runtime_version = ver;
     AMF_RESULT r = init(AMF_FULL_VERSION, &p->amf_factory);
     if (r != AMF_OK || !p->amf_factory)
-        return tg_fail(TG_ERR_ENCODER_OPEN, "AMFInit(SDK %d.%d.%d) on runtime %d.%d.%d failed: %s (%d)", AMF_VERSION_MAJOR,
+        return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODER_OPEN, "AMFInit(SDK %d.%d.%d) on runtime %d.%d.%d failed: %s (%d)", AMF_VERSION_MAJOR,
                        AMF_VERSION_MINOR, AMF_VERSION_RELEASE, (int)AMF_GET_MAJOR_VERSION(ver),
                        (int)AMF_GET_MINOR_VERSION(ver), (int)AMF_GET_SUBMINOR_VERSION(ver), amf_result_name(r), (int)r);
     r = p->amf_factory->CreateContext(&p->amf_ctx);
-    if (r != AMF_OK) return tg_fail(TG_ERR_ENCODER_OPEN, "AMF CreateContext failed: %s", amf_result_name(r));
+    if (r != AMF_OK) return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODER_OPEN, "AMF CreateContext failed: %s", amf_result_name(r));
     r = p->amf_ctx->InitDX11(p->dev);
-    if (r != AMF_OK) return tg_fail(TG_ERR_ENCODER_OPEN, "AMF InitDX11 on the pipeline device failed: %s", amf_result_name(r));
+    if (r != AMF_OK) return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODER_OPEN, "AMF InitDX11 on the pipeline device failed: %s", amf_result_name(r));
     r = p->amf_factory->CreateComponent(p->amf_ctx, AMFVideoEncoder_HEVC, &p->amf_enc);
     if (r != AMF_OK || !p->amf_enc)
-        return tg_fail(TG_ERR_ENCODER_MISSING, "AMF CreateComponent(HEVC) failed: %s (%d)", amf_result_name(r), (int)r);
+        return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODER_MISSING, "AMF CreateComponent(HEVC) failed: %s (%d)", amf_result_name(r), (int)r);
 
     bool speed = quality && strcmp(quality, "speed") == 0;
     bool best = quality && strcmp(quality, "quality") == 0;
@@ -2453,22 +2456,22 @@ static int amf_open(Pipeline* p, int w, int h, int main10, int full_range, int t
                              : (best ? AMF_VIDEO_ENCODER_HEVC_QUALITY_PRESET_QUALITY : AMF_VIDEO_ENCODER_HEVC_QUALITY_PRESET_BALANCED);
     const amf_int64 profile2020 = full_range ? AMF_VIDEO_CONVERTER_COLOR_PROFILE_FULL_2020 : AMF_VIDEO_CONVERTER_COLOR_PROFILE_2020;
     const amf_int64 profile709 = full_range ? AMF_VIDEO_CONVERTER_COLOR_PROFILE_FULL_709 : AMF_VIDEO_CONVERTER_COLOR_PROFILE_709;
-    int rc = TG_OK;
-    if (rc == TG_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_USAGE, AMF_VIDEO_ENCODER_HEVC_USAGE_TRANSCODING, true);
-    if (rc == TG_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_QUALITY_PRESET, preset, true);
-    if (rc == TG_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_PROFILE,
+    int rc = SC_H_GENERIC_OK;
+    if (rc == SC_H_GENERIC_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_USAGE, AMF_VIDEO_ENCODER_HEVC_USAGE_TRANSCODING, true);
+    if (rc == SC_H_GENERIC_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_QUALITY_PRESET, preset, true);
+    if (rc == SC_H_GENERIC_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_PROFILE,
                                   main10 ? AMF_VIDEO_ENCODER_HEVC_PROFILE_MAIN_10 : AMF_VIDEO_ENCODER_HEVC_PROFILE_MAIN, true);
-    if (rc == TG_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_COLOR_BIT_DEPTH, main10 ? AMF_COLOR_BIT_DEPTH_10 : AMF_COLOR_BIT_DEPTH_8, true);
-    if (rc == TG_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_RATE_CONTROL_METHOD,
+    if (rc == SC_H_GENERIC_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_COLOR_BIT_DEPTH, main10 ? AMF_COLOR_BIT_DEPTH_10 : AMF_COLOR_BIT_DEPTH_8, true);
+    if (rc == SC_H_GENERIC_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_RATE_CONTROL_METHOD,
                                   AMF_VIDEO_ENCODER_HEVC_RATE_CONTROL_METHOD_PEAK_CONSTRAINED_VBR, true);
-    if (rc == TG_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_TARGET_BITRATE, (amf_int64)target_kbps * 1000, true);
-    if (rc == TG_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_PEAK_BITRATE, (amf_int64)max_kbps * 1000, true);
-    if (rc == TG_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_VBV_BUFFER_SIZE, (amf_int64)buffer_kbits * 1000, true);
-    if (rc == TG_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_INITIAL_VBV_BUFFER_FULLNESS, 64, false);
-    if (rc == TG_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_GOP_SIZE, gop > 0 ? gop : 60, false);
-    if (rc == TG_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_HEADER_INSERTION_MODE,
+    if (rc == SC_H_GENERIC_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_TARGET_BITRATE, (amf_int64)target_kbps * 1000, true);
+    if (rc == SC_H_GENERIC_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_PEAK_BITRATE, (amf_int64)max_kbps * 1000, true);
+    if (rc == SC_H_GENERIC_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_VBV_BUFFER_SIZE, (amf_int64)buffer_kbits * 1000, true);
+    if (rc == SC_H_GENERIC_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_INITIAL_VBV_BUFFER_FULLNESS, 64, false);
+    if (rc == SC_H_GENERIC_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_GOP_SIZE, gop > 0 ? gop : 60, false);
+    if (rc == SC_H_GENERIC_OK) rc = amf_set(p, AMF_VIDEO_ENCODER_HEVC_HEADER_INSERTION_MODE,
                                   AMF_VIDEO_ENCODER_HEVC_HEADER_INSERTION_MODE_IDR_ALIGNED, true);
-    if (rc != TG_OK) return rc;
+    if (rc != SC_H_GENERIC_OK) return rc;
     p->amf_enc->SetProperty(AMF_VIDEO_ENCODER_HEVC_FRAMESIZE, AMFConstructSize(w, h));
     p->amf_enc->SetProperty(AMF_VIDEO_ENCODER_HEVC_FRAMERATE, AMFConstructRate(fps_num, fps_den));
     // Colour signalling (VUI) - same values the libavcodec path writes; it
@@ -2490,13 +2493,13 @@ static int amf_open(Pipeline* p, int w, int h, int main10, int full_range, int t
     amf::AMF_SURFACE_FORMAT fmt = main10 ? amf::AMF_SURFACE_P010 : amf::AMF_SURFACE_NV12;
     r = p->amf_enc->Init(fmt, w, h);
     if (r != AMF_OK)
-        return tg_fail(TG_ERR_ENCODER_OPEN, "AMF HEVC Init(%s %dx%d) failed: %s (%d)", main10 ? "P010" : "NV12", w, h,
+        return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODER_OPEN, "AMF HEVC Init(%s %dx%d) failed: %s (%d)", main10 ? "P010" : "NV12", w, h,
                        amf_result_name(r), (int)r);
     amf_int64 prof = -1, depth = -1;
     p->amf_enc->GetProperty(AMF_VIDEO_ENCODER_HEVC_PROFILE, &prof);
     p->amf_enc->GetProperty(AMF_VIDEO_ENCODER_HEVC_COLOR_BIT_DEPTH, &depth);
     if (main10 && (prof != AMF_VIDEO_ENCODER_HEVC_PROFILE_MAIN_10 || depth != AMF_COLOR_BIT_DEPTH_10))
-        return tg_fail(TG_ERR_ENCODER_PROFILE, "AMF kept profile=%lld depth=%lld instead of Main10/10-bit", (long long)prof,
+        return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODER_PROFILE, "AMF kept profile=%lld depth=%lld instead of Main10/10-bit", (long long)prof,
                        (long long)depth);
 
     D3D11_TEXTURE2D_DESC td = {};
@@ -2506,7 +2509,7 @@ static int amf_open(Pipeline* p, int w, int h, int main10, int full_range, int t
     td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
     for (int i = 0; i < AMF_RING; ++i) {
         HRESULT hr = p->dev->CreateTexture2D(&td, nullptr, &p->amf_tex[i]);
-        if (FAILED(hr)) return tg_fail(TG_ERR_ENCODER_FRAMES, "AMF input surface %d hr=0x%08lx", i, (unsigned long)hr);
+        if (FAILED(hr)) return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODER_FRAMES, "AMF input surface %d hr=0x%08lx", i, (unsigned long)hr);
     }
     if (!p->out_pkt) p->out_pkt = av_packet_alloc();
     p->amf = true;
@@ -2518,7 +2521,7 @@ static int amf_open(Pipeline* p, int w, int h, int main10, int full_range, int t
     p->st.accepted_buffer_kbits = buffer_kbits;
     snprintf(p->st.encoder_name, sizeof(p->st.encoder_name), "amf_native");
     p->st.t_encoder_open_ms = qpc_ms() - t0;
-    tg_log("encoder amf_native opened: AMF runtime %d.%d.%d (SDK headers %d.%d.%d) HEVC %s %s %dx%d %s preset=%s "
+    sc_h_generic_log("encoder amf_native opened: AMF runtime %d.%d.%d (SDK headers %d.%d.%d) HEVC %s %s %dx%d %s preset=%s "
            "rc=PEAK_CONSTRAINED_VBR target=%d max=%d vbv=%d kbit gop=%d surfaces=%d query_timeout=%s profile=%lld depth=%lld "
            "input=D3D11 same device (%.1f ms)",
            (int)AMF_GET_MAJOR_VERSION(ver), (int)AMF_GET_MINOR_VERSION(ver), (int)AMF_GET_SUBMINOR_VERSION(ver),
@@ -2527,13 +2530,13 @@ static int amf_open(Pipeline* p, int w, int h, int main10, int full_range, int t
            main10 ? "P010" : "NV12", speed ? "SPEED" : (best ? "QUALITY" : "BALANCED"), target_kbps, max_kbps,
            buffer_kbits, gop, AMF_RING, p->amf_query_timeout ? "driver" : "poll", (long long)prof, (long long)depth,
            p->st.t_encoder_open_ms);
-    return TG_OK;
+    return SC_H_GENERIC_OK;
 }
 
 static int amf_emit(Pipeline* p, amf::AMFData* data) {
     amf::AMFBuffer* buf = nullptr;
     if (data->QueryInterface(amf::AMFBuffer::IID(), (void**)&buf) != AMF_OK || !buf)
-        return tg_fail(TG_ERR_ENCODE, "AMF output is not a buffer");
+        return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODE, "AMF output is not a buffer");
     const uint8_t* bytes = (const uint8_t*)buf->GetNative();
     int size = (int)buf->GetSize();
     amf_int64 qp = -1;
@@ -2550,19 +2553,19 @@ static int amf_emit(Pipeline* p, amf::AMFData* data) {
             p->st.sps_profile_idc = prof;
             p->st.sps_bit_depth_luma = dl;
             p->sps_depth_chroma = dc;
-            tg_log("first packet SPS: profile_idc=%d bit_depth luma=%d chroma=%d", prof, dl, dc);
+            sc_h_generic_log("first packet SPS: profile_idc=%d bit_depth luma=%d chroma=%d", prof, dl, dc);
         }
         if (p->cfg.main10 && (prof != 2 || dl != 10)) {
             buf->Release();
-            return tg_fail(TG_ERR_ENCODER_PROFILE, "AMF produced profile_idc=%d depth=%d instead of Main10", prof, dl);
+            return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODER_PROFILE, "AMF produced profile_idc=%d depth=%d instead of Main10", prof, dl);
         }
     }
     int r = write_out(p, bytes, size);
     buf->Release();
-    if (r != TG_OK) return r;
+    if (r != SC_H_GENERIC_OK) return r;
     p->st.packets_written++;
     p->amf_received++;
-    return TG_OK;
+    return SC_H_GENERIC_OK;
 }
 
 // block=true: waits for one packet (driver-side wait when QUERY_TIMEOUT is
@@ -2570,7 +2573,7 @@ static int amf_emit(Pipeline* p, amf::AMFData* data) {
 // is ready - only possible without QUERY_TIMEOUT, where QueryOutput returns
 // immediately; with it, every query may wait, so nothing is polled.
 static int amf_collect(Pipeline* p, bool block) {
-    if (!block && p->amf_query_timeout) return TG_OK;
+    if (!block && p->amf_query_timeout) return SC_H_GENERIC_OK;
     for (int spins = 0;; ++spins) {
         amf::AMFData* data = nullptr;
         double t0 = qpc_ms();
@@ -2579,30 +2582,30 @@ static int amf_collect(Pipeline* p, bool block) {
         if (r == AMF_OK && data) {
             int e = amf_emit(p, data);
             data->Release();
-            if (e != TG_OK) return e;
-            if (block) return TG_OK;
+            if (e != SC_H_GENERIC_OK) return e;
+            if (block) return SC_H_GENERIC_OK;
             continue;
         }
         if (data) data->Release();
-        if (r == AMF_EOF) return TG_EOF;
+        if (r == AMF_EOF) return SC_H_GENERIC_EOF;
         if (r != AMF_OK && r != AMF_REPEAT && r != AMF_NEED_MORE_INPUT)
-            return tg_fail(TG_ERR_ENCODE, "AMF QueryOutput failed: %s (%d)", amf_result_name(r), (int)r);
+            return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODE, "AMF QueryOutput failed: %s (%d)", amf_result_name(r), (int)r);
         if (!block) break;
-        if (p->cancelled) return TG_ERR_CANCELLED;
-        if (spins > 20000) return tg_fail(TG_ERR_ENCODE, "AMF produced no output for %d waits", spins);
+        if (p->cancelled) return SC_H_GENERIC_ERR_CANCELLED;
+        if (spins > 20000) return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODE, "AMF produced no output for %d waits", spins);
         if (!p->amf_query_timeout) Sleep(1);
     }
-    return TG_OK;
+    return SC_H_GENERIC_OK;
 }
 
 // Next free input surface: waits until the frame that last used the slot has
 // been returned by the encoder.
 static ID3D11Texture2D* amf_next_surface(Pipeline* p, int* err) {
-    *err = TG_OK;
+    *err = SC_H_GENERIC_OK;
     double t0 = qpc_ms();
     while (p->amf_submitted - p->amf_received >= AMF_RING - 1) {
         int r = amf_collect(p, true);
-        if (r != TG_OK) { *err = r == TG_EOF ? TG_ERR_ENCODE : r; return nullptr; }
+        if (r != SC_H_GENERIC_OK) { *err = r == SC_H_GENERIC_EOF ? SC_H_GENERIC_ERR_ENCODE : r; return nullptr; }
     }
     double w = qpc_ms() - t0;
     p->st.sum_amf_wait_ms += w;
@@ -2615,12 +2618,9 @@ static int amf_submit(Pipeline* p, ID3D11Texture2D* tex, int64_t pts) {
     double t0 = qpc_ms();
     // Explicit flush of the composite commands before the encoder reads the
     // surface.  AMF runs on the same ID3D11Device, whose runtime orders
-    // accesses to the texture anyway; TELEM_GENERIC_AMF_FLUSH=0 skips it
+    // accesses to the texture anyway; SC_H_GENERIC_AMF_FLUSH=0 skips it
     // (P2.A experiment: Flush blocked 16-23 ms/frame on a saturated queue).
-    static const bool flush = [] {
-        const char* v = getenv("TELEM_GENERIC_AMF_FLUSH");
-        return !(v && strcmp(v, "0") == 0);
-    }();
+    static const bool flush = sc_h_generic_env_bool("SC_H_GENERIC_AMF_FLUSH", "TELEM_GENERIC_AMF_FLUSH", true);
     if (flush) p->ctx->Flush();
     double t1 = qpc_ms();
     p->amf_flush_ms += t1 - t0;
@@ -2628,7 +2628,7 @@ static int amf_submit(Pipeline* p, ID3D11Texture2D* tex, int64_t pts) {
     double t2 = qpc_ms();
     p->amf_create_ms += t2 - t1;
     if (p->cur_ft) { p->cur_ft->flush = t1 - t0; p->cur_ft->create = t2 - t1; }
-    if (r != AMF_OK || !surf) return tg_fail(TG_ERR_ENCODE, "AMF CreateSurfaceFromDX11Native failed: %s", amf_result_name(r));
+    if (r != AMF_OK || !surf) return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODE, "AMF CreateSurfaceFromDX11Native failed: %s", amf_result_name(r));
     surf->SetPts(pts * 10000000LL * p->cfg.fps_den / p->cfg.fps_num);  // AMF time base: 100 ns
     surf->SetProperty(AMF_VIDEO_ENCODER_HEVC_STATISTICS_FEEDBACK, true);
     for (;;) {
@@ -2638,13 +2638,13 @@ static int amf_submit(Pipeline* p, ID3D11Texture2D* tex, int64_t pts) {
         double tw = qpc_ms();
         int c = amf_collect(p, true);
         p->st.sum_amf_wait_ms += qpc_ms() - tw;
-        if (c != TG_OK) { surf->Release(); return c == TG_EOF ? TG_ERR_ENCODE : c; }
+        if (c != SC_H_GENERIC_OK) { surf->Release(); return c == SC_H_GENERIC_EOF ? SC_H_GENERIC_ERR_ENCODE : c; }
     }
     surf->Release();
     p->amf_submit_ms += qpc_ms() - t2;
     if (p->cur_ft) p->cur_ft->submit = qpc_ms() - t2;
     p->st.sum_encode_send_ms += qpc_ms() - t0;
-    if (r != AMF_OK) return tg_fail(TG_ERR_ENCODE, "AMF SubmitInput failed: %s (%d)", amf_result_name(r), (int)r);
+    if (r != AMF_OK) return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODE, "AMF SubmitInput failed: %s (%d)", amf_result_name(r), (int)r);
     p->amf_submitted++;
     int inflight = (int)(p->amf_submitted - p->amf_received);
     if (inflight > p->st.amf_inflight_max) p->st.amf_inflight_max = inflight;
@@ -2655,20 +2655,20 @@ static int amf_submit(Pipeline* p, ID3D11Texture2D* tex, int64_t pts) {
     double tw = qpc_ms();
     while (p->amf_submitted - p->amf_received >= AMF_RING - 2) {
         int c = amf_collect(p, true);
-        if (c != TG_OK) { p->st.sum_amf_wait_ms += qpc_ms() - tw; return c == TG_EOF ? TG_ERR_ENCODE : c; }
+        if (c != SC_H_GENERIC_OK) { p->st.sum_amf_wait_ms += qpc_ms() - tw; return c == SC_H_GENERIC_EOF ? SC_H_GENERIC_ERR_ENCODE : c; }
     }
     p->st.sum_amf_wait_ms += qpc_ms() - tw;
     if (p->cur_ft) p->cur_ft->collect = qpc_ms() - tw;
-    return TG_OK;
+    return SC_H_GENERIC_OK;
 }
 
 static int amf_flush(Pipeline* p) {
     AMF_RESULT r = p->amf_enc->Drain();
-    if (r != AMF_OK && r != AMF_INPUT_FULL) return tg_fail(TG_ERR_ENCODE, "AMF Drain failed: %s", amf_result_name(r));
+    if (r != AMF_OK && r != AMF_INPUT_FULL) return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODE, "AMF Drain failed: %s", amf_result_name(r));
     for (;;) {
         int c = amf_collect(p, true);
-        if (c == TG_EOF) return TG_OK;
-        if (c != TG_OK) return c;
+        if (c == SC_H_GENERIC_EOF) return SC_H_GENERIC_OK;
+        if (c != SC_H_GENERIC_OK) return c;
     }
 }
 
@@ -2693,7 +2693,7 @@ static bool dec_frame_views(Pipeline* p, ID3D11Texture2D* tex, UINT idx) {
         sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
         sd.Texture2DArray.MipLevels = 1; sd.Texture2DArray.FirstArraySlice = idx; sd.Texture2DArray.ArraySize = 1;
         if (FAILED(p->dev->CreateShaderResourceView(tex, &sd, &p->dec_srv_cache[idx][i]))) {
-            if (!p->dec_copy_frames) tg_log("O1 decode SRV: view on slice %u refused - copy path", idx);
+            if (!p->dec_copy_frames) sc_h_generic_log("O1 decode SRV: view on slice %u refused - copy path", idx);
             return false;
         }
     }
@@ -2750,7 +2750,7 @@ static void hud_upload_tile_diff(Pipeline* p, const uint8_t* hud, int stride) {
     }
 }
 
-// Diagnostic pre-encode readback (TELEM_GENERIC_DEBUG_DUMP_DIR).  Called with the hw lock held, after the
+// Diagnostic pre-encode readback (SC_H_GENERIC_DEBUG_DUMP_DIR).  Called with the hw lock held, after the
 // composite pass.  Reads only: the encoder input and the HUD texture are untouched.
 static void dbg_dump_tex(Pipeline* p, ID3D11Texture2D* tex, int sub, const char* tag, const char* ext, int frame) {
     if (!tex) return;
@@ -2761,7 +2761,7 @@ static void dbg_dump_tex(Pipeline* p, ID3D11Texture2D* tex, int sub, const char*
     sd.Usage = D3D11_USAGE_STAGING; sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
     ID3D11Texture2D* staging = nullptr;
     HRESULT hr = p->dev->CreateTexture2D(&sd, nullptr, &staging);
-    if (FAILED(hr)) { tg_log("debug dump %s f=%d: staging hr=0x%08lx", tag, frame, (unsigned long)hr); return; }
+    if (FAILED(hr)) { sc_h_generic_log("debug dump %s f=%d: staging hr=0x%08lx", tag, frame, (unsigned long)hr); return; }
     p->ctx->CopySubresourceRegion(staging, 0, 0, 0, 0, tex, (UINT)sub, nullptr);
     D3D11_MAPPED_SUBRESOURCE m;
     hr = p->ctx->Map(staging, 0, D3D11_MAP_READ, 0, &m);
@@ -2776,13 +2776,13 @@ static void dbg_dump_tex(Pipeline* p, ID3D11Texture2D* tex, int sub, const char*
         if (f) {
             for (size_t y = 0; y < rows; ++y) fwrite((const uint8_t*)m.pData + y * m.RowPitch, 1, row, f);
             fclose(f);
-            tg_log("debug dump frame=%d %s", frame, path);
+            sc_h_generic_log("debug dump frame=%d %s", frame, path);
         } else {
-            tg_log("debug dump %s f=%d: cannot write %s", tag, frame, path);
+            sc_h_generic_log("debug dump %s f=%d: cannot write %s", tag, frame, path);
         }
         p->ctx->Unmap(staging, 0);
     } else {
-        tg_log("debug dump %s f=%d: map hr=0x%08lx", tag, frame, (unsigned long)hr);
+        sc_h_generic_log("debug dump %s f=%d: map hr=0x%08lx", tag, frame, (unsigned long)hr);
     }
     SAFE_RELEASE(staging);
 }
@@ -2796,49 +2796,49 @@ static void dbg_dump(Pipeline* p, ID3D11Texture2D* composite, int sub, int frame
     if (!p->hud_none) dbg_dump_tex(p, p->hud_tex, 0, "hud", p->gpu_hud ? "bgra_premul" : "rgba", frame);
 }
 
-TG_EXPORT int tg_pipeline_open(const TgPipelineConfig* cfg) {
+SC_H_GENERIC_EXPORT int sc_h_generic_pipeline_open(const ScHGenericPipelineConfig* cfg) {
     ApiLock lock;
-    if (!cfg || cfg->struct_size < (int)sizeof(TgPipelineConfig) || cfg->abi_version != TG_ABI_VERSION)
-        return tg_fail(TG_ERR_ABI, "ABI mismatch (struct_size=%d abi=%d expected %d/%d)", cfg ? cfg->struct_size : -1,
-                       cfg ? cfg->abi_version : -1, (int)sizeof(TgPipelineConfig), TG_ABI_VERSION);
-    if (g_pipe.open) return tg_fail(TG_ERR_STATE, "pipeline already open");
-    if (verify_libav_abi() != 1) return tg_fail(TG_ERR_ABI, "libav ABI check failed: %s", g_abi_report);
+    if (!cfg || cfg->struct_size < (int)sizeof(ScHGenericPipelineConfig) || cfg->abi_version != SC_H_GENERIC_ABI_VERSION)
+        return sc_h_generic_fail(SC_H_GENERIC_ERR_ABI, "ABI mismatch (struct_size=%d abi=%d expected %d/%d)", cfg ? cfg->struct_size : -1,
+                       cfg ? cfg->abi_version : -1, (int)sizeof(ScHGenericPipelineConfig), SC_H_GENERIC_ABI_VERSION);
+    if (g_pipe.open) return sc_h_generic_fail(SC_H_GENERIC_ERR_STATE, "pipeline already open");
+    if (verify_libav_abi() != 1) return sc_h_generic_fail(SC_H_GENERIC_ERR_ABI, "libav ABI check failed: %s", g_abi_report);
     if (!cfg->input_path || !cfg->encoder_name || cfg->out_width <= 0 || cfg->out_height <= 0 ||
         (cfg->out_width & 1) || (cfg->out_height & 1) || cfg->hud_width <= 0 || cfg->hud_height <= 0 ||
         cfg->fps_num <= 0 || cfg->fps_den <= 0 || cfg->target_kbps <= 0)
-        return tg_fail(TG_ERR_ARGS, "invalid pipeline configuration");
-    if (cfg->color_signal != TG_COLOR_SIGNAL_LEGACY && cfg->color_signal != TG_COLOR_SIGNAL_SDR_BT709 &&
-        cfg->color_signal != TG_COLOR_SIGNAL_HLG_BT2020)
-        return tg_fail(TG_ERR_ARGS, "unknown color_signal %d", cfg->color_signal);
-    if (cfg->color_signal == TG_COLOR_SIGNAL_HLG_BT2020 && !cfg->main10)
-        return tg_fail(TG_ERR_ARGS, "HLG/BT.2020 requires main10 (no 8-bit HLG)");
+        return sc_h_generic_fail(SC_H_GENERIC_ERR_ARGS, "invalid pipeline configuration");
+    if (cfg->color_signal != SC_H_GENERIC_COLOR_SIGNAL_LEGACY && cfg->color_signal != SC_H_GENERIC_COLOR_SIGNAL_SDR_BT709 &&
+        cfg->color_signal != SC_H_GENERIC_COLOR_SIGNAL_HLG_BT2020)
+        return sc_h_generic_fail(SC_H_GENERIC_ERR_ARGS, "unknown color_signal %d", cfg->color_signal);
+    if (cfg->color_signal == SC_H_GENERIC_COLOR_SIGNAL_HLG_BT2020 && !cfg->main10)
+        return sc_h_generic_fail(SC_H_GENERIC_ERR_ARGS, "HLG/BT.2020 requires main10 (no 8-bit HLG)");
     Pipeline* p = &g_pipe;
     memset(p, 0, sizeof(*p));
     p->cfg = *cfg;
     p->cfg.color_signal = effective_color_signal(cfg);
     if (cfg->segment_count < 0 || (cfg->segment_count && !cfg->segments))
-        return tg_fail(TG_ERR_ARGS, "invalid segment list");
+        return sc_h_generic_fail(SC_H_GENERIC_ERR_ARGS, "invalid segment list");
     if (cfg->segment_count) {
-        p->segments = (TgSourceSegment*)calloc(cfg->segment_count, sizeof(TgSourceSegment));
-        if (!p->segments) return tg_fail(TG_ERR_STATE, "segment allocation failed");
+        p->segments = (ScHGenericSourceSegment*)calloc(cfg->segment_count, sizeof(ScHGenericSourceSegment));
+        if (!p->segments) return sc_h_generic_fail(SC_H_GENERIC_ERR_STATE, "segment allocation failed");
         for (int i = 0; i < cfg->segment_count; ++i) {
-            const TgSourceSegment* s = &cfg->segments[i];
-            if (s->struct_size != sizeof(TgSourceSegment) || !s->input_path ||
+            const ScHGenericSourceSegment* s = &cfg->segments[i];
+            if (s->struct_size != sizeof(ScHGenericSourceSegment) || !s->input_path ||
                 s->first_frame < 0 || s->frame_count <= 0) {
                 release_pipeline(p);
-                return tg_fail(TG_ERR_ARGS, "invalid segment %d", i);
+                return sc_h_generic_fail(SC_H_GENERIC_ERR_ARGS, "invalid segment %d", i);
             }
             p->segments[i] = *s;
             p->segments[i].input_path = _strdup(s->input_path);
-            if (!p->segments[i].input_path) { release_pipeline(p); return TG_ERR_STATE; }
+            if (!p->segments[i].input_path) { release_pipeline(p); return SC_H_GENERIC_ERR_STATE; }
         }
         p->cfg.segments = p->segments;
     }
     p->cfg.input_path = nullptr;  // borrowed strings are used only inside open
-    p->st.struct_size = sizeof(TgPipelineStats);
+    p->st.struct_size = sizeof(ScHGenericPipelineStats);
     p->st.main10 = cfg->main10;
     p->st.color_signal = p->cfg.color_signal;
-    tg_log("output colour: %s %s-bit (color_signal=%d requested=%d) range=%s", color_signal_name(p->cfg.color_signal),
+    sc_h_generic_log("output colour: %s %s-bit (color_signal=%d requested=%d) range=%s", color_signal_name(p->cfg.color_signal),
            cfg->main10 ? "10" : "8", p->cfg.color_signal, cfg->color_signal, cfg->full_range ? "full" : "limited");
     p->t_open0 = qpc_ms();
 
@@ -2848,18 +2848,20 @@ TG_EXPORT int tg_pipeline_open(const TgPipelineConfig* cfg) {
         wchar_t wpath[1024];
         MultiByteToWideChar(CP_UTF8, 0, cfg->output_path, -1, wpath, 1024);
         p->out_handle = CreateFileW(wpath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (p->out_handle == INVALID_HANDLE_VALUE) return tg_fail(TG_ERR_OUTPUT, "cannot create %s", cfg->output_path);
+        if (p->out_handle == INVALID_HANDLE_VALUE) return sc_h_generic_fail(SC_H_GENERIC_ERR_OUTPUT, "cannot create %s", cfg->output_path);
         p->own_out_handle = true;
     } else {
-        return tg_fail(TG_ERR_OUTPUT, "no output handle or path");
+        return sc_h_generic_fail(SC_H_GENERIC_ERR_OUTPUT, "no output handle or path");
     }
 
-    // TELEM_GENERIC_HUD_MODE=none (P2.B diagnostic): no HUD sampling/blending at all.
-    p->hud_none = env_is("TELEM_GENERIC_HUD_MODE", "none");
-    if (p->hud_none) tg_log("HUD mode NONE (diagnostic): video conversion only, HUD ignored");
+    // SC_H_GENERIC_HUD_MODE=none (P2.B diagnostic): no HUD sampling/blending at all.
+    p->hud_none = env_is("SC_H_GENERIC_HUD_MODE", "TELEM_GENERIC_HUD_MODE", "none");
+    if (p->hud_none) sc_h_generic_log("HUD mode NONE (diagnostic): video conversion only, HUD ignored");
     {
-        const char* dd = getenv("TELEM_GENERIC_DEBUG_DUMP_DIR");
-        const char* df = getenv("TELEM_GENERIC_DEBUG_DUMP_FRAMES");
+        auto dd_opt = sc_h_generic_env("SC_H_GENERIC_DEBUG_DUMP_DIR", "TELEM_GENERIC_DEBUG_DUMP_DIR");
+        auto df_opt = sc_h_generic_env("SC_H_GENERIC_DEBUG_DUMP_FRAMES", "TELEM_GENERIC_DEBUG_DUMP_FRAMES");
+        const char* dd = (dd_opt && !dd_opt->empty()) ? dd_opt->c_str() : nullptr;
+        const char* df = (df_opt && !df_opt->empty()) ? df_opt->c_str() : nullptr;
         if (dd && *dd && df && *df && strlen(dd) < sizeof(p->dbg_dump_dir)) {
             snprintf(p->dbg_dump_dir, sizeof(p->dbg_dump_dir), "%s", dd);
             for (const char* s = df; *s && p->dbg_dump_n < 64;) {
@@ -2870,43 +2872,47 @@ TG_EXPORT int tg_pipeline_open(const TgPipelineConfig* cfg) {
                 s = (*end == ',') ? end + 1 : end;
                 if (*end && *end != ',') break;
             }
-            if (p->dbg_dump_n) tg_log("DEBUG DUMP (diagnostic): %d pre-encode frames -> %s", p->dbg_dump_n, p->dbg_dump_dir);
+            if (p->dbg_dump_n) sc_h_generic_log("DEBUG DUMP (diagnostic): %d pre-encode frames -> %s", p->dbg_dump_n, p->dbg_dump_dir);
         }
     }
-#ifdef TG_ENABLE_GPU_HUD
-    p->gpu_hud = !p->hud_none && env_is("TELEM_GENERIC_GPU_HUD", "1");
-    if (p->gpu_hud) tg_log("HUD mode GPU (Direct2D prototype): TELEM_GENERIC_GPU_HUD=1");
+#ifdef SC_H_GENERIC_ENABLE_GPU_HUD
+    p->gpu_hud = !p->hud_none && sc_h_generic_env_bool("SC_H_GENERIC_GPU_HUD", "TELEM_GENERIC_GPU_HUD", false);
+    if (p->gpu_hud) sc_h_generic_log("HUD mode GPU (Direct2D prototype): SC_H_GENERIC_GPU_HUD=1");
 #endif
     // P2.B O1: composite straight from the decoder surface.  Default for
     // amf_native (validated bit-exact on AMD, P2.B report); other encoders
-    // opt in with TELEM_GENERIC_DECODE_SRV=1, =0 always disables it.
-    const char* dsrv = getenv("TELEM_GENERIC_DECODE_SRV");
-    g_base_array = dsrv ? strcmp(dsrv, "1") == 0 : strcmp(cfg->encoder_name, "amf_native") == 0;
+    // opt in with SC_H_GENERIC_DECODE_SRV=1, =0 always disables it.
+    auto dsrv = sc_h_generic_env("SC_H_GENERIC_DECODE_SRV", "TELEM_GENERIC_DECODE_SRV");
+    if (dsrv) {
+        g_base_array = (*dsrv == "1" || _stricmp(dsrv->c_str(), "true") == 0);
+    } else {
+        g_base_array = strcmp(cfg->encoder_name, "amf_native") == 0;
+    }
     // O2 (default off): bit-exact but slower on the AMD APU (GPU clocks drop).
-    p->tile_diff = env_is("TELEM_GENERIC_HUD_TILE_DIFF", "1");
-    if (g_base_array) tg_log("O1 decode SRV on (%s): composite from the decoder surface",
-                             dsrv ? "TELEM_GENERIC_DECODE_SRV=1" : "amf_native default");
-    if (p->tile_diff) tg_log("O2 TELEM_GENERIC_HUD_TILE_DIFF=1 (experimental): 64x64 tile-diff HUD upload");
+    p->tile_diff = sc_h_generic_env_bool("SC_H_GENERIC_HUD_TILE_DIFF", "TELEM_GENERIC_HUD_TILE_DIFF", false);
+    if (g_base_array) sc_h_generic_log("O1 decode SRV on (%s): composite from the decoder surface",
+                             dsrv ? "SC_H_GENERIC_DECODE_SRV=1" : "amf_native default");
+    if (p->tile_diff) sc_h_generic_log("O2 SC_H_GENERIC_HUD_TILE_DIFF=1 (experimental): 64x64 tile-diff HUD upload");
 
     int r = open_device(p, cfg->adapter_index, cfg->luid_low, cfg->luid_high);
-    if (r == TG_OK) {
+    if (r == SC_H_GENERIC_OK) {
         p->cfg.input_path = cfg->input_path;
         r = open_decoder(p);
         p->cfg.input_path = nullptr;
     }
-    if (r == TG_OK && cfg->segment_count) {
-        if (!p->hw_decode) r = tg_fail(TG_ERR_DECODER, "native cuts require D3D11VA, software decode refused");
+    if (r == SC_H_GENERIC_OK && cfg->segment_count) {
+        if (!p->hw_decode) r = sc_h_generic_fail(SC_H_GENERIC_ERR_DECODER, "native cuts require D3D11VA, software decode refused");
         else r = seek_segment(p, 0, false);
     }
-    if (r == TG_OK) r = create_compositor(p, cfg->main10);
+    if (r == SC_H_GENERIC_OK) r = create_compositor(p, cfg->main10);
     bool no_encoder = strcmp(cfg->encoder_name, "none") == 0;  // diagnostics (composite readback) only
-    if (no_encoder) tg_log("no encoder (diagnostic composite-only pipeline)");
-    if (r == TG_OK && !no_encoder)
+    if (no_encoder) sc_h_generic_log("no encoder (diagnostic composite-only pipeline)");
+    if (r == SC_H_GENERIC_OK && !no_encoder)
         r = open_encoder(p, cfg->encoder_name, cfg->out_width, cfg->out_height, cfg->main10, cfg->full_range,
                          cfg->target_kbps, cfg->max_kbps > 0 ? cfg->max_kbps : cfg->target_kbps,
                          cfg->buffer_kbits > 0 ? cfg->buffer_kbits : cfg->target_kbps * 2, cfg->gop, cfg->fps_num,
                          cfg->fps_den, cfg->quality);
-    if (r != TG_OK) {
+    if (r != SC_H_GENERIC_OK) {
         release_pipeline(p);
         return r;
     }
@@ -2916,20 +2922,20 @@ TG_EXPORT int tg_pipeline_open(const TgPipelineConfig* cfg) {
     p->st.t_open_total_ms = qpc_ms() - p->t_open0;
     sample_vram(p);
     p->open = true;
-    tg_log("pipeline open in %.1f ms (device %.1f, decoder %.1f, encoder %.1f) vram=%.1f MB", p->st.t_open_total_ms,
+    sc_h_generic_log("pipeline open in %.1f ms (device %.1f, decoder %.1f, encoder %.1f) vram=%.1f MB", p->st.t_open_total_ms,
            p->st.t_device_ms, p->st.t_decoder_open_ms, p->st.t_encoder_open_ms,
            p->st.vram_current_usage / 1048576.0);
-    return TG_OK;
+    return SC_H_GENERIC_OK;
 }
 
 // One output frame: decode the next source frame, upload the HUD rectangles
 // (all of it when n_rects == 0, nothing when hud == NULL), composite, encode.
-TG_EXPORT int tg_pipeline_step(const uint8_t* hud, int hud_stride, const TgRect* rects, int n_rects) {
+SC_H_GENERIC_EXPORT int sc_h_generic_pipeline_step(const uint8_t* hud, int hud_stride, const ScHGenericRect* rects, int n_rects) {
     ApiLock lock;
     Pipeline* p = &g_pipe;
-    if (!p->open || (!p->enc && !p->amf)) return tg_fail(TG_ERR_STATE, "pipeline not open (or opened without encoder)");
-    if (p->cancelled) return TG_ERR_CANCELLED;
-    if (p->cfg.max_frames > 0 && p->st.frames_encoded >= p->cfg.max_frames) return TG_EOF;
+    if (!p->open || (!p->enc && !p->amf)) return sc_h_generic_fail(SC_H_GENERIC_ERR_STATE, "pipeline not open (or opened without encoder)");
+    if (p->cancelled) return SC_H_GENERIC_ERR_CANCELLED;
+    if (p->cfg.max_frames > 0 && p->st.frames_encoded >= p->cfg.max_frames) return SC_H_GENERIC_EOF;
     double t_step = qpc_ms();
     // Per-frame record (P2.B diagnostics); a scratch record when not requested.
     FrameTiming scratch = {};
@@ -2943,7 +2949,7 @@ TG_EXPORT int tg_pipeline_step(const uint8_t* hud, int hud_stride, const TgRect*
     int r = decode_next(p);
     ft->decode = qpc_ms() - t0;
     p->st.sum_decode_ms += ft->decode;
-    if (r != TG_OK) { p->cur_ft = nullptr; return r; }
+    if (r != SC_H_GENERIC_OK) { p->cur_ft = nullptr; return r; }
     p->st.frames_decoded++;
     if (p->st.frames_decoded == 1) p->st.t_first_decoded_ms = qpc_ms() - p->t_open0;
 
@@ -2962,7 +2968,7 @@ TG_EXPORT int tg_pipeline_step(const uint8_t* hud, int hud_stride, const TgRect*
         }
     } else {
         r = upload_sw_frame(p, p->dec_frame);
-        if (r != TG_OK) { hw_unlock(p); return r; }
+        if (r != SC_H_GENERIC_OK) { hw_unlock(p); return r; }
     }
     gt_mark(p, 1);
     ft->base = qpc_ms() - t0;
@@ -2970,12 +2976,12 @@ TG_EXPORT int tg_pipeline_step(const uint8_t* hud, int hud_stride, const TgRect*
 
     t0 = qpc_ms();
     int64_t hud_bytes0 = p->st.hud_upload_bytes;
-#ifdef TG_ENABLE_GPU_HUD
+#ifdef SC_H_GENERIC_ENABLE_GPU_HUD
     if (p->gpu_hud && p->gpu_hud_ctx && !p->hud_none) {
         double draw_ms = 0.0, flush_ms = 0.0;
-        if (!tg_gpu_hud_render_frame(p->gpu_hud_ctx, (uint32_t)fi, &draw_ms, &flush_ms)) {
+        if (!sc_h_generic_gpu_hud_render_frame(p->gpu_hud_ctx, (uint32_t)fi, &draw_ms, &flush_ms)) {
             hw_unlock(p);
-            return tg_fail(TG_ERR_SHADERS, "GPU HUD render failed at frame %d", fi);
+            return sc_h_generic_fail(SC_H_GENERIC_ERR_SHADERS, "GPU HUD render failed at frame %d", fi);
         }
     } else
 #endif
@@ -2989,7 +2995,7 @@ TG_EXPORT int tg_pipeline_step(const uint8_t* hud, int hud_stride, const TgRect*
             p->st.hud_upload_bytes += (int64_t)hud_stride * p->cfg.hud_height;
         } else {
             for (int i = 0; i < n_rects; ++i) {
-                TgRect rc = rects[i];
+                ScHGenericRect rc = rects[i];
                 if (rc.w <= 0 || rc.h <= 0) continue;
                 D3D11_BOX box = { (UINT)rc.x, (UINT)rc.y, 0, (UINT)(rc.x + rc.w), (UINT)(rc.y + rc.h), 1 };
                 p->ctx->UpdateSubresource(p->hud_tex, 0, &box, hud + (size_t)rc.y * hud_stride + (size_t)rc.x * 4,
@@ -3006,13 +3012,13 @@ TG_EXPORT int tg_pipeline_step(const uint8_t* hud, int hud_stride, const TgRect*
     t0 = qpc_ms();
     if (p->amf) {
         // Native AMF: render into the pipeline's own surface, hand it to AMF.
-        int err = TG_OK;
+        int err = SC_H_GENERIC_OK;
         hw_unlock(p);
         ID3D11Texture2D* tex = amf_next_surface(p, &err);
         if (!tex) return err;
         hw_lock(p);
         RtvCacheEntry* ae = rtv_for(p, tex, 0);
-        if (!ae) { hw_unlock(p); return tg_fail(TG_ERR_PLANAR_VIEWS, "RTV on AMF surface failed"); }
+        if (!ae) { hw_unlock(p); return sc_h_generic_fail(SC_H_GENERIC_ERR_PLANAR_VIEWS, "RTV on AMF surface failed"); }
         double tc = qpc_ms();
         draw_passes(p, ae);
         pv_capture(p, tex, 0, fi);
@@ -3023,14 +3029,14 @@ TG_EXPORT int tg_pipeline_step(const uint8_t* hud, int hud_stride, const TgRect*
         ft->comp = qpc_ms() - tc;
         p->st.sum_composite_ms += qpc_ms() - t0;
         r = amf_submit(p, tex, p->next_pts++);
-        if (r != TG_OK) { p->cur_ft = nullptr; return r; }
+        if (r != SC_H_GENERIC_OK) { p->cur_ft = nullptr; return r; }
         p->st.frames_encoded++;
         double astep = qpc_ms() - t_step;
         ft->step = astep;
         p->cur_ft = nullptr;
         if (astep > p->st.max_step_ms) p->st.max_step_ms = astep;
         if ((p->st.frames_encoded & 63) == 1) sample_vram(p);
-        return TG_OK;
+        return SC_H_GENERIC_OK;
     }
     AVFrame* out = av_frame_alloc();
     r = av_hwframe_get_buffer(p->enc_frames, out, 0);
@@ -3039,14 +3045,14 @@ TG_EXPORT int tg_pipeline_step(const uint8_t* hud, int hud_stride, const TgRect*
         hw_unlock(p);
         p->st.encoder_eagain++;
         int d = drain_packets(p);
-        if (d != TG_OK) { av_frame_free(&out); return d; }
+        if (d != SC_H_GENERIC_OK) { av_frame_free(&out); return d; }
         Sleep(1);
         hw_lock(p);
         r = av_hwframe_get_buffer(p->enc_frames, out, 0);
     }
-    if (r < 0) { hw_unlock(p); av_frame_free(&out); return tg_fail(TG_ERR_ENCODE, "encoder surface pool exhausted (%d)", r); }
+    if (r < 0) { hw_unlock(p); av_frame_free(&out); return sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODE, "encoder surface pool exhausted (%d)", r); }
     RtvCacheEntry* e = rtv_for(p, (ID3D11Texture2D*)out->data[0], (int)(intptr_t)out->data[1]);
-    if (!e) { hw_unlock(p); av_frame_free(&out); return tg_fail(TG_ERR_PLANAR_VIEWS, "RTV on encoder surface failed"); }
+    if (!e) { hw_unlock(p); av_frame_free(&out); return sc_h_generic_fail(SC_H_GENERIC_ERR_PLANAR_VIEWS, "RTV on encoder surface failed"); }
     double tc = qpc_ms();
     draw_passes(p, e);
     pv_capture(p, (ID3D11Texture2D*)out->data[0], (int)(intptr_t)out->data[1], fi);
@@ -3061,34 +3067,34 @@ TG_EXPORT int tg_pipeline_step(const uint8_t* hud, int hud_stride, const TgRect*
     out->color_range = p->cfg.full_range ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
     r = send_to_encoder(p, out);
     av_frame_free(&out);
-    if (r != TG_OK) return r;
+    if (r != SC_H_GENERIC_OK) return r;
     p->st.frames_encoded++;
     double step = qpc_ms() - t_step;
     ft->step = step;
     p->cur_ft = nullptr;
     if (step > p->st.max_step_ms) p->st.max_step_ms = step;
     if ((p->st.frames_encoded & 63) == 1) sample_vram(p);
-    return TG_OK;
+    return SC_H_GENERIC_OK;
 }
 
-TG_EXPORT void tg_pipeline_cancel(void) { InterlockedExchange(&g_pipe.cancelled, 1); }
+SC_H_GENERIC_EXPORT void sc_h_generic_pipeline_cancel(void) { InterlockedExchange(&g_pipe.cancelled, 1); }
 
-TG_EXPORT int tg_pipeline_get_stats(TgPipelineStats* out) {
+SC_H_GENERIC_EXPORT int sc_h_generic_pipeline_get_stats(ScHGenericPipelineStats* out) {
     ApiLock lock;
-    if (!out || out->struct_size < (int)sizeof(TgPipelineStats)) return TG_ERR_ABI;
+    if (!out || out->struct_size < (int)sizeof(ScHGenericPipelineStats)) return SC_H_GENERIC_ERR_ABI;
     *out = g_pipe.st;
-    return TG_OK;
+    return SC_H_GENERIC_OK;
 }
 
 // Flushes the encoder, closes everything.  Stats stay readable afterwards.
-TG_EXPORT int tg_pipeline_finish(TgPipelineStats* out) {
+SC_H_GENERIC_EXPORT int sc_h_generic_pipeline_finish(ScHGenericPipelineStats* out) {
     ApiLock lock;
     Pipeline* p = &g_pipe;
-    int r = TG_OK;
+    int r = SC_H_GENERIC_OK;
     double t0 = qpc_ms();
     if (p->open && p->amf) {
         int n = p->st.frames_encoded > 0 ? p->st.frames_encoded : 1;
-        tg_log("AMF timing per frame: flush=%.2f create_surface=%.2f submit_input=%.2f query_output=%.3f "
+        sc_h_generic_log("AMF timing per frame: flush=%.2f create_surface=%.2f submit_input=%.2f query_output=%.3f "
                "wait=%.2f ms inflight_max=%d input_full=%d qp avg/min/max=%.1f/%d/%d",
                p->amf_flush_ms / n, p->amf_create_ms / n, p->amf_submit_ms / n, p->st.sum_encode_receive_ms / n,
                p->st.sum_amf_wait_ms / n, p->st.amf_inflight_max, p->st.amf_input_full,
@@ -3098,51 +3104,51 @@ TG_EXPORT int tg_pipeline_finish(TgPipelineStats* out) {
     else if (p->open && p->enc && !p->cancelled) r = send_to_encoder(p, nullptr);
     if (p->open) diag_finish(p);
     if (p->open && g_base_array)
-        tg_log("O1 decode SRV: frames composited from the decoder surface=%lld, copied=%lld",
+        sc_h_generic_log("O1 decode SRV: frames composited from the decoder surface=%lld, copied=%lld",
                (long long)p->dec_srv_frames, (long long)p->dec_copy_frames);
     if (p->open && p->tile_diff)
-        tg_log("O2 tile diff: tiles changed %lld of %lld (%.1f %%)", (long long)p->tiles_changed,
+        sc_h_generic_log("O2 tile diff: tiles changed %lld of %lld (%.1f %%)", (long long)p->tiles_changed,
                (long long)p->tiles_total, p->tiles_total ? 100.0 * p->tiles_changed / p->tiles_total : 0.0);
     sample_vram(p);
     p->st.t_finish_ms = qpc_ms() - t0;
-    TgPipelineStats st = p->st;
+    ScHGenericPipelineStats st = p->st;
     release_pipeline(p);
     p->st = st;
-    if (out && out->struct_size >= (int)sizeof(TgPipelineStats)) *out = st;
-    tg_log("finish: frames=%d packets=%d bytes=%lld finish=%.1f ms rc=%d", st.frames_encoded, st.packets_written,
+    if (out && out->struct_size >= (int)sizeof(ScHGenericPipelineStats)) *out = st;
+    sc_h_generic_log("finish: frames=%d packets=%d bytes=%lld finish=%.1f ms rc=%d", st.frames_encoded, st.packets_written,
            (long long)st.bytes_written, st.t_finish_ms, r);
     return r;
 }
 
 // ---- display-only preview tap exports -------------------------------------
-// Configure once after tg_pipeline_open.  A failure leaves the pipeline
+// Configure once after sc_h_generic_pipeline_open.  A failure leaves the pipeline
 // untouched: the export simply runs without a preview.
-TG_EXPORT int tg_preview_configure(const TgPreviewConfig* cfg) {
+SC_H_GENERIC_EXPORT int sc_h_generic_preview_configure(const ScHGenericPreviewConfig* cfg) {
     ApiLock lock;
     Pipeline* p = &g_pipe;
-    if (!cfg || cfg->struct_size < (int)sizeof(TgPreviewConfig)) return tg_fail(TG_ERR_ABI, "preview config size");
-    if (!p->open) return tg_fail(TG_ERR_STATE, "pipeline not open");
+    if (!cfg || cfg->struct_size < (int)sizeof(ScHGenericPreviewConfig)) return sc_h_generic_fail(SC_H_GENERIC_ERR_ABI, "preview config size");
+    if (!p->open) return sc_h_generic_fail(SC_H_GENERIC_ERR_STATE, "pipeline not open");
     return pv_open(p, cfg);
 }
 
-TG_EXPORT void tg_preview_set_enabled(int enabled) {
+SC_H_GENERIC_EXPORT void sc_h_generic_preview_set_enabled(int enabled) {
     InterlockedExchange(&g_pipe.pv_enabled, enabled ? 1 : 0);
 }
 
 // Copies the newest preview frame into ``out`` when one arrived since the last
 // call.  Returns 1 = new frame, 0 = nothing new.  Takes no D3D / pipeline lock.
-TG_EXPORT int tg_preview_poll(uint8_t* out, int out_size, TgPreviewFrame* info) {
-    if (!out) return TG_ERR_ARGS;
+SC_H_GENERIC_EXPORT int sc_h_generic_preview_poll(uint8_t* out, int out_size, ScHGenericPreviewFrame* info) {
+    if (!out) return SC_H_GENERIC_ERR_ARGS;
     int rc = 0;
     AcquireSRWLockExclusive(&g_pv_lock);
     if (g_pv_out && g_pv_seq != g_pv_taken) {
         if ((size_t)out_size < g_pv_cap) {
-            rc = TG_ERR_ARGS;
+            rc = SC_H_GENERIC_ERR_ARGS;
         } else {
             memcpy(out, g_pv_out, g_pv_cap);
             g_pv_taken = g_pv_seq;
             g_pv_st.polled++;
-            if (info && info->struct_size >= (int)sizeof(TgPreviewFrame)) {
+            if (info && info->struct_size >= (int)sizeof(ScHGenericPreviewFrame)) {
                 info->width = g_pv_w; info->height = g_pv_h; info->frame_index = g_pv_frame; info->sequence = g_pv_seq;
             }
             rc = 1;
@@ -3152,34 +3158,34 @@ TG_EXPORT int tg_preview_poll(uint8_t* out, int out_size, TgPreviewFrame* info) 
     return rc;
 }
 
-TG_EXPORT int tg_preview_get_stats(TgPreviewStats* out) {
-    if (!out || out->struct_size < (int)sizeof(TgPreviewStats)) return TG_ERR_ABI;
+SC_H_GENERIC_EXPORT int sc_h_generic_preview_get_stats(ScHGenericPreviewStats* out) {
+    if (!out || out->struct_size < (int)sizeof(ScHGenericPreviewStats)) return SC_H_GENERIC_ERR_ABI;
     AcquireSRWLockExclusive(&g_pv_lock);
     *out = g_pv_st;
     ReleaseSRWLockExclusive(&g_pv_lock);
-    return TG_OK;
+    return SC_H_GENERIC_OK;
 }
 
 // Pre-encode readback of one composited frame as P010/NV12 planes (luma, then
 // interleaved chroma, tightly packed).  Parity diagnostics only.
-TG_EXPORT int tg_debug_composite_still(const TgPipelineConfig* cfg, int frame_index, const uint8_t* hud,
+SC_H_GENERIC_EXPORT int sc_h_generic_debug_composite_still(const ScHGenericPipelineConfig* cfg, int frame_index, const uint8_t* hud,
                                        int hud_stride, uint8_t* out, int out_size) {
     // Opens a private pipeline (no encoder output), decodes to frame_index,
     // composites the HUD and reads the encoder-format surface back.
-    if (!cfg || !out) return TG_ERR_ARGS;
-    TgPipelineConfig c = *cfg;
+    if (!cfg || !out) return SC_H_GENERIC_ERR_ARGS;
+    ScHGenericPipelineConfig c = *cfg;
     HANDLE nul = CreateFileW(L"NUL", GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     c.output_handle = nul;
     c.output_path = nullptr;
-    int r = tg_pipeline_open(&c);
-    if (r != TG_OK) { CloseHandle(nul); return r; }
+    int r = sc_h_generic_pipeline_open(&c);
+    if (r != SC_H_GENERIC_OK) { CloseHandle(nul); return r; }
     Pipeline* p = &g_pipe;
     for (int i = 0; i < frame_index; ++i) {
         r = decode_next(p);
-        if (r != TG_OK) { tg_pipeline_finish(nullptr); CloseHandle(nul); return r; }
+        if (r != SC_H_GENERIC_OK) { sc_h_generic_pipeline_finish(nullptr); CloseHandle(nul); return r; }
     }
     r = decode_next(p);
-    if (r == TG_OK) {
+    if (r == SC_H_GENERIC_OK) {
         hw_lock(p);
         if (p->dec_frame->format == AV_PIX_FMT_D3D11) {
             D3D11_BOX box = { 0, 0, 0, (UINT)p->src_w, (UINT)p->src_h, 1 };
@@ -3211,14 +3217,14 @@ TG_EXPORT int tg_debug_composite_still(const TgPipelineConfig* cfg, int frame_in
                     for (int y = 0; y < rows; ++y)
                         memcpy(out + (size_t)y * row, (uint8_t*)m.pData + (size_t)y * m.RowPitch, row);
                 } else {
-                    r = TG_ERR_ARGS;
+                    r = SC_H_GENERIC_ERR_ARGS;
                 }
                 p->ctx->Unmap(staging, 0);
             } else {
-                r = TG_ERR_STATE;
+                r = SC_H_GENERIC_ERR_STATE;
             }
         } else {
-            r = TG_ERR_PLANAR_VIEWS;
+            r = SC_H_GENERIC_ERR_PLANAR_VIEWS;
         }
         hw_unlock(p);
         SAFE_RELEASE(staging);
@@ -3226,7 +3232,7 @@ TG_EXPORT int tg_debug_composite_still(const TgPipelineConfig* cfg, int frame_in
         SAFE_RELEASE(target);
     }
     p->cancelled = 1;  // skip the encoder flush
-    tg_pipeline_finish(nullptr);
+    sc_h_generic_pipeline_finish(nullptr);
     CloseHandle(nul);
     return r;
 }
@@ -3234,14 +3240,14 @@ TG_EXPORT int tg_debug_composite_still(const TgPipelineConfig* cfg, int frame_in
 // Opens the named encoder on the adapter exactly as an export would, encodes
 // a few composited frames and checks the produced SPS.  A listed encoder name
 // is never taken as proof that it works.
-TG_EXPORT int tg_probe_encoder(int adapter_index, const char* encoder_name, int width, int height, int main10,
-                               int target_kbps, TgEncoderProbe* out) {
-    if (!out || out->struct_size < (int)sizeof(TgEncoderProbe)) return TG_ERR_ABI;
+SC_H_GENERIC_EXPORT int sc_h_generic_probe_encoder(int adapter_index, const char* encoder_name, int width, int height, int main10,
+                               int target_kbps, ScHGenericEncoderProbe* out) {
+    if (!out || out->struct_size < (int)sizeof(ScHGenericEncoderProbe)) return SC_H_GENERIC_ERR_ABI;
     memset(out, 0, sizeof(*out));
-    out->struct_size = sizeof(TgEncoderProbe);
-    if (g_pipe.open) return out->status = tg_fail(TG_ERR_STATE, "pipeline busy");
+    out->struct_size = sizeof(ScHGenericEncoderProbe);
+    if (g_pipe.open) return out->status = sc_h_generic_fail(SC_H_GENERIC_ERR_STATE, "pipeline busy");
     if (verify_libav_abi() != 1) {
-        out->status = tg_fail(TG_ERR_ABI, "libav ABI check failed: %s", g_abi_report);
+        out->status = sc_h_generic_fail(SC_H_GENERIC_ERR_ABI, "libav ABI check failed: %s", g_abi_report);
         snprintf(out->message, sizeof(out->message), "%s", g_last_error);
         return out->status;
     }
@@ -3252,16 +3258,16 @@ TG_EXPORT int tg_probe_encoder(int adapter_index, const char* encoder_name, int 
     p->cfg.full_range = 1;
     p->cfg.main10 = main10;
     p->src_w = width; p->src_h = height;
-    p->st.struct_size = sizeof(TgPipelineStats);
+    p->st.struct_size = sizeof(ScHGenericPipelineStats);
     int r = open_device(p, adapter_index, 0, 0);
     double t0 = qpc_ms();
     p->t_open0 = t0;
-    if (r == TG_OK) r = create_compositor(p, main10);
-    if (r == TG_OK)
+    if (r == SC_H_GENERIC_OK) r = create_compositor(p, main10);
+    if (r == SC_H_GENERIC_OK)
         r = open_encoder(p, encoder_name, width, height, main10, 1, target_kbps, target_kbps * 5 / 4,
                          target_kbps * 2, 60, 30000, 1001, "balanced");
     out->open_ms = qpc_ms() - t0;
-    if (r == TG_OK) {
+    if (r == SC_H_GENERIC_OK) {
         out->opened = 1;
         out->hw_frames_input = p->enc_hw_input ? 1 : 0;
         out->accepted_bit_rate_kbps = p->st.accepted_bit_rate_kbps;
@@ -3273,25 +3279,25 @@ TG_EXPORT int tg_probe_encoder(int adapter_index, const char* encoder_name, int 
             p->out_handle = nul;
             p->cfg.main10 = 0;  // SPS checked below
             p->cfg.fps_num = 30000; p->cfg.fps_den = 1001;
-            for (int i = 0; i < 8 && r == TG_OK; ++i) {
-                int err = TG_OK;
+            for (int i = 0; i < 8 && r == SC_H_GENERIC_OK; ++i) {
+                int err = SC_H_GENERIC_OK;
                 ID3D11Texture2D* tex = amf_next_surface(p, &err);
                 RtvCacheEntry* e = tex ? rtv_for(p, tex, 0) : nullptr;
-                if (!e) { r = tex ? TG_ERR_PLANAR_VIEWS : err; break; }
+                if (!e) { r = tex ? SC_H_GENERIC_ERR_PLANAR_VIEWS : err; break; }
                 p->ctx->ClearRenderTargetView(e->rtv[0], clear_y);
                 p->ctx->ClearRenderTargetView(e->rtv[1], clear_uv);
                 r = amf_submit(p, tex, i);
                 out->frames_sent++;
             }
-            if (r == TG_OK) r = amf_flush(p);
+            if (r == SC_H_GENERIC_OK) r = amf_flush(p);
             CloseHandle(nul);
             p->out_handle = nullptr;
         }
-        for (int i = 0; i < 8 && r == TG_OK && !p->amf; ++i) {
+        for (int i = 0; i < 8 && r == SC_H_GENERIC_OK && !p->amf; ++i) {
             AVFrame* f = av_frame_alloc();
             r = av_hwframe_get_buffer(p->enc_frames, f, 0);
             RtvCacheEntry* e = r >= 0 ? rtv_for(p, (ID3D11Texture2D*)f->data[0], (int)(intptr_t)f->data[1]) : nullptr;
-            if (!e) { av_frame_free(&f); r = TG_ERR_PLANAR_VIEWS; break; }
+            if (!e) { av_frame_free(&f); r = SC_H_GENERIC_ERR_PLANAR_VIEWS; break; }
             hw_lock(p);
             p->ctx->ClearRenderTargetView(e->rtv[0], clear_y);
             p->ctx->ClearRenderTargetView(e->rtv[1], clear_uv);
@@ -3306,7 +3312,7 @@ TG_EXPORT int tg_probe_encoder(int adapter_index, const char* encoder_name, int 
             p->out_handle = nullptr;
             av_frame_free(&f);
         }
-        if (r == TG_OK && !p->amf) {
+        if (r == SC_H_GENERIC_OK && !p->amf) {
             HANDLE nul = CreateFileW(L"NUL", GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
             p->out_handle = nul;
             r = send_to_encoder(p, nullptr);
@@ -3319,110 +3325,110 @@ TG_EXPORT int tg_probe_encoder(int adapter_index, const char* encoder_name, int 
         out->sps_bit_depth_luma = p->st.sps_bit_depth_luma;
         out->sps_bit_depth_chroma = p->sps_depth_chroma;
         out->sps_found = p->st.sps_profile_idc > 0;
-        if (r == TG_OK && out->packets == 0) r = tg_fail(TG_ERR_ENCODER_OUTPUT, "%s produced no packets", encoder_name);
-        if (r == TG_OK && main10 && (out->sps_profile_idc != 2 || out->sps_bit_depth_luma != 10))
-            r = tg_fail(TG_ERR_ENCODER_PROFILE, "%s produced profile_idc=%d depth=%d, not Main10", encoder_name,
+        if (r == SC_H_GENERIC_OK && out->packets == 0) r = sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODER_OUTPUT, "%s produced no packets", encoder_name);
+        if (r == SC_H_GENERIC_OK && main10 && (out->sps_profile_idc != 2 || out->sps_bit_depth_luma != 10))
+            r = sc_h_generic_fail(SC_H_GENERIC_ERR_ENCODER_PROFILE, "%s produced profile_idc=%d depth=%d, not Main10", encoder_name,
                         out->sps_profile_idc, out->sps_bit_depth_luma);
     }
     out->status = r;
     out->amf_main10_gate_overridden = p->st.amf_main10_gate_overridden;
-    snprintf(out->message, sizeof(out->message), "%s", r == TG_OK ? "OK" : g_last_error);
+    snprintf(out->message, sizeof(out->message), "%s", r == SC_H_GENERIC_OK ? "OK" : g_last_error);
     release_pipeline(p);
     return r;
 }
 
-#ifdef TG_ENABLE_GPU_HUD
-// ---- Isolated Direct2D GPU HUD prototype exports (opt-in via TELEM_GENERIC_GPU_HUD=1) ----
-// Offscreen HUD (tg_hud_offscreen_*): diagnostics/tests only, never used by an export.
-static TgHudOffscreen* g_hud_offscreen = nullptr;
+#ifdef SC_H_GENERIC_ENABLE_GPU_HUD
+// ---- Isolated Direct2D GPU HUD prototype exports (opt-in via SC_H_GENERIC_GPU_HUD=1) ----
+// Offscreen HUD (sc_h_generic_hud_offscreen_*): diagnostics/tests only, never used by an export.
+static ScHGenericHudOffscreen* g_hud_offscreen = nullptr;
 // The setters address the open pipeline's HUD, else the offscreen test HUD.
-static TgGpuHud* hud_target() {
-    return g_pipe.gpu_hud_ctx ? g_pipe.gpu_hud_ctx : tg_gpu_hud_offscreen_hud(g_hud_offscreen);
+static ScHGenericGpuHud* hud_target() {
+    return g_pipe.gpu_hud_ctx ? g_pipe.gpu_hud_ctx : sc_h_generic_gpu_hud_offscreen_hud(g_hud_offscreen);
 }
-TG_EXPORT int tg_hud_is_supported(void) { return 1; }
-TG_EXPORT int tg_hud_metric_values_version(void) { return 2; }
+SC_H_GENERIC_EXPORT int sc_h_generic_hud_is_supported(void) { return 1; }
+SC_H_GENERIC_EXPORT int sc_h_generic_hud_metric_values_version(void) { return 2; }
 
-TG_EXPORT int tg_hud_set_rotation(int rotate_180) {
+SC_H_GENERIC_EXPORT int sc_h_generic_hud_set_rotation(int rotate_180) {
     ApiLock lock;
-    TgGpuHud* h = hud_target();
-    return h ? tg_gpu_hud_set_rotation(h, rotate_180) : 0;
+    ScHGenericGpuHud* h = hud_target();
+    return h ? sc_h_generic_gpu_hud_set_rotation(h, rotate_180) : 0;
 }
 
-TG_EXPORT int tg_hud_add_font(const wchar_t* path) {
+SC_H_GENERIC_EXPORT int sc_h_generic_hud_add_font(const wchar_t* path) {
     ApiLock lock;
-    TgGpuHud* h = hud_target();
-    return h ? tg_gpu_hud_add_font(h, path) : 0;
+    ScHGenericGpuHud* h = hud_target();
+    return h ? sc_h_generic_gpu_hud_add_font(h, path) : 0;
 }
 
-TG_EXPORT int tg_hud_set_telemetry(const void* states, uint32_t count, uint32_t state_size) {
+SC_H_GENERIC_EXPORT int sc_h_generic_hud_set_telemetry(const void* states, uint32_t count, uint32_t state_size) {
     ApiLock lock;
-    TgGpuHud* h = hud_target();
-    return h ? tg_gpu_hud_set_telemetry(h, states, count, state_size) : 0;
+    ScHGenericGpuHud* h = hud_target();
+    return h ? sc_h_generic_gpu_hud_set_telemetry(h, states, count, state_size) : 0;
 }
 
-TG_EXPORT int tg_hud_set_indicators(const void* indicators, uint32_t count, uint32_t desc_size) {
+SC_H_GENERIC_EXPORT int sc_h_generic_hud_set_indicators(const void* indicators, uint32_t count, uint32_t desc_size) {
     ApiLock lock;
-    TgGpuHud* h = hud_target();
-    return h ? tg_gpu_hud_set_indicators(h, indicators, count, desc_size) : 0;
+    ScHGenericGpuHud* h = hud_target();
+    return h ? sc_h_generic_gpu_hud_set_indicators(h, indicators, count, desc_size) : 0;
 }
 
-TG_EXPORT int tg_hud_set_chart_samples(const char* key, const float* samples, uint32_t count) {
+SC_H_GENERIC_EXPORT int sc_h_generic_hud_set_chart_samples(const char* key, const float* samples, uint32_t count) {
     ApiLock lock;
-    TgGpuHud* h = hud_target();
-    return h ? tg_gpu_hud_set_chart_samples(h, key, samples, count) : 0;
+    ScHGenericGpuHud* h = hud_target();
+    return h ? sc_h_generic_gpu_hud_set_chart_samples(h, key, samples, count) : 0;
 }
 
-TG_EXPORT int tg_hud_set_text_values(const char* key, const char* blob, uint32_t count, uint32_t stride) {
+SC_H_GENERIC_EXPORT int sc_h_generic_hud_set_text_values(const char* key, const char* blob, uint32_t count, uint32_t stride) {
     ApiLock lock;
-    TgGpuHud* h = hud_target();
-    return h ? tg_gpu_hud_set_text_values(h, key, blob, count, stride) : 0;
+    ScHGenericGpuHud* h = hud_target();
+    return h ? sc_h_generic_gpu_hud_set_text_values(h, key, blob, count, stride) : 0;
 }
 
-TG_EXPORT int tg_hud_set_chart_static(const char* key, const void* rgba, uint32_t width, uint32_t height,
+SC_H_GENERIC_EXPORT int sc_h_generic_hud_set_chart_static(const char* key, const void* rgba, uint32_t width, uint32_t height,
                                       float x, float y) {
     ApiLock lock;
-    TgGpuHud* h = hud_target();
-    return h ? tg_gpu_hud_set_chart_static(h, key, rgba, width, height, x, y) : 0;
+    ScHGenericGpuHud* h = hud_target();
+    return h ? sc_h_generic_gpu_hud_set_chart_static(h, key, rgba, width, height, x, y) : 0;
 }
 
-TG_EXPORT int tg_hud_set_map_route(const double* lats, const double* lons, uint32_t count) {
+SC_H_GENERIC_EXPORT int sc_h_generic_hud_set_map_route(const double* lats, const double* lons, uint32_t count) {
     ApiLock lock;
-    TgGpuHud* h = hud_target();
-    return h ? tg_gpu_hud_set_map_route(h, lats, lons, count) : 0;
+    ScHGenericGpuHud* h = hud_target();
+    return h ? sc_h_generic_gpu_hud_set_map_route(h, lats, lons, count) : 0;
 }
 
-TG_EXPORT int tg_hud_preload_map_tile(int32_t z, int32_t x, int32_t y, const void* data, uint32_t size_bytes) {
+SC_H_GENERIC_EXPORT int sc_h_generic_hud_preload_map_tile(int32_t z, int32_t x, int32_t y, const void* data, uint32_t size_bytes) {
     ApiLock lock;
-    TgGpuHud* h = hud_target();
-    return h ? tg_gpu_hud_preload_map_tile(h, z, x, y, data, size_bytes) : 0;
+    ScHGenericGpuHud* h = hud_target();
+    return h ? sc_h_generic_gpu_hud_preload_map_tile(h, z, x, y, data, size_bytes) : 0;
 }
 
-TG_EXPORT int tg_hud_get_indicator_count(void) {
+SC_H_GENERIC_EXPORT int sc_h_generic_hud_get_indicator_count(void) {
     ApiLock lock;
-    return tg_gpu_hud_get_indicator_count(hud_target());
+    return sc_h_generic_gpu_hud_get_indicator_count(hud_target());
 }
 
-TG_EXPORT int tg_hud_set_gauge_needle_style(const char* key, float tip_width_px, float marker_radius_px,
+SC_H_GENERIC_EXPORT int sc_h_generic_hud_set_gauge_needle_style(const char* key, float tip_width_px, float marker_radius_px,
                                             uint32_t marker_argb) {
     ApiLock lock;
-    TgGpuHud* h = hud_target();
-    return h ? tg_gpu_hud_set_gauge_needle_style(h, key, tip_width_px, marker_radius_px, marker_argb) : 0;
+    ScHGenericGpuHud* h = hud_target();
+    return h ? sc_h_generic_gpu_hud_set_gauge_needle_style(h, key, tip_width_px, marker_radius_px, marker_argb) : 0;
 }
 
-TG_EXPORT int tg_hud_offscreen_open(int width, int height) {
+SC_H_GENERIC_EXPORT int sc_h_generic_hud_offscreen_open(int width, int height) {
     ApiLock lock;
     if (g_pipe.open || g_hud_offscreen) return 0;
-    g_hud_offscreen = tg_gpu_hud_offscreen_create(width, height);
+    g_hud_offscreen = sc_h_generic_gpu_hud_offscreen_create(width, height);
     return g_hud_offscreen ? 1 : 0;
 }
 
-TG_EXPORT int tg_hud_offscreen_render(uint32_t frame_index, uint8_t* out, uint32_t out_size) {
+SC_H_GENERIC_EXPORT int sc_h_generic_hud_offscreen_render(uint32_t frame_index, uint8_t* out, uint32_t out_size) {
     ApiLock lock;
-    return g_hud_offscreen ? tg_gpu_hud_offscreen_render(g_hud_offscreen, frame_index, out, out_size) : 0;
+    return g_hud_offscreen ? sc_h_generic_gpu_hud_offscreen_render(g_hud_offscreen, frame_index, out, out_size) : 0;
 }
 
-TG_EXPORT void tg_hud_offscreen_close(void) {
+SC_H_GENERIC_EXPORT void sc_h_generic_hud_offscreen_close(void) {
     ApiLock lock;
-    tg_gpu_hud_offscreen_destroy(&g_hud_offscreen);
+    sc_h_generic_gpu_hud_offscreen_destroy(&g_hud_offscreen);
 }
 #endif

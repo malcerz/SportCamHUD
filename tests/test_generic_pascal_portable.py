@@ -49,8 +49,8 @@ def test_pascal_manifest_matches_pins_and_provision_entries():
         ([("NVIDIA GeForce RTX 5070 Ti", (12, 0))], (615, 0), {}, "default"),
         ([("NVIDIA GeForce RTX 5070 Ti", (12, 0))], (582, 78), {}, "pascal"),
         ([], None, {}, "default"),
-        ([("Quadro P400", (6, 1))], (582, 78), {"TELEM_GENERIC_FFMPEG_VARIANT": "default"}, "default"),
-        ([("NVIDIA GeForce RTX 5070 Ti", (12, 0))], (615, 0), {"TELEM_GENERIC_FFMPEG_VARIANT": "pascal"}, "pascal"),
+        ([("Quadro P400", (6, 1))], (582, 78), {"SC_H_GENERIC_FFMPEG_VARIANT": "default"}, "default"),
+        ([("NVIDIA GeForce RTX 5070 Ti", (12, 0))], (615, 0), {"SC_H_GENERIC_FFMPEG_VARIANT": "pascal"}, "pascal"),
     ],
 )
 def test_resolve_ffmpeg_runtime_dir_variants(tmp_path, monkeypatch, gpus, driver, env, expected_variant):
@@ -63,6 +63,8 @@ def test_resolve_ffmpeg_runtime_dir_variants(tmp_path, monkeypatch, gpus, driver
     for name in tg.FFMPEG_PRELOAD_ORDER:
         (rt / "generic" / "bin_pascal" / name).write_bytes(b"nvenc13")
 
+    monkeypatch.delenv("SC_H_GENERIC_FFMPEG_DIR", raising=False)
+    monkeypatch.delenv("SC_H_GENERIC_FFMPEG_VARIANT", raising=False)
     monkeypatch.delenv("TELEM_GENERIC_FFMPEG_DIR", raising=False)
     monkeypatch.delenv("TELEM_GENERIC_FFMPEG_VARIANT", raising=False)
     for k, v in env.items():
@@ -89,9 +91,11 @@ def test_pascal_missing_bin_pascal_raises_explicit_error_instead_of_nvenc13_1(tm
 
     rt = tmp_path / "runtime"
     (rt / "generic" / "bin").mkdir(parents=True)
-    (rt / "generic" / "bin" / "telem_d3d11_generic.dll").write_bytes(b"stub")
+    (rt / "generic" / "bin" / "sc_h_d3d11_generic.dll").write_bytes(b"stub")
     (rt / "generic" / "bin" / "avcodec-63.dll").write_bytes(b"nvenc13.1")
 
+    monkeypatch.delenv("SC_H_GENERIC_FFMPEG_DIR", raising=False)
+    monkeypatch.delenv("SC_H_GENERIC_FFMPEG_VARIANT", raising=False)
     monkeypatch.delenv("TELEM_GENERIC_FFMPEG_DIR", raising=False)
     monkeypatch.delenv("TELEM_GENERIC_FFMPEG_VARIANT", raising=False)
     monkeypatch.setattr("src.runtime_paths.get_runtime_dir", lambda: rt)

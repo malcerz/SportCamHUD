@@ -1,7 +1,7 @@
 """Opt-in GPU Direct2D HUD adapter for Generic D3D11 (OFF by default).
 
-Enabled only when ``TELEM_GENERIC_GPU_HUD=1`` AND the loaded Generic D3D11 DLL
-exports the additive ``tg_hud_*`` C-ABI entry points. Never enabled silently and
+Enabled only when ``SC_H_GENERIC_GPU_HUD=1`` (or legacy ``TELEM_GENERIC_GPU_HUD=1``) AND the loaded Generic D3D11 DLL
+exports the additive ``sc_h_generic_hud_*`` C-ABI entry points. Never enabled silently and
 never changes behavior of NVIDIA Native, AMD Native, Intel Native, or CPU paths.
 """
 from __future__ import annotations
@@ -64,7 +64,7 @@ def generic_gpu_hud_enabled() -> bool:
 
 def dll_supports_gpu_hud(lib: Any) -> bool:
     """Check whether the loaded Generic D3D11 DLL exposes GPU HUD exports."""
-    fn = getattr(lib, "tg_hud_is_supported", None)
+    fn = getattr(lib, "sc_h_generic_hud_is_supported", None)
     if fn is None:
         return False
     try:
@@ -80,7 +80,7 @@ def verify_gpu_hud_readiness(lib: Any, adapter: Any = None) -> None:
     if not dll_supports_gpu_hud(lib):
         raise GenericGpuHudError(
             "SC_H_GENERIC_GPU_HUD=1 requested, but loaded Generic D3D11 DLL does not support GPU HUD "
-            "(missing tg_hud_is_supported; load an isolated GPU HUD build via SC_H_GENERIC_DLL_OVERRIDE)."
+            "(missing sc_h_generic_hud_is_supported; load an isolated GPU HUD build via SC_H_GENERIC_DLL_OVERRIDE)."
         )
     if adapter is not None:
         from src.ffmpeg.generic_d3d11 import explain_gpu_hud_support
@@ -93,53 +93,53 @@ def verify_gpu_hud_readiness(lib: Any, adapter: Any = None) -> None:
 
 
 def bind_gpu_hud_api(lib: Any) -> None:
-    """Bind ctypes signatures for the additive ``tg_hud_*`` exports."""
-    if getattr(lib, "_tg_gpu_hud_bound", False):
+    """Bind ctypes signatures for the additive ``sc_h_generic_hud_*`` exports."""
+    if getattr(lib, "_sc_h_generic_gpu_hud_bound", False):
         return
-    lib.tg_hud_is_supported.restype = ctypes.c_int
-    lib.tg_hud_is_supported.argtypes = []
-    lib.tg_hud_metric_values_version.restype = ctypes.c_int
-    lib.tg_hud_metric_values_version.argtypes = []
-    lib.tg_hud_set_rotation.restype = ctypes.c_int
-    lib.tg_hud_set_rotation.argtypes = [ctypes.c_int]
-    lib.tg_hud_add_font.restype = ctypes.c_int
-    lib.tg_hud_add_font.argtypes = [ctypes.c_wchar_p]
-    lib.tg_hud_set_telemetry.restype = ctypes.c_int
-    lib.tg_hud_set_telemetry.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]
-    lib.tg_hud_set_indicators.restype = ctypes.c_int
-    lib.tg_hud_set_indicators.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]
-    lib.tg_hud_set_chart_samples.restype = ctypes.c_int
-    lib.tg_hud_set_chart_samples.argtypes = [
+    lib.sc_h_generic_hud_is_supported.restype = ctypes.c_int
+    lib.sc_h_generic_hud_is_supported.argtypes = []
+    lib.sc_h_generic_hud_metric_values_version.restype = ctypes.c_int
+    lib.sc_h_generic_hud_metric_values_version.argtypes = []
+    lib.sc_h_generic_hud_set_rotation.restype = ctypes.c_int
+    lib.sc_h_generic_hud_set_rotation.argtypes = [ctypes.c_int]
+    lib.sc_h_generic_hud_add_font.restype = ctypes.c_int
+    lib.sc_h_generic_hud_add_font.argtypes = [ctypes.c_wchar_p]
+    lib.sc_h_generic_hud_set_telemetry.restype = ctypes.c_int
+    lib.sc_h_generic_hud_set_telemetry.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]
+    lib.sc_h_generic_hud_set_indicators.restype = ctypes.c_int
+    lib.sc_h_generic_hud_set_indicators.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]
+    lib.sc_h_generic_hud_set_chart_samples.restype = ctypes.c_int
+    lib.sc_h_generic_hud_set_chart_samples.argtypes = [
         ctypes.c_char_p, ctypes.POINTER(ctypes.c_float), ctypes.c_uint32,
     ]
-    lib.tg_hud_set_chart_static.restype = ctypes.c_int
-    lib.tg_hud_set_chart_static.argtypes = [
+    lib.sc_h_generic_hud_set_chart_static.restype = ctypes.c_int
+    lib.sc_h_generic_hud_set_chart_static.argtypes = [
         ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32,
         ctypes.c_float, ctypes.c_float,
     ]
-    lib.tg_hud_set_map_route.restype = ctypes.c_int
-    lib.tg_hud_set_map_route.argtypes = [
+    lib.sc_h_generic_hud_set_map_route.restype = ctypes.c_int
+    lib.sc_h_generic_hud_set_map_route.argtypes = [
         ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double), ctypes.c_uint32,
     ]
-    lib.tg_hud_preload_map_tile.restype = ctypes.c_int
-    lib.tg_hud_preload_map_tile.argtypes = [
+    lib.sc_h_generic_hud_preload_map_tile.restype = ctypes.c_int
+    lib.sc_h_generic_hud_preload_map_tile.argtypes = [
         ctypes.c_int32, ctypes.c_int32, ctypes.c_int32, ctypes.c_void_p, ctypes.c_uint32,
     ]
-    lib.tg_hud_get_indicator_count.restype = ctypes.c_int
-    lib.tg_hud_get_indicator_count.argtypes = []
-    if hasattr(lib, "tg_hud_set_gauge_needle_style"):
-        lib.tg_hud_set_gauge_needle_style.restype = ctypes.c_int
-        lib.tg_hud_set_gauge_needle_style.argtypes = [
+    lib.sc_h_generic_hud_get_indicator_count.restype = ctypes.c_int
+    lib.sc_h_generic_hud_get_indicator_count.argtypes = []
+    if hasattr(lib, "sc_h_generic_hud_set_gauge_needle_style"):
+        lib.sc_h_generic_hud_set_gauge_needle_style.restype = ctypes.c_int
+        lib.sc_h_generic_hud_set_gauge_needle_style.argtypes = [
             ctypes.c_char_p, ctypes.c_float, ctypes.c_float, ctypes.c_uint32,
         ]
-    if hasattr(lib, "tg_hud_offscreen_open"):
-        lib.tg_hud_offscreen_open.restype = ctypes.c_int
-        lib.tg_hud_offscreen_open.argtypes = [ctypes.c_int, ctypes.c_int]
-        lib.tg_hud_offscreen_render.restype = ctypes.c_int
-        lib.tg_hud_offscreen_render.argtypes = [ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]
-        lib.tg_hud_offscreen_close.restype = None
-        lib.tg_hud_offscreen_close.argtypes = []
-    lib._tg_gpu_hud_bound = True
+    if hasattr(lib, "sc_h_generic_hud_offscreen_open"):
+        lib.sc_h_generic_hud_offscreen_open.restype = ctypes.c_int
+        lib.sc_h_generic_hud_offscreen_open.argtypes = [ctypes.c_int, ctypes.c_int]
+        lib.sc_h_generic_hud_offscreen_render.restype = ctypes.c_int
+        lib.sc_h_generic_hud_offscreen_render.argtypes = [ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]
+        lib.sc_h_generic_hud_offscreen_close.restype = None
+        lib.sc_h_generic_hud_offscreen_close.argtypes = []
+    lib._sc_h_generic_gpu_hud_bound = True
 
 
 # The native reference canvas of build_canonical_indicators (nvidia_native_exporter.py).
@@ -171,10 +171,10 @@ def gauge_needle_style(cfg: dict, min_dim: int = _REF_CANVAS_MIN_DIM) -> tuple[f
 
 
 def upload_gauge_needle_styles(lib: Any, layout: dict, indicators_list: list) -> int:
-    """Send the Pillow needle style of every reference speed gauge; call before tg_hud_set_indicators."""
-    if not hasattr(lib, "tg_hud_set_gauge_needle_style"):
+    """Send the Pillow needle style of every reference speed gauge; call before sc_h_generic_hud_set_indicators."""
+    if not hasattr(lib, "sc_h_generic_hud_set_gauge_needle_style"):
         raise RuntimeError(
-            "Generic GPU HUD DLL lacks tg_hud_set_gauge_needle_style (rebuild the prototype DLL): "
+            "Generic GPU HUD DLL lacks sc_h_generic_hud_set_gauge_needle_style (rebuild the prototype DLL): "
             "the speed gauge needle would not match the Pillow renderer"
         )
     sent = 0
@@ -186,36 +186,39 @@ def upload_gauge_needle_styles(lib: Any, layout: dict, indicators_list: list) ->
         if not isinstance(cfg, dict) or str(cfg.get("form", "")).lower() != "gauge":
             continue
         tip_px, marker_r, argb = gauge_needle_style(cfg)
-        if not lib.tg_hud_set_gauge_needle_style(key.encode("utf-8"), tip_px, marker_r, argb):
-            raise RuntimeError(f"tg_hud_set_gauge_needle_style failed for {key}")
+        if not lib.sc_h_generic_hud_set_gauge_needle_style(key.encode("utf-8"), tip_px, marker_r, argb):
+            raise RuntimeError(f"sc_h_generic_hud_set_gauge_needle_style failed for {key}")
         sent += 1
     return sent
 
 
-class _TgHudDllAdapter:
-    """Thin adapter letting existing NVIDIA asset-upload helpers target ``tg_hud_*``."""
+class _ScHGenericGpuHudDllAdapter:
+    """Thin adapter letting existing NVIDIA asset-upload helpers target ``sc_h_generic_hud_*``."""
 
     def __init__(self, lib: Any) -> None:
         self._lib = lib
         # Expose callables as instance functions rather than bound methods so helpers
         # (e.g. register_layout_fonts) can assign `.argtypes` / `.restype` freely.
-        self.sc_h_nvenc_metric_values_version = lambda: int(self._lib.tg_hud_metric_values_version())
-        self.sc_h_nvenc_add_font = lambda _handle, path: int(self._lib.tg_hud_add_font(path))
+        self.sc_h_nvenc_metric_values_version = lambda: int(self._lib.sc_h_generic_hud_metric_values_version())
+        self.sc_h_nvenc_add_font = lambda _handle, path: int(self._lib.sc_h_generic_hud_add_font(path))
         self.sc_h_nvenc_set_chart_static = (
             lambda _handle, key, rgba, width, height, x, y: int(
-                self._lib.tg_hud_set_chart_static(key, rgba, width, height, x, y)
+                self._lib.sc_h_generic_hud_set_chart_static(key, rgba, width, height, x, y)
             )
         )
         self.sc_h_nvenc_set_chart_samples = (
             lambda _handle, key, samples, count: int(
-                self._lib.tg_hud_set_chart_samples(key, samples, count)
+                self._lib.sc_h_generic_hud_set_chart_samples(key, samples, count)
             )
         )
         self.sc_h_nvenc_preload_map_tile = (
             lambda _handle, z, x, y, data, size_bytes: int(
-                self._lib.tg_hud_preload_map_tile(z, x, y, data, size_bytes)
+                self._lib.sc_h_generic_hud_preload_map_tile(z, x, y, data, size_bytes)
             )
         )
+
+
+_TgHudDllAdapter = _ScHGenericGpuHudDllAdapter
 
 
 def build_output_map_indicator_desc(map_layout: dict, output_width: int, output_height: int):
@@ -266,8 +269,8 @@ def configure_generic_gpu_hud(
     t0 = time.perf_counter()
     if not dll_supports_gpu_hud(lib):
         raise RuntimeError(
-            "TELEM_GENERIC_GPU_HUD=1 requested, but loaded Generic D3D11 DLL does not support GPU HUD "
-            "(load the prototype build via TELEM_GENERIC_DLL_OVERRIDE)."
+            "SC_H_GENERIC_GPU_HUD=1 requested, but loaded Generic D3D11 DLL does not support GPU HUD "
+            "(load the prototype build via SC_H_GENERIC_DLL_OVERRIDE)."
         )
     bind_gpu_hud_api(lib)
     if provider is None:
@@ -295,9 +298,9 @@ def configure_generic_gpu_hud(
     if map_desc is not None:
         indicators_list.append(map_desc)
 
-    adapter = _TgHudDllAdapter(lib)
+    adapter = _ScHGenericGpuHudDllAdapter(lib)
     register_layout_fonts(adapter, None, eff_layout)
-    lib.tg_hud_set_rotation(1 if rot180 else 0)
+    lib.sc_h_generic_hud_set_rotation(1 if rot180 else 0)
 
     tiles_loaded = 0
     overlay_loaded = False
@@ -311,10 +314,10 @@ def configure_generic_gpu_hud(
             lats = (ctypes.c_double * len(gps_track))(*[float(pt[1]) for pt in gps_track])
             lons = (ctypes.c_double * len(gps_track))(*[float(pt[2]) for pt in gps_track])
             route_count = len(gps_track)
-            lib.tg_hud_set_map_route(lats, lons, route_count)
+            lib.sc_h_generic_hud_set_map_route(lats, lons, route_count)
 
-    if not lib.tg_hud_set_telemetry(states, len(states), ctypes.sizeof(ScHFrameState)):
-        raise RuntimeError("tg_hud_set_telemetry failed")
+    if not lib.sc_h_generic_hud_set_telemetry(states, len(states), ctypes.sizeof(ScHFrameState)):
+        raise RuntimeError("sc_h_generic_hud_set_telemetry failed")
 
     chart_samples_dict: dict[str, list[float]] = {}
     cached_charts = getattr(static_cache, "chart_data", None) or {}
@@ -344,7 +347,7 @@ def configure_generic_gpu_hud(
         if not samples:
             continue
         c_samples = (ctypes.c_float * len(samples))(*[float(v) for v in samples])
-        lib.tg_hud_set_chart_samples(name.encode("ascii"), c_samples, len(samples))
+        lib.sc_h_generic_hud_set_chart_samples(name.encode("ascii"), c_samples, len(samples))
 
     ref_charts = 0
     ref_icons = 0
@@ -356,14 +359,14 @@ def configure_generic_gpu_hud(
         ref_icons = upload_ref_text_icons(adapter, None, indicators_list)
         upload_gauge_needle_styles(lib, eff_layout, indicators_list)
         c_inds = (ScHIndicatorDesc * len(indicators_list))(*indicators_list)
-        if not lib.tg_hud_set_indicators(c_inds, len(indicators_list), ctypes.sizeof(ScHIndicatorDesc)):
-            raise RuntimeError("tg_hud_set_indicators failed")
+        if not lib.sc_h_generic_hud_set_indicators(c_inds, len(indicators_list), ctypes.sizeof(ScHIndicatorDesc)):
+            raise RuntimeError("sc_h_generic_hud_set_indicators failed")
 
     upload_metric_values(adapter, None, eff_layout, provider, indicators_list)
 
     setup_ms = (time.perf_counter() - t0) * 1000.0
     keys = [bytes(d.key).split(b"\0", 1)[0].decode("utf-8", errors="replace") for d in indicators_list]
-    active_count = int(lib.tg_hud_get_indicator_count())
+    active_count = int(lib.sc_h_generic_hud_get_indicator_count())
     summary = {
         "gpu_hud_active": True,
         "availability_source": avail_source,

@@ -25,11 +25,11 @@ class FakeLib:
         self.configure_rc = configure_rc
         self.config = None
         self.enabled_calls = []
-        self.tg_preview_configure = _Fn(self._configure)
-        self.tg_preview_set_enabled = _Fn(lambda v: self.enabled_calls.append(v))
-        self.tg_preview_poll = _Fn(self._poll)
-        self.tg_preview_get_stats = _Fn(self._stats)
-        self.tg_get_last_error = _Fn(lambda: b"boom")
+        self.sc_h_generic_preview_configure = _Fn(self._configure)
+        self.sc_h_generic_preview_set_enabled = _Fn(lambda v: self.enabled_calls.append(v))
+        self.sc_h_generic_preview_poll = _Fn(self._poll)
+        self.sc_h_generic_preview_get_stats = _Fn(self._stats)
+        self.sc_h_generic_get_last_error = _Fn(lambda: b"boom")
 
     def _configure(self, ref):
         cfg = ref._obj
@@ -118,5 +118,5 @@ def test_callback_exception_does_not_stop_pump():
 
 
 def test_struct_sizes_match_header_layout():
-    assert ctypes.sizeof(tg.TgPreviewConfig) == 4 * 6 + 4 * 10
-    assert ctypes.sizeof(tg.TgPreviewFrame) == 24 + 16
+    assert ctypes.sizeof(tg.ScHGenericPreviewConfig) == 4 * 6 + 4 * 10
+    assert ctypes.sizeof(tg.ScHGenericPreviewFrame) == 24 + 16

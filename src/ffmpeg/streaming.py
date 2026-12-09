@@ -2604,7 +2604,7 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
         from src.ffmpeg.generic_d3d11_exporter import GenericD3D11Process, select_generic_hud_rects
         from src.ffmpeg.generic_gpu_hud import configure_generic_gpu_hud, generic_gpu_hud_enabled
         print("[GENERIC D3D11] the CPU FFmpeg command above is not started; "
-              "decode/composite/encode run in telem_d3d11_generic.dll", flush=True)
+              "decode/composite/encode run in sc_h_d3d11_generic.dll", flush=True)
         _generic_gpu_hud_mode = (not is_no_hud) and generic_gpu_hud_enabled()
         generic_rects, _rects_decision = select_generic_hud_rects(
             generic_plan,

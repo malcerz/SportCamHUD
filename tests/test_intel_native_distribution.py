@@ -49,7 +49,7 @@ def test_intel_ffmpeg_entries_point_to_identical_generic_files():
 
 @pytest.mark.parametrize("name", [
     "telem_intel_native.dll.before-preview-20261026", "telem_intel_native.dll.bak_slice_qp_v1",
-    "telem_d3d11_generic.dll.prev", "x.dll.bak", "telem_amd_native.dll.golden-5R", "ffmpeg.exe.old",
+    "sc_h_d3d11_generic.dll.prev", "x.dll.bak", "telem_amd_native.dll.golden-5R", "ffmpeg.exe.old",
 ])
 def test_dead_backups_detected(name):
     assert is_dead_backup(name)
