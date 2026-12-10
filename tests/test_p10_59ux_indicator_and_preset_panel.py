@@ -498,3 +498,106 @@ assert bar.activity_header.text() == act_hdr, bar.activity_header.text()
         capture_output=True, text=True, encoding="utf-8", env=env, timeout=30,
     )
     assert res.returncode == 0, res.stdout + res.stderr
+
+
+def test_property_editor_hides_inactive_smoothing_and_preserves_active_smoothing(app, isolated_user):
+    from PySide6.QtWidgets import QLabel
+    from src.gui.qt.controller import AppController
+    from src.gui.qt.models import get_schema_for_indicator
+    from src.gui.qt.widgets.property_editor import PropertyEditor
+
+    editor = PropertyEditor()
+    for key, form in (
+        ("speed_text", "gauge"),
+        ("fit_heart_rate_text", "text"),
+        ("lean_indicator", "lean"),
+        ("track_map", "map"),
+        ("time_display", "time"),
+        ("accel_x_text", "text"),
+    ):
+        schema = get_schema_for_indicator(key, form)
+        cfg = {"form": form, "enabled": True, "smoothing": 12}
+        if key == "lean_indicator":
+            cfg["lean_smoothing_s"] = 0.9
+        elif key == "track_map":
+            cfg["map_rotation_smoothing_s"] = 0.8
+        editor.on_properties_ready(key, schema, cfg)
+        assert not hasattr(editor, "_smoothing_spin")
+        labels = [lbl.text() for lbl in editor.findChildren(QLabel)]
+        assert "Wygładzanie:" not in labels
+        assert "Smoothing:" not in labels
+
+    # Active smoothing controls stay intact
+    editor.on_properties_ready("lean_indicator", get_schema_for_indicator("lean_indicator", "lean"), {"form": "lean", "lean_smoothing_s": 0.9})
+    assert "lean_smoothing_s" in editor._field_widgets
+    assert float(editor._field_widgets["lean_smoothing_s"].value()) == pytest.approx(0.9)
+
+    editor.on_properties_ready("track_map", get_schema_for_indicator("track_map", "map"), {"form": "map", "map_rotation_smoothing_s": 0.8})
+    assert "map_rotation_smoothing_s" in editor._field_widgets
+    assert float(editor._field_widgets["map_rotation_smoothing_s"].value()) == pytest.approx(0.8)
+
+    # Legacy preset containing per-indicator "smoothing" and top-level "smoothing" loads cleanly
+    ctrl = AppController()
+    legacy_preset = ctrl.get_presets_dir() / "LegacySmooth.json"
+    legacy_preset.parent.mkdir(parents=True, exist_ok=True)
+    legacy_preset.write_text(
+        json.dumps({
+            "version": 6,
+            "indicators": {
+                "speed_text": {"enabled": True, "form": "text", "source": "gpmf", "field": "speed", "smoothing": 17},
+                "lean_indicator": {"enabled": True, "form": "lean", "axis": "y", "lean_smoothing_s": 0.9, "smoothing": 9},
+            },
+            "smoothing": {"method": "moving_average", "strength": 3},
+        }),
+        encoding="utf-8",
+    )
+    assert ctrl._load_preset_from_path(legacy_preset) is True
+    assert ctrl.layout["indicators"]["speed_text"]["smoothing"] == 17
+    assert ctrl.layout["indicators"]["lean_indicator"]["lean_smoothing_s"] == pytest.approx(0.9)
+    assert ctrl.layout["smoothing"] == {"method": "moving_average", "strength": 3}
+    editor.close()
+
+
+def test_synthetic_smoothing_0_vs_20_has_no_render_effect():
+    from datetime import timezone
+    from src.indicators.frame_data import prepare_overlay_frame_data
+    from src.overlay_renderer import compose_overlay
+    from src.telemetry_resolver import resolve_current_presentation
+
+    t0 = datetime(2026, 6, 1, 12, 0, 0, tzinfo=timezone.utc)
+    speed_samples = [(t0 + timedelta(milliseconds=100 * i), 10.0 + (i % 5) * 15.0) for i in range(100)]
+    alt_samples = [(t0 + timedelta(milliseconds=100 * i), 100.0 + (i % 5) * 30.0) for i in range(100)]
+    trk_samples = [(t0 + timedelta(milliseconds=100 * i), float(i * 2.0)) for i in range(100)]
+    iso_samples = [(t0 + timedelta(milliseconds=100 * i), 100.0 + (i % 5) * 200.0) for i in range(100)]
+    temp_samples = [(t0 + timedelta(milliseconds=100 * i), 20.0 + (i % 5) * 5.0) for i in range(100)]
+    dt_probe = t0 + timedelta(milliseconds=5040)
+
+    assert resolve_current_presentation(speed_samples, dt_probe, "speed", {"smoothing": 0}) == resolve_current_presentation(
+        speed_samples, dt_probe, "speed", {"smoothing": 20}
+    )
+
+    imgs = {}
+    fds = {}
+    font_path = r"C:\Windows\Fonts\arial.ttf"
+    for sm in (0, 20):
+        lay = {
+            "video_width": 640,
+            "video_height": 360,
+            "indicators": {
+                "speed_text": {"enabled": True, "form": "text", "source": "gpmf", "field": "speed", "x": 5, "y": 5, "size": 4, "smoothing": sm},
+                "alt_text": {"enabled": True, "form": "text", "source": "gpmf", "field": "altitude", "x": 5, "y": 20, "size": 4, "smoothing": sm},
+                "iso_text": {"enabled": True, "form": "text", "source": "gpmf", "field": "iso", "x": 5, "y": 35, "size": 4, "smoothing": sm},
+                "temp_text": {"enabled": True, "form": "text", "source": "gpmf", "field": "temperature", "x": 5, "y": 50, "size": 4, "smoothing": sm},
+            },
+        }
+        fd = prepare_overlay_frame_data(
+            layout=lay, target_dt=dt_probe, tz_offset_hours=0.0, start_dt_utc=t0,
+            speed_samples=speed_samples, track_samples=trk_samples, alt_samples=alt_samples,
+            iso_samples=iso_samples, temperature_samples=temp_samples,
+        )
+        fds[sm] = {k: fd[k] for k in ("speed_value", "alt_value", "iso_value", "temp_value")}
+        imgs[sm] = np.asarray(compose_overlay(640, 360, lay, font_path, **fd))
+
+    assert fds[0] == fds[20]
+    assert int(np.abs(imgs[0].astype(int) - imgs[20].astype(int)).max()) == 0
+

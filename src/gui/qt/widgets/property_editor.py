@@ -395,11 +395,6 @@ class PropertyEditor(QWidget):
 
                     w.set_value(str(val) if val is not None else "none")
 
-            if hasattr(self, "_smoothing_spin") and self._smoothing_spin:
-
-                self._smoothing_spin.setValue(int(values.get("smoothing", 0)))
-
-
             if "_resolved_source_label" in self._field_widgets:
 
                 self._update_resolved_source_label(self._field_widgets["_resolved_source_label"], self._current_values)
@@ -732,46 +727,6 @@ class PropertyEditor(QWidget):
                 tabs.addTab(page, tr(tab_name))
 
             outer.addWidget(tabs)
-
-
-
-        # ── Wygładzanie (na samym końcu, pod zakładkami) ───────────
-
-        smooth_row = QWidget()
-
-        smooth_hbox = QHBoxLayout(smooth_row)
-
-        smooth_hbox.setContentsMargins(0, 6, 0, 2)
-
-        smooth_label = QLabel(tr("Wygładzanie:"))
-
-        smooth_label.setStyleSheet("font-size: 10px; color: #aaa;")
-
-        self._smoothing_spin = QSpinBox()
-
-        self._smoothing_spin.setRange(0, 20)
-
-        self._smoothing_spin.setValue(int(values.get("smoothing", 0)))
-
-        self._smoothing_spin.setSuffix(tr(" okno"))
-
-        self._smoothing_spin.setToolTip(
-
-            tr("0 = brak wygładzania\n20 = maksymalne wygładzenie")
-
-        )
-
-        self._smoothing_spin.valueChanged.connect(
-
-            lambda v: self._emit_change("smoothing", v)
-
-        )
-
-        smooth_hbox.addWidget(smooth_label)
-
-        smooth_hbox.addWidget(self._smoothing_spin, 1)
-
-        outer.addWidget(smooth_row)
 
 
 

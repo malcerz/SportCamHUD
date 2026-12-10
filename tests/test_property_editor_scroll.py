@@ -39,7 +39,7 @@ def test_property_editor_scrollbar_active_on_overflow(qapp):
     assert editor.form_container.height() > 500
 
 
-def test_property_editor_scroll_to_bottom_reaches_smoothing(qapp):
+def test_property_editor_scroll_to_bottom_with_legacy_smoothing(qapp):
     editor = PropertyEditor()
     schema = get_schema_for_indicator('fit_garmin_battery_percent_text', 'bar', bar_style='segments')
     values = {'form': 'bar', 'bar_style': 'segments', 'smoothing': 5}
@@ -54,7 +54,7 @@ def test_property_editor_scroll_to_bottom_reaches_smoothing(qapp):
     qapp.processEvents()
     
     assert vbar.value() == vbar.maximum()
-    assert editor._smoothing_spin.value() == 5
+    assert not hasattr(editor, "_smoothing_spin")
 
 
 def test_property_editor_dynamic_switch_indicators(qapp):
