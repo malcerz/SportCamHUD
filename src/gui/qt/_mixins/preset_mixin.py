@@ -28,7 +28,51 @@ except Exception:
     _STATIC_CACHE = None  # type: ignore[assignment]
 
 
+def resolve_user_presets_dir() -> Path:
+    """Return the writable user presets directory (honoring harness CONFIG_DIR isolation)."""
+    from src.sc_h_env import sc_h_env
+    config = (sc_h_env("CONFIG_DIR") or "").strip()
+    if config:
+        return Path(config) / "presets"
+    from src.msix_runtime import get_user_presets_dir
+    return get_user_presets_dir()
+
+
+def list_user_presets(presets_dir: Path | None = None) -> list[tuple[str, str]]:
+    """Return sorted (name, path) pairs for *.json preset files in the presets directory."""
+    pdir = Path(presets_dir) if presets_dir is not None else resolve_user_presets_dir()
+    if not pdir.is_dir():
+        return []
+    items: list[tuple[str, str]] = []
+    try:
+        for entry in pdir.iterdir():
+            if not entry.is_file():
+                continue
+            if entry.suffix.lower() != ".json":
+                continue
+            if entry.name.lower() in ("def_layout.json", "active_layout.json"):
+                continue
+            items.append((entry.stem, str(entry)))
+    except OSError:
+        return []
+    items.sort(key=lambda pair: (pair[0].casefold(), pair[0]))
+    return items
+
+
 class PresetMixin:
+    def get_presets_dir(self) -> Path:
+        """Zwraca katalog presetów użytkownika."""
+        return resolve_user_presets_dir()
+
+    def list_presets(self) -> list[tuple[str, str]]:
+        """Zwraca posortowaną listę dostępnych presetów (nazwa, ścieżka)."""
+        return list_user_presets(self.get_presets_dir())
+
+    def _emit_presets_changed(self) -> None:
+        sigs = getattr(self, "signals", None)
+        if sigs is not None and hasattr(sigs, "sig_presets_changed"):
+            sigs.sig_presets_changed.emit(self.list_presets())
+
     def _apply_layout_font(self):
         """One effective font for Project, presets and native rendering."""
         family = self.layout.get("global", {}).get("font") or "Arial"
@@ -38,21 +82,32 @@ class PresetMixin:
 
     def _on_save_preset(self) -> None:
         """Zapisuje obecny układ do pliku JSON wybranego przez użytkownika (Save File Dialog)."""
-        initial_dir = ""
+        pdir = self.get_presets_dir()
         try:
-            from src.msix_runtime import get_user_presets_dir, is_msix_packaged
-            if is_msix_packaged():
-                pdir = get_user_presets_dir()
-                pdir.mkdir(parents=True, exist_ok=True)
-                initial_dir = str(pdir)
+            pdir.mkdir(parents=True, exist_ok=True)
         except Exception:
             pass
+        initial_dir = str(pdir) if pdir.is_dir() else ""
         path, _ = QFileDialog.getSaveFileName(
             None, tr("Zapisz preset układu"), initial_dir,
             tr("JSON (*.json);;Wszystkie (*.*)"),
+            options=QFileDialog.DontConfirmOverwrite,
         )
         if not path:
             return
+        target = Path(path)
+        if not target.suffix:
+            target = target.with_suffix(".json")
+        if target.exists():
+            ans = QMessageBox.question(
+                None,
+                tr("Nadpisanie presetu"),
+                tr("Preset „{0}” już istnieje. Czy go nadpisać?", target.stem),
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if ans != QMessageBox.Yes:
+                return
         try:
             from src.indicators.compositor import normalize_layout_for_save, sanitize_layout_for_json
             layout_copy = normalize_layout_for_save(self.layout)
@@ -64,46 +119,28 @@ class PresetMixin:
             # belongs to the project's material (src/telemetry_sync.py store).
             strip_sync_keys(layout_copy)
             layout_copy = sanitize_layout_for_json(layout_copy)
-            with open(path, "w", encoding="utf-8") as f:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with open(target, "w", encoding="utf-8") as f:
                 json.dump(layout_copy, f, indent=2, ensure_ascii=False)
             self._layout_dirty = False
-            print(f"[Preset] Zapisano preset użytkownika do {path}", flush=True)
+            print(f"[Preset] Zapisano preset użytkownika do {target}", flush=True)
+            self._emit_presets_changed()
             from src.export_paths import startup_preset_conflict
-            warning = startup_preset_conflict(getattr(self, "_startup_preset_path", ""), path)
+            warning = startup_preset_conflict(getattr(self, "_startup_preset_path", ""), str(target))
             if warning:
                 print(f"[Preset] WARNING startup preset conflict: {getattr(self, '_startup_preset_path', '')}", flush=True)
                 QMessageBox.warning(None, tr("Zapisz preset"), tr_text(warning))
         except Exception as e:
             self.signals.sig_error.emit(tr('Błąd zapisu presetu: {0}', f'{e}'))
 
-    def _on_load_preset(self) -> None:
-        """Wczytuje układ z pliku JSON (User Preset z Open File Dialog) i odświeża podgląd."""
-        self._clear_caches()
-        initial_dir = ""
-        try:
-            from src.msix_runtime import get_user_presets_dir, is_msix_packaged
-            from src.runtime_paths import get_app_root
-            if is_msix_packaged():
-                pdir = get_user_presets_dir()
-                if pdir.is_dir() and any(pdir.glob("*.json")):
-                    initial_dir = str(pdir)
-                else:
-                    bundled_p = get_app_root() / "presets"
-                    if bundled_p.is_dir():
-                        initial_dir = str(bundled_p)
-        except Exception:
-            pass
-        path, _ = QFileDialog.getOpenFileName(
-            None, tr("Wczytaj preset układu"), initial_dir,
-            tr("JSON (*.json);;Wszystkie (*.*)"),
-        )
-        if not path:
-            return
+    def _load_preset_from_path(self, path: str | Path) -> bool:
+        """Wczytuje układ ze wskazanego pliku JSON bez ponownego otwierania wideo czy telemetrii."""
         try:
             with open(path, "r", encoding="utf-8") as f:
                 loaded = json.load(f)
             if not isinstance(loaded, dict):
                 raise ValueError(tr("Nieprawidłowy format pliku"))
+            self._clear_caches()
             normalize_indicator_decimal_defaults(loaded)
             from src.indicators.gauge import migrate_layout_compass_geometry
             migrate_layout_compass_geometry(loaded)
@@ -120,6 +157,7 @@ class PresetMixin:
                 self.layout_mgr.layout = self.layout
             self._selected_stream_key = ""
             self.indicator_bboxes.clear()
+            self.signals.sig_properties_ready.emit("", [], {})
             # Odśwież strumienie danych – DataStreamBar musi się zaktualizować
             if self.telemetry:
                 self.fit_ext_fields = []
@@ -137,6 +175,11 @@ class PresetMixin:
             if hasattr(self, "_map_preload_provider_switch"):
                 from src.gui.qt._mixins.project_mixin import _map_provider_from_layout
                 self._map_preload_provider_switch(_map_provider_from_layout(self.layout))
+            if hasattr(self, "_trigger_map_background_prefetch"):
+                try:
+                    self._trigger_map_background_prefetch(reason="load_preset")
+                except Exception:
+                    pass
             render_tab = getattr(getattr(self, "ui", None), "render_tab", None) or getattr(getattr(self, "ui", None), "_render_tab", None) or getattr(self, "render_tab", None) or getattr(self, "_render_tab", None)
             if render_tab is not None and hasattr(render_tab, "apply_export_settings"):
                 render_tab.apply_export_settings(self.layout.get("export_settings", {}))
@@ -152,8 +195,81 @@ class PresetMixin:
                 self._clear_caches(clear_telemetry=True)
             self._render_preview()
             print(f"[Preset] Wczytano preset użytkownika z {path} (plik chroniony przed autosave)", flush=True)
+            return True
         except Exception as e:
             self.signals.sig_error.emit(tr('Błąd wczytania presetu: {0}', f'{e}'))
+            return False
+
+    def _on_preset_load_requested(self, path_str: str) -> None:
+        """Pytanie o potwierdzenie i wczytanie presetu z paska presetów."""
+        target = Path(path_str)
+        if not target.is_file():
+            self._emit_presets_changed()
+            return
+        ans = QMessageBox.question(
+            None,
+            tr("Wczytaj preset"),
+            tr("Czy wczytać preset „{0}”?", target.stem),
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if ans != QMessageBox.Yes:
+            return
+        self._load_preset_from_path(target)
+
+    def _on_preset_delete_requested(self, path_str: str) -> None:
+        """Pytanie o potwierdzenie i usunięcie wyłącznie wskazanego presetu z katalogu presetów."""
+        pdir = self.get_presets_dir().resolve()
+        try:
+            target = Path(path_str).resolve()
+        except OSError:
+            return
+        if (
+            target.parent != pdir
+            or target.suffix.lower() != ".json"
+            or target.name.lower() in ("def_layout.json", "active_layout.json")
+            or not target.is_file()
+        ):
+            print(f"[Preset] Odmowa usunięcia pliku spoza katalogu presetów: {path_str}", flush=True)
+            return
+        ans = QMessageBox.question(
+            None,
+            tr("Usuń preset"),
+            tr("Czy usunąć preset „{0}”?", target.stem),
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if ans != QMessageBox.Yes:
+            return
+        try:
+            target.unlink()
+            print(f"[Preset] Usunięto preset: {target}", flush=True)
+        except Exception as e:
+            self.signals.sig_error.emit(tr("Błąd usuwania presetu: {0}", f"{e}"))
+            return
+        self._emit_presets_changed()
+
+    def _on_load_preset(self) -> None:
+        """Wczytuje układ z pliku JSON (Import / Open File Dialog) i odświeża podgląd."""
+        initial_dir = ""
+        try:
+            from src.runtime_paths import get_app_root
+            pdir = self.get_presets_dir()
+            if pdir.is_dir() and any(pdir.glob("*.json")):
+                initial_dir = str(pdir)
+            else:
+                bundled_p = get_app_root() / "presets"
+                if bundled_p.is_dir():
+                    initial_dir = str(bundled_p)
+        except Exception:
+            pass
+        path, _ = QFileDialog.getOpenFileName(
+            None, tr("Wczytaj preset układu"), initial_dir,
+            tr("JSON (*.json);;Wszystkie (*.*)"),
+        )
+        if not path:
+            return
+        self._load_preset_from_path(path)
 
     def _on_property_changed(
         self, stream_key: str, field_name: str, value: Any,

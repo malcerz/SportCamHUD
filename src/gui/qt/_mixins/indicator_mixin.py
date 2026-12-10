@@ -186,6 +186,69 @@ class IndicatorMixin:
 
 
 
+    @staticmethod
+    def _has_stream_samples(val: Any) -> bool:
+        """Lazy-safe non-empty check without materializing LazySampleList."""
+        if val is None:
+            return False
+        try:
+            return len(val) > 0
+        except Exception:
+            return bool(val)
+
+    def _best_source_for_key(self, key: str) -> str:
+        """Resolve highest-priority available source (fit -> gpx -> gpmf) for indicator key."""
+        tm = getattr(self, "telemetry", None)
+        if tm is None:
+            return "gpmf"
+        has = self._has_stream_samples
+        fit_data = getattr(tm, "fit_data", None) or {}
+        k = str(key or "").strip()
+        if k in ("speed_text", "speed_visual"):
+            if has(fit_data.get("enhanced_speed")) or has(fit_data.get("speed")):
+                return "fit"
+            if has(getattr(tm, "gpx_speed_samples", None)):
+                return "gpx"
+            if has(getattr(tm, "speed_samples", None)):
+                return "gpmf"
+            return "gpmf"
+        if k in ("dist_text", "dist_visual"):
+            if has(fit_data.get("distance")) or has(fit_data.get("track")):
+                return "fit"
+            if has(getattr(tm, "gpx_track_samples", None)):
+                return "gpx"
+            if has(getattr(tm, "track_samples", None)):
+                return "gpmf"
+            return "gpmf"
+        if k in ("alt_text", "alt_visual"):
+            if has(fit_data.get("enhanced_altitude")) or has(fit_data.get("altitude")) or has(fit_data.get("alt")):
+                return "fit"
+            if has(getattr(tm, "gpx_alt_samples", None)):
+                return "gpx"
+            if has(getattr(tm, "alt_samples", None)):
+                return "gpmf"
+            return "gpmf"
+        if k == "compass":
+            fit_trk = getattr(tm, "fit_gps_track", None)
+            gpx_trk = getattr(tm, "gpx_gps_track", None)
+            gpmf_trk = getattr(tm, "gps_track", None)
+            if has(fit_data.get("heading")) or (fit_trk is not None and len(fit_trk) >= 2):
+                return "fit"
+            if has(getattr(tm, "gpx_heading_samples", None)) or (gpx_trk is not None and len(gpx_trk) >= 2):
+                return "gpx"
+            if has(getattr(tm, "heading_samples", None)) or (gpmf_trk is not None and len(gpmf_trk) >= 2):
+                return "gpmf"
+            return "gpmf"
+        if k == "slope_text":
+            if has(fit_data.get("slope")):
+                return "fit"
+            if has(getattr(tm, "gpx_slope_samples", None)):
+                return "gpx"
+            if has(getattr(tm, "slope_samples", None)):
+                return "gpmf"
+            return "gpmf"
+        return "gpmf"
+
     def _create_indicator(self, key: str) -> None:
 
         """Tworzy domyślny wskaźnik w layoucie."""
@@ -296,7 +359,7 @@ class IndicatorMixin:
 
                         "discharge": "%/h", "speed": "km/h", "enhanced_speed": "km/h",
 
-                        "enhanced_altitude": "m", "distance": "km",
+                        "enhanced_altitude": "m", "distance": "km", "speed_3d": "km/h",
 
                     }
 
@@ -540,7 +603,7 @@ class IndicatorMixin:
 
             defaults["field"] = "heading"
 
-            defaults["source"] = "gpmf"
+            defaults["source"] = self._best_source_for_key("compass")
 
             defaults["x"] = 70.65
 
@@ -600,7 +663,7 @@ class IndicatorMixin:
 
             defaults["orientation"] = "vertical"
 
-            defaults["source"] = "gpmf"
+            defaults["source"] = self._best_source_for_key("slope_text")
 
             defaults["x"] = 73.0
 
@@ -877,9 +940,17 @@ class IndicatorMixin:
 
         elif key in ("speed_text", "speed_visual"):
 
-            defaults["source"] = "gpmf"
+            defaults["source"] = self._best_source_for_key(key)
 
             defaults["field"] = "speed"
+
+        elif key in ("dist_text", "dist_visual"):
+
+            defaults["source"] = self._best_source_for_key(key)
+
+        elif key in ("alt_text", "alt_visual"):
+
+            defaults["source"] = self._best_source_for_key(key)
 
 
 
@@ -1061,59 +1132,39 @@ class IndicatorMixin:
 
 
 
-        # GPMF fields
+        elif key in ("battery_text",):
 
-        elif key in ("speed_text",):
+            samples = getattr(self.telemetry, "gpx_battery_samples", None)
 
-            samples = self.telemetry.speed_samples
+        # GPS/GPMF/GPX priority fields
 
-        elif key in ("dist_text", "dist_visual"):
+        elif key in ("speed_text", "speed_visual"):
 
-            samples = self.telemetry.track_samples
+            src = self._best_source_for_key(key)
 
-        elif key in ("alt_text",):
-
-            samples = self.telemetry.alt_samples
-
-        elif key in ("iso_text",):
-
-            samples = self.telemetry.iso_samples
-
-        elif key in ("exposure_text",):
-
-            samples = self.telemetry.exposure_samples
-
-        elif key in ("temp_text",):
-
-            samples = self.telemetry.gpx_cad_samples
-
-        elif key in ("power_text",):
-
-            samples = self.telemetry.gpx_power_samples
-
-        elif key in ("atemp_text",):
-
-            samples = self.telemetry.gpx_atemp_samples
-
-        elif key == "speed_text_gpx":
-
-            samples = self.telemetry.gpx_speed_samples
-
-
-
-        # GPMF fields
-
-        elif key in ("speed_text",):
-
-            samples = self.telemetry.speed_samples
+            samples = self.telemetry.gpx_speed_samples if src == "gpx" else self.telemetry.speed_samples
 
         elif key in ("dist_text", "dist_visual"):
 
-            samples = self.telemetry.track_samples
+            src = self._best_source_for_key(key)
 
-        elif key in ("alt_text",):
+            if src == "fit" and getattr(self.telemetry, "fit_data", None):
 
-            samples = self.telemetry.alt_samples
+                samples = self.telemetry.fit_data.get("distance") or self.telemetry.fit_data.get("track")
+
+            elif src == "gpx":
+
+                samples = self.telemetry.gpx_track_samples
+
+            else:
+
+                samples = self.telemetry.track_samples
+
+        elif key in ("alt_text", "alt_visual"):
+
+            src = self._best_source_for_key(key)
+
+            samples = self.telemetry.gpx_alt_samples if src == "gpx" else self.telemetry.alt_samples
 
         elif key in ("iso_text",):
 
@@ -1576,523 +1627,413 @@ class IndicatorMixin:
 
         """Analizuje dane telemetryczne i zwraca listę dostępnych strumieni.
 
+        Dzieli wskaźniki na dwie grupy:
+        - camera ("Dane kamery"): parametry kamery niezwiązane z GPS
+        - activity ("Dane aktywności"): mapa, dane GPS (FIT -> GPX -> GPS kamery) i czujniki sportowe
 
-
-        To jest JEDYNE miejsce gdzie identyfikowane są dostępne dane.
-
-        GUI NIGDY nie sprawdza bezpośrednio GPMF/GPX/FIT.
-
+        Bez duplikacji przycisków dla metryk dostępnych z wielu źródeł.
         """
 
         streams: list[DataStream] = []
 
         tm = self.telemetry
 
-
-
-        # ── Czas (zawsze dostępny) ─────────────────────────────────────
-
-        streams.append(DataStream(
-
-            key="time_display", display_name="Czas", source="gpmf",
-
-            category="other", unit="", suggested_form="text",
-
-            sample_count=0,
-
-            value_range=(0, 0),
-
-        ))
-
-
-
-        # ── Mapa (druga po Czasie, jeśli GPS jest dostępny) ────────────
-
-        has_gps = bool(
-
-            (tm.track_samples and len(tm.track_samples) >= 2)
-
-            or (tm.fit_gps_track and len(tm.fit_gps_track) >= 2)
-
-            or (tm.gpx_gps_track and len(tm.gpx_gps_track) >= 2)
-
-            or (tm.gps_track and len(tm.gps_track) >= 2)
-
-        )
-
-        if has_gps:
-
-            resolved_track, resolved_src = tm.resolve_gps_track("auto") if hasattr(tm, "resolve_gps_track") else ([], "auto")
-
-            src_name = resolved_src if resolved_src not in ("none", "auto") else ("gpmf" if tm.gps_track else "fit")
-
-            streams.append(DataStream(
-
-                key="track_map", display_name="Mapa", source=src_name,
-
-                category="gps", unit="", suggested_form="map",
-
-                sample_count=len(resolved_track) if resolved_track else max(
-
-                    len(tm.track_samples or []),
-
-                    len(tm.fit_gps_track or []),
-
-                    len(tm.gpx_gps_track or []),
-
-                    len(tm.gps_track or []),
-
-                ),
-
-                value_range=(0, 0),
-
-            ))
-
-
-
-        # ── GPMF (GoPro) ──────────────────────────────────────────────
-
-        if tm.speed_samples:
-
-            vals = [v for _, v in tm.speed_samples]
-
-            streams.append(DataStream(
-
-                key="speed_text", display_name="Prędkość", source="gpmf",
-
-                category="gps", unit="km/h", suggested_form="gauge",
-
-                sample_count=len(tm.speed_samples),
-
-                value_range=(min(vals), max(vals)),
-
-            ))
-
-        if tm.track_samples:
-
-            vals = [v for _, v in tm.track_samples]
-
-            streams.append(DataStream(
-
-                key="dist_text", display_name="Dystans", source="gpmf",
-
-                category="gps", unit="km", suggested_form="text",
-
-                sample_count=len(tm.track_samples),
-
-                value_range=(0, max(vals)),
-
-            ))
-
-        heading_source = None
-
-        heading_count = 0
-
-        if tm.heading_samples:
-
-            heading_source, heading_count = "gpmf", len(tm.heading_samples)
-
-        elif tm.fit_data.get("heading"):
-
-            heading_source, heading_count = "fit", len(tm.fit_data["heading"])
-
-        elif tm.gpx_heading_samples:
-
-            heading_source, heading_count = "gpx", len(tm.gpx_heading_samples)
-
-        if heading_source is not None:
-
-            streams.append(DataStream(
-
-                key="compass", display_name="Compass / GPS course",
-
-                source=heading_source, category="gps", unit="°",
-
-                suggested_form="gauge", sample_count=heading_count,
-
-                value_range=(0.0, 360.0),
-
-            ))
-
-        slope_source = None
-
-        slope_samples = []
-
-        if tm.slope_samples:
-
-            slope_source, slope_samples = "gpmf", tm.slope_samples
-
-        elif tm.fit_data.get("slope"):
-
-            slope_source, slope_samples = "fit", tm.fit_data["slope"]
-
-        elif tm.gpx_slope_samples:
-
-            slope_source, slope_samples = "gpx", tm.gpx_slope_samples
-
-        if slope_source is not None:
-
-            vals = [v for _, v in slope_samples if v is not None]
-
-            if vals:
-
-                # ETAP 12: to jest NACHYLENIE TERENU (grade), nie przechył —
-
-                # nazwa nie może mylić z nowym wskaźnikiem „Przechył" (lean).
-
-                streams.append(DataStream(
-
-                    key="slope_text", display_name="Nachylenie trasy (Grade)",
-
-                    source=slope_source, category="gps", unit="%",
-
-                    suggested_form="bar", sample_count=len(slope_samples),
-
-                    value_range=(min(vals), max(vals)),
-
-                ))
-
-        if tm.gyroscope_samples:
-
-            streams.append(DataStream(
-
-                key="lean_indicator", display_name="Przechył (Lean)",
-
-                source="gpmf", category="sensor", unit="°",
-
-                suggested_form="lean", sample_count=len(tm.gyroscope_samples),
-
-                value_range=(-90.0, 90.0),
-
-            ))
-
-        if tm.alt_samples:
-
-            vals = [v for _, v in tm.alt_samples]
-
-            streams.append(DataStream(
-
-                key="alt_text", display_name="Wysokość", source="gpmf",
-
-                category="gps", unit="m", suggested_form="bar",
-
-                sample_count=len(tm.alt_samples),
-
-                value_range=(min(vals), max(vals)),
-
-            ))
-
-        if tm.iso_samples:
-
-            vals = [v for _, v in tm.iso_samples]
-
-            streams.append(DataStream(
-
-                key="iso_text", display_name="ISO", source="gpmf",
-
-                category="camera", unit="ISO", suggested_form="text",
-
-                sample_count=len(tm.iso_samples),
-
-                value_range=(min(vals), max(vals)),
-
-            ))
-
-        if tm.exposure_samples:
-
-            vals = [v for _, v in tm.exposure_samples]
-
-            streams.append(DataStream(
-
-                key="exposure_text", display_name="Czas naświetlania",
-
-                source="gpmf", category="camera", unit="s",
-
-                suggested_form="text",
-
-                sample_count=len(tm.exposure_samples),
-
-                value_range=(min(vals), max(vals)),
-
-            ))
-
-        if tm.temperature_samples:
-
-            vals = [v for _, v in tm.temperature_samples]
-
-            streams.append(DataStream(
-
-                key="temp_text", display_name="Temperatura", source="gpmf",
-
-                category="camera", unit="°C", suggested_form="text",
-
-                sample_count=len(tm.temperature_samples),
-
-                value_range=(min(vals), max(vals)),
-
-            ))
-
-
-
-        # ── GPX ───────────────────────────────────────────────────────
-
-        imu_streams = (
-
-            ("accel_x", "Accelerometer X", "m/s"),
-
-            ("accel_y", "Accelerometer Y", "m/s"),
-
-            ("accel_z", "Accelerometer Z", "m/s"),
-
-            ("accel_magnitude", "Accelerometer Magnitude", "m/s"),
-
-            ("gyro_x", "Gyroscope X", "rad/s"),
-
-            ("gyro_y", "Gyroscope Y", "rad/s"),
-
-            ("gyro_z", "Gyroscope Z", "rad/s"),
-
-            ("gyro_magnitude", "Gyroscope Magnitude", "rad/s"),
-
-        )
+        has = self._has_stream_samples
+
+        fit_data = getattr(tm, "fit_data", None) or {}
+
+        def _clean_name(name: str) -> str:
+            s = str(name or "").strip()
+            for suffix in (" (FIT)", "(FIT)", " (GPMF)", "(GPMF)", " (GPX)", "(GPX)"):
+                s = s.replace(suffix, "")
+            return s.strip()
 
         def _value_range_without_materializing(samples):
-
-            """Return IMU min/max directly from LazySampleList backing data."""
-
+            """Return min/max directly from LazySampleList backing data when present."""
             arr = getattr(samples, "_arr", None)
-
             if arr is not None and getattr(arr, "ndim", 0) == 2 and arr.shape[1] >= 2:
-
                 try:
-
                     import numpy as np
-
                     values = arr[:, 1]
-
                     finite = values[np.isfinite(values)]
-
                     if len(finite):
-
                         return float(np.min(finite)), float(np.max(finite))
-
                 except Exception:
-
                     pass
-
             values = [value for _, value in samples if value is not None]
-
             return (min(values), max(values)) if values else (None, None)
 
+        # Ustal źródło kamery (GoPro GPMF / DJI / Insta360)
+        make = str(getattr(tm, "camera_make", "") or "").strip().lower()
+        if "insta360" in make:
+            camera_source = "insta360"
+        elif "dji" in make:
+            camera_source = "dji"
+        elif any(has(getattr(tm, attr, None)) for attr in (
+            "records", "iso_samples", "exposure_samples", "temperature_samples",
+            "speed_samples", "track_samples", "alt_samples", "gps_track",
+            "gyroscope_samples", "accelerometer_samples", "quaternion_samples",
+        )):
+            camera_source = "gpmf"
+        else:
+            camera_source = "camera"
 
+        # ══════════════════════════════════════════════════════════════════════
+        # GÓRNA GRUPA: DANE KAMERY (bez danych GPS)
+        # ══════════════════════════════════════════════════════════════════════
 
-        for field_name, display_name, unit in imu_streams:
+        # 1. Czas kamery (zawsze dostępny)
+        streams.append(DataStream(
+            key="time_display", display_name="Czas", source=camera_source,
+            category="other", unit="", suggested_form="text",
+            sample_count=0, value_range=(0, 0), group="camera",
+        ))
 
-            samples = getattr(tm, f"{field_name}_samples", [])
-
-            if samples:
-
-                value_min, value_max = _value_range_without_materializing(samples)
-
-                if value_min is None or value_max is None:
-
-                    continue
-
+        # 2. ISO
+        iso_s = getattr(tm, "iso_samples", None)
+        if has(iso_s):
+            vmin, vmax = _value_range_without_materializing(iso_s)
+            if vmin is not None and vmax is not None:
                 streams.append(DataStream(
-
-                    key=f"{field_name}_text", display_name=display_name,
-
-                    source="gpmf", category="sensor", unit=unit,
-
-                    suggested_form="chart", sample_count=len(samples),
-
-                    value_range=(value_min, value_max),
-
+                    key="iso_text", display_name="ISO", source=camera_source,
+                    category="camera", unit="ISO", suggested_form="text",
+                    sample_count=len(iso_s), value_range=(vmin, vmax), group="camera",
                 ))
 
+        # 3. Czas naświetlania
+        exp_s = getattr(tm, "exposure_samples", None)
+        if has(exp_s):
+            vmin, vmax = _value_range_without_materializing(exp_s)
+            if vmin is not None and vmax is not None:
+                streams.append(DataStream(
+                    key="exposure_text", display_name="Czas naświetlania",
+                    source=camera_source, category="camera", unit="s",
+                    suggested_form="text", sample_count=len(exp_s),
+                    value_range=(vmin, vmax), group="camera",
+                ))
 
+        # 4. Temperatura kamery
+        temp_s = getattr(tm, "temperature_samples", None)
+        if has(temp_s):
+            vmin, vmax = _value_range_without_materializing(temp_s)
+            if vmin is not None and vmax is not None:
+                streams.append(DataStream(
+                    key="temp_text", display_name="Temperatura kamery",
+                    source=camera_source, category="camera", unit="°C",
+                    suggested_form="text", sample_count=len(temp_s),
+                    value_range=(vmin, vmax), group="camera",
+                ))
 
-        if tm.gpx_speed_samples:
-
-            vals = [v for _, v in tm.gpx_speed_samples]
-
-            streams.append(DataStream(
-
-                key="speed_text_gpx", display_name="Prędkość (GPX)",
-
-                source="gpx", category="gps", unit="km/h",
-
-                suggested_form="gauge",
-
-                sample_count=len(tm.gpx_speed_samples),
-
-                value_range=(min(vals), max(vals)),
-
-            ))
-
-        if tm.gpx_hr_samples:
-
-            vals = [v for _, v in tm.gpx_hr_samples]
-
-            streams.append(DataStream(
-
-                key="hr_text", display_name="Tętno", source="gpx",
-
-                category="sensor", unit="BPM", suggested_form="text",
-
-                sample_count=len(tm.gpx_hr_samples),
-
-                value_range=(min(vals), max(vals)),
-
-            ))
-
-        if tm.gpx_cad_samples:
-
-            vals = [v for _, v in tm.gpx_cad_samples]
-
-            streams.append(DataStream(
-
-                key="cad_text", display_name="Kadencja", source="gpx",
-
-                category="sensor", unit="rpm", suggested_form="text",
-
-                sample_count=len(tm.gpx_cad_samples),
-
-                value_range=(min(vals), max(vals)),
-
-            ))
-
-        if tm.gpx_power_samples:
-
-            vals = [v for _, v in tm.gpx_power_samples]
-
-            streams.append(DataStream(
-
-                key="power_text", display_name="Moc", source="gpx",
-
-                category="sensor", unit="W", suggested_form="bar",
-
-                sample_count=len(tm.gpx_power_samples),
-
-                value_range=(min(vals), max(vals)),
-
-            ))
-
-        if tm.gpx_atemp_samples:
-
-            vals = [v for _, v in tm.gpx_atemp_samples]
-
-            streams.append(DataStream(
-
-                key="atemp_text", display_name="Temp. otoczenia", source="gpx",
-
-                category="sensor", unit="°C", suggested_form="text",
-
-                sample_count=len(tm.gpx_atemp_samples),
-
-                value_range=(min(vals), max(vals)),
-
-            ))
-
-
-
-        # ── FIT (dynamicznie) ─────────────────────────────────────────
-
+        # 5. Bateria kamery (np. GoPro Battery z ConnectIQ w FIT)
         from src.indicators import get_form_for_key
+        for cam_bat_field in ("gopro_battery", "camera_battery"):
+            bat_samples = fit_data.get(cam_bat_field)
+            if has(bat_samples):
+                bat_key = f"fit_{cam_bat_field}_text"
+                bat_form, _ = get_form_for_key(bat_key)
+                streams.append(DataStream(
+                    key=bat_key, display_name="Bateria kamery",
+                    source="fit", category="camera", unit="%",
+                    suggested_form=bat_form, sample_count=len(bat_samples),
+                    value_range=(0.0, 100.0), group="camera",
+                ))
 
-        for field_name in sorted(tm.fit_data.keys()):
+        # 6. Przechył Lean (IMU: GoPro / DJI / Insta360)
+        has_imu = bool(
+            (callable(getattr(tm, "has_imu_arrays", None)) and tm.has_imu_arrays())
+            or has(getattr(tm, "gyroscope_samples", None))
+            or has(getattr(tm, "accelerometer_samples", None))
+            or has(getattr(tm, "quaternion_samples", None))
+        )
+        if has_imu:
+            imu_count = 0
+            for attr in ("gyroscope_samples", "quaternion_samples", "accelerometer_samples"):
+                seq = getattr(tm, attr, None)
+                if has(seq):
+                    imu_count = len(seq)
+                    break
+            streams.append(DataStream(
+                key="lean_indicator", display_name="Przechył (Lean)",
+                source=camera_source, category="sensor", unit="°",
+                suggested_form="lean", sample_count=imu_count,
+                value_range=(-90.0, 90.0), group="camera",
+            ))
 
-            if field_name in ("track", "lat", "lon", "timestamp", "heading"):
+        # 7. Akcelerometr i Żyroskop X/Y/Z/Magnitude
+        imu_streams = (
+            ("accel_x", "Accelerometer X", "m/s"),
+            ("accel_y", "Accelerometer Y", "m/s"),
+            ("accel_z", "Accelerometer Z", "m/s"),
+            ("accel_magnitude", "Accelerometer Magnitude", "m/s"),
+            ("gyro_x", "Gyroscope X", "rad/s"),
+            ("gyro_y", "Gyroscope Y", "rad/s"),
+            ("gyro_z", "Gyroscope Z", "rad/s"),
+            ("gyro_magnitude", "Gyroscope Magnitude", "rad/s"),
+        )
+        for field_name, display_name, unit in imu_streams:
+            samples = getattr(tm, f"{field_name}_samples", None)
+            if has(samples):
+                value_min, value_max = _value_range_without_materializing(samples)
+                if value_min is None or value_max is None:
+                    continue
+                streams.append(DataStream(
+                    key=f"{field_name}_text", display_name=display_name,
+                    source=camera_source, category="sensor", unit=unit,
+                    suggested_form="chart", sample_count=len(samples),
+                    value_range=(value_min, value_max), group="camera",
+                ))
 
+        # ══════════════════════════════════════════════════════════════════════
+        # DOLNA GRUPA: DANE AKTYWNOŚCI (GPS: FIT -> GPX -> GPS kamery + czujniki)
+        # ══════════════════════════════════════════════════════════════════════
+
+        # 1. Mapa (pierwsza w Danych aktywności)
+        fit_gps_track = getattr(tm, "fit_gps_track", None)
+        gpx_gps_track = getattr(tm, "gpx_gps_track", None)
+        gpmf_gps_track = getattr(tm, "gps_track", None)
+        has_gps = bool(
+            (fit_gps_track is not None and len(fit_gps_track) >= 2)
+            or (gpx_gps_track is not None and len(gpx_gps_track) >= 2)
+            or (gpmf_gps_track is not None and len(gpmf_gps_track) >= 2)
+            or has(getattr(tm, "track_samples", None))
+        )
+        if has_gps:
+            resolved_track, resolved_src = tm.resolve_gps_track("auto") if hasattr(tm, "resolve_gps_track") else ([], "auto")
+            if resolved_src not in ("none", "auto"):
+                src_name = resolved_src
+            elif fit_gps_track is not None and len(fit_gps_track) >= 2:
+                src_name = "fit"
+            elif gpx_gps_track is not None and len(gpx_gps_track) >= 2:
+                src_name = "gpx"
+            else:
+                src_name = "gpmf"
+            streams.append(DataStream(
+                key="track_map", display_name="Mapa", source=src_name,
+                category="gps", unit="", suggested_form="map",
+                sample_count=len(resolved_track) if resolved_track else max(
+                    len(getattr(tm, "track_samples", None) or []),
+                    len(fit_gps_track or []),
+                    len(gpx_gps_track or []),
+                    len(gpmf_gps_track or []),
+                ),
+                value_range=(0, 0), group="activity",
+            ))
+
+        # 2. Prędkość (FIT -> GPX -> GPMF, jeden przycisk)
+        spd_key, spd_src, spd_samples = None, None, None
+        if has(fit_data.get("enhanced_speed")):
+            spd_key, spd_src, spd_samples = "fit_enhanced_speed_text", "fit", fit_data["enhanced_speed"]
+        elif has(fit_data.get("speed")):
+            spd_key, spd_src, spd_samples = "fit_speed_text", "fit", fit_data["speed"]
+        elif has(getattr(tm, "gpx_speed_samples", None)):
+            spd_key, spd_src, spd_samples = "speed_text", "gpx", tm.gpx_speed_samples
+        elif has(getattr(tm, "speed_samples", None)):
+            spd_key, spd_src, spd_samples = "speed_text", "gpmf", tm.speed_samples
+        if spd_key and spd_samples is not None:
+            vmin, vmax = _value_range_without_materializing(spd_samples)
+            streams.append(DataStream(
+                key=spd_key, display_name="Prędkość", source=spd_src,
+                category="gps", unit="km/h", suggested_form="gauge",
+                sample_count=len(spd_samples),
+                value_range=(vmin if vmin is not None else 0.0, vmax if vmax is not None else 100.0),
+                group="activity",
+            ))
+
+        # 3. Dystans (FIT -> GPX -> GPMF, jeden przycisk)
+        dist_key, dist_src, dist_samples = None, None, None
+        if has(fit_data.get("distance")):
+            dist_key, dist_src, dist_samples = "fit_distance_text", "fit", fit_data["distance"]
+        elif has(fit_data.get("track")):
+            dist_key, dist_src, dist_samples = "dist_text", "fit", fit_data["track"]
+        elif has(getattr(tm, "gpx_track_samples", None)):
+            dist_key, dist_src, dist_samples = "dist_text", "gpx", tm.gpx_track_samples
+        elif has(getattr(tm, "track_samples", None)):
+            dist_key, dist_src, dist_samples = "dist_text", "gpmf", tm.track_samples
+        if dist_key and dist_samples is not None:
+            _, vmax = _value_range_without_materializing(dist_samples)
+            streams.append(DataStream(
+                key=dist_key, display_name="Dystans", source=dist_src,
+                category="gps", unit="km", suggested_form="text",
+                sample_count=len(dist_samples),
+                value_range=(0, vmax if vmax is not None else 0.0),
+                group="activity",
+            ))
+
+        # 4. Wysokość (FIT -> GPX -> GPMF, jeden przycisk)
+        alt_key, alt_src, alt_samples = None, None, None
+        for af in ("enhanced_altitude", "altitude", "alt"):
+            if has(fit_data.get(af)):
+                alt_key, alt_src, alt_samples = f"fit_{af}_text", "fit", fit_data[af]
+                break
+        if alt_key is None and has(getattr(tm, "gpx_alt_samples", None)):
+            alt_key, alt_src, alt_samples = "alt_text", "gpx", tm.gpx_alt_samples
+        elif alt_key is None and has(getattr(tm, "alt_samples", None)):
+            alt_key, alt_src, alt_samples = "alt_text", "gpmf", tm.alt_samples
+        if alt_key and alt_samples is not None:
+            vmin, vmax = _value_range_without_materializing(alt_samples)
+            streams.append(DataStream(
+                key=alt_key, display_name="Wysokość", source=alt_src,
+                category="gps", unit="m", suggested_form="bar",
+                sample_count=len(alt_samples),
+                value_range=(vmin if vmin is not None else 0.0, vmax if vmax is not None else 100.0),
+                group="activity",
+            ))
+
+        # 5. Kompas / kierunek GPS (FIT -> GPX -> GPMF)
+        heading_source = None
+        heading_count = 0
+        if has(fit_data.get("heading")):
+            heading_source, heading_count = "fit", len(fit_data["heading"])
+        elif fit_gps_track is not None and len(fit_gps_track) >= 2:
+            heading_source, heading_count = "fit", len(fit_gps_track)
+        elif has(getattr(tm, "gpx_heading_samples", None)):
+            heading_source, heading_count = "gpx", len(tm.gpx_heading_samples)
+        elif gpx_gps_track is not None and len(gpx_gps_track) >= 2:
+            heading_source, heading_count = "gpx", len(gpx_gps_track)
+        elif has(getattr(tm, "heading_samples", None)):
+            heading_source, heading_count = "gpmf", len(tm.heading_samples)
+        elif gpmf_gps_track is not None and len(gpmf_gps_track) >= 2:
+            heading_source, heading_count = "gpmf", len(gpmf_gps_track)
+        if heading_source is not None:
+            streams.append(DataStream(
+                key="compass", display_name="Compass / GPS course",
+                source=heading_source, category="gps", unit="°",
+                suggested_form="gauge", sample_count=heading_count,
+                value_range=(0.0, 360.0), group="activity",
+            ))
+
+        # 6. Nachylenie trasy (FIT -> GPX -> GPMF)
+        slope_source = None
+        slope_samples = None
+        if has(fit_data.get("slope")):
+            slope_source, slope_samples = "fit", fit_data["slope"]
+        elif has(getattr(tm, "gpx_slope_samples", None)):
+            slope_source, slope_samples = "gpx", tm.gpx_slope_samples
+        elif has(getattr(tm, "slope_samples", None)):
+            slope_source, slope_samples = "gpmf", tm.slope_samples
+        if slope_source is not None and slope_samples is not None:
+            smin, smax = _value_range_without_materializing(slope_samples)
+            if smin is not None and smax is not None:
+                streams.append(DataStream(
+                    key="slope_text", display_name="Nachylenie trasy (Grade)",
+                    source=slope_source, category="gps", unit="%",
+                    suggested_form="bar", sample_count=len(slope_samples),
+                    value_range=(smin, smax), group="activity",
+                ))
+
+        # 7. Pozostałe pola FIT (czujniki sportowe, Speed 3D, Track 3D, Garmin Battery, Solar, itd.)
+        _skip_fit = {
+            "track", "lat", "lon", "timestamp", "heading", "slope",
+            "speed", "enhanced_speed", "distance",
+            "alt", "altitude", "enhanced_altitude",
+            "gopro_battery", "camera_battery",
+        }
+        has_fit_hr = False
+        has_fit_cad = False
+        has_fit_power = False
+        has_fit_temp = False
+        has_fit_battery = False
+
+        catalog = getattr(fit_data, "field_catalog", {}) or {}
+        for field_name in sorted(fit_data.keys()):
+            if field_name in _skip_fit:
+                continue
+            samples = fit_data[field_name]
+            if not has(samples):
                 continue
 
-            if field_name == "speed" and "enhanced_speed" in tm.fit_data:
-
-                continue
-
-            if field_name == "alt" and "enhanced_altitude" in tm.fit_data:
-
-                continue
-
-            samples = tm.fit_data[field_name]
-
-            vals = [v for _, v in samples if v is not None]
-
-            if not vals and not samples:
-
-                continue
-
-
-
-            catalog = getattr(tm.fit_data, "field_catalog", {}) or {}
+            fl = field_name.lower()
+            if fl in ("hr", "heart_rate"):
+                has_fit_hr = True
+            elif fl in ("cad", "cadence"):
+                has_fit_cad = True
+            elif fl in ("power", "curvpower"):
+                has_fit_power = True
+            elif fl in ("temperature", "atemp", "garmin_temperature", "device_temperature"):
+                has_fit_temp = True
+            elif "battery" in fl and "voltage" not in fl:
+                has_fit_battery = True
 
             meta = catalog.get(field_name, {})
-
             raw_display = meta.get("display_name") or field_name.replace("_", " ").title()
-
+            display_name = _clean_name(raw_display)
             unit = meta.get("unit", "")
-
             if not unit:
-
                 unit_map = {
-
                     "heart_rate": "BPM", "cadence": "rpm", "power": "W",
-
                     "temperature": "°C", "altitude": "m", "curVpower": "W",
-
                     "solar": "%", "solar_pct": "%", "battery": "%", "battery_pct": "%",
-
                     "discharge": "%/h", "speed": "km/h", "enhanced_speed": "km/h",
-
-                    "enhanced_altitude": "m",
-
+                    "speed_3d": "km/h", "enhanced_altitude": "m",
                 }
-
                 unit = unit_map.get(field_name, "")
 
-
-
             key = f"fit_{field_name}_text"
-
             form, _ = get_form_for_key(key)
+            val_min, val_max = _value_range_without_materializing(samples)
+            if val_min is None or val_max is None:
+                val_min, val_max = 0.0, 100.0
 
-            val_min = min(vals) if vals else 0.0
-
-            val_max = max(vals) if vals else 100.0
-
-
-
-            display_suffix = "" if "(FIT)" in raw_display else " (FIT)"
-
-            display_name = f"{raw_display}{display_suffix}"
-
-
-
-            category = "sensor"
-
-            if field_name in ("speed", "enhanced_speed", "alt", "enhanced_altitude", "distance"):
-
-                category = "gps"
-
-
-
+            category = "gps" if field_name in ("speed_3d", "track_3d") else "sensor"
             streams.append(DataStream(
-
                 key=key, display_name=display_name, source="fit",
-
                 category=category, unit=unit, suggested_form=form,
-
                 sample_count=len(samples),
-
-                value_range=(val_min, val_max),
-
+                value_range=(val_min, val_max), group="activity",
             ))
 
+        # 8. Czujniki GPX (tylko gdy brak odpowiednika w FIT)
+        gpx_hr = getattr(tm, "gpx_hr_samples", None)
+        if has(gpx_hr) and not has_fit_hr:
+            vmin, vmax = _value_range_without_materializing(gpx_hr)
+            if vmin is not None and vmax is not None:
+                streams.append(DataStream(
+                    key="hr_text", display_name="Tętno", source="gpx",
+                    category="sensor", unit="BPM", suggested_form="text",
+                    sample_count=len(gpx_hr), value_range=(vmin, vmax), group="activity",
+                ))
 
+        gpx_cad = getattr(tm, "gpx_cad_samples", None)
+        if has(gpx_cad) and not has_fit_cad:
+            vmin, vmax = _value_range_without_materializing(gpx_cad)
+            if vmin is not None and vmax is not None:
+                streams.append(DataStream(
+                    key="cad_text", display_name="Kadencja", source="gpx",
+                    category="sensor", unit="rpm", suggested_form="text",
+                    sample_count=len(gpx_cad), value_range=(vmin, vmax), group="activity",
+                ))
+
+        gpx_power = getattr(tm, "gpx_power_samples", None)
+        if has(gpx_power) and not has_fit_power:
+            vmin, vmax = _value_range_without_materializing(gpx_power)
+            if vmin is not None and vmax is not None:
+                streams.append(DataStream(
+                    key="power_text", display_name="Moc", source="gpx",
+                    category="sensor", unit="W", suggested_form="bar",
+                    sample_count=len(gpx_power), value_range=(vmin, vmax), group="activity",
+                ))
+
+        gpx_atemp = getattr(tm, "gpx_atemp_samples", None)
+        if has(gpx_atemp) and not has_fit_temp:
+            vmin, vmax = _value_range_without_materializing(gpx_atemp)
+            if vmin is not None and vmax is not None:
+                streams.append(DataStream(
+                    key="atemp_text", display_name="Temp. otoczenia", source="gpx",
+                    category="sensor", unit="°C", suggested_form="text",
+                    sample_count=len(gpx_atemp), value_range=(vmin, vmax), group="activity",
+                ))
+
+        gpx_battery = getattr(tm, "gpx_battery_samples", None)
+        if has(gpx_battery) and not has_fit_battery:
+            vmin, vmax = _value_range_without_materializing(gpx_battery)
+            if vmin is not None and vmax is not None:
+                streams.append(DataStream(
+                    key="battery_text", display_name="Bateria", source="gpx",
+                    category="sensor", unit="%", suggested_form="bar",
+                    sample_count=len(gpx_battery), value_range=(vmin, vmax), group="activity",
+                ))
 
         return streams
-
-
 
     @staticmethod
 

@@ -323,6 +323,10 @@ class MainWindow(QMainWindow):
         self.preview.set_controller(controller)
         self._project_tab.set_controller(controller)
         self._render_tab.set_controller(controller)
+        if hasattr(controller, "list_presets"):
+            self._project_tab.data_bar.on_presets_changed(controller.list_presets())
+        else:
+            self._project_tab.data_bar.refresh_presets()
         self._update_main_tabs_state()
 
 

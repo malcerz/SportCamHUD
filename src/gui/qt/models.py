@@ -73,6 +73,10 @@ class DataStream:
 
     value_range: tuple[float, float] = (0.0, 100.0)
 
+    # Grupa w panelu wskaźników: "camera" lub "activity" (puste = automatyczne)
+
+    group: str = ""
+
 
 
 

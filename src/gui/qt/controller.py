@@ -460,6 +460,8 @@ class AppController(
         s.sig_reset_layout.connect(self._on_reset_layout)
         s.sig_save_preset.connect(self._on_save_preset)
         s.sig_load_preset.connect(self._on_load_preset)
+        s.sig_preset_load_requested.connect(self._on_preset_load_requested)
+        s.sig_preset_delete_requested.connect(self._on_preset_delete_requested)
         s.sig_property_changed.connect(self._on_property_changed)
         s.sig_delete_indicator.connect(self._on_delete_indicator)
         s.sig_render_requested.connect(self._on_render_requested)
