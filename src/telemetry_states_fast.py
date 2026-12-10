@@ -129,13 +129,21 @@ def compute_fast_telemetry_states(
             mask = (t_global >= clip.global_start_s) & (t_global < clip.global_end_s)
             if np.any(mask):
                 local_s = t_global[mask] - clip.global_start_s + clip.local_start_s
-                c_start_offset = (clip.absolute_start_dt.replace(tzinfo=None) - base_dt.replace(tzinfo=None)).total_seconds()
+                c_start_offset = (
+                    (clip.absolute_start_dt.replace(tzinfo=None) - base_dt.replace(tzinfo=None)).total_seconds()
+                    if clip.absolute_start_dt is not None
+                    else float(clip.global_start_s)
+                )
                 frame_rel_s[mask] = c_start_offset + np.round((local_s - clip.local_start_s) * 1e6) / 1e6
         last_clip = video_timeline.clips[-1]
         mask_tail = t_global >= last_clip.global_end_s
         if np.any(mask_tail):
             local_s = t_global[mask_tail] - last_clip.global_start_s + last_clip.local_start_s
-            c_start_offset = (last_clip.absolute_start_dt.replace(tzinfo=None) - base_dt.replace(tzinfo=None)).total_seconds()
+            c_start_offset = (
+                (last_clip.absolute_start_dt.replace(tzinfo=None) - base_dt.replace(tzinfo=None)).total_seconds()
+                if last_clip.absolute_start_dt is not None
+                else float(last_clip.global_start_s)
+            )
             frame_rel_s[mask_tail] = c_start_offset + np.round((local_s - last_clip.local_start_s) * 1e6) / 1e6
     else:
         frame_rel_s = np.round(t_global * 1e6) / 1e6

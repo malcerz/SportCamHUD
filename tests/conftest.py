@@ -203,17 +203,6 @@ def _guard_repository_def_layout(request):
         _REPO_DEF_LAYOUT.write_bytes(_REPO_DEF_LAYOUT_BYTES)
         pytest.fail(f"{request.node.nodeid} modified the repository def_layout.json (restored)", pytrace=False)
 
-ff_bin = Path(r"C:\_Dev\SportCamHUD-intel\third_party\ffmpeg-9.0.1-full_build-shared\bin")
-if ff_bin.exists():
-    if hasattr(os, "add_dll_directory"):
-        try:
-            os.add_dll_directory(str(ff_bin))
-        except Exception:
-            pass
-    cur_path = os.environ.get("PATH", "")
-    if str(ff_bin) not in cur_path:
-        os.environ["PATH"] = str(ff_bin) + os.pathsep + cur_path
-
 collect_ignore = [
     "test_fit_registration.py",
     "test_widgets.py",

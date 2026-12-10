@@ -87,11 +87,14 @@ def _imports(path: Path) -> list[str]:
     return [e.dll.decode() for e in getattr(pe, "DIRECTORY_ENTRY_IMPORT", [])]
 
 
-def verify_dist(dist: Path, *, require_pe: bool = True) -> dict:
+def verify_dist(dist: Path, *, require_pe: bool = True, dev_tree: bool = False) -> dict:
     """Check an assembled distribution; with ``require_pe`` (release default) a missing pefile is a problem.
 
     The PE import checks are part of the release gate: they are never silently skipped. Only an explicit
     ``require_pe=False`` (``--allow-missing-pefile``, development use) downgrades them to a note.
+    When ``dev_tree=True`` (``--dev-tree``), only the active ``runtime/`` tree and root runtime binaries
+    are scanned so working-tree artifacts (``dist/``, ``.pytest_cache/``, ``Raporty/``, ``src/``,
+    ``tests/``) do not trigger false positives; release gating on an assembled package keeps ``dev_tree=False``.
     """
     runtime = dist / "runtime"
     problems: list[str] = []
@@ -175,10 +178,14 @@ def verify_dist(dist: Path, *, require_pe: bool = True) -> dict:
         FORBIDDEN_SHA256 = set()
     legacy_sha256 = _legacy_sha256()
     backups, forbidden, legacy_names, legacy_content = [], [], [], []
+    dev_skipped = 0
     for p in sorted(dist.rglob("*")):
         if not p.is_file():
             continue
         rel = p.relative_to(dist).as_posix()
+        if dev_tree and not (rel.startswith("runtime/") or p.parent == dist):
+            dev_skipped += 1
+            continue
         if is_dead_backup(p.name):
             backups.append(rel)
         # anywhere in the package (not only runtime/): the old names must not ship at all
@@ -190,14 +197,19 @@ def verify_dist(dist: Path, *, require_pe: bool = True) -> dict:
                 forbidden.append(rel)
             elif digest in legacy_sha256:
                 legacy_content.append(rel)             # a pre-SC_H build shipped under another name
+    if dev_tree:
+        notes.append(f"dev-tree scope: checked runtime/ and root binaries; skipped {dev_skipped} non-runtime workspace files")
+    elif (dist / ".git").exists():
+        notes.append("target appears to be a git workspace; run on a clean staged dist for release gating or pass --dev-tree for workspace runtime check")
     problems += [f"dead backup in distribution: {b}" for b in backups]
     problems += [f"legacy renamed binary in distribution: {l}" for l in legacy_names]
     problems += [f"superseded binary in distribution: {f}" for f in forbidden]
     problems += [f"pre-SC_H legacy build in distribution: {f}" for f in legacy_content]
-    closure = native_import_closure(dist)
+    closure = native_import_closure(dist, dev_tree=dev_tree)
     problems += closure["problems"]
     notes += closure["notes"]
-    return {"dist": str(dist), "ok": not problems, "manifest_files_checked": checked, "intel": intel_info,
+    return {"dist": str(dist), "ok": not problems, "scope": "dev_tree" if dev_tree else "clean_dist",
+            "manifest_files_checked": checked, "intel": intel_info,
             "native_imports_checked": closure["checked"], "problems": problems, "notes": notes}
 
 
@@ -206,7 +218,7 @@ def verify_dist(dist: Path, *, require_pe: bool = True) -> dict:
 APP_LOCAL_REQUIRED = {"msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "python3.dll", "python314.dll"}
 
 
-def native_import_closure(dist: Path) -> dict:
+def native_import_closure(dist: Path, *, dev_tree: bool = False) -> dict:
     """Every import of every shipped DLL/PYD (outside python/) resolves inside the distribution or Windows."""
     problems, notes, checked = [], [], 0
     try:
@@ -218,6 +230,8 @@ def native_import_closure(dist: Path) -> dict:
     common_dirs = [dist / "python", dist, runtime / "common" / "ffmpeg", runtime / "generic" / "bin"]
     for p in sorted(dist.rglob("*")):
         rel = p.relative_to(dist).as_posix()
+        if dev_tree and not (rel.startswith("runtime/") or p.parent == dist):
+            continue
         if not p.is_file() or p.suffix.lower() not in (".dll", ".pyd") or rel.startswith("python/"):
             continue
         dirs = [p.parent, *common_dirs]
@@ -269,9 +283,11 @@ def main() -> int:
     ap.add_argument("--json", default="")
     ap.add_argument("--allow-missing-pefile", action="store_true",
                     help="development only: report a missing pefile as a note instead of failing")
+    ap.add_argument("--dev-tree", action="store_true",
+                    help="development only: check active runtime/ and root binaries, skipping workspace dirs (.git, dist/, Raporty/, src/, tests/)")
     args = ap.parse_args()
     dist = Path(args.dist).resolve()
-    result = verify_dist(dist, require_pe=not args.allow_missing_pefile)
+    result = verify_dist(dist, require_pe=not args.allow_missing_pefile, dev_tree=args.dev_tree)
     if args.load_intel:
         result["intel_load"] = load_intel(dist)
         if not result["intel_load"].get("loaded") or result["intel_load"].get("missing_exports"):

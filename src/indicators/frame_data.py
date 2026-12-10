@@ -1022,6 +1022,7 @@ def prepare_overlay_frame_data(
         target_dt=target_dt,
         active_elapsed_s=activity_elapsed_s,
         fallback_distance_m=distance_m,
+        active_time_mapper=active_mapper,
     )
 
     # ── Position / chart data ─────────────────────────────────────────

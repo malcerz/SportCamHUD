@@ -671,6 +671,7 @@ class RenderMixin:
             *,
             error: bool = False,
             final_fps: Optional[float] = None,
+            final_avg_qp: Optional[float] = None,
         ) -> None:
             from src.monitoring.power_stats import PowerSnapshot, mark_partial
             latest = getattr(self, "_render_latest_state", RenderProgressState(generation_id=generation_id, state=kind))
@@ -685,6 +686,18 @@ class RenderMixin:
                 if kind == "completed" and final_fps is not None and float(final_fps) > 0.0
                 else getattr(latest, "fps_average", latest.fps)
             )
+            terminal_avg_qp = latest.avg_qp
+            terminal_rate_control = getattr(latest, "rate_control", "") or ""
+            if (
+                kind == "completed"
+                and final_avg_qp is not None
+                and float(final_avg_qp) > 0.0
+                and not getattr(latest, "is_av1", False)
+            ):
+                if terminal_avg_qp is None:
+                    terminal_avg_qp = float(final_avg_qp)
+                if not str(terminal_rate_control).strip():
+                    terminal_rate_control = "VBR"
 
             snapshot = replace(
                 latest,
@@ -694,6 +707,8 @@ class RenderMixin:
                 elapsed_s=now_elapsed,
                 fps=terminal_fps,
                 fps_average=terminal_avg_fps,
+                avg_qp=terminal_avg_qp,
+                rate_control=terminal_rate_control,
                 eta_s=0.0 if kind == "completed" else latest.eta_s,
                 cancel_requested=bool(self.render_cancel_event.is_set()),
                 cancelled=kind == "cancelled",
@@ -757,6 +772,8 @@ class RenderMixin:
                     frame_render_s = stats.get("frame_render_seconds", 0.0) if stats else 0.0
                     fin_s = stats.get("finalization_seconds", 0.0) if stats else 0.0
                     eff_fps = stats.get("user_effective_fps", 0.0) if stats else 0.0
+                    from src.ffmpeg.export_stats import resolve_render_avg_qp
+                    resolved_avg_qp = resolve_render_avg_qp(stats, generation_id=generation_id) if stats else None
                     queue.notify_render_done(
                         job_id,
                         success=success,
@@ -765,7 +782,7 @@ class RenderMixin:
                         output_path=output,
                         elapsed_s=elapsed,
                         average_fps=fps,
-                        average_qp=float(stats.get("avg_qp")) if stats and stats.get("avg_qp") is not None else None,
+                        average_qp=resolved_avg_qp,
                         codec=str(
                             (stats.get("actual_encoder") if stats else "")
                             or options.get("nvidia_codec")
@@ -922,7 +939,13 @@ class RenderMixin:
                     if final_loop_fps and not stats.get("render_fps"):
                         stats["render_fps"] = float(final_loop_fps)
                     self._finish_export_log(options, "completed", f"output={output}", stats=stats)
-                    emit_terminal_state("completed", final_fps=float(final_loop_fps) if final_loop_fps else None)
+                    from src.ffmpeg.export_stats import resolve_render_avg_qp
+                    final_avg_qp = resolve_render_avg_qp(stats, generation_id=generation_id)
+                    emit_terminal_state(
+                        "completed",
+                        final_fps=float(final_loop_fps) if final_loop_fps else None,
+                        final_avg_qp=final_avg_qp,
+                    )
                     stats["_export_log_path"] = options.get("_export_log_path") or ""
                     self.signals.sig_render_finished.emit(stats, output)
                     _notify_queue(success=True, stats=stats)
@@ -1086,6 +1109,30 @@ class RenderMixin:
             if job_id and queue is not None:
                 queue.notify_render_done(job_id, success=False, error_message=msg, **_queue_attempt_kw(options))
             return
+
+    @staticmethod
+    def _merge_generic_qp_stats(ret_stats: dict, holder: Optional[dict]) -> bool:
+        """Populate Generic D3D11 average QP fields onto ``ret_stats`` when active."""
+        if not isinstance(holder, dict):
+            return False
+        if holder.get("actual_backend") != "generic_d3d11" and not isinstance(holder.get("generic_stats"), dict):
+            return False
+        gen_stats = holder.get("generic_stats")
+        if isinstance(gen_stats, dict):
+            from src.ffmpeg.export_stats import summarize_generic_qp_stats
+            ret_stats["generic_stats"] = gen_stats
+            qp_summary = summarize_generic_qp_stats({**ret_stats, **gen_stats})
+            ret_stats["qp_samples"] = qp_summary["qp_samples"]
+            if qp_summary["is_av1"]:
+                ret_stats["is_av1"] = True
+            elif qp_summary["avg_qp"] is not None:
+                ret_stats["avg_qp"] = qp_summary["avg_qp"]
+                ret_stats["qp_avg"] = qp_summary["qp_avg"]
+                ret_stats["qp_min"] = qp_summary["qp_min"]
+                ret_stats["qp_max"] = qp_summary["qp_max"]
+                ret_stats["quant_metric"] = qp_summary["quant_metric"]
+                ret_stats["quant_source"] = qp_summary["quant_source"]
+        return True
 
     @staticmethod
     def _resolve_routing_stats(
@@ -2533,7 +2580,9 @@ class RenderMixin:
         ):
             if holder_metrics.get(_mk) is not None:
                 ret_stats[_mk] = float(holder_metrics[_mk])
-        if encoder == "intel":
+        if self._merge_generic_qp_stats(ret_stats, holder):
+            pass
+        elif encoder == "intel":
             try:
                 from src.ffmpeg.intel_native_exporter import get_last_intel_export_stats
                 intel_stats = get_last_intel_export_stats()

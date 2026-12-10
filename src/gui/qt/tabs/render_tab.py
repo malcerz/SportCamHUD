@@ -7482,7 +7482,9 @@ class RenderTab(QWidget):
 
                 eff_fps = _stats.get("user_effective_fps", 0.0) if _stats else 0.0
 
-                qp_val = _stats.get("avg_qp") if _stats else None
+                from src.ffmpeg.export_stats import resolve_render_avg_qp
+
+                qp_val = resolve_render_avg_qp(_stats, generation_id=getattr(self, "_render_generation_id", 0)) if _stats else None
 
                 self._export_queue.notify_render_done(
 

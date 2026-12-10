@@ -583,6 +583,17 @@ class RenderTelemetryCache:
         view.frames = self.frames
         return view
 
+    def close(self) -> None:
+        """Release any memory-mapped numpy file handles held by this cache."""
+        for arr in list(self.columns.values()):
+            mm = getattr(arr, "_mmap", None)
+            if mm is not None:
+                try:
+                    mm.close()
+                except Exception:
+                    pass
+        self.columns.clear()
+
     def save(self, cache_dir: Path | str) -> Path:
         """Persist cache to disk (manifest.json + individual .npy channel files for mmap)."""
         from src.local_time import spec_to_json

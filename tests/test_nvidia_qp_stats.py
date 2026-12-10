@@ -1,23 +1,34 @@
+import csv
+import ctypes
 import os
 import sys
 import time
-import csv
-import ctypes
 from pathlib import Path
+
 import pytest
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(_REPO_ROOT)
 sys.path.insert(0, _REPO_ROOT)
 
-from src.runtime_paths import get_nvidia_native_dll, is_nvidia_p400_detected
-import src.ffmpeg.nvidia_config as nc
-from src.ffmpeg.nvidia_config import (
-    load_native_pipeline,
-    ScHNvencConfig,
-    ScHEncoderConfig,
+from src.runtime_paths import get_nvidia_native_dll, is_nvidia_p400_detected  # noqa: E402
+from src.ffmpeg.nvidia_config import (  # noqa: E402
     ScHCompressionStats,
+    ScHEncoderConfig,
+    ScHNvencConfig,
+    load_native_pipeline,
 )
+from tests import media_paths  # noqa: E402
+
+
+def _clear_nvenc_env() -> None:
+    for key in (
+        "SC_H_NVENC_DLL_OVERRIDE",
+        "SC_H_NVENC_VARIANT",
+        "TELEM_NVENC_DLL_OVERRIDE",
+        "TELEM_NVENC_VARIANT",
+    ):
+        os.environ.pop(key, None)
 
 
 def test_qp_struct_abi_and_zero_state():
@@ -90,12 +101,11 @@ def test_qp_struct_abi_and_zero_state():
         dll.sc_h_nvenc_destroy(handle)
 
 
-def test_qp_stats_real_4k_export(tmp_path):
-    """Verify live QP extraction and statistics from real 4K HEVC NVENC encode on Quadro P400."""
-    os.environ.pop("SC_H_NVENC_DLL_OVERRIDE", None)
-    os.environ.pop("SC_H_NVENC_VARIANT", None)
-    os.environ.pop("TELEM_NVENC_DLL_OVERRIDE", None)
-    os.environ.pop("TELEM_NVENC_VARIANT", None)
+def _run_pascal_4k_export(work_dir: Path, *, max_frames: int) -> dict:
+    """Run one real 4K HEVC NVENC native export and return separated stage timings + artifacts."""
+    _clear_nvenc_env()
+    video_path, fit_path = media_paths.require(media_paths.hlg(need_fit=True))
+    assert fit_path is not None
 
     from PySide6.QtWidgets import QApplication
     from src.gui.qt.controller import AppController
@@ -106,16 +116,11 @@ def test_qp_stats_real_4k_export(tmp_path):
     win = MainWindow()
     win.set_controller(ctrl)
 
-    video_path = r"D:\GoPro\2026-08-31\GX010239.MP4"
-    import pytest as _pytest
-    if not os.path.isfile(video_path): _pytest.skip("Real GoPro dataset not available on this machine")
-    fit_path = r"D:\GoPro\2026-08-31\2026-08-31_15-03-33.fit"
-    out_path = Path(os.path.join(_REPO_ROOT, "scratch", "test_qp_stats_out.mp4"))
-    csv_path = Path(os.path.join(_REPO_ROOT, "scratch", "test_qp_stats.csv"))
-    log_path = Path(os.path.join(_REPO_ROOT, "scratch", "test_qp_stats_out.log"))
-
-    tmp_path = out_path.with_name(out_path.stem + ".tmp.mp4")
-    for p in (out_path, tmp_path, csv_path, log_path):
+    out_path = work_dir / f"test_qp_stats_{max_frames}f_out.mp4"
+    csv_path = work_dir / f"test_qp_stats_{max_frames}f.csv"
+    log_path = work_dir / f"test_qp_stats_{max_frames}f.log"
+    tmp_mp4 = out_path.with_name(out_path.stem + ".tmp.mp4")
+    for p in (out_path, tmp_mp4, csv_path, log_path):
         if p.exists():
             try:
                 p.unlink()
@@ -123,7 +128,6 @@ def test_qp_stats_real_4k_export(tmp_path):
                 pass
 
     try:
-        # Setup GUI options
         win._render_tab._populate_nvidia_backends()
         win._render_tab.cmb_encoder.setCurrentText("nv")
         win._render_tab.cmb_nvidia_codec.setCurrentText("HEVC")
@@ -134,11 +138,11 @@ def test_qp_stats_real_4k_export(tmp_path):
         win._render_tab.chk_hud_preview.setChecked(True)
         win._render_tab.edit_output.setText(str(out_path))
 
-        ctrl._on_files_selected([video_path], "", fit_path)
+        t_prep_start = time.perf_counter()
+        ctrl._on_files_selected([str(video_path)], "", str(fit_path))
 
-        # Wait for export readiness
-        t0 = time.time()
-        while time.time() - t0 < 90:
+        deadline = time.monotonic() + 90.0
+        while time.monotonic() < deadline:
             app.processEvents()
             time.sleep(0.1)
             state, _ = ctrl.export_readiness_state()
@@ -147,8 +151,8 @@ def test_qp_stats_real_4k_export(tmp_path):
                 break
         else:
             pytest.fail("Timeout waiting for export readiness")
+        prep_s = time.perf_counter() - t_prep_start
 
-        max_frames = 120
         options = win._render_tab._build_options_from_gui()
         options["max_frames"] = max_frames
         options["output"] = str(out_path)
@@ -157,95 +161,163 @@ def test_qp_stats_real_4k_export(tmp_path):
         options["enable_compression_analysis"] = True
         options["compression_csv_path"] = str(csv_path)
         options["_export_log_path"] = str(log_path)
-        # Export logs are opt-in (1.16.1, src/export_log.py): the job snapshot enables the log this
-        # test reads, independent of the machine's preference (default off).
+        # Export logs are opt-in (1.16.1, src/export_log.py): enable for this job snapshot.
         options["export_logging_enabled"] = True
 
-        active_process_holder = {}
+        active_process_holder: dict = {}
         options["active_process_holder"] = active_process_holder
-        captured_stats = []
+        captured_stats: list = []
         options["compression_stats_out"] = captured_stats
 
-        t_render_start = time.time()
+        t_render_start = time.perf_counter()
         stats = ctrl._render_pipeline(options)
-        t_render_end = time.time()
+        total_wall_s = time.perf_counter() - t_render_start
 
-        elapsed = t_render_end - t_render_start
-        fps = max_frames / elapsed
-        print(f"\n[NVIDIA QP TEST] Export completed: {max_frames} frames in {elapsed:.2f}s ({fps:.2f} FPS)")
+        stream_metrics = active_process_holder.get("stream_metrics") or {}
+        pipeline_stats = active_process_holder.get("pipeline_stats")
+        frame_render_s = float(stream_metrics.get("frame_render_seconds") or 0.0)
+        startup_s = float(stream_metrics.get("startup_seconds") or 0.0)
+        finalization_s = float(stream_metrics.get("finalization_seconds") or 0.0)
+        pipeline_fps = float(
+            stream_metrics.get("pipeline_fps")
+            or stats.get("pipeline_fps")
+            or (max_frames / frame_render_s if frame_render_s > 0 else 0.0)
+        )
+        if pipeline_fps <= 0.0 and pipeline_stats is not None:
+            # Fallback to native pipeline duration if stream_metrics was not populated
+            enc_ms = float(getattr(pipeline_stats, "total_wall_ms", 0.0) or 0.0)
+            if enc_ms > 0.0:
+                pipeline_fps = max_frames / (enc_ms / 1000.0)
+        wall_fps = max_frames / total_wall_s if total_wall_s > 0 else 0.0
 
-        assert out_path.exists(), f"Output MP4 missing: {out_path}"
-        assert out_path.stat().st_size > 0, "Output MP4 is empty"
-        assert fps > 25.0, f"Performance regression! FPS: {fps:.2f} <= 25.0"
-
-        # 1. Verify CSV Export
-        assert csv_path.exists(), f"Compression CSV not generated: {csv_path}"
-        with open(csv_path, "r", encoding="utf-8") as f:
-            reader = list(csv.DictReader(f))
-
-        assert len(reader) == max_frames, f"Expected {max_frames} rows in CSV, got {len(reader)}"
-        print(f"[NVIDIA QP TEST] CSV rows count: {len(reader)}")
-
-        # Check sample columns and ranges
-        sample_qps = []
-        sample_types = set()
-        for idx, row in enumerate(reader):
-            assert int(row["frame_idx"]) == idx
-            f_type = row["frame_type"]
-            sample_types.add(f_type)
-            assert f_type in ("I", "P", "B")
-            qp_val = int(row["avg_qp"])
-            assert 1 <= qp_val <= 51, f"QP {qp_val} out of standard HEVC range [1, 51]"
-            sample_qps.append(qp_val)
-            assert int(row["encoded_bytes"]) > 0
-
-        print(f"[NVIDIA QP TEST] Encountered frame types: {sample_types}")
-        print(f"[NVIDIA QP TEST] Min QP: {min(sample_qps)}, Max QP: {max(sample_qps)}, Mean: {sum(sample_qps)/len(sample_qps):.2f}")
-        assert len(set(sample_qps)) > 1, f"VBR QP showed zero variation across {max_frames} frames: {sample_qps[:10]}"
-
-        # 2. Verify Export Log output
-        assert log_path.exists(), f"Export log not found: {log_path}"
-        log_content = log_path.read_text(encoding="utf-8")
-        assert "[NVIDIA COMPRESSION]" in log_content, "Missing [NVIDIA COMPRESSION] in export log"
-
-        # Find log line
-        log_line = ""
-        for line in log_content.splitlines():
-            if "[NVIDIA COMPRESSION]" in line:
-                log_line = line
-                break
-        print(f"[NVIDIA QP TEST] Found log entry:\n  {log_line}")
-
-        assert f"frames={max_frames}" in log_line
-        assert "mean_qp=" in log_line
-        assert "median_qp=" in log_line
-        assert "p90_qp=" in log_line
-        assert "p95_qp=" in log_line
-        assert "I_qp=" in log_line
-        assert "P_qp=" in log_line
-        assert "avg_bitrate=" in log_line
-        assert "total_bytes=" in log_line
-
-        # 3. Verify Captured Struct Metrics
         comp_stats = None
         if captured_stats:
             comp_stats = captured_stats[0]
         elif "compression_stats" in active_process_holder:
             comp_stats = active_process_holder["compression_stats"]
 
-        if comp_stats:
-            assert comp_stats.frames_analyzed == max_frames
-            assert comp_stats.min_qp == min(sample_qps)
-            assert comp_stats.max_qp == max(sample_qps)
-            assert comp_stats.min_qp <= comp_stats.p10_qp <= comp_stats.median_qp <= comp_stats.p90_qp <= comp_stats.p95_qp <= comp_stats.max_qp
-            assert comp_stats.median_qp == comp_stats.p50_qp
-            assert comp_stats.i_frame_count >= 1
-            assert comp_stats.p_frame_count >= 1
-            assert sum(comp_stats.qp_histogram) == max_frames
-            assert comp_stats.total_encoded_bytes > 0
-            assert comp_stats.average_bitrate_mbps > 0.0
-            print(f"[NVIDIA QP TEST] Verified TelemCompressionStats successfully!")
-
+        return {
+            "max_frames": max_frames,
+            "out_path": out_path,
+            "csv_path": csv_path,
+            "log_path": log_path,
+            "stats": stats,
+            "comp_stats": comp_stats,
+            "prep_s": prep_s,
+            "startup_s": startup_s,
+            "frame_render_s": frame_render_s,
+            "finalization_s": finalization_s,
+            "total_wall_s": total_wall_s,
+            "pipeline_fps": pipeline_fps,
+            "wall_fps": wall_fps,
+        }
     finally:
         win.close()
+        if hasattr(ctrl, "cleanup_temporary_resources"):
+            try:
+                ctrl.cleanup_temporary_resources()
+            except Exception:
+                pass
         app.processEvents()
+
+
+def test_qp_stats_real_4k_export(tmp_path):
+    """Contract A: correctness of real 4K HEVC NVENC export and live QP statistics (independent of wall FPS)."""
+    max_frames = 120
+    run = _run_pascal_4k_export(tmp_path, max_frames=max_frames)
+    out_path = run["out_path"]
+    csv_path = run["csv_path"]
+    log_path = run["log_path"]
+    stats = run["stats"]
+    comp_stats = run["comp_stats"]
+
+    print(
+        f"\n[NVIDIA QP CONTRACT A] {max_frames}f: prep={run['prep_s']:.2f}s "
+        f"pipeline={run['pipeline_fps']:.2f} FPS wall={run['total_wall_s']:.2f}s ({run['wall_fps']:.2f} FPS)"
+    )
+
+    assert out_path.exists(), f"Output MP4 missing: {out_path}"
+    assert out_path.stat().st_size > 0, "Output MP4 is empty"
+
+    # 1. Verify CSV Export
+    assert csv_path.exists(), f"Compression CSV not generated: {csv_path}"
+    with open(csv_path, "r", encoding="utf-8") as f:
+        reader = list(csv.DictReader(f))
+
+    assert len(reader) == max_frames, f"Expected {max_frames} rows in CSV, got {len(reader)}"
+
+    sample_qps = []
+    sample_types = set()
+    for idx, row in enumerate(reader):
+        assert int(row["frame_idx"]) == idx
+        f_type = row["frame_type"]
+        sample_types.add(f_type)
+        assert f_type in ("I", "P", "B")
+        qp_val = int(row["avg_qp"])
+        assert 1 <= qp_val <= 51, f"QP {qp_val} out of standard HEVC range [1, 51]"
+        sample_qps.append(qp_val)
+        assert int(row["encoded_bytes"]) > 0
+
+    assert len(set(sample_qps)) > 1, f"VBR QP showed zero variation across {max_frames} frames: {sample_qps[:10]}"
+
+    # 2. Verify Export Log output
+    assert log_path.exists(), f"Export log not found: {log_path}"
+    log_content = log_path.read_text(encoding="utf-8")
+    assert "[NVIDIA COMPRESSION]" in log_content, "Missing [NVIDIA COMPRESSION] in export log"
+    log_line = next(line for line in log_content.splitlines() if "[NVIDIA COMPRESSION]" in line)
+
+    assert f"frames={max_frames}" in log_line
+    assert "mean_qp=" in log_line
+    assert "median_qp=" in log_line
+    assert "p90_qp=" in log_line
+    assert "p95_qp=" in log_line
+    assert "I_qp=" in log_line
+    assert "P_qp=" in log_line
+    assert "avg_bitrate=" in log_line
+    assert "total_bytes=" in log_line
+
+    # 3. Verify Captured Struct Metrics and stats["avg_qp"]
+    assert comp_stats is not None, "Expected native ScHCompressionStats from export"
+    assert comp_stats.frames_analyzed == max_frames
+    assert comp_stats.min_qp == min(sample_qps)
+    assert comp_stats.max_qp == max(sample_qps)
+    assert (
+        comp_stats.min_qp
+        <= comp_stats.p10_qp
+        <= comp_stats.median_qp
+        <= comp_stats.p90_qp
+        <= comp_stats.p95_qp
+        <= comp_stats.max_qp
+    )
+    assert comp_stats.median_qp == comp_stats.p50_qp
+    assert comp_stats.i_frame_count >= 1
+    assert comp_stats.p_frame_count >= 1
+    assert sum(comp_stats.qp_histogram) == max_frames
+    assert comp_stats.total_encoded_bytes > 0
+    assert comp_stats.average_bitrate_mbps > 0.0
+    assert stats.get("avg_qp") == pytest.approx(comp_stats.mean_qp, abs=0.05)
+
+
+def test_pascal_real_4k_export_performance(tmp_path):
+    """Contract B: Pascal 4K NVENC pipeline and full wall-clock performance over 300-600 frames."""
+    raw_n = int(os.environ.get("SC_H_PASCAL_PERF_FRAMES", "300") or "300")
+    perf_frames = max(300, min(600, raw_n))
+    run = _run_pascal_4k_export(tmp_path, max_frames=perf_frames)
+
+    print(
+        f"\n[NVIDIA PASCAL PERF CONTRACT B] {perf_frames}f: "
+        f"prep={run['prep_s']:.2f}s startup={run['startup_s']:.2f}s "
+        f"render={run['frame_render_s']:.2f}s final={run['finalization_s']:.2f}s "
+        f"total_wall={run['total_wall_s']:.2f}s | "
+        f"pipeline_fps={run['pipeline_fps']:.2f} wall_fps={run['wall_fps']:.2f}"
+    )
+
+    assert run["out_path"].exists() and run["out_path"].stat().st_size > 0
+    assert run["pipeline_fps"] > 25.0, (
+        f"Pascal pipeline FPS below 25.0: {run['pipeline_fps']:.2f}"
+    )
+    assert run["wall_fps"] > 25.0, (
+        f"Pascal total export wall FPS below 25.0 over {perf_frames} frames: "
+        f"{run['wall_fps']:.2f} (total_wall={run['total_wall_s']:.2f}s, "
+        f"pipeline={run['pipeline_fps']:.2f} FPS)"
+    )

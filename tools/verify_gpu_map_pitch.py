@@ -21,6 +21,7 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from src.runtime_paths import activate_vendor_dll_directory, get_amd_native_dll
 from src.indicators.helpers import (
     apply_map_shape,
     apply_map_pitch,
@@ -96,32 +97,32 @@ def get_cpu_reference_map(
 
 
 class D3D11MapProbe:
-    def __init__(self, dll_path: Path):
+    def __init__(self, dll_path: Path, video_path: str):
         self.dll_path = dll_path
+        activate_vendor_dll_directory("amd")
         self.dll = c.CDLL(str(dll_path))
         self._bind()
 
-        video_path = r"F:\_DEV\BikeRideHUD-amd\Video\GX020079.mp4"
-        self.h = self.telem_amd_create(video_path, "NUL", 3840, 2160, 30000, 1001)
+        self.h = self.sc_h_amd_create(video_path, "NUL", 3840, 2160, 30000, 1001)
         if not self.h:
             raise RuntimeError(f"Failed to create native context with DLL: {dll_path}")
 
         # Configure pipeline for AMF BYPASS frontend test
-        self.telem_amd_set_hud_mode(self.h, 1)
-        self.telem_amd_set_decode_mode(self.h, 1)
-        self.telem_amd_set_hud_enabled(self.h, 1)
-        self.telem_amd_set_amf_mode(self.h, 1)  # Bypass AMF encoding
-        self.telem_amd_set_map_mode(self.h, 1)
-        self.telem_amd_set_map_filter(self.h, 1)  # Bicubic/Lanczos/Catmull-Rom
-        self.telem_amd_set_map_gpu_path(self.h, 1)  # Fused shader
+        self.sc_h_amd_set_hud_mode(self.h, 1)
+        self.sc_h_amd_set_decode_mode(self.h, 1)
+        self.sc_h_amd_set_hud_enabled(self.h, 1)
+        self.sc_h_amd_set_amf_mode(self.h, 1)  # Bypass AMF encoding
+        self.sc_h_amd_set_map_mode(self.h, 1)
+        self.sc_h_amd_set_map_filter(self.h, 1)  # Bicubic/Lanczos/Catmull-Rom
+        self.sc_h_amd_set_map_gpu_path(self.h, 1)  # Fused shader
         self.frame_idx = 0
 
     def _bind(self):
         def b(name, args, res=c.c_int):
-            fn = getattr(self.dll, "telem_amd_" + name)
+            fn = getattr(self.dll, "sc_h_amd_" + name)
             fn.argtypes = args
             fn.restype = res
-            setattr(self, "telem_amd_" + name, fn)
+            setattr(self, "sc_h_amd_" + name, fn)
 
         b("create", [c.c_wchar_p, c.c_wchar_p] + [c.c_uint] * 4, c.c_void_p)
         b("close", [c.c_void_p], None)
@@ -141,7 +142,7 @@ class D3D11MapProbe:
         b("process_frame", [c.c_void_p, c.c_uint, c.c_int])
         b("get_hud_region_readback", [c.c_void_p] + [c.c_uint] * 4 + [c.c_void_p, c.c_uint])
         b("read_video_sample", [c.c_void_p] + [c.c_void_p] * 10)
-        if hasattr(self.dll, "telem_amd_update_map_style"):
+        if hasattr(self.dll, "sc_h_amd_update_map_style"):
             b("update_map_style", [c.c_void_p, c.c_void_p] + [c.c_uint] * 3 + [c.c_float] * 4)
 
     def render_gpu_map(
@@ -159,11 +160,11 @@ class D3D11MapProbe:
         dst_x, dst_y = 50, 50
 
         # Set geometry
-        self.telem_amd_set_map_geometry(self.h, dst_x, dst_y, src_w, src_h, dst_size, dst_size)
+        self.sc_h_amd_set_map_geometry(self.h, dst_x, dst_y, src_w, src_h, dst_size, dst_size)
 
         # Set Track-Up rotation
-        self.telem_amd_set_map_rotate_mode(self.h, 1)
-        self.telem_amd_set_map_heading(self.h, c.c_float(heading_deg))
+        self.sc_h_amd_set_map_rotate_mode(self.h, 1)
+        self.sc_h_amd_set_map_heading(self.h, c.c_float(heading_deg))
 
         # Set Pitch
         if pitch_deg > 0.001:
@@ -175,18 +176,18 @@ class D3D11MapProbe:
                     float(pil_coeffs[6]), float(pil_coeffs[7]), 1.0,
                 ]
                 inv_arr = (c.c_float * 9)(*inv_m)
-                self.telem_amd_set_map_pitch(self.h, c.c_float(pitch_deg), inv_arr)
+                self.sc_h_amd_set_map_pitch(self.h, c.c_float(pitch_deg), inv_arr)
             else:
-                self.telem_amd_set_map_pitch(self.h, c.c_float(pitch_deg), None)
+                self.sc_h_amd_set_map_pitch(self.h, c.c_float(pitch_deg), None)
         else:
-            self.telem_amd_set_map_pitch(self.h, c.c_float(0.0), None)
+            self.sc_h_amd_set_map_pitch(self.h, c.c_float(0.0), None)
 
         # Set Shape / Style
         layers = map_style_layers((dst_size, dst_size), shape, radius, border_w, border_color, 1.0)
-        if layers and hasattr(self, "telem_amd_update_map_style"):
+        if layers and hasattr(self, "sc_h_amd_update_map_style"):
             _, _, payload, color_rgba = layers
             c_r, c_g, c_b, c_a = (v / 255.0 for v in color_rgba)
-            self.telem_amd_update_map_style(
+            self.sc_h_amd_update_map_style(
                 self.h, payload, dst_size, dst_size, dst_size * 4,
                 c.c_float(c_r), c.c_float(c_g), c.c_float(c_b), c.c_float(c_a),
             )
@@ -197,17 +198,17 @@ class D3D11MapProbe:
         src_bytes = source_img.tobytes()
 
         # Step video sample & feed textures
-        self.telem_amd_read_video_sample(self.h, *([None] * 10))
-        self.telem_amd_update_hud(self.h, bg_bytes, 3840, 2160, 3840 * 4)
-        self.telem_amd_update_map(self.h, src_bytes, src_w, src_h, src_w * 4, None, None)
+        self.sc_h_amd_read_video_sample(self.h, *([None] * 10))
+        self.sc_h_amd_update_hud(self.h, bg_bytes, 3840, 2160, 3840 * 4)
+        self.sc_h_amd_update_map(self.h, src_bytes, src_w, src_h, src_w * 4, None, None)
 
         # Process frame
-        self.telem_amd_process_frame(self.h, self.frame_idx, 1)
+        self.sc_h_amd_process_frame(self.h, self.frame_idx, 1)
         self.frame_idx += 1
 
         # Readback rendered map region
         out_buf = (c.c_uint8 * (dst_size * dst_size * 4))()
-        ok = self.telem_amd_get_hud_region_readback(
+        ok = self.sc_h_amd_get_hud_region_readback(
             self.h, dst_x, dst_y, dst_size, dst_size, out_buf, dst_size * 4,
         )
         if not ok:
@@ -217,7 +218,7 @@ class D3D11MapProbe:
 
     def close(self):
         if self.h:
-            self.telem_amd_close(self.h)
+            self.sc_h_amd_close(self.h)
             self.h = None
 
 
@@ -254,26 +255,35 @@ def compare_images(gpu_img: Image.Image, cpu_img: Image.Image):
 
 
 def main():
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Functional verification for AMD D3D11 Native GPU Track-Up + Pitch")
+    ap.add_argument("--video", default=os.environ.get("SC_H_TEST_MEDIA_HLG", ""))
+    args = ap.parse_args()
+
     print("=" * 80)
     print("SPORTCAMHUD — NATIVE D3D11 GPU TRACK-UP + PITCH VERIFICATION")
     print("=" * 80)
 
-    test_dll_path = ROOT / "src/native/amd/d3d11_amf_pipeline/bin_test/telem_amd_native.dll"
-    prod_dll_path = ROOT / "runtime/amd/bin/telem_amd_native.dll"
-
-    print(f"[TEST DLL] Path: {test_dll_path}")
+    prod_dll_path = get_amd_native_dll()
     print(f"[PROD DLL] Path: {prod_dll_path}")
 
     # 1. Capability checks
-    dll_test = c.CDLL(str(test_dll_path))
-    assert hasattr(dll_test, "telem_amd_set_map_pitch"), "Test DLL must export telem_amd_set_map_pitch"
-    assert hasattr(dll_test, "telem_amd_get_map_pitch_enabled"), "Test DLL must export telem_amd_get_map_pitch_enabled"
-    assert hasattr(dll_test, "telem_amd_has_map_pitch"), "Test DLL must export telem_amd_has_map_pitch"
-    assert dll_test.telem_amd_has_map_pitch() == 1, "telem_amd_has_map_pitch must return 1"
-    print("  [PASS] Capability check on test DLL: has_map_pitch = 1, ABI = 9")
+    activate_vendor_dll_directory("amd")
+    dll_prod = c.CDLL(str(prod_dll_path))
+    assert hasattr(dll_prod, "sc_h_amd_set_map_pitch"), "DLL must export sc_h_amd_set_map_pitch"
+    assert hasattr(dll_prod, "sc_h_amd_get_map_pitch_enabled"), "DLL must export sc_h_amd_get_map_pitch_enabled"
+    assert hasattr(dll_prod, "sc_h_amd_has_map_pitch"), "DLL must export sc_h_amd_has_map_pitch"
+    assert dll_prod.sc_h_amd_has_map_pitch() == 1, "sc_h_amd_has_map_pitch must return 1"
+    print("  [PASS] Capability check on sc_h_amd_native.dll: has_map_pitch = 1")
+
+    video_path = args.video.strip()
+    if not video_path or not Path(video_path).is_file():
+        print("  [SKIP] No --video / SC_H_TEST_MEDIA_HLG configured for D3D11MapProbe functional run.")
+        return 0
 
     # 2. D3D11 Native probe setup
-    probe = D3D11MapProbe(test_dll_path)
+    probe = D3D11MapProbe(prod_dll_path, video_path)
     print("  [PASS] D3D11 Native Context created successfully")
 
     artifacts_dir = ROOT / "Raporty/map_pitch_artifacts"

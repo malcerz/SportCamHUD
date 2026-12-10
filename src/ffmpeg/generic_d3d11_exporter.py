@@ -1729,6 +1729,18 @@ class GenericD3D11Process:
             self.stats["actual_encoder"] = self.pipeline_info["encoder_name"]
             self.stats["actual_adapter"] = self.pipeline_info["adapter_name"]
             self.stats["fallback_reason"] = "none"
+            from src.ffmpeg.export_stats import summarize_generic_qp_stats
+            qp_summary = summarize_generic_qp_stats(self.stats)
+            self.stats["qp_samples"] = qp_summary["qp_samples"]
+            self.stats["avg_qp"] = qp_summary["avg_qp"]
+            self.stats["qp_avg"] = qp_summary["qp_avg"]
+            self.stats["qp_min"] = qp_summary["qp_min"]
+            self.stats["qp_max"] = qp_summary["qp_max"]
+            if qp_summary["is_av1"]:
+                self.stats["is_av1"] = True
+            elif qp_summary["avg_qp"] is not None:
+                self.stats["quant_metric"] = qp_summary["quant_metric"]
+                self.stats["quant_source"] = qp_summary["quant_source"]
             self.stats["hud_render_mode"] = "GPU_D2D1" if self.gpu_hud else "CPU_PILLOW_RGBA"
             if self.gpu_hud_summary is not None:
                 self.stats["gpu_hud"] = self.gpu_hud_summary

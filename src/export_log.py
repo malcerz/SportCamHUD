@@ -475,10 +475,17 @@ def end_export_log_session(
         if enc_stats and isinstance(enc_stats, dict):
             lines.append(f"  Encoder Parameters: {json.dumps(enc_stats, sort_keys=True)}")
 
+        from src.ffmpeg.export_stats import is_av1_quality_metric
+        is_av1_log = is_av1_quality_metric(stats)
         for key in ("avg_qp", "qp_min", "qp_max", "quant_avg", "quant_min", "quant_max",
                     "quant_kind", "quant_source", "quant_status"):
-            if stats.get(key) is not None:
-                lines.append(f"  {key}: {stats[key]}")
+            if is_av1_log and key in ("avg_qp", "qp_min", "qp_max", "quant_avg"):
+                continue
+            val = stats.get(key)
+            if val is not None:
+                if key in ("avg_qp", "quant_avg") and isinstance(val, (int, float)) and val <= 0:
+                    continue
+                lines.append(f"  {key}: {val}")
 
         power = stats.get("power_monitoring")
         if isinstance(power, dict):

@@ -283,6 +283,7 @@ def compute_activity_distance_and_avg_speed(
     target_dt: Optional[datetime],
     active_elapsed_s: float,
     fallback_distance_m: Optional[float] = None,
+    active_time_mapper: Optional[ActiveTimeMapper] = None,
 ) -> tuple[Optional[float], float]:
     """Canonical activity distance and average speed calculator.
 
@@ -293,9 +294,19 @@ def compute_activity_distance_and_avg_speed(
     """
     from src.telemetry_extract import interpolate_distance
 
+    effective_dt = target_dt
+    if effective_dt is not None and active_time_mapper is not None:
+        pause_intervals = getattr(active_time_mapper, "pause_intervals", None) or ()
+        if pause_intervals:
+            t_naive = _to_naive_utc(effective_dt)
+            for p_start, p_end in pause_intervals:
+                if _to_naive_utc(p_start) <= t_naive < _to_naive_utc(p_end):
+                    effective_dt = p_start.replace(tzinfo=effective_dt.tzinfo) if effective_dt.tzinfo is not None else p_start
+                    break
+
     activity_distance_m: Optional[float] = None
 
-    if fit_data and target_dt is not None:
+    if fit_data and effective_dt is not None:
         fit_dist = (
             fit_data.get("distance")
             if isinstance(fit_data, dict)
@@ -308,13 +319,13 @@ def compute_activity_distance_and_avg_speed(
                 else getattr(fit_data, "track", None)
             )
         if _is_valid_distance_stream(fit_dist):
-            d_raw = interpolate_distance(fit_dist, target_dt)
+            d_raw = interpolate_distance(fit_dist, effective_dt)
             d_start = fit_dist[0][1] if fit_dist and len(fit_dist) > 0 else 0.0
             if d_raw is not None:
                 activity_distance_m = max(0.0, float(d_raw) - float(d_start))
 
-    if activity_distance_m is None and _is_valid_distance_stream(gpx_track_samples) and target_dt is not None:
-        d_gpx = interpolate_distance(gpx_track_samples, target_dt)
+    if activity_distance_m is None and _is_valid_distance_stream(gpx_track_samples) and effective_dt is not None:
+        d_gpx = interpolate_distance(gpx_track_samples, effective_dt)
         if d_gpx is not None:
             d_start_gpx = gpx_track_samples[0][1] if len(gpx_track_samples) > 0 else 0.0
             activity_distance_m = max(0.0, float(d_gpx) - float(d_start_gpx))

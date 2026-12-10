@@ -1863,8 +1863,9 @@ def build_intel_hud_data(ctx: dict, *, complete: bool = False, progress_cb=None)
     from src.ffmpeg.worker_cache import _resolve_cache_value
 
     from src.telemetry_precompute import build_telemetry_cache
+    import copy
 
-    layout = ctx['layout']
+    layout = copy.deepcopy(ctx['layout'])
 
     video_timeline = ctx['video_timeline']
 
@@ -2544,7 +2545,7 @@ def intel_hud_data_layout(layout: dict) -> dict:
 
     out["indicators"] = {
 
-        name: ({k: v for k, v in cfg.items() if not _is_visual_only_key(k)} if isinstance(cfg, dict) else cfg)
+        name: ({k: v for k, v in cfg.items() if not _is_visual_only_key(k) and not str(k).startswith("_")} if isinstance(cfg, dict) else cfg)
 
         for name, cfg in (layout.get("indicators") or {}).items()}
 

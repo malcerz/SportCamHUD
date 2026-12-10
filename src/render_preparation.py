@@ -1355,7 +1355,9 @@ class RenderPreparationService:
                 return cls._prewarmed_cache
 
         # Check disk cache
+        telemetry = kwargs.get("telemetry")
         if m_path.exists():
+            cache = None
             try:
                 with m_path.open("r", encoding="utf-8") as f:
                     manifest_data = json.load(f)
@@ -1379,6 +1381,8 @@ class RenderPreparationService:
                 elif has_layout_charts and not m_chart_data:
                     print(f"[RENDER PREP] Outdated disk cache {cache_key[:12]} missing chart_data. Rebuilding with charts...", flush=True)
             except Exception as exc:
+                if cache is not None:
+                    cache.close()
                 print(f"[RENDER PREP] Corrupted disk cache {m_path}: {exc}. Rebuilding...", flush=True)
 
         # Cold build
@@ -1493,6 +1497,7 @@ class RenderPreparationService:
         cdir = cls.get_cache_dir(cache_key)
         m_path = cdir / "manifest.json"
         if m_path.exists():
+            cache = None
             try:
                 t0_load = time.perf_counter()
                 cache = RenderTelemetryCache.load(m_path, mmap=True)
@@ -1511,7 +1516,10 @@ class RenderPreparationService:
                     return cache
                 elif has_layout_charts and not cache.static.chart_data:
                     print(f"[RENDER PREP] Outdated disk cache {cache_key[:12]} missing chart_data. Rebuilding with charts...", flush=True)
+                cache.close()
             except Exception as exc:
+                if cache is not None:
+                    cache.close()
                 print(f"[RENDER PREP] Corrupted disk cache {m_path}: {exc}. Rebuilding...", flush=True)
 
         fit_data = getattr(telemetry, "fit_data", {}) if telemetry else {}

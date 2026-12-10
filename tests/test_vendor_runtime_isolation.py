@@ -455,3 +455,27 @@ def test_portable_package_mandatory_libraries_contract(app_root: Path, tmp_path:
     res_legacy = rdc.verify_dist(fake_dist)
     assert res_legacy["ok"] is False
     assert any("legacy renamed binary" in p and "telem_amd_native.dll" in p for p in res_legacy["problems"])
+
+
+def test_conftest_has_no_historical_worktree_ffmpeg_and_path_is_ignored(
+    app_root: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """tests/conftest.py must not inject external SportCamHUD-intel FFmpeg, and PATH never overrides runtime FFmpeg."""
+    conftest_text = (app_root / "tests" / "conftest.py").read_text(encoding="utf-8")
+    assert "SportCamHUD-intel" not in conftest_text
+    assert "third_party" not in conftest_text
+
+    import os
+    from src.video_helpers import find_executable
+
+    foreign_dir = tmp_path / "foreign_ffmpeg"
+    foreign_dir.mkdir()
+    (foreign_dir / "ffmpeg.exe").write_bytes(b"foreign")
+    (foreign_dir / "ffprobe.exe").write_bytes(b"foreign")
+    monkeypatch.setenv("PATH", f"{foreign_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+
+    resolved_ffmpeg = Path(find_executable("ffmpeg")).resolve()
+    resolved_ffprobe = Path(find_executable("ffprobe")).resolve()
+    expected_dir = (app_root / "runtime" / "common" / "ffmpeg").resolve()
+    assert resolved_ffmpeg.parent == expected_dir
+    assert resolved_ffprobe.parent == expected_dir
