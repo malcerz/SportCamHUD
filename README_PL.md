@@ -84,6 +84,13 @@ Generic jest zalecanym uniwersalnym backendem dla HEVC. Obsługa rozdzielczości
 
 [Postaw mi kawę ☕](https://buycoffee.to/malcerz)
 
+## Licencja i kod źródłowy (Corresponding Source)
+
+- **SportCamHUD** jest wolnym oprogramowaniem udostępnianym na licencji **GNU General Public License v3.0 lub nowszej (`GPL-3.0-or-later`)** — Copyright (C) 2024–2026 Malcerz. Pełny tekst znajduje się w pliku [`LICENSE`](LICENSE).
+- Zewnętrzne biblioteki, komponenty uruchomieniowe, nagłówki SDK oraz pakiety Pythona zachowują własne prawa autorskie i własne licencje — ich wykaz i teksty licencji znajdują się w [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt) oraz w katalogu [`licenses/`](licenses/).
+- **Odpowiadający kod źródłowy (Corresponding Source)** dla SportCamHUD oraz przypiętych kompilacji natywnych i FFmpeg jest udostępniany bez opłat w repozytorium [`https://github.com/malcerz/SportCamHUD`](https://github.com/malcerz/SportCamHUD) oraz na stronie [`GitHub Releases`](https://github.com/malcerz/SportCamHUD/releases). Powiązanie binarium → SHA-256 → źródła → konfiguracja kompilacji opisują [`SOURCE_PROVENANCE_MANIFEST.json`](SOURCE_PROVENANCE_MANIFEST.json) i [`docs/CORRESPONDING_SOURCE.md`](docs/CORRESPONDING_SOURCE.md).
+- Kwestie patentowe kodeków (m.in. H.264/AVC, H.265/HEVC, AAC) są odrębne od licencji prawnoautorskich oprogramowania.
+
 ---
 
 ## Dokumentacja techniczna dla deweloperów

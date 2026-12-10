@@ -1,0 +1,11 @@
+siphash24 (Python package 1.8)
+Copyright (c) Daniele Nicolodi <daniele@grinta.net>
+SPDX-License-Identifier: Apache-2.0 OR LGPL-2.1-or-later
+
+Based on c-siphash by David Rheinsberg and co-authors (https://github.com/c-util/c-siphash)
+and the SipHash reference implementation by Jean-Philippe Aumasson and Daniel J. Bernstein.
+Upstream repository: https://github.com/dnicolodi/python-siphash24
+
+Full license texts are provided alongside this notice:
+- LGPL-2.1: licenses/LGPL-2.1.txt
+- Apache-2.0: runtime/common/telemetry/telemetry_parser/LICENSE-APACHE

@@ -1,0 +1,19 @@
+PySide6, PySide6_Addons, PySide6_Essentials, shiboken6 (Qt for Python 6.11.1) and Qt 6
+Copyright (C) The Qt Company Ltd. and other contributors.
+
+License: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
+
+SportCamHUD redistributes unmodified PySide6 / shiboken6 / Qt 6 dynamic libraries
+(DLL/PYD files under python/Lib/site-packages/PySide6 and shiboken6) dynamically linked
+and used under the open-source LGPL-3.0-only / GPL-3.0-only terms.
+
+Note: Upstream PySide6 PyPI wheels omit the LGPL/GPL text files in *.dist-info/licenses/
+(including only LicenseRef-Qt-Commercial.txt). Full copies of the applicable open-source
+licenses are included in this distribution:
+- GNU LGPL v3.0: licenses/LGPL-3.0.txt
+- GNU GPL v3.0:  LICENSE (and licenses/GPL-3.0.txt)
+
+Corresponding upstream source code for Qt and PySide6 / Shiboken6 is available at:
+- https://download.qt.io/official_releases/qt/
+- https://code.qt.io/cgit/pyside/pyside-setup.git/
+- https://code.qt.io/cgit/qt/

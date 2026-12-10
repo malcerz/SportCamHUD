@@ -80,6 +80,13 @@ Generic is the recommended general-purpose HEVC backend. Supported resolutions, 
 
 [Buy me a coffee ☕](https://buycoffee.to/malcerz)
 
+## License & Corresponding Source
+
+- **SportCamHUD** is free software licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — Copyright (C) 2024–2026 Malcerz. See [`LICENSE`](LICENSE).
+- Redistributed third-party libraries, runtime components, SDK headers, and Python packages remain under their respective copyrights and licenses; see [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt) and [`licenses/`](licenses/).
+- **Corresponding Source** for SportCamHUD and pinned native/FFmpeg builds is provided free of charge via [`https://github.com/malcerz/SportCamHUD`](https://github.com/malcerz/SportCamHUD) and [`GitHub Releases`](https://github.com/malcerz/SportCamHUD/releases). Binary-to-source provenance is documented in [`SOURCE_PROVENANCE_MANIFEST.json`](SOURCE_PROVENANCE_MANIFEST.json) and [`docs/CORRESPONDING_SOURCE.md`](docs/CORRESPONDING_SOURCE.md).
+- Patent rights for media codecs (e.g. H.264/AVC, H.265/HEVC, AAC) are separate from software copyright licenses.
+
 ## Developer documentation
 
 ### NVIDIA Native AV1 in the Windows x64 distribution

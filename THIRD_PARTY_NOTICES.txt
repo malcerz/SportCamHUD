@@ -1,0 +1,179 @@
+SportCamHUD — Copyright, Licensing & Third-Party Notices
+=========================================================
+
+SportCamHUD Application
+-----------------------
+Copyright (C) 2024-2026 Malcerz
+License: GNU General Public License v3.0 or later (GPL-3.0-or-later)
+Full license text: see LICENSE (and licenses/GPL-3.0.txt).
+
+SportCamHUD is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU General Public License for more details.
+
+Third-party libraries, SDK headers, runtime components, fonts, and
+external tools retain their own copyrights and licenses as listed below.
+Nothing in SportCamHUD's license alters the terms of third-party components.
+
+Corresponding Source Offer (GPLv3 Section 6 / LGPLv3)
+-----------------------------------------------------
+Source code for SportCamHUD and pinned native/FFmpeg builds is available
+without fee from the official SportCamHUD repository and GitHub Releases:
+  - Repository: https://github.com/malcerz/SportCamHUD
+  - Releases:   https://github.com/malcerz/SportCamHUD/releases
+  - Provenance manifest: SOURCE_PROVENANCE_MANIFEST.json
+  - Documentation:       docs/CORRESPONDING_SOURCE.md
+
+For binary-to-source mapping (SHA-256 -> exact source revision -> build
+configuration), inspect SOURCE_PROVENANCE_MANIFEST.json included with this
+package.
+
+Third-Party Components
+----------------------
+
+1. FFmpeg CLI (runtime/common/ffmpeg/ffmpeg.exe, ffprobe.exe)
+   - Version / build: 2026-08-17-git-426841da9d-full_build-www.gyan.dev
+   - Copyright: (C) 2000-2026 the FFmpeg developers and contributors
+   - License: GNU GPL v3 or later (--enable-gpl --enable-version3 --enable-static)
+   - Includes x264, x265, Xvid, vid.stab, libbluray, libdvdnav, libdvdread,
+     frei0r, rubberband, and other enabled libraries.
+   - License texts: LICENSE / licenses/GPL-3.0.txt, licenses/GPL-2.0.txt,
+     licenses/FFmpeg/LICENSE.md, licenses/FFmpeg/CREDITS.
+   - Corresponding Source status: see SOURCE_PROVENANCE_MANIFEST.json
+     (upstream FFmpeg commit 426841da9d; full static dependency archive
+     from gyan.dev full_build pending before release 1.19.0).
+
+2. FFmpeg 9.0.1 Shared Libraries (runtime/generic/bin/ & runtime/intel/bin/)
+   - Files: avcodec-63.dll, avformat-63.dll, avutil-61.dll,
+     swresample-7.dll, swscale-10.dll
+   - Version / build: 9.0.1-full_build-www.gyan.dev
+   - Copyright: (C) 2000-2026 the FFmpeg developers and contributors
+   - License: GNU GPL v3 or later (--enable-gpl --enable-version3 --enable-shared)
+   - License texts: LICENSE / licenses/GPL-3.0.txt, licenses/GPL-2.0.txt,
+     licenses/FFmpeg/LICENSE.md, licenses/FFmpeg/CREDITS.
+   - Corresponding Source status: see SOURCE_PROVENANCE_MANIFEST.json
+     (upstream FFmpeg tag n9.0.1 commit bf1b838f2a; full dependency archive
+     from gyan.dev full_build-shared pending before release 1.19.0).
+
+3. FFmpeg 9.0.1 Pascal NVENC 13.0 Shared Libraries (runtime/generic/bin_pascal/)
+   - Files: avcodec-63.dll, avformat-63.dll, avutil-61.dll,
+     swresample-7.dll, swscale-10.dll
+   - Version / build: FFmpeg n9.0.1 (bf1b838f2ab88b4f8fd83443325c782ea0e0f7fa)
+     with nv-codec-headers n13.0.19.1, x265 4.1, libvpl 2.17, zlib 1.3.1, AMF
+   - License: GNU GPL v3 or later (--enable-gpl --enable-version3 --enable-shared)
+   - License texts: LICENSE / licenses/GPL-3.0.txt, licenses/GPL-2.0.txt,
+     licenses/x265/COPYING, licenses/libvpl/LICENSE, licenses/zlib/LICENSE,
+     licenses/AMF/LICENSE.txt, licenses/nv-codec-headers/LICENSE.txt.
+   - Corresponding Source: pinned in tools/generic_ffmpeg_nvenc13_pins.json and
+     built by tools/build_generic_ffmpeg_nvenc13.py.
+
+4. libmpv (libmpv-2.dll)
+   - Version / build: mpv v0.41.0-920-gdd5d17d32 (2026-08-08,
+     mpv-winbuild-cmake, bundled FFmpeg N-125994-gf944afd04)
+   - Copyright: (C) 2000-2026 mpv / MPlayer / mplayer2 / FFmpeg projects
+   - License: GNU GPL v2 or later / GNU GPL v3 or later (static GPL FFmpeg,
+     x264, x265, libbluray, libdvdnav, libdvdread, rubberband, etc.)
+   - License texts: LICENSE / licenses/GPL-3.0.txt, licenses/GPL-2.0.txt,
+     licenses/LGPL-2.1.txt.
+   - Corresponding Source status: see SOURCE_PROVENANCE_MANIFEST.json
+     (upstream release 20260808 pruned on mpv-winbuild-cmake; replacement with
+     commit-pinned in-house mpv build required before release 1.19.0).
+
+5. CPython Runtime (python/)
+   - Version: 3.14.7 (pythoncore-3.14-64)
+   - Copyright: (C) 2001-2026 Python Software Foundation
+   - License: Python Software Foundation License Version 2 (PSF-2.0)
+   - License text: python/LICENSE.txt
+
+6. PySide6 / Shiboken6 / Qt 6 (python/Lib/site-packages/PySide6, shiboken6)
+   - Version: 6.11.1 (PySide6, PySide6_Addons, PySide6_Essentials, shiboken6)
+   - Copyright: (C) The Qt Company Ltd. and contributors
+   - License: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
+     (dynamically linked, unmodified)
+   - License texts: licenses/Qt_PySide6.txt, licenses/LGPL-3.0.txt,
+     LICENSE / licenses/GPL-3.0.txt.
+   - Upstream source: https://download.qt.io/official_releases/qt/ and
+     https://code.qt.io/cgit/pyside/pyside-setup.git/
+
+7. OpenCV (opencv-python 5.0.0.93)
+   - Copyright: OpenCV contributors / opencv-python maintainers
+   - License: Apache-2.0; bundled opencv_videoio_ffmpeg500_64.dll under LGPL-2.1+
+   - License texts: python/Lib/site-packages/cv2/LICENSE.txt,
+     python/Lib/site-packages/cv2/LICENSE-3RD-PARTY.txt, licenses/LGPL-2.1.txt.
+
+8. Telemetry Parsers & Derived Layouts
+   - GoPro GPMF parser (third_party/gpmf-parser, sc_h_gpmf_native.pyd):
+     Copyright (C) GoPro Inc. — Apache-2.0 OR MIT
+     (third_party/gpmf-parser/LICENSE-APACHE, LICENSE-MIT, LICENSE.txt).
+   - telemetry_parser (runtime/common/telemetry/telemetry_parser):
+     AdrianEddy/telemetry-parser (commit d45ebf2afce85fa691838fd32b3da8ae2fcac773)
+     — MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE).
+   - Insta360 / DJI AC20X NumPy decoders (src/telemetry_insta360.py,
+     src/telemetry_dji_ac20x.py): cleanroom NumPy decoders following record
+     layouts documented in AdrianEddy/telemetry-parser (MIT OR Apache-2.0).
+
+9. Hardware Vendor SDK Headers & Helper Libraries (in native DLLs)
+   - AMD AMF SDK Headers (src/native/amd/.../include/AMF):
+     Copyright (C) Advanced Micro Devices, Inc. — MIT (licenses/AMF/LICENSE.txt).
+   - NVIDIA Video Codec SDK Headers (nvEncodeAPI.h / nv-codec-headers):
+     Copyright (C) NVIDIA Corporation / FFmpeg — MIT
+     (licenses/nv-codec-headers/LICENSE.txt).
+   - Intel oneVPL / libvpl (v2.17):
+     Copyright (C) Intel Corporation — MIT (licenses/libvpl/LICENSE).
+   - stb_image_write.h (Sean Barrett): Public Domain OR MIT (licenses/stb/LICENSE).
+   - zlib (1.3.1): Copyright (C) Jean-loup Gailly and Mark Adler — Zlib
+     (licenses/zlib/LICENSE).
+
+10. Python Packages (python/Lib/site-packages/*.dist-info)
+   - certifi 2026.7.22 (MPL-2.0)
+   - cffi 2.1.1 (MIT-0)
+   - charset-normalizer 3.5.2 (MIT)
+   - curl_cffi 0.16.3 (MIT)
+   - fitparse 1.2.0 (MIT)
+   - garminconnect 0.3.17 (MIT)
+   - idna 3.20 (BSD-3-Clause)
+   - numpy 2.5.1 (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0)
+   - orjson 3.11.9 (MPL-2.0 AND (Apache-2.0 OR MIT))
+   - pillow 12.3.0 (MIT-CMU)
+   - platformdirs 4.11.1 (MIT)
+   - psutil 7.2.2 (BSD-3-Clause)
+   - pycparser 3.0 (BSD-3-Clause)
+   - pyopencl 2026.1.2 (MIT)
+   - python-mpv 1.0.8 (GPLv2+ or LGPLv2.1+)
+   - pytools 2026.1.1 (MIT)
+   - requests 2.34.2 (Apache-2.0)
+   - siphash24 1.8 (Apache-2.0 OR LGPL-2.1-or-later — licenses/siphash24/LICENSE)
+   - typing_extensions 4.16.0 (PSF-2.0)
+   - tzdata 2026.6 (Apache-2.0)
+   - ua-generator 2.1.6 (Apache-2.0)
+   - urllib3 2.8.0 (MIT)
+   Individual license files are stored in each package's *.dist-info directory
+   under python/Lib/site-packages/ and under licenses/.
+
+11. Microsoft Visual C++ Redistributable (msvcp140.dll, vcruntime140.dll,
+    vcruntime140_1.dll in runtime/amd/bin and runtime/common/telemetry/gpmf)
+   - Copyright (C) Microsoft Corporation — Microsoft Visual Studio
+     Redistributable (Microsoft.VC14x.CRT), GPLv3 Section 1 System Libraries.
+     See licenses/MSVC_REDIST.txt.
+
+12. Fonts, Icons & Map Tiles
+   - Binary distributions (Portable ZIP / SFX EXE / MSIX) do NOT ship
+     third-party proprietary fonts; fallback rendering uses installed Windows
+     system fonts (e.g., Segoe UI / Arial).
+   - Note: third_party/Digital-7 Mono PL.ttf (Style-7, "Freeware for personal
+     use") exists in the source checkout only and is excluded from all binary
+     distributions; see SOURCE_PROVENANCE_MANIFEST.json for repository cleanup
+     status.
+   - HUD vector icons (src/assets/icons/svg/*.svg) and application assets are
+     part of SportCamHUD; wzor/rower_ico.png and ikona.jpg provenance is tracked
+     in SOURCE_PROVENANCE_MANIFEST.json.
+   - Online map tiles (OpenStreetMap, CARTO, Esri World Imagery) are fetched at
+     runtime under each provider's terms of use and attribution requirements.
+
+Patent Notice
+-------------
+Software patent rights for media standards (such as H.264/AVC, H.265/HEVC,
+and AAC) are distinct from copyright licenses. Open-source copyright licenses
+(GPL, LGPL, MIT, BSD, Apache-2.0) do not grant third-party patent pool
+licenses. Hardware GPU pipelines use drivers supplied by the GPU vendor or OS.

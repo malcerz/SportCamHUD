@@ -1,0 +1,178 @@
+"""GPL-3.0-or-later license, provenance, UI About dialog, and distribution gate tests (P10.59L)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import tomllib
+import zipfile
+from pathlib import Path
+
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+REPO = Path(__file__).resolve().parents[1]
+TOOLS = REPO / "tools"
+if str(TOOLS) not in sys.path:
+    sys.path.insert(0, str(TOOLS))
+
+
+def test_root_license_is_unmodified_gplv3_and_pyproject_declares_gpl_3_0_or_later() -> None:
+    lic = REPO / "LICENSE"
+    assert lic.is_file()
+    text = lic.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    assert len(lines) == 674
+    assert "GNU GENERAL PUBLIC LICENSE" in lines[0]
+    assert "Version 3, 29 June 2007" in lines[1]
+    assert "Copyright (C) 2007 Free Software Foundation, Inc." in lines[3]
+    assert "Everyone is permitted to copy and distribute verbatim copies" in lines[4]
+
+    pyproject = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+    assert pyproject["project"]["license"] == "GPL-3.0-or-later"
+    assert any("GPLv3+" in c for c in pyproject["project"]["classifiers"])
+
+
+def test_readmes_and_notices_declare_gplv3_and_preserve_third_party_copyrights() -> None:
+    for name in ("README.md", "README_PL.md"):
+        content = (REPO / name).read_text(encoding="utf-8")
+        assert "GPL-3.0-or-later" in content
+        assert "Corresponding Source" in content
+        assert "THIRD_PARTY_NOTICES.txt" in content
+
+    notices = (REPO / "THIRD_PARTY_NOTICES.txt").read_text(encoding="utf-8")
+    assert "GPL-3.0-or-later" in notices
+    assert "Corresponding Source" in notices
+    assert "FFmpeg" in notices and "libmpv" in notices and "PySide6" in notices
+    assert "Digital-7 Mono PL.ttf" in notices and "excluded from all binary" in notices
+
+
+def test_source_provenance_manifest_pins_and_no_private_data() -> None:
+    raw = (REPO / "SOURCE_PROVENANCE_MANIFEST.json").read_text(encoding="utf-8")
+    for pat in (r"C:\\Users\\", r"adramelech", r"ghp_", r"github_pat_"):
+        assert not re.search(pat, raw, re.IGNORECASE)
+    data = json.loads(raw)
+    assert data["project"]["license"] == "GPL-3.0-or-later"
+
+    expected_pins = {
+        "runtime/amd/bin/sc_h_amd_native.dll": "976dbb90",
+        "runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd": "b22f539d",
+        "runtime/generic/bin/sc_h_trackup_rotate.dll": "9a521957",
+        "runtime/nvidia/bin/sc_h_nvenc_native.dll": "13b67e50",
+        "runtime/nvidia/bin/sc_h_nvenc_p400.dll": "f0ff449e",
+        "runtime/intel/bin/sc_h_intel_native.dll": "7110b6c8",
+        "runtime/generic/bin/sc_h_d3d11_generic.dll": "8bb2a2a8",
+    }
+    by_path = {b["path"]: b for b in data["binaries"]}
+    for path, prefix in expected_pins.items():
+        assert path in by_path
+        assert by_path[path]["sha256"].startswith(prefix)
+        assert by_path[path]["corresponding_source_status"] == "COMPLETE_IN_REPO"
+
+    assert by_path["runtime/generic/bin_pascal/*"]["corresponding_source_status"] == "PINNED_REPRODUCIBLE_IN_REPO"
+    assert by_path["runtime/common/ffmpeg/*"]["corresponding_source_status"].startswith("BLOCKED")
+    assert by_path["runtime/generic/bin/av*.dll (+ provided_by for runtime/intel/bin)"]["corresponding_source_status"].startswith("BLOCKED")
+    assert by_path["libmpv-2.dll"]["corresponding_source_status"].startswith("BLOCKED")
+
+
+def test_about_dialog_opens_from_settings_and_shows_gpl_info() -> None:
+    from src.gui.qt.about_dialog import AboutDialog
+    from src.gui.qt.license_dialog import LicenseDialog, license_documents
+    from src.gui.qt.tabs.settings_tab import SettingsTab
+
+    _app = QApplication.instance() or QApplication([])
+
+    docs = license_documents(REPO)
+    labels = {lbl for lbl, _ in docs}
+    assert "LICENSE" in labels
+    assert "THIRD_PARTY_NOTICES.txt" in labels
+    assert "licenses/LGPL-3.0.txt" in labels
+
+    tab = SettingsTab()
+    tab.base_dir = REPO
+    tab.show()
+    assert tab._about_window is None
+    QTest.mouseClick(tab.btn_about, Qt.LeftButton)
+    about = tab._about_window
+    assert isinstance(about, AboutDialog) and about.isVisible() and not about.isModal()
+    txt = about.summary.toPlainText()
+    assert "GPL-3.0-or-later" in txt
+    assert "Copyright (C) 2024-2026 Malcerz" in txt
+    assert "THIRD_PARTY_NOTICES.txt" in txt
+
+    QTest.mouseClick(about.btn_open_licenses, Qt.LeftButton)
+    assert isinstance(tab._license_window, LicenseDialog) and tab._license_window.isVisible()
+    tab.shutdown()
+
+
+def test_verify_licenses_blocks_missing_or_tampered_documents(tmp_path: Path) -> None:
+    import runtime_dist_check as rdc
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    for rel in rdc.REQUIRED_LICENSE_FILES:
+        dst = dist / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes((REPO / rel).read_bytes())
+    (dist / "python").mkdir()
+    (dist / "python" / "LICENSE.txt").write_text("PSF", encoding="utf-8")
+
+    assert rdc.verify_licenses(dist) == []
+
+    # Remove GPL-2.0 text -> must fail
+    (dist / "licenses" / "GPL-2.0.txt").unlink()
+    problems = rdc.verify_licenses(dist)
+    assert any("licenses/GPL-2.0.txt" in p for p in problems)
+
+    # Tamper LICENSE -> must fail
+    (dist / "licenses" / "GPL-2.0.txt").write_text("restored", encoding="utf-8")
+    (dist / "LICENSE").write_text("Proprietary license", encoding="utf-8")
+    problems2 = rdc.verify_licenses(dist)
+    assert any("GNU General Public License Version 3" in p for p in problems2)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows SFX license gate test")
+def test_build_sfx_exe_blocks_zip_without_required_licenses(tmp_path: Path) -> None:
+    sample_py = b"print('ok')\n"
+    manifest = json.dumps({
+        "schema": "sportcamhud_portable_manifest_v3",
+        "app_version": "1.18.0",
+        "source_commit": "0123456789abcdef0123456789abcdef01234567",
+    }).encode("utf-8")
+    meta = json.dumps({"commit": "0123456"}).encode("utf-8")
+    zip_path = tmp_path / "missing-lic.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("SportCamHUD/SportCamHUD.py", sample_py)
+        zf.writestr("SportCamHUD/build_meta.json", meta)
+        zf.writestr("SportCamHUD/portable_manifest.json", manifest)
+    sha_file = tmp_path / "missing-lic.zip.sha256"
+    sha_file.write_text(hashlib.sha256(zip_path.read_bytes()).hexdigest() + "  missing-lic.zip\n", encoding="utf-8")
+
+    res = subprocess.run(
+        [sys.executable, str(TOOLS / "build_sfx_exe.py"),
+         "--zip", str(zip_path), "--sha256-file", str(sha_file),
+         "--out-dir", str(tmp_path / "out"), "--name", "blocked.exe"],
+        cwd=str(REPO), capture_output=True, text=True, timeout=60,
+    )
+    assert res.returncode == 1
+    assert "License compliance check failed" in res.stdout + res.stderr
+    assert not (tmp_path / "out" / "blocked.exe").exists()
+
+
+def test_corresponding_source_archiver_blocks_incomplete_and_succeeds_in_audit_only(tmp_path: Path) -> None:
+    import create_corresponding_source_archives as ccsa
+
+    with pytest.raises(RuntimeError, match="Corresponding Source incomplete"):
+        ccsa.build_archives(tmp_path / "strict", audit_only=False)
+
+    report = ccsa.build_archives(tmp_path / "audit", audit_only=True)
+    assert report["ready_for_gpl_binary_release"] is False
+    assert len(report["blocked_binaries"]) == 3
+    assert len(report["blocked_assets"]) == 1
+    assert (tmp_path / "audit" / report["source_archive"]["path"]).is_file()
+    assert (tmp_path / "audit" / report["bin_pascal_source_manifest"]).is_file()

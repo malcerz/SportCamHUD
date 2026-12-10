@@ -27,14 +27,15 @@ def license_documents(app_root: Path) -> list[tuple[str, Path]]:
         if not base.is_dir():
             return
         for path in base.rglob("*"):
+            rel_parts = Path(prefix + path.relative_to(base).as_posix()).parts[:-1]
             in_license_directory = any(part.lower() in {"licenses", "license", "licences", "licence", "notices"}
-                                       for part in path.relative_to(base).parts[:-1])
+                                       for part in rel_parts)
             if in_license_directory or path.name.lower().startswith(("license", "licence", "copying", "notice", "copyright")):
                 add(path, base, prefix)
 
-    for name in ("THIRD_PARTY_NOTICES.txt", "LICENSE", "LICENSE.txt"):
+    for name in ("THIRD_PARTY_NOTICES.txt", "LICENSE", "LICENSE.txt", "SOURCE_PROVENANCE_MANIFEST.json"):
         add(root / name, root)
-    for directory in ("runtime/telemetry_parser", "third_party/gpmf-parser", "runtime/common/ffmpeg", "mpv-dev"):
+    for directory in ("licenses", "runtime/telemetry_parser", "third_party/gpmf-parser", "runtime/common/ffmpeg", "mpv-dev"):
         scan(root / directory, directory + "/")
     embedded = root / "python"
     if embedded.is_dir():

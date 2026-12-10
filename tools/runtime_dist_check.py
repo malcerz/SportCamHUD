@@ -87,6 +87,68 @@ def _imports(path: Path) -> list[str]:
     return [e.dll.decode() for e in getattr(pe, "DIRECTORY_ENTRY_IMPORT", [])]
 
 
+REQUIRED_LICENSE_FILES = (
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.txt",
+    "SOURCE_PROVENANCE_MANIFEST.json",
+    "licenses/GPL-3.0.txt",
+    "licenses/GPL-2.0.txt",
+    "licenses/LGPL-3.0.txt",
+    "licenses/LGPL-2.1.txt",
+    "licenses/FFmpeg/LICENSE.md",
+    "licenses/FFmpeg/CREDITS",
+    "licenses/x265/COPYING",
+    "licenses/AMF/LICENSE.txt",
+    "licenses/nv-codec-headers/LICENSE.txt",
+    "licenses/libvpl/LICENSE",
+    "licenses/zlib/LICENSE",
+    "licenses/stb/LICENSE",
+    "licenses/siphash24/LICENSE",
+    "licenses/MSVC_REDIST.txt",
+    "licenses/Qt_PySide6.txt",
+    "runtime/common/telemetry/telemetry_parser/LICENSE-APACHE",
+    "runtime/common/telemetry/telemetry_parser/LICENSE-MIT",
+    "third_party/gpmf-parser/LICENSE-APACHE",
+    "third_party/gpmf-parser/LICENSE-MIT",
+    "third_party/gpmf-parser/LICENSE.txt",
+    "third_party/ffmpeg-headers/COPYING.LGPLv2.1",
+)
+
+
+def verify_licenses(dist: Path, *, require_python_license: bool | None = None) -> list[str]:
+    """Verify that all required application and third-party license documents exist in ``dist``."""
+    problems: list[str] = []
+    for rel in REQUIRED_LICENSE_FILES:
+        if not (dist / rel).is_file():
+            problems.append(f"missing required license document: {rel}")
+
+    lic = dist / "LICENSE"
+    if lic.is_file():
+        txt = lic.read_text(encoding="utf-8", errors="replace")
+        if "GNU GENERAL PUBLIC LICENSE" not in txt or "Version 3, 29 June 2007" not in txt:
+            problems.append("LICENSE does not contain GNU General Public License Version 3")
+
+    notices = dist / "THIRD_PARTY_NOTICES.txt"
+    if notices.is_file():
+        ntxt = notices.read_text(encoding="utf-8", errors="replace")
+        if "GPL-3.0-or-later" not in ntxt or "Corresponding Source" not in ntxt:
+            problems.append("THIRD_PARTY_NOTICES.txt missing GPL-3.0-or-later or Corresponding Source offer")
+
+    prov = dist / "SOURCE_PROVENANCE_MANIFEST.json"
+    if prov.is_file():
+        try:
+            pdata = json.loads(prov.read_text(encoding="utf-8"))
+            if pdata.get("project", {}).get("license") != "GPL-3.0-or-later":
+                problems.append("SOURCE_PROVENANCE_MANIFEST.json project.license != GPL-3.0-or-later")
+        except Exception as exc:
+            problems.append(f"invalid SOURCE_PROVENANCE_MANIFEST.json: {exc}")
+
+    has_python = (dist / "python").is_dir() if require_python_license is None else require_python_license
+    if has_python and not (dist / "python" / "LICENSE.txt").is_file():
+        problems.append("missing required license document: python/LICENSE.txt")
+    return problems
+
+
 def verify_dist(dist: Path, *, require_pe: bool = True, dev_tree: bool = False) -> dict:
     """Check an assembled distribution; with ``require_pe`` (release default) a missing pefile is a problem.
 
@@ -208,6 +270,8 @@ def verify_dist(dist: Path, *, require_pe: bool = True, dev_tree: bool = False) 
     closure = native_import_closure(dist, dev_tree=dev_tree)
     problems += closure["problems"]
     notes += closure["notes"]
+    if not dev_tree:
+        problems += verify_licenses(dist)
     return {"dist": str(dist), "ok": not problems, "scope": "dev_tree" if dev_tree else "clean_dist",
             "manifest_files_checked": checked, "intel": intel_info,
             "native_imports_checked": closure["checked"], "problems": problems, "notes": notes}

@@ -1,0 +1,11 @@
+Microsoft Visual C++ Redistributable Runtime (Microsoft.VC14x.CRT)
+Files: msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll
+(shipped app-locally in runtime/amd/bin and runtime/common/telemetry/gpmf)
+
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+Redistributed in object code form solely as permitted by the Microsoft Visual Studio
+Redistributable license terms (Microsoft Visual Studio 2022 / VC14x CRT). Under GNU
+GPL v3.0 Section 1, compiler runtime libraries distributed to enable execution of the
+work with the compiler/OS standard interface constitute "System Libraries" and are
+exempt from Corresponding Source requirements.

@@ -89,6 +89,17 @@ def _build_real_sfx_package(
     (stage / "presets").mkdir()
     (stage / "presets" / "builtin.json").write_text(json.dumps({"preset": version}), encoding="utf-8")
 
+    sys.path.insert(0, str(REPO / "tools"))
+    from runtime_dist_check import REQUIRED_LICENSE_FILES  # noqa: E402
+    for rel in REQUIRED_LICENSE_FILES:
+        src_lic = REPO / rel
+        dst_lic = stage / rel
+        dst_lic.parent.mkdir(parents=True, exist_ok=True)
+        dst_lic.write_bytes(src_lic.read_bytes() if src_lic.is_file() else b"placeholder")
+    if not (stage / "python" / "LICENSE.txt").is_file():
+        py_lic = REPO / "python" / "LICENSE.txt"
+        (stage / "python" / "LICENSE.txt").write_bytes(py_lic.read_bytes() if py_lic.is_file() else b"PSF")
+
     for rel, content in (extra_files or {}).items():
         p = stage / rel
         p.parent.mkdir(parents=True, exist_ok=True)

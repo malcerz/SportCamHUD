@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "tools"))
 BUILD_SFX = REPO / "tools" / "build_sfx_exe.py"
 LAUNCHER_CS = REPO / "tools" / "sfx_launcher" / "SportCamHUDLauncher.cs"
 MANIFEST_XML = REPO / "tools" / "sfx_launcher" / "SportCamHUD.exe.manifest"
@@ -38,16 +39,27 @@ def test_build_sfx_exe_synthetic_roundtrip_and_tamper_rejection(tmp_path: Path) 
     sample_py = b"print('ok')\n"
     sample_sha = hashlib.sha256(sample_py).hexdigest()
     build_meta = json.dumps({"commit": "0123456"}).encode("utf-8")
+    from runtime_dist_check import REQUIRED_LICENSE_FILES  # noqa: E402
+    manifest_files = [
+        {"path": "SportCamHUD.py", "size": len(sample_py), "sha256": sample_sha},
+        {"path": "build_meta.json", "size": len(build_meta), "sha256": hashlib.sha256(build_meta).hexdigest()},
+        {"path": "python/python.exe", "size": 2},
+        {"path": "src/marker.txt", "size": 2},
+    ]
+    py_lic = (REPO / "python" / "LICENSE.txt").read_bytes() if (REPO / "python" / "LICENSE.txt").is_file() else b"PSF"
+    manifest_files.append({"path": "python/LICENSE.txt", "size": len(py_lic)})
+    lic_payloads: list[tuple[str, bytes]] = []
+    for rel in REQUIRED_LICENSE_FILES:
+        src_lic = REPO / rel
+        raw = src_lic.read_bytes() if src_lic.is_file() else b"placeholder"
+        lic_payloads.append((rel, raw))
+        manifest_files.append({"path": rel, "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest()})
+
     manifest = json.dumps({
         "schema": "sportcamhud_portable_manifest_v3",
         "app_version": "1.15",
         "source_commit": "0123456789abcdef0123456789abcdef01234567",
-        "files": [
-            {"path": "SportCamHUD.py", "size": len(sample_py), "sha256": sample_sha},
-            {"path": "build_meta.json", "size": len(build_meta), "sha256": hashlib.sha256(build_meta).hexdigest()},
-            {"path": "python/python.exe", "size": 2},
-            {"path": "src/marker.txt", "size": 2},
-        ],
+        "files": manifest_files,
     }).encode("utf-8")
 
     zip_path = tmp_path / "synthetic-portable.zip"
@@ -55,8 +67,11 @@ def test_build_sfx_exe_synthetic_roundtrip_and_tamper_rejection(tmp_path: Path) 
         zf.writestr("SportCamHUD/SportCamHUD.py", sample_py)
         zf.writestr("SportCamHUD/build_meta.json", build_meta)
         zf.writestr("SportCamHUD/python/python.exe", b"MZ")
+        zf.writestr("SportCamHUD/python/LICENSE.txt", py_lic)
         zf.writestr("SportCamHUD/src/marker.txt", b"ok")
         zf.writestr("SportCamHUD/portable_manifest.json", manifest)
+        for rel, raw in lic_payloads:
+            zf.writestr(f"SportCamHUD/{rel}", raw)
 
     zip_sha = hashlib.sha256(zip_path.read_bytes()).hexdigest()
     sha_file = tmp_path / "synthetic-portable.zip.sha256"

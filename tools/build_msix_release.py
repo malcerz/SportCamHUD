@@ -32,6 +32,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_portable_release as portable  # noqa: E402
+from runtime_dist_check import verify_licenses  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 MSIX_LAUNCHER_CS = REPO / "tools" / "msix_launcher" / "SportCamHUDMsixLauncher.cs"
@@ -46,6 +47,10 @@ DEFAULT_DEV_PUBLISHER = "CN=SportCamHUD-LocalDev-Test"
 DEFAULT_DEV_PUBLISHER_DISPLAY = "SportCamHUD Local Dev (Not for Store)"
 
 LICENSE_TREES = (
+    ("LICENSE", "LICENSE"),
+    ("THIRD_PARTY_NOTICES.txt", "THIRD_PARTY_NOTICES.txt"),
+    ("SOURCE_PROVENANCE_MANIFEST.json", "SOURCE_PROVENANCE_MANIFEST.json"),
+    ("licenses", "licenses"),
     ("runtime/amd/licenses", "runtime/amd/licenses"),
     ("runtime/intel/licenses", "runtime/intel/licenses"),
     ("runtime/nvidia/licenses", "runtime/nvidia/licenses"),
@@ -54,6 +59,7 @@ LICENSE_TREES = (
     ("third_party/gpmf-parser/LICENSE-APACHE", "third_party/gpmf-parser/LICENSE-APACHE"),
     ("third_party/gpmf-parser/LICENSE-MIT", "third_party/gpmf-parser/LICENSE-MIT"),
     ("third_party/gpmf-parser/LICENSE.txt", "third_party/gpmf-parser/LICENSE.txt"),
+    ("third_party/ffmpeg-headers/COPYING.LGPLv2.1", "third_party/ffmpeg-headers/COPYING.LGPLv2.1"),
 )
 
 
@@ -289,6 +295,9 @@ def build_msix(
         version_4part=version_4part,
     )
     verify_msix_stage_clean(stage)
+    lic_problems = verify_licenses(stage, require_python_license=with_python)
+    if lic_problems:
+        raise RuntimeError("MSIX license compliance gate failed:\n" + "\n".join(lic_problems))
 
     pri_path = generate_pri(stage, work) if use_makepri else None
 

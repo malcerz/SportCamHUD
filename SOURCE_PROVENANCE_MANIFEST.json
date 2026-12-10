@@ -1,0 +1,262 @@
+{
+  "schema": "sportcamhud_source_provenance_v1",
+  "project": {
+    "name": "SportCamHUD",
+    "version": "1.18.0",
+    "license": "GPL-3.0-or-later",
+    "copyright": "Copyright (C) 2024-2026 Malcerz",
+    "repository": "https://github.com/malcerz/SportCamHUD",
+    "releases_url": "https://github.com/malcerz/SportCamHUD/releases",
+    "license_file": "LICENSE",
+    "notices_file": "THIRD_PARTY_NOTICES.txt"
+  },
+  "binaries": [
+    {
+      "path": "runtime/amd/bin/sc_h_amd_native.dll",
+      "component": "SportCamHUD AMD Native D3D11 + AMF Pipeline",
+      "sha256": "976dbb905445e92d94685bfede09a22fac0ae55148e7382ef2c99676e6267c56",
+      "size": 323584,
+      "pin_prefix": "976dbb90",
+      "license": "GPL-3.0-or-later",
+      "third_party_inputs": [
+        {"name": "AMD AMF SDK headers", "license": "MIT", "path": "src/native/amd/d3d11_amf_pipeline/include/AMF"},
+        {"name": "stb_image_write.h", "license": "Public Domain OR MIT", "path": "src/native/amd/d3d11_amf_pipeline/src/stb_image_write.h"}
+      ],
+      "build_script": "tools/build_amd_native.py",
+      "build_config": "MSVC 19.44 Visual Studio 2022 BuildTools, CMake Release, ABI 9",
+      "source_location": "src/native/amd/d3d11_amf_pipeline",
+      "corresponding_source_status": "COMPLETE_IN_REPO"
+    },
+    {
+      "path": "runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd",
+      "component": "SportCamHUD Native GPMF Parser",
+      "sha256": "b22f539d96a361a4be2f990ca0839074ff7e84362fc8f0dd57f56b668f4f39d1",
+      "size": 685568,
+      "pin_prefix": "b22f539d",
+      "license": "GPL-3.0-or-later (with Apache-2.0 OR MIT upstream gpmf-parser)",
+      "third_party_inputs": [
+        {
+          "name": "gopro/gpmf-parser",
+          "commit": "9a7150632892c7356c91145c889016f07b0ed48d",
+          "license": "Apache-2.0 OR MIT",
+          "path": "third_party/gpmf-parser"
+        },
+        {"name": "pybind11", "version": "3.1.0", "license": "BSD-3-Clause"}
+      ],
+      "build_script": "tools/build_gpmf_native.py",
+      "build_config": "WinLibs UCRT g++ 16.2.0 r1, static libgcc/libstdc++/pthread, Python 3.14 ABI",
+      "source_location": "src/native/common/gpmf + third_party/gpmf-parser",
+      "corresponding_source_status": "COMPLETE_IN_REPO"
+    },
+    {
+      "path": "runtime/generic/bin/sc_h_trackup_rotate.dll",
+      "component": "SportCamHUD Track-Up Rotate Helper",
+      "sha256": "9a521957808d82b0b2824f186fd39814c03bbadfa024c9a409f5a75af2ab6077",
+      "size": 15872,
+      "pin_prefix": "9a521957",
+      "license": "GPL-3.0-or-later",
+      "third_party_inputs": [],
+      "build_script": "tools/build_generic_trackup.py",
+      "build_config": "MSVC 19.44 scalar + AVX2",
+      "source_location": "src/native/generic/trackup_rotate",
+      "corresponding_source_status": "COMPLETE_IN_REPO"
+    },
+    {
+      "path": "runtime/nvidia/bin/sc_h_nvenc_native.dll",
+      "component": "SportCamHUD NVIDIA Modern D3D11 + NVENC Pipeline",
+      "sha256": "13b67e5061f196f18dd332b88235632f4dfc776eb1c751dd14cd401f2b375d2b",
+      "size": 4033478,
+      "pin_prefix": "13b67e50",
+      "license": "GPL-3.0-or-later",
+      "third_party_inputs": [
+        {"name": "NVIDIA Video Codec SDK nvEncodeAPI.h", "license": "MIT", "path": "src/native/nvidia/d3d11_nvenc_modern/include/nvEncodeAPI.h"}
+      ],
+      "build_script": "tools/build_nvidia_native.py",
+      "build_config": "GitHub Actions / tools/build_nvidia_native.py, source_commit 248e928f26579779fc036bf3518b7cd14018c29a",
+      "source_location": "src/native/nvidia/d3d11_nvenc_modern",
+      "corresponding_source_status": "COMPLETE_IN_REPO"
+    },
+    {
+      "path": "runtime/nvidia/bin/sc_h_nvenc_p400.dll",
+      "component": "SportCamHUD NVIDIA Pascal D3D11 + NVENC 13.0 Pipeline",
+      "sha256": "f0ff449ebdcd2884c813a677ce1f2919bd4e8e32f28a65a45a062698db8f1ca0",
+      "size": 1780736,
+      "pin_prefix": "f0ff449e",
+      "license": "GPL-3.0-or-later",
+      "third_party_inputs": [
+        {"name": "NVIDIA Video Codec SDK nvEncodeAPI.h (API 13.0)", "license": "MIT", "path": "src/native/nvidia/d3d11_nvenc_pascal/include/nvEncodeAPI.h"}
+      ],
+      "build_script": "tools/build_nvenc_p400_cull.py",
+      "build_config": "llvm-mingw-20261006 clang 23.1.3, NVENC API 13.0, source_commit 1fae1d9f82c0eb1910688cb9ac5fe1c27500414b",
+      "source_location": "src/native/nvidia/d3d11_nvenc_pascal",
+      "corresponding_source_status": "COMPLETE_IN_REPO"
+    },
+    {
+      "path": "runtime/intel/bin/sc_h_intel_native.dll",
+      "component": "SportCamHUD Intel Native D3D11 + oneVPL Pipeline",
+      "sha256": "7110b6c854af7a978b7d0aa397453ace9386e333581ea99000a8dbd57574e5aa",
+      "size": 283136,
+      "pin_prefix": "7110b6c8",
+      "license": "GPL-3.0-or-later (dynamically linked against GPLv3 FFmpeg 9.0.1)",
+      "third_party_inputs": [
+        {"name": "intel/libvpl headers", "version": "v2.17", "commit": "674d015bcb294bc39fa276e99a652ea045423e82", "license": "MIT"},
+        {"name": "FFmpeg headers", "commit": "e9b3c55fe0321915a70f44f30b276ef2afdc3a0c", "license": "LGPL-2.1-or-later", "path": "third_party/ffmpeg-headers"}
+      ],
+      "build_script": "tools/build_intel_native.py",
+      "build_config": "tools/intel_native_build_pins.json (llvm-mingw-20261006 clang 23.1.3, deterministic SOURCE_DATE_EPOCH 1796819457)",
+      "source_location": "src/native/intel/d3d11_intel_pipeline/sc_h_intel_native.c",
+      "corresponding_source_status": "COMPLETE_IN_REPO"
+    },
+    {
+      "path": "runtime/generic/bin/sc_h_d3d11_generic.dll",
+      "component": "SportCamHUD Generic D3D11 Pipeline",
+      "sha256": "8bb2a2a8d26eb4de7898b4361688a83e1ba9db8c5482c8be25209b01ee90fc73",
+      "size": 116736,
+      "pin_prefix": "8bb2a2a8",
+      "license": "GPL-3.0-or-later (dynamically linked against GPLv3 FFmpeg 9.0.1)",
+      "third_party_inputs": [
+        {"name": "FFmpeg headers", "commit": "e9b3c55fe0321915a70f44f30b276ef2afdc3a0c", "license": "LGPL-2.1-or-later", "path": "third_party/ffmpeg-headers"}
+      ],
+      "build_script": "tools/build_generic_d3d11.py",
+      "build_config": "MSVC 2022 BuildTools, ABI 2, 17 exports",
+      "source_location": "src/native/generic/d3d11_generic",
+      "corresponding_source_status": "COMPLETE_IN_REPO"
+    },
+    {
+      "path": "runtime/common/telemetry/telemetry_parser/telemetry_parser/telemetry_parser.cp314-win_amd64.pyd",
+      "component": "AdrianEddy telemetry-parser",
+      "sha256": "32e8a0a21489bf325284469c46a8bba1561ad1ff98058ae18bf18b6639f2cbf2",
+      "size": 5854720,
+      "license": "MIT OR Apache-2.0",
+      "build_script": "scripts/build_dji_parser.ps1",
+      "build_config": "maturin release wheel for CPython 3.14 Windows x64",
+      "source_location": "https://github.com/AdrianEddy/telemetry-parser",
+      "source_commit": "d45ebf2afce85fa691838fd32b3da8ae2fcac773",
+      "corresponding_source_status": "UPSTREAM_COMMIT_PINNED"
+    },
+    {
+      "path": "runtime/generic/bin_pascal/*",
+      "component": "FFmpeg 9.0.1 Shared + NVENC 13.0 (Pascal)",
+      "files": {
+        "avcodec-63.dll": {"sha256": "8814dd52bff4e8ff8d730bac59e3cf070086c4edd03b23796a6305e7c83f2f75", "size": 30998528},
+        "avformat-63.dll": {"sha256": "32ac9f429c6a65937c8e5481e1e01ab3c0ba3a17b5a454e18b385a57bacffe18", "size": 2643456},
+        "avutil-61.dll": {"sha256": "a9c76b4dfe5b26af5ef6cdd978a7be4742e2532d1246511a32a7f6cadb3c395d", "size": 1985024},
+        "swresample-7.dll": {"sha256": "f8b781b64a8fd54ec7d27c379a07ab71dc3cd56ab9f72e2b672819d183b756fa", "size": 143872},
+        "swscale-10.dll": {"sha256": "f33c696ef0d3207a082a212b40ae74e6d9a373d785aaea5e804d1c783b7a642b", "size": 1756160}
+      },
+      "license": "GPL-3.0-or-later",
+      "third_party_inputs": [
+        {"name": "FFmpeg", "tag": "n9.0.1", "commit": "bf1b838f2ab88b4f8fd83443325c782ea0e0f7fa", "license": "GPL-3.0-or-later", "url": "https://git.ffmpeg.org/ffmpeg.git"},
+        {"name": "nv-codec-headers", "tag": "n13.0.19.1", "commit": "88fee5c37318c991a8762d423530f91681e32e3a", "license": "MIT", "url": "https://github.com/FFmpeg/nv-codec-headers.git"},
+        {"name": "libvpl", "version": "2.17", "commit": "674d015bcb294bc39fa276e99a652ea045423e82", "license": "MIT", "sha256": "9d5d3c221b9d41468e04add6855cf5eec6df06dae7be649f84e1f846c98e38fb"},
+        {"name": "x265", "version": "4.1", "commit": "1d117bed4747758b51bd2c124d738527e30392cb", "license": "GPL-2.0-or-later", "url": "https://bitbucket.org/multicoreware/x265_git.git"},
+        {"name": "zlib", "version": "1.3.1", "license": "Zlib", "sha256": "9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23"},
+        {"name": "AMD AMF headers", "commit": "57ee0cfb0e1a08d9041f77435653794c1b012be0", "license": "MIT", "url": "https://github.com/GPUOpen-LibrariesAndSDKs/AMF.git"}
+      ],
+      "build_script": "tools/build_generic_ffmpeg_nvenc13.py",
+      "build_config": "tools/generic_ffmpeg_nvenc13_pins.json (--enable-gpl --enable-version3 --enable-shared --enable-libx265 --enable-libvpl --enable-amf --enable-ffnvcodec --enable-nvenc --enable-nvdec --enable-cuvid --enable-d3d11va --enable-dxva2 --enable-zlib; no --enable-nonfree)",
+      "corresponding_source_status": "PINNED_REPRODUCIBLE_IN_REPO"
+    },
+    {
+      "path": "runtime/common/ffmpeg/*",
+      "component": "FFmpeg CLI (gyan.dev 2026-08-17-git-426841da9d full_build static)",
+      "files": {
+        "ffmpeg.exe": {"sha256": "d95d1567c9865eb935df2da1cc0315004c3ef37e0b983b47af66ab8cf3e1e133", "size": 223938560},
+        "ffprobe.exe": {"sha256": "68fdc500201dc0c2635938e7e995a70f75d0070eed402761fdf4559fbebdd8c3", "size": 223724544}
+      },
+      "license": "GPL-3.0-or-later",
+      "build_config": "--enable-gpl --enable-version3 --enable-static ... (full_build, includes libx264, libx265, libxvid, libvidstab, libbluray, libdvdnav, libdvdread, etc.; no --enable-nonfree)",
+      "source_commit": "https://github.com/FFmpeg/FFmpeg/commit/426841da9d",
+      "upstream_release": "https://github.com/GyanD/codexffmpeg/releases/tag/2026-08-17-git-426841da9d",
+      "corresponding_source_status": "BLOCKED_MISSING_FULL_DEPENDENCY_SOURCES",
+      "blocker_reason": "gyan.dev / GyanD/codexffmpeg publishes the FFmpeg upstream commit (426841da9d) but does not publish exact source commits/tarballs, patches, or build scripts for all ~75 statically linked libraries in full_build. GPLv3 Section 6 requires Corresponding Source for all linked components."
+    },
+    {
+      "path": "runtime/generic/bin/av*.dll (+ provided_by for runtime/intel/bin)",
+      "component": "FFmpeg 9.0.1 Shared (gyan.dev 9.0.1-full_build-shared)",
+      "files": {
+        "avcodec-63.dll": {"sha256": "f958e8ae31ce50b58e228c354411e406cd46c0021a6d250e90cf007fe65740d3", "size": 97830912},
+        "avformat-63.dll": {"sha256": "8c0615789d41737051cf082351d4b9c869dd2f0abac4b792ff838041638752e5", "size": 20256256},
+        "avutil-61.dll": {"sha256": "e289456490e190e0d74aa34980aeaa68903a6656248e2e7ef830e17acd80eb49", "size": 3160576},
+        "swresample-7.dll": {"sha256": "d240955beb927ff2fb46cc4f80f83db20a10a9b9032f4092a10f492836fb0213", "size": 486912},
+        "swscale-10.dll": {"sha256": "89df1925fc718639cb13e849bc940dca114a10e97d93f8fdfd6c14369941a964", "size": 2421760}
+      },
+      "license": "GPL-3.0-or-later",
+      "build_config": "--enable-gpl --enable-version3 --enable-shared ... (full_build-shared, includes libx264, libx265, etc.; no --enable-nonfree)",
+      "source_commit": "https://github.com/FFmpeg/FFmpeg/commit/bf1b838f2a",
+      "upstream_release": "https://github.com/GyanD/codexffmpeg/releases/tag/9.0.1",
+      "corresponding_source_status": "BLOCKED_MISSING_FULL_DEPENDENCY_SOURCES",
+      "blocker_reason": "gyan.dev / GyanD/codexffmpeg publishes the FFmpeg upstream tag commit (bf1b838f2a / n9.0.1) but does not publish exact source commits/tarballs, patches, or build scripts for all ~75 statically linked libraries in full_build-shared. Replace with a pinned in-house build (analogous to bin_pascal) before 1.19.0."
+    },
+    {
+      "path": "libmpv-2.dll",
+      "component": "libmpv (mpv v0.41.0-920-gdd5d17d32, shinchiro/mpv-winbuild-cmake 2026-08-08)",
+      "sha256": "7079ebfba8459573a45279f2cc23feb6b228b47c43821cf0620fa5eff9ae1ca1",
+      "size": 119725568,
+      "license": "GPL-2.0-or-later / GPL-3.0-or-later (bundled static GPL FFmpeg N-125994-gf944afd04, x264, x265, libbluray, libdvdnav, libdvdread, rubberband, etc.)",
+      "embedded_versions": {
+        "mpv": "v0.41.0-920-gdd5d17d32",
+        "ffmpeg": "N-125994-gf944afd04",
+        "build_date": "2026-08-08T02:31:43"
+      },
+      "corresponding_source_status": "BLOCKED_MISSING_FULL_DEPENDENCY_SOURCES",
+      "blocker_reason": "shinchiro/mpv-winbuild-cmake release 20260808 returns HTTP 404 (pruned rolling release) and its CMake recipes fetch mpv, FFmpeg, and ~60 dependencies from floating git HEAD without pinned commits; local mpv-dev.7z is from 2026-06-10 and holds only headers/import library. Replace with a commit-pinned in-house mpv build + source archive before 1.19.0."
+    },
+    {
+      "path": "python/Lib/site-packages/cv2/opencv_videoio_ffmpeg500_64.dll",
+      "component": "OpenCV bundled FFmpeg videoio plugin (opencv-python 5.0.0.93)",
+      "sha256": "7aabff029d1fa47cf56ede4dbbe05dc62da3208f07cd16471d4c966a33f9aa31",
+      "size": 30876160,
+      "license": "LGPL-2.1-or-later",
+      "build_config": "--enable-cross-compile --enable-libaom --enable-libopenh264 --enable-libvpx --enable-static --enable-w32threads (FFmpeg 8.1)",
+      "source_location": "https://github.com/opencv/opencv-python (5.0.0.93) / https://github.com/opencv/opencv_3rdparty",
+      "corresponding_source_status": "UPSTREAM_ARCHIVE_RECOMMENDED"
+    },
+    {
+      "path": "runtime/amd/bin/{msvcp140.dll,vcruntime140.dll,vcruntime140_1.dll}",
+      "component": "Microsoft Visual C++ Redistributable (Microsoft.VC143.CRT 14.44.35112)",
+      "files": {
+        "msvcp140.dll": {"sha256": "0f885b509a685d2bbfa652fed26b5fb31d88fbdab0a978c641d1c7b8aa460aa9", "size": 557728},
+        "vcruntime140.dll": {"sha256": "d5e4d9a3e835fa679450145d6a7d94e36573a509317111904d9b3712c30d9066", "size": 124544},
+        "vcruntime140_1.dll": {"sha256": "1f2d41c4aa5db0bc33ebf7b66d72943a817d7ce6cbe880502a9403823633093f", "size": 49792}
+      },
+      "license": "Microsoft Visual Studio Redistributable (GPLv3 Section 1 System Libraries)",
+      "corresponding_source_status": "EXEMPT_GPLV3_SECTION_1_SYSTEM_LIBRARY"
+    }
+  ],
+  "repository_assets_audit": [
+    {
+      "path": "third_party/Digital-7 Mono PL.ttf",
+      "sha256": "012017d083db2368ad66918749ca0dbfc34d70a53fdaf0a5605976ca8d913dbc",
+      "size": 36540,
+      "license": "Freeware for personal use; commercial use requires contacting Style-7 (Sizenko Alexander, 2008)",
+      "shipped_in_binary_packages": false,
+      "tracked_in_git": true,
+      "status": "BLOCKED_NONFREE_IN_REPO",
+      "blocker_reason": "Personal-use-only / non-commercial freeware font is incompatible with GPL-3.0-or-later repository distribution. Must be removed from Git or replaced with an OFL/GPL-compatible font by owner decision."
+    },
+    {
+      "path": "wzor/rower_ico.png",
+      "sha256": "5df0fc1fd26bea117d03ea8835a64a8147ec91df81f0567772c3b4e9eb75d488",
+      "size": 5009,
+      "status": "REQUIRES_OWNER_COPYRIGHT_CONFIRMATION",
+      "note": "Embedded Adobe Photoshop XMP date 2024-04-25; owner confirmation recommended before publishing under GPL-3.0-or-later."
+    },
+    {
+      "path": "assets/SportCam.ico",
+      "sha256": "ff504a90a69e9409af0e7a37f372da50f4c7e0ad6d632a59f0d4e332602bd6eb",
+      "size": 169510,
+      "status": "TRACKED_PROJECT_ASSET",
+      "note": "Owner confirmation of icon creation rights recommended."
+    },
+    {
+      "path": "ikona.jpg",
+      "sha256": "efaaca8ea576eaefe0c2eaa6b7b6039f360b3905ec25208cfdaf2fe52b76890a",
+      "size": 386291,
+      "shipped_in_binary_packages": false,
+      "tracked_in_git": true,
+      "status": "TRACKED_PROJECT_ASSET",
+      "note": "Owner confirmation of image creation rights recommended."
+    }
+  ]
+}

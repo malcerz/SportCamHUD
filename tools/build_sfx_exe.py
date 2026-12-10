@@ -25,6 +25,30 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 LAUNCHER_DIR = REPO_ROOT / "tools" / "sfx_launcher"
 CSC = Path(r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
 MAGIC = b"SCHUD-SFX-PAYLD1"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from runtime_dist_check import REQUIRED_LICENSE_FILES  # noqa: E402
+
+
+def verify_zip_licenses(zf: zipfile.ZipFile, names: list[str]) -> list[str]:
+    """Verify that the input portable ZIP contains all required GPL/third-party license files."""
+    name_set = set(names)
+    problems: list[str] = []
+    for rel in REQUIRED_LICENSE_FILES:
+        member = f"SportCamHUD/{rel}"
+        if member not in name_set:
+            problems.append(f"missing {member}")
+    if "SportCamHUD/LICENSE" in name_set:
+        lic_txt = zf.read("SportCamHUD/LICENSE").decode("utf-8", errors="replace")
+        if "GNU GENERAL PUBLIC LICENSE" not in lic_txt or "Version 3, 29 June 2007" not in lic_txt:
+            problems.append("SportCamHUD/LICENSE does not contain GNU GPL v3")
+    if "SportCamHUD/THIRD_PARTY_NOTICES.txt" in name_set:
+        ntxt = zf.read("SportCamHUD/THIRD_PARTY_NOTICES.txt").decode("utf-8", errors="replace")
+        if "GPL-3.0-or-later" not in ntxt or "Corresponding Source" not in ntxt:
+            problems.append("SportCamHUD/THIRD_PARTY_NOTICES.txt missing GPL-3.0-or-later or Corresponding Source")
+    has_python = any(n.startswith("SportCamHUD/python/") for n in names)
+    if has_python and "SportCamHUD/python/LICENSE.txt" not in name_set:
+        problems.append("missing SportCamHUD/python/LICENSE.txt")
+    return problems
 
 
 def sha256_file(path: Path) -> str:
@@ -59,6 +83,12 @@ def main() -> int:
         manifest = json.loads(z.read("SportCamHUD/portable_manifest.json"))
         meta = json.loads(z.read("SportCamHUD/build_meta.json"))
         names = [n for n in z.namelist() if not n.endswith("/")]
+        lic_problems = verify_zip_licenses(z, names)
+        if lic_problems:
+            print("[!] License compliance check failed for input portable ZIP:")
+            for p in lic_problems:
+                print(f"    - {p}")
+            return 1
     app_version = manifest["app_version"]
     commit_full = manifest["source_commit"]
     commit = meta["commit"]

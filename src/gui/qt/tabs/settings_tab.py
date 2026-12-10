@@ -51,6 +51,7 @@ class SettingsTab(QWidget):
         outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         self._license_window = None
+        self._about_window = None
         self.settings_scroll = QScrollArea()
         self.settings_scroll.setWidgetResizable(True)
         self.settings_content = QWidget()
@@ -343,13 +344,18 @@ class SettingsTab(QWidget):
 
         vbox.addStretch()
 
-        # Dokumenty licencyjne: osobne, skalowalne okno otwierane na żądanie.
+        # Dokumenty licencyjne i okno O programie: osobne okna otwierane na żądanie.
         row_licenses = QHBoxLayout()
         self.btn_licenses = QPushButton(tr("Licencje komponentów zewnętrznych"))
         self.btn_licenses.setToolTip(tr("Otwiera okno z dokumentami licencyjnymi i informacjami THIRD_PARTY_NOTICES dołączonymi do aplikacji."))
         self.btn_licenses.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         self.btn_licenses.clicked.connect(self.show_licenses)
         row_licenses.addWidget(self.btn_licenses)
+        self.btn_about = QPushButton(tr("O programie"))
+        self.btn_about.setToolTip(tr("Wyświetla informacje o wersji, prawach autorskich, licencji GPL-3.0-or-later oraz kodzie źródłowym."))
+        self.btn_about.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self.btn_about.clicked.connect(self.show_about)
+        row_licenses.addWidget(self.btn_about)
         row_licenses.addStretch()
         vbox.addLayout(row_licenses)
 
@@ -420,8 +426,28 @@ class SettingsTab(QWidget):
         window.raise_()
         window.activateWindow()
 
+    def show_about(self) -> None:
+        """Otwiera (lub przywołuje) okno O programie z informacjami licencyjnymi."""
+        from src.gui.qt.about_dialog import AboutDialog
+        window = self._about_window
+        if window is None:
+            window = AboutDialog(self.base_dir, self.window(), on_open_licenses=self.show_licenses)
+            window.setModal(False)
+            window.setAttribute(Qt.WA_DeleteOnClose, True)
+            window.destroyed.connect(lambda *_: setattr(self, "_about_window", None))
+            self._about_window = window
+        window.show()
+        window.raise_()
+        window.activateWindow()
+
     def shutdown(self) -> None:
-        """Zamyka okno licencji i jego proces pomocniczy przy zamykaniu aplikacji."""
+        """Zamyka okna licencji i O programie przy zamykaniu aplikacji."""
+        about, self._about_window = self._about_window, None
+        if about is not None:
+            try:
+                about.close()
+            except RuntimeError:
+                pass
         window, self._license_window = self._license_window, None
         if window is not None:
             try:

@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from provision_runtime import NVIDIA_DLL, matches, provision_nvidia
+from runtime_dist_check import verify_licenses
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -70,8 +71,15 @@ FORBIDDEN_SHA256 = {
 # Code/templates taken from the git commit.
 COMMIT_PATHS = [
     "SportCamHUD.py", "TeleMGP.py", "telemetry_fit.py", "telemetry_gpx.py",
-    "pyproject.toml", "README.md", "Start_SportCamHUD.cmd", "def_layout.json",
+    "pyproject.toml", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.txt",
+    "SOURCE_PROVENANCE_MANIFEST.json", "docs/CORRESPONDING_SOURCE.md",
+    "licenses", "Start_SportCamHUD.cmd", "def_layout.json",
     "presets", "src",
+    "third_party/gpmf-parser/LICENSE-APACHE",
+    "third_party/gpmf-parser/LICENSE-MIT",
+    "third_party/gpmf-parser/LICENSE.txt",
+    "third_party/gpmf-parser/README.md",
+    "third_party/ffmpeg-headers/COPYING.LGPLv2.1",
 ]
 COMMIT_EXCLUDE_DIRS = {"__pycache__", "sportcamhud.egg-info", "bikeridehud.egg-info"}
 
@@ -500,7 +508,8 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
     (target / "runtime/runtime_manifest.json").write_text(json.dumps(shipped, indent=2) + "\n", encoding="utf-8")
 
     (target / "Start_SportCamHUD.cmd").write_text(LAUNCHER.replace("\n", "\r\n"), encoding="ascii")
-    (target / "THIRD_PARTY_NOTICES.txt").write_text(NOTICES, encoding="utf-8")
+    if not (target / "THIRD_PARTY_NOTICES.txt").is_file():
+        (target / "THIRD_PARTY_NOTICES.txt").write_text(NOTICES, encoding="utf-8")
     app_version = re.search(r"APP_VERSION\s*=\s*'([^']+)'", (target / "src/version.py").read_text()).group(1)
     (target / "build_meta.json").write_text(json.dumps({"commit": full_commit[:7]}), encoding="utf-8")
     amd_check = verify_amd_dll(target / "runtime/amd/bin/sc_h_amd_native.dll")
@@ -525,6 +534,10 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
                 violations.append(rel)
     if violations:
         raise RuntimeError("Denylist violations:\n" + "\n".join(violations))
+
+    license_problems = verify_licenses(target, require_python_license=with_python)
+    if license_problems:
+        raise RuntimeError("License compliance gate failed:\n" + "\n".join(license_problems))
 
     key_files = [
         "runtime/amd/bin/sc_h_amd_native.dll", "runtime/intel/bin/sc_h_intel_native.dll",
