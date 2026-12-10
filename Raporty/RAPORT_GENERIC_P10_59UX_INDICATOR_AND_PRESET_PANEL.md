@@ -3,7 +3,8 @@
 - **Data:** 2026-12-10
 - **Repozytorium kodu:** `<repo>`, gałąź `main`
 - **Commit bazowy (zachowany lokalny commit GPL):** `424c0c43220f496d683dc1a1c93749e4ed9d35ce` *(nie wypchnięty na `origin/main`)*
-- **Lokalny commit GUI (P10.59UX):** `546e601705bd9b595951b49345ff046937933426` *(nie wypchnięty na `origin/main` zgodnie z ograniczeniem blokady licencyjnej)*
+- **Lokalny commit GUI (P10.59UX):** `546e601705bd9b595951b49345ff046937933426` *(podział wskaźników i pasek presetów)*
+- **Lokalny commit uzupełniający GUI (P10.59UX — usunięcie kontrolki `Wygładzanie:`):** `9dfaade1fd7f867c12a5598ae44b5fe83d2b26bf` *(oba lokalne commity nie wypchnięte na `origin/main` zgodnie z ograniczeniem blokady licencyjnej)*
 - **Stan `origin/main`:** `248dee8de090065091b5cf8d92ae19bc2bf95b7b` *(niezmodyfikowany)*
 - **Status końcowy:** **PASS**
 
@@ -95,6 +96,7 @@ Skrypt weryfikacyjny (platforma Windows QPA, wyłączony tryb `offscreen`): **`E
 - `P10_59UX_assets/gui_03_gopro_fit_dark_pl.png` — GoPro + FIT (Ciemny, PL)
 - `P10_59UX_assets/gui_04_dji_fit_many_presets_dark.png` — DJI + FIT, 21 presetów z przewijaniem poziomym i skrótem długiej nazwy (Ciemny)
 - `P10_59UX_assets/gui_05_insta360_fit_light.png` — Insta360 + FIT (Jasny)
+- `P10_59UX_assets/gui_06_property_editor_no_smoothing.png` — panel `Właściwości` wskaźnika `speed_text` bez nieaktywnej kontrolki `Wygładzanie:` (Jasny, PL)
 
 ---
 
@@ -110,3 +112,31 @@ Skrypt weryfikacyjny (platforma Windows QPA, wyłączony tryb `offscreen`): **`E
 
 - **Niskie** dla ścieżek wskaźników, eksportu i telemetrii: podział `camera` / `activity` zmienia wyłącznie grupowanie prezentacji, oczyszczenie etykiet oraz źródło priorytetowe metryk w UI przy zachowaniu identyfikatorów `DataStream.key`, kompatybilności starych presetów i mechanizmów synchronizacji.
 - Zrzuty ekranu i odświeżanie w czasie rzeczywistym potwierdziły brak zalegania poprzednich przycisków przy szybkiej zmianie źródła telemetrii lub listy presetów.
+
+---
+
+## 6. Uzupełnienie P10.59UX — usunięcie nieaktywnej kontrolki „Wygładzanie”
+
+### 6.1. Wynik przeszukania źródeł
+- Przeszukano całe drzewo `src/` (`.py`, `.cpp`, `.c`, `.h`, `.hpp`) oraz `tests/`:
+  - `_resolve_smoothed_value()` i `_window_average()` w `src/gui/qt/_mixins/indicator_mixin.py` (linie `2040–2198`) mają **zero wywołań** w całym repozytorium.
+  - Żaden moduł renderujący podglądu ani eksportu (`src/telemetry_resolver.py`, `src/indicators/frame_data.py`, `src/indicators/compositor.py`, `src/render_preparation.py`, `src/ffmpeg/*`, `src/native/*`) nie odczytuje indywidualnego klucza `indicator["smoothing"]`.
+  - Jedynymi odwołaniami do indywidualnego parametru `smoothing` w `src/` były:
+    - widget `self._smoothing_spin` (`Wygładzanie:` `0–20 okno`) i synchronizacja wartości w `src/gui/qt/widgets/property_editor.py`;
+    - niepowiązane z nim niezależne mechanizmy działające poprawnie (pozostawione bez zmian): `lean_smoothing_s`, `map_rotation_smoothing_s`, wstępne wygładzanie prędkości i wysokości w `TelemetryDataManager` (`smoothing_window`), filtracja IMU (`smooth_roll_samples`), przetwarzanie kierunku i nachylenia (`derive_heading_samples`, `derive_slope_samples`, `map_headings`), płynna animacja paska postępu (`src/load_progress.py`) oraz sekcja globalna `layout["smoothing"]` w `src/gui/layout_manager.py`.
+
+### 6.2. Test syntetyczny (`smoothing=0` vs `smoothing=20`)
+- Przeprowadzono test na zmiennych, skokowych próbkach `10 Hz` (prędkość `10–70`, wysokość `100–220`, ISO `100–900`, temperatura `20–40 °C`, tętno `100–172`, moc `120–420`):
+  - `resolve_current_presentation(...)` zwróciło identyczne wartości dla `smoothing=0` i `smoothing=20` (`speed=16.0`, `hr=100.0`, `power=150.0`).
+  - `prepare_overlay_frame_data(...)` oraz `compose_overlay(640, 360, ...)` zwróciły identyczne dane (`speed_value=16.0`, `alt_value=112.0`, `iso_value=100.0`, `temp_value=22.0`) i **identyczny obraz RGBA bit-za-bitem** (`PIXEL_MAX_DIFF=0`, `DIFF_PIXELS=0` przy `NONZERO_PIXELS=3712`).
+
+### 6.3. Zmiany i kompatybilność presetów (`9dfaade1fd7f867c12a5598ae44b5fe83d2b26bf`)
+- **`src/gui/qt/widgets/property_editor.py`**: usunięto nieaktywną kontrolkę `Wygładzanie:` (`self._smoothing_spin` i jej aktualizację w `update_field_values()`). Nie implementowano nowego algorytmu wygładzania ani nie przebudowywano DLL.
+- **`tests/test_property_editor_scroll.py`**: zaktualizowano test przewijania panelu (`test_property_editor_scroll_to_bottom_with_legacy_smoothing`), sprawdzający kompatybilność konfiguracji zawierającej historyczne `"smoothing": 5` i brak `_smoothing_spin`.
+- **`tests/test_p10_59ux_indicator_and_preset_panel.py`**: dodano testy potwierdzające brak `Wygładzanie:` / `_smoothing_spin` na wszystkich typach wskaźników, zachowanie `lean_smoothing_s` i `map_rotation_smoothing_s`, poprawne wczytywanie starszych presetów zawierających `"smoothing"` oraz test syntetyczny `smoothing=0` vs `smoothing=20`.
+
+### 6.4. Testy po uzupełnieniu
+- **Zestaw `pytest` (12 plików, w tym `test_p10_59ux_indicator_and_preset_panel.py`, `test_property_editor_scroll.py`, `test_slope_and_heading_smoothing_parity.py`, `test_preview_final_ready.py`, `test_visual_edit_and_lean_icon.py`, `test_master_p1_acceptance.py`):** **`119 passed, 1 xfailed, 3 warnings in 16.15s`** (`EXIT_CODE=0`).
+- **Uwaga dot. wykrytych wcześniej niepowiązanych plików w repozytorium:** przy szerszym uruchomieniu niezależne pliki `tests/test_indicator_config_parity.py` (4 testy dot. `decimals`/`decimal_places`/`battery_text`/`compass`) oraz `tests/test_activity_ux_timeline.py::TestProjectMixinFitResolution::test_project_mixin_bg_load_has_no_unbound_local` wykazały pre-existing błędy niezwiązane z kontrolką `Wygładzanie:`.
+- **Rzeczywiste GUI Qt (`verify_p10_59ux_real_gui.py`, `EXIT_CODE=0`):** potwierdzono brak kontrolki `Wygładzanie:` na panelu właściwości (`gui_06_property_editor_no_smoothing.png`) oraz obecność `lean_smoothing_s` na wskaźniku `lean_indicator`.
+
