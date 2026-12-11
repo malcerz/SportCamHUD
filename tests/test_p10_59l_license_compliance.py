@@ -174,7 +174,6 @@ def test_corresponding_source_archiver_blocks_incomplete_and_succeeds_in_audit_o
     assert report["ready_for_gpl_binary_release"] is False
     assert report["blocked_assets"] == []
     assert len(report["blocked_binaries"]) == 3
-    assert len(report["blocked_assets"]) == 1
     assert (tmp_path / "audit" / report["source_archive"]["path"]).is_file()
     assert (tmp_path / "audit" / report["bin_pascal_source_manifest"]).is_file()
 
