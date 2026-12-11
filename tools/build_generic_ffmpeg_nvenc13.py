@@ -43,6 +43,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PINS_PATH = Path(__file__).resolve().parent / "generic_ffmpeg_nvenc13_pins.json"
+CANDIDATE_PINS_PATH = PINS_PATH.with_name("ffmpeg_gpl_candidate_sources.lock.json")
 MANIFEST_PATH = ROOT / "runtime" / "generic" / "ffmpeg_runtime_pascal_manifest.json"
 INSTALL_DIR = ROOT / "runtime" / "generic" / "bin_pascal"
 FORBIDDEN_EXTERNAL_DLLS = (
@@ -145,7 +146,8 @@ def obtain_archive(pin: dict, cache: Path, archives: Path | None, fetch: bool) -
     return dst
 
 
-def extract_archive(archive: Path, out_parent: Path, marker_name: str) -> Path:
+def extract_archive(archive: Path, out_parent: Path, marker_name: str, *, only: str | None = None,
+                    flat: bool = False) -> Path:
     out = out_parent / marker_name
     marker = out / ".extracted_from"
     expected_sha = sha256(archive)
@@ -155,11 +157,15 @@ def extract_archive(archive: Path, out_parent: Path, marker_name: str) -> Path:
         shutil.rmtree(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     if archive.suffix == ".zip":
+        dest = out if flat else out_parent
+        if flat:
+            out.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(archive) as zf:
-            zf.extractall(out_parent)
+            zf.extractall(dest)
     else:
         with tarfile.open(archive, "r:*") as tf:
-            tf.extractall(out_parent)
+            members = (m for m in tf if m.name.startswith(f"{marker_name}/{only}/")) if only else None
+            tf.extractall(out_parent, members=members, filter="data")
     marker.write_text(expected_sha, encoding="utf-8")
     return out
 
@@ -390,9 +396,11 @@ def find_msys2_bin() -> Path:
     return bin_dir
 
 
-def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch: bool, jobs: int) -> Path:
+def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch: bool, jobs: int,
+                       *, variant: str = "pascal") -> Path:
     pins = load_pins()
-    comp = pins["components"]
+    candidate = None if variant == "pascal" else json.loads(CANDIDATE_PINS_PATH.read_text(encoding="utf-8"))
+    comp = pins["components"] | (candidate["components"] if candidate else {})
     if not shutil.which("cmake"):
         raise SystemExit("cmake is required to build zlib, libvpl, and x265 statically.")
     msys_bin = find_msys2_bin()
@@ -406,14 +414,25 @@ def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch
     vpl_tgz = obtain_archive(comp["libvpl"], cache, archives, fetch)
     vpl_src = extract_archive(vpl_tgz, work_dir / "src", comp["libvpl"]["dir"])
 
-    ffmpeg_src = ensure_git_checkout(comp["ffmpeg"], work_dir / "src" / "ffmpeg-n9.0.1", fetch)
-    nvc_src = ensure_git_checkout(comp["nv_codec_headers"], work_dir / "src" / "nv-codec-headers", fetch)
-    x265_src = ensure_git_checkout(comp["x265"], work_dir / "src" / "x265", fetch)
     amf_headers = "amf/public/include"
-    amf_src = ensure_git_checkout(comp["amf"], work_dir / "src" / "AMF", fetch, sparse_path=amf_headers)
+    if candidate:
+        def source(key: str, *, only: str | None = None) -> Path:
+            spec = comp[key]
+            archive = obtain_archive(spec, cache, archives, fetch)
+            return extract_archive(archive, work_dir / "src", spec["dir"], only=only)
+
+        ffmpeg_src = source("ffmpeg")
+        nvc_src = source(candidate["variants"][variant]["nv_codec_headers"])
+        x265_src = source("x265")
+        amf_src = source("amf", only=amf_headers)
+    else:
+        ffmpeg_src = ensure_git_checkout(comp["ffmpeg"], work_dir / "src" / "ffmpeg-n9.0.1", fetch)
+        nvc_src = ensure_git_checkout(comp["nv_codec_headers"], work_dir / "src" / "nv-codec-headers", fetch)
+        x265_src = ensure_git_checkout(comp["x265"], work_dir / "src" / "x265", fetch)
+        amf_src = ensure_git_checkout(comp["amf"], work_dir / "src" / "AMF", fetch, sparse_path=amf_headers)
 
     prefix = (work_dir / "prefix").resolve()
-    dist = (work_dir / "dist").resolve()
+    dist = (work_dir / ("dist" if variant == "pascal" else f"dist-{variant}")).resolve()
     tools_dir = (work_dir / "tools").resolve()
     tmp_dir = (work_dir / "tmp").resolve()
     prefix.mkdir(parents=True, exist_ok=True)
@@ -544,10 +563,93 @@ def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch
     lib_x8.unlink(missing_ok=True)
     _patch_pc_cxx_stdlib(pc_dir / "x265.pc")
 
-    # 6. FFmpeg n9.0.1 shared
-    ff_b = work_dir / "build" / "ffmpeg"
+    make = str(msys_bin / "make.exe")
+    if candidate:
+        # Dependencies for the app's CPU, colour and OpenCL paths. Use the same
+        # prefix/compiler as the Pascal recipe, isolated from system pkg-config.
+        cc_env = env | {
+            "CC": cc, "CXX": cxx, "AR": "llvm-ar", "RANLIB": "llvm-ranlib",
+            "STRIP": "llvm-strip", "PKG_CONFIG": pkg_sh.as_posix(),
+        }
+        bash = str(msys_bin / "bash.exe")
+        x264_src = source("x264")
+        _run([bash, "./configure", "--host=x86_64-w64-mingw32", "--enable-static",
+              "--disable-cli", "--disable-opencl", f"--prefix={prefix.as_posix()}"],
+             cwd=x264_src, env=cc_env)
+        _run([make, f"-j{jobs}"], cwd=x264_src, env=cc_env)
+        _run([make, "install-lib-static"], cwd=x264_src, env=cc_env)
+
+        zimg_src = source("zimg")
+        # zimg 3.0.5 relied on an indirect declaration from libstdc++.
+        zimg_api = zimg_src / "src/zimg/api/zimg.cpp"
+        api_text = zimg_api.read_text(encoding="utf-8")
+        if "#include <exception>" not in api_text:
+            zimg_api.write_text(api_text.replace("#include <cmath>", "#include <cmath>\n#include <exception>", 1),
+                                encoding="utf-8")
+        if not (zimg_src / "configure").is_file():
+            _run([bash, "./autogen.sh"], cwd=zimg_src, env=cc_env)
+        _run([bash, "./configure", "--host=x86_64-w64-mingw32", "--disable-shared",
+              "--enable-static", f"--prefix={prefix.as_posix()}"], cwd=zimg_src, env=cc_env)
+        _run([make, f"-j{jobs}", "install"], cwd=zimg_src, env=cc_env)
+        _patch_pc_cxx_stdlib(pc_dir / "zimg.pc")
+
+        cl_headers = source("opencl_headers")
+        cl_loader = source("opencl_loader")
+        cl_b = work_dir / "build" / "opencl"
+        _run(["cmake", "-S", str(cl_loader), "-B", str(cl_b), "-G", "MinGW Makefiles",
+              f"-DCMAKE_MAKE_PROGRAM={cmake_make}", f"-DCMAKE_C_COMPILER={cc}",
+              "-DCMAKE_SYSTEM_NAME=Windows", "-DCMAKE_BUILD_TYPE=Release",
+              "-DOPENCL_ICD_LOADER_BUILD_SHARED_LIBS=OFF", "-DENABLE_OPENCL_LAYERS=OFF",
+              f"-DOPENCL_ICD_LOADER_HEADERS_DIR={cl_headers.as_posix()}",
+              f"-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}"], env=cmake_env)
+        _run(["cmake", "--build", str(cl_b), f"-j{jobs}"], env=cmake_env)
+        _run(["cmake", "--install", str(cl_b)], env=cmake_env)
+        shutil.copytree(cl_headers / "CL", prefix / "include" / "CL", dirs_exist_ok=True)
+        # OpenCL-ICD-Loader sets PREFIX "" on MinGW, installing OpenCL.a rather than libOpenCL.a.
+        opencl_raw = prefix / "lib" / "OpenCL.a"
+        if opencl_raw.is_file():
+            shutil.copy2(opencl_raw, prefix / "lib" / "libOpenCL.a")
+        (pc_dir / "OpenCL.pc").write_text(
+            f"prefix={prefix.as_posix()}\n"
+            f"exec_prefix=${{prefix}}\n"
+            f"libdir=${{exec_prefix}}/lib\n"
+            f"includedir=${{prefix}}/include\n\n"
+            f"Name: OpenCL\n"
+            f"Description: Khronos OpenCL ICD Loader\n"
+            f"Version: 3.0\n"
+            f"Libs: -L${{libdir}} -lOpenCL -lcfgmgr32 -lole32 -ladvapi32\n"
+            f"Cflags: -I${{includedir}}\n",
+            encoding="utf-8",
+        )
+
+        # dav1d static library (software AV1 decoder, BSD-2-Clause)
+        meson_spec = candidate["build_tools"]["meson"]
+        ninja_spec = candidate["build_tools"]["ninja"]
+        meson_dir = extract_archive(obtain_archive(meson_spec, cache, archives, fetch), cache, meson_spec["dir"])
+        ninja_dir = extract_archive(obtain_archive(ninja_spec, cache, archives, fetch), cache, ninja_spec["dir"], flat=True)
+        dav1d_src = source("dav1d")
+        dav1d_b = work_dir / "build" / "dav1d"
+        if dav1d_b.exists():
+            shutil.rmtree(dav1d_b)
+        meson_env = cmake_env | {
+            "PATH": os.pathsep.join([str(ninja_dir.resolve()), cmake_env["PATH"]]),
+            "CC": cc, "CXX": cxx, "AR": "llvm-ar", "RANLIB": "llvm-ranlib", "WINDRES": "llvm-windres",
+        }
+        _run([sys.executable, str(meson_dir / "meson.py"), "setup", str(dav1d_b), str(dav1d_src),
+              "--buildtype=release", "--default-library=static",
+              f"--prefix={prefix.as_posix()}", "--libdir=lib",
+              "-Denable_tools=false", "-Denable_tests=false",
+              "-Denable_examples=false", "-Denable_docs=false"], env=meson_env)
+        _run([str(ninja_dir / "ninja.exe"), "-C", str(dav1d_b), f"-j{jobs}", "install"], env=meson_env)
+
+    ff_b = work_dir / "build" / ("ffmpeg" if variant == "pascal" else f"ffmpeg-{variant}")
     ff_b.mkdir(parents=True, exist_ok=True)
-    flags = list(pins["configure_flags"]) + [
+    flags = list(pins["configure_flags"])
+    if candidate:
+        flags.extend(candidate["common_configure"])
+        flags.extend(candidate["variants"][variant]["configure"])
+        flags.append(f"--nvcc={(llvm_bin / 'clang.exe').as_posix()}")
+    flags += [
         f"--prefix={dist.as_posix()}",
         f"--pkg-config={pkg_sh.as_posix()}",
         f"--extra-cflags=-I{prefix.as_posix()}/include",
@@ -564,9 +666,24 @@ def build_from_sources(work_dir: Path, cache: Path, archives: Path | None, fetch
             print("\n".join(tail), flush=True)
         raise
     # FFmpeg configure writes MSYS paths into Makefile and config.mak.
-    make = str(msys_bin / "make.exe")
     _run([make, f"-j{jobs}"], cwd=ff_b, env=env)
     _run([make, "install"], cwd=ff_b, env=env)
+    if candidate:
+        (dist / "BUILDINFO.json").write_text(json.dumps({
+            "variant": variant,
+            "configure": flags,
+            "source_lock_sha256": sha256(CANDIDATE_PINS_PATH),
+            "base_pins_sha256": sha256(PINS_PATH),
+            "cmake": subprocess.check_output(["cmake", "--version"], env=cmake_env, text=True).splitlines()[0],
+            "cmake_sha256": sha256(Path(shutil.which("cmake", path=cmake_env["PATH"]))),
+            "msys_make": subprocess.check_output([make, "--version"], env=env, text=True).splitlines()[0],
+            "clang": subprocess.check_output([cc, "--version"], env=env, text=True).splitlines()[0],
+            "meson": candidate["build_tools"]["meson"]["version"],
+            "ninja": candidate["build_tools"]["ninja"]["version"],
+            "files": {name: {"size": (dist / "bin" / name).stat().st_size,
+                             "sha256": sha256(dist / "bin" / name)}
+                      for name in candidate["variants"][variant]["files"]},
+        }, indent=2) + "\n", encoding="utf-8")
     return dist / "bin"
 
 
@@ -740,7 +857,8 @@ def install_bin_dir(bin_dir: Path, overwrite: bool = False) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Build/verify NVENC 13.0 FFmpeg 9.0.1 Pascal runtime")
-    ap.add_argument("--work-dir", type=Path, default=ROOT / "build" / "ffmpeg_nvenc13")
+    ap.add_argument("--variant", choices=("pascal", "modern", "cli"), default="pascal")
+    ap.add_argument("--work-dir", type=Path, default=None)
     ap.add_argument("--cache", type=Path, default=default_cache())
     ap.add_argument("--archives", type=Path, default=None, help="directory with pre-downloaded pinned archives")
     ap.add_argument("--from-dist", type=Path, default=None, help="existing dist/bin directory to verify/install")
@@ -757,6 +875,20 @@ def main() -> int:
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 8)
     args = ap.parse_args()
 
+    if args.variant != "pascal":
+        if not args.build or args.work_dir is None:
+            ap.error("candidate variants require --build and an external --work-dir")
+        if ROOT in (args.work_dir.resolve(), *args.work_dir.resolve().parents):
+            ap.error("candidate --work-dir must be outside the repository")
+        if any((args.from_dist, args.verify, args.strict_hash, args.install, args.overwrite,
+                args.package, args.package_dir, args.write_manifest, args.check_pins)):
+            ap.error("these checks/install options apply to the historical Pascal runtime")
+        bin_dir = build_from_sources(args.work_dir.resolve(), args.cache.resolve(), args.archives,
+                                     args.fetch, args.jobs, variant=args.variant)
+        print(f"[candidate] {bin_dir}", flush=True)
+        return 0
+
+    args.work_dir = args.work_dir or ROOT / "build" / "ffmpeg_nvenc13"
     pins = load_pins()
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     if args.check_pins:

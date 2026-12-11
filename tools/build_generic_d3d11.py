@@ -6,8 +6,8 @@ Contract:
 - Output: runtime/generic/bin/sc_h_d3d11_generic.dll
 - FFmpeg 9.0.1 shared runtime in runtime/generic/bin, pinned by
   runtime/generic/ffmpeg_runtime_manifest.json (size + SHA-256).  The DLLs
-  are not in git: stage them once with --ffmpeg-bin DIR (any directory with
-  the official gyan.dev 9.0.1 full_build-shared DLLs).  Runtime separation:
+  are not in git: stage them once with --ffmpeg-bin DIR (built from pinned
+  sources via tools/build_generic_ffmpeg_nvenc13.py --variant modern).  Runtime separation:
   the backend never loads DLLs from another vendor's runtime folder.
 - Import libraries are generated from the DLL export tables (dumpbin + lib).
 - After linking, sc_h_generic_verify_libav_abi() is run against the staged runtime.

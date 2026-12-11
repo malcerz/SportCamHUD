@@ -14,7 +14,7 @@
 
 | path | source |
 |---|---|
-| `runtime/generic/bin/{avcodec-63,avformat-63,avutil-61,swresample-7,swscale-10}.dll` | gyan.dev FFmpeg **9.0.1 full_build-shared**; verified against the manifest by the build |
+| `runtime/generic/bin/{avcodec-63,avformat-63,avutil-61,swresample-7,swscale-10}.dll` | SportCamHUD pinned GPL FFmpeg **9.0.1 Modern** shared DLLs (`nv-codec-headers n13.1.15.0`); verified against the manifest by the build |
 | `runtime/common/ffmpeg/ffmpeg.exe`, `ffprobe.exe` | the project's common FFmpeg CLI (live mux, probes) — shared by all backends |
 | `libmpv-2.dll` (repo root) | GUI preview player — shared by all backends |
 

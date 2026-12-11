@@ -4,23 +4,23 @@
   "common": [
     {
       "path": "common/ffmpeg/ffmpeg.exe",
-      "sha256": "d95d1567c9865eb935df2da1cc0315004c3ef37e0b983b47af66ab8cf3e1e133",
-      "size": 223938560,
-      "purpose": "Standard static ffmpeg.exe binary for media processing",
+      "sha256": "2ff19c0b8dfa994a443520c25027c2cf668957f63ac79f8a9248c2a94f902e7a",
+      "size": 47075840,
+      "purpose": "Pinned GPLv3 static ffmpeg.exe (FFmpeg n9.0.1-SportCamHUD-P10.59L3, nv-codec-headers n13.0.19.1 for Pascal R570-R580 and RTX R610+, x264, x265, dav1d, libvpl, AMF, zlib, zimg, OpenCL, cuda-llvm)",
       "required": true,
-      "origin": "Z:\\BikeRideHUD-main\\ffmpeg.exe",
+      "origin": "tools/build_generic_ffmpeg_nvenc13.py --variant cli (tools/ffmpeg_gpl_candidate_sources.lock.json)",
       "vendor": "common",
-      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/runtime-p10-48/sportcamhud-runtime-common-ffmpeg-win-x64.zip"
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/runtime-p10-59l3/sportcamhud-runtime-common-ffmpeg-win-x64.zip"
     },
     {
       "path": "common/ffmpeg/ffprobe.exe",
-      "sha256": "68fdc500201dc0c2635938e7e995a70f75d0070eed402761fdf4559fbebdd8c3",
-      "size": 223724544,
-      "purpose": "Standard static ffprobe.exe binary for media processing",
+      "sha256": "e9854a5b07519a211710d689f4a7e5a6746d8b89d5d75624ca3addc7537aef8b",
+      "size": 46894592,
+      "purpose": "Pinned GPLv3 static ffprobe.exe (FFmpeg n9.0.1-SportCamHUD-P10.59L3, tools/ffmpeg_gpl_candidate_sources.lock.json)",
       "required": true,
-      "origin": "Z:\\BikeRideHUD-main\\ffprobe.exe",
+      "origin": "tools/build_generic_ffmpeg_nvenc13.py --variant cli (tools/ffmpeg_gpl_candidate_sources.lock.json)",
       "vendor": "common",
-      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/runtime-p10-48/sportcamhud-runtime-common-ffmpeg-win-x64.zip"
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/runtime-p10-59l3/sportcamhud-runtime-common-ffmpeg-win-x64.zip"
     },
     {
       "path": "telemetry_parser/telemetry_parser/telemetry_parser.cp314-win_amd64.pyd",
@@ -76,12 +76,12 @@
     },
     {
       "path": "intel/bin/avcodec-63.dll",
-      "sha256": "f958e8ae31ce50b58e228c354411e406cd46c0021a6d250e90cf007fe65740d3",
-      "size": 97830912,
+      "sha256": "3865939b16400097d253aa83d2856eb76eab855cf40f03e8fa3f3eb7853be358",
+      "size": 35147776,
       "purpose": "Shared FFmpeg 9.0.1 runtime library (sc_h_intel_native.dll imports avformat/avcodec/avutil, avcodec imports swresample); in the working tree the identical file is runtime/generic/bin/avcodec-63.dll, which the Intel loader adds",
       "required": true,
       "provided_by": "generic/bin/avcodec-63.dll",
-      "origin": "C:\\_DEV\\BikeRideHUD-intel\\third_party\\ffmpeg-9.0.1-full_build-shared\\bin\\avcodec-63.dll",
+      "origin": "tools/build_generic_ffmpeg_nvenc13.py --variant modern (tools/ffmpeg_gpl_candidate_sources.lock.json)",
       "vendor": "intel"
     },
     {
@@ -90,7 +90,6 @@
       "size": 6547456,
       "purpose": "FFmpeg 9.0.1 library not imported by sc_h_intel_native.dll or its FFmpeg dependencies; not shipped",
       "required": false,
-      "origin": "C:\\_DEV\\BikeRideHUD-intel\\third_party\\ffmpeg-9.0.1-full_build-shared\\bin\\avdevice-63.dll",
       "vendor": "intel"
     },
     {
@@ -99,47 +98,46 @@
       "size": 103180800,
       "purpose": "FFmpeg 9.0.1 library not imported by sc_h_intel_native.dll or its FFmpeg dependencies; not shipped",
       "required": false,
-      "origin": "C:\\_DEV\\BikeRideHUD-intel\\third_party\\ffmpeg-9.0.1-full_build-shared\\bin\\avfilter-12.dll",
       "vendor": "intel"
     },
     {
       "path": "intel/bin/avformat-63.dll",
-      "sha256": "8c0615789d41737051cf082351d4b9c869dd2f0abac4b792ff838041638752e5",
-      "size": 20256256,
+      "sha256": "7f33dd9bb97061f062fd2459566bca8a1298718e8d00eb262a312581793b88f4",
+      "size": 2649088,
       "purpose": "Shared FFmpeg 9.0.1 runtime library (sc_h_intel_native.dll imports avformat/avcodec/avutil, avcodec imports swresample); in the working tree the identical file is runtime/generic/bin/avformat-63.dll, which the Intel loader adds",
       "required": true,
       "provided_by": "generic/bin/avformat-63.dll",
-      "origin": "C:\\_DEV\\BikeRideHUD-intel\\third_party\\ffmpeg-9.0.1-full_build-shared\\bin\\avformat-63.dll",
+      "origin": "tools/build_generic_ffmpeg_nvenc13.py --variant modern (tools/ffmpeg_gpl_candidate_sources.lock.json)",
       "vendor": "intel"
     },
     {
       "path": "intel/bin/avutil-61.dll",
-      "sha256": "e289456490e190e0d74aa34980aeaa68903a6656248e2e7ef830e17acd80eb49",
-      "size": 3160576,
+      "sha256": "2a2bb7a1bb0ece9c950176f9339175341466e97fb4b6fddbf7df1a77b0a29dd1",
+      "size": 2033664,
       "purpose": "Shared FFmpeg 9.0.1 runtime library (sc_h_intel_native.dll imports avformat/avcodec/avutil, avcodec imports swresample); in the working tree the identical file is runtime/generic/bin/avutil-61.dll, which the Intel loader adds",
       "required": true,
       "provided_by": "generic/bin/avutil-61.dll",
-      "origin": "C:\\_DEV\\BikeRideHUD-intel\\third_party\\ffmpeg-9.0.1-full_build-shared\\bin\\avutil-61.dll",
+      "origin": "tools/build_generic_ffmpeg_nvenc13.py --variant modern (tools/ffmpeg_gpl_candidate_sources.lock.json)",
       "vendor": "intel"
     },
     {
       "path": "intel/bin/swresample-7.dll",
-      "sha256": "d240955beb927ff2fb46cc4f80f83db20a10a9b9032f4092a10f492836fb0213",
-      "size": 486912,
+      "sha256": "b44091aa94607a415f479b05ef96826446500d572e4b5830d45bd24e5f22e44d",
+      "size": 144384,
       "purpose": "Shared FFmpeg 9.0.1 runtime library (sc_h_intel_native.dll imports avformat/avcodec/avutil, avcodec imports swresample); in the working tree the identical file is runtime/generic/bin/swresample-7.dll, which the Intel loader adds",
       "required": true,
       "provided_by": "generic/bin/swresample-7.dll",
-      "origin": "C:\\_DEV\\BikeRideHUD-intel\\third_party\\ffmpeg-9.0.1-full_build-shared\\bin\\swresample-7.dll",
+      "origin": "tools/build_generic_ffmpeg_nvenc13.py --variant modern (tools/ffmpeg_gpl_candidate_sources.lock.json)",
       "vendor": "intel"
     },
     {
       "path": "intel/bin/swscale-10.dll",
-      "sha256": "89df1925fc718639cb13e849bc940dca114a10e97d93f8fdfd6c14369941a964",
-      "size": 2421760,
+      "sha256": "5e426dc9c43489c26cbba7891b0e39c6131bbf6caf30c165d52a5485a6b3a556",
+      "size": 1757696,
       "purpose": "FFmpeg 9.0.1 library not imported by sc_h_intel_native.dll or its FFmpeg dependencies; the identical file is runtime/generic/bin/swscale-10.dll (Generic D3D11)",
       "required": false,
       "provided_by": "generic/bin/swscale-10.dll",
-      "origin": "C:\\_DEV\\BikeRideHUD-intel\\third_party\\ffmpeg-9.0.1-full_build-shared\\bin\\swscale-10.dll",
+      "origin": "tools/build_generic_ffmpeg_nvenc13.py --variant modern (tools/ffmpeg_gpl_candidate_sources.lock.json)",
       "vendor": "intel"
     }
   ],

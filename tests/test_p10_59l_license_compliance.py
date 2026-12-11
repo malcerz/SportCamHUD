@@ -75,8 +75,8 @@ def test_source_provenance_manifest_pins_and_no_private_data() -> None:
         assert by_path[path]["corresponding_source_status"] == "COMPLETE_IN_REPO"
 
     assert by_path["runtime/generic/bin_pascal/*"]["corresponding_source_status"] == "PINNED_REPRODUCIBLE_IN_REPO"
-    assert by_path["runtime/common/ffmpeg/*"]["corresponding_source_status"].startswith("BLOCKED")
-    assert by_path["runtime/generic/bin/av*.dll (+ provided_by for runtime/intel/bin)"]["corresponding_source_status"].startswith("BLOCKED")
+    assert by_path["runtime/common/ffmpeg/*"]["corresponding_source_status"] == "PINNED_REPRODUCIBLE_IN_REPO"
+    assert by_path["runtime/generic/bin/av*.dll (+ provided_by for runtime/intel/bin)"]["corresponding_source_status"] == "PINNED_REPRODUCIBLE_IN_REPO"
     assert by_path["libmpv-2.dll"]["corresponding_source_status"].startswith("BLOCKED")
 
 
@@ -173,9 +173,11 @@ def test_corresponding_source_archiver_blocks_incomplete_and_succeeds_in_audit_o
     report = ccsa.build_archives(tmp_path / "audit", audit_only=True)
     assert report["ready_for_gpl_binary_release"] is False
     assert report["blocked_assets"] == []
-    assert len(report["blocked_binaries"]) == 3
+    assert len(report["blocked_binaries"]) == 1
+    assert report["blocked_binaries"][0]["path"] == "libmpv-2.dll"
     assert (tmp_path / "audit" / report["source_archive"]["path"]).is_file()
     assert (tmp_path / "audit" / report["bin_pascal_source_manifest"]).is_file()
+    assert (tmp_path / "audit" / report["ffmpeg_gpl_source_manifest"]).is_file()
 
 def test_committed_release_assets_and_private_layout_isolation(tmp_path: Path) -> None:
     from build_portable_release import export_commit

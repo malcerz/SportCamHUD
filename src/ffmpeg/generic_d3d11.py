@@ -292,7 +292,7 @@ def resolve_ffmpeg_runtime_dir(bin_dir: Optional[Path] = None) -> tuple[Path, st
     """Select the FFmpeg shared runtime directory for Generic D3D11.
 
     Returns ``(ffmpeg_dir, variant, reason)`` where ``variant`` is one of
-    ``'default'`` (gyan.dev 9.0.1 in ``runtime/generic/bin``), ``'pascal'``
+    ``'default'`` (pinned GPL FFmpeg 9.0.1 Modern in ``runtime/generic/bin``), ``'pascal'``
     (NVENC API 13.0 FFmpeg 9.0.1 in ``runtime/generic/bin_pascal``), or ``'override'``.
 
     Pascal/R580 hardware requires ``bin_pascal`` so that AMD, Intel STABLE, and

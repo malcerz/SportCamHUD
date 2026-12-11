@@ -37,8 +37,8 @@ By default, the script **refuses** to mark a release source bundle as complete (
 
 ## 4. Current Blockers to Resolve Before Release 1.19.0
 
-1. **`libmpv-2.dll` (`7079ebfb...`)**: Built by `shinchiro/mpv-winbuild-cmake` (`2026-08-08`, release pruned -> HTTP 404; floating HEAD CMake recipes). **Fix:** Build `libmpv-2.dll` in-house from explicitly pinned commits/tarballs (`mpv`, `FFmpeg`, and enabled dependencies) and archive all source tarballs + build script.
-2. **`ffmpeg.exe` / `ffprobe.exe` & `runtime/generic/bin/av*.dll` (`gyan.dev` `full_build`)**: `gyan.dev` only publishes the FFmpeg upstream commit (`426841da9d` / `bf1b838f2a`), not the exact commits/patches/build scripts for all ~75 statically linked libraries. **Fix:** Replace with an in-house pinned build (extending `tools/build_generic_ffmpeg_nvenc13.py` / `tools/generic_ffmpeg_nvenc13_pins.json`) and archive all constituent tarballs.
+1. **`libmpv-2.dll` (`7079ebfb...`)**: Built by `shinchiro/mpv-winbuild-cmake` (`2026-08-08`, release pruned -> HTTP 404; floating HEAD CMake recipes). **Fix:** Build `libmpv-2.dll` in-house from explicitly pinned commits/tarballs (`mpv`, `FFmpeg`, and enabled dependencies) and archive all source tarballs + build script (planned for P10.59L4).
+2. **`ffmpeg.exe` / `ffprobe.exe` & `runtime/generic/bin/av*.dll`**: **Resolved locally in P10.59L3** — replaced `gyan.dev` binaries with in-house pinned GPLv3 builds (`tools/build_generic_ffmpeg_nvenc13.py` + `tools/ffmpeg_gpl_candidate_sources.lock.json`) validated on AMD/CPU (cross-station RTX 5070 Ti / Iris Xe / P400+UHD 730 validation pending before `1.19.0`).
 
 ## 5. Asset provenance and historical distributions
 

@@ -13,6 +13,8 @@
   "binaries": [
     {
       "path": "runtime/amd/bin/sc_h_amd_native.dll",
+      "native_source_snapshot": "3cea2353ce0bce37c82096beadc5df36ff7e8f7c",
+      "native_source_evidence": "Seven release input files reproduce the embedded and published source hash aff86146b762c9f8fb5a20689a87268f032d15aefeeb439ef8419e0d227e65c1. The build identifier recorded the checkout base acd1ece8e94a before those inputs were committed.",
       "component": "SportCamHUD AMD Native D3D11 + AMF Pipeline",
       "sha256": "976dbb905445e92d94685bfede09a22fac0ae55148e7382ef2c99676e6267c56",
       "size": 323584,
@@ -29,6 +31,8 @@
     },
     {
       "path": "runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd",
+      "native_source_snapshot": "3cea2353ce0bce37c82096beadc5df36ff7e8f7c",
+      "native_source_evidence": "P10.59D1 build report and source change. Historical release manifest confirms the binary hash but does not embed the build commit.",
       "component": "SportCamHUD Native GPMF Parser",
       "sha256": "b22f539d96a361a4be2f990ca0839074ff7e84362fc8f0dd57f56b668f4f39d1",
       "size": 685568,
@@ -50,6 +54,8 @@
     },
     {
       "path": "runtime/generic/bin/sc_h_trackup_rotate.dll",
+      "native_source_snapshot": "3cea2353ce0bce37c82096beadc5df36ff7e8f7c",
+      "native_source_evidence": "P10.59D1 build report and source change. Historical release manifest confirms the binary hash but does not embed the build commit.",
       "component": "SportCamHUD Track-Up Rotate Helper",
       "sha256": "9a521957808d82b0b2824f186fd39814c03bbadfa024c9a409f5a75af2ab6077",
       "size": 15872,
@@ -63,6 +69,8 @@
     },
     {
       "path": "runtime/nvidia/bin/sc_h_nvenc_native.dll",
+      "native_source_snapshot": "248e928f26579779fc036bf3518b7cd14018c29a",
+      "native_source_evidence": "Release manifest source_commit verified. Later Modern map-source changes are outside the build snapshot.",
       "component": "SportCamHUD NVIDIA Modern D3D11 + NVENC Pipeline",
       "sha256": "13b67e5061f196f18dd332b88235632f4dfc776eb1c751dd14cd401f2b375d2b",
       "size": 4033478,
@@ -78,6 +86,8 @@
     },
     {
       "path": "runtime/nvidia/bin/sc_h_nvenc_p400.dll",
+      "native_source_snapshot": "1fae1d9f82c0eb1910688cb9ac5fe1c27500414b",
+      "native_source_evidence": "Release manifest source_commit verified. Later Pascal font-source changes are outside the build snapshot.",
       "component": "SportCamHUD NVIDIA Pascal D3D11 + NVENC 13.0 Pipeline",
       "sha256": "f0ff449ebdcd2884c813a677ce1f2919bd4e8e32f28a65a45a062698db8f1ca0",
       "size": 1780736,
@@ -93,6 +103,8 @@
     },
     {
       "path": "runtime/intel/bin/sc_h_intel_native.dll",
+      "native_source_snapshot": "e659e16506648b2965f3933ad0500eb55249c609",
+      "native_source_evidence": "Pinned C source SHA-256 976aa326d3bb3b85abff5561102839ec540cab3f0d7c5fbb60ee5b7912adfb60 matches the release manifest.",
       "component": "SportCamHUD Intel Native D3D11 + oneVPL Pipeline",
       "sha256": "7110b6c854af7a978b7d0aa397453ace9386e333581ea99000a8dbd57574e5aa",
       "size": 283136,
@@ -109,6 +121,8 @@
     },
     {
       "path": "runtime/generic/bin/sc_h_d3d11_generic.dll",
+      "native_source_snapshot": "e2a313c93c0b99817d9f6908593106ccdabe30d6",
+      "native_source_evidence": "P10.59E2 build report and source change. Historical release manifest confirms the binary hash but does not embed the build commit.",
       "component": "SportCamHUD Generic D3D11 Pipeline",
       "sha256": "8bb2a2a8d26eb4de7898b4361688a83e1ba9db8c5482c8be25209b01ee90fc73",
       "size": 116736,
@@ -159,34 +173,58 @@
     },
     {
       "path": "runtime/common/ffmpeg/*",
-      "component": "FFmpeg CLI (gyan.dev 2026-08-17-git-426841da9d full_build static)",
+      "component": "FFmpeg CLI (SportCamHUD pinned GPL n9.0.1 static, NVENC API 13.0)",
       "files": {
-        "ffmpeg.exe": {"sha256": "d95d1567c9865eb935df2da1cc0315004c3ef37e0b983b47af66ab8cf3e1e133", "size": 223938560},
-        "ffprobe.exe": {"sha256": "68fdc500201dc0c2635938e7e995a70f75d0070eed402761fdf4559fbebdd8c3", "size": 223724544}
+        "ffmpeg.exe": {"sha256": "2ff19c0b8dfa994a443520c25027c2cf668957f63ac79f8a9248c2a94f902e7a", "size": 47075840},
+        "ffprobe.exe": {"sha256": "e9854a5b07519a211710d689f4a7e5a6746d8b89d5d75624ca3addc7537aef8b", "size": 46894592}
       },
       "license": "GPL-3.0-or-later",
-      "build_config": "--enable-gpl --enable-version3 --enable-static ... (full_build, includes libx264, libx265, libxvid, libvidstab, libbluray, libdvdnav, libdvdread, etc.; no --enable-nonfree)",
-      "source_commit": "https://github.com/FFmpeg/FFmpeg/commit/426841da9d",
-      "upstream_release": "https://github.com/GyanD/codexffmpeg/releases/tag/2026-08-17-git-426841da9d",
-      "corresponding_source_status": "BLOCKED_MISSING_FULL_DEPENDENCY_SOURCES",
-      "blocker_reason": "gyan.dev / GyanD/codexffmpeg publishes the FFmpeg upstream commit (426841da9d) but does not publish exact source commits/tarballs, patches, or build scripts for all ~75 statically linked libraries in full_build. GPLv3 Section 6 requires Corresponding Source for all linked components."
+      "third_party_inputs": [
+        {"name": "FFmpeg", "tag": "n9.0.1", "commit": "bf1b838f2ab88b4f8fd83443325c782ea0e0f7fa", "license": "GPL-3.0-or-later", "sha256": "fb1931fd4eb29297ee1c1017a24f800c4d8fbea35b4f2aaeb28308a48a9149b4"},
+        {"name": "nv-codec-headers", "tag": "n13.0.19.1", "commit": "88fee5c37318c991a8762d423530f91681e32e3a", "license": "MIT", "sha256": "a5f838f82e6208505102c2ce257673288846b18092f1f66368340b1338cd93f4"},
+        {"name": "x264", "version": "core 164 r3108", "commit": "31e19f92f00c7003fa115047ce50978bc98c3a0d", "license": "GPL-2.0-or-later", "sha256": "d053c9d86988d6bc78237ca5205865c5ddf99c98ef4cd9927eec8f6d388f6dd9"},
+        {"name": "x265", "version": "4.1", "commit": "1d117bed4747758b51bd2c124d738527e30392cb", "license": "GPL-2.0-or-later", "sha256": "ddb45be97924ab3d5da78e9c436418a12f812ae856cf3547e29e2bd69edcdf82"},
+        {"name": "dav1d", "version": "1.5.5", "commit": "6c7bee685677fd997a431302be4fea8ea4017606", "license": "BSD-2-Clause", "sha256": "725d0ebe5bd19316aaaeee84a170b0f6f3930fc7cf53fa0c5bbe3c86ba1c2b15"},
+        {"name": "libvpl", "version": "2.17", "commit": "674d015bcb294bc39fa276e99a652ea045423e82", "license": "MIT", "sha256": "9d5d3c221b9d41468e04add6855cf5eec6df06dae7be649f84e1f846c98e38fb"},
+        {"name": "zlib", "version": "1.3.1", "license": "Zlib", "sha256": "9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23"},
+        {"name": "zimg", "version": "3.0.5", "commit": "e5b0de6bebbcbc66732ed5afaafef6b2c7dfef87", "license": "WTFPL", "sha256": "3ab062eff30067799997bc3e911c0108a5b8cbcd6e0ef14053f17ff0ecd0add8"},
+        {"name": "OpenCL-Headers", "version": "v2024.10.24", "commit": "4ea6df132107e3b4b9407f903204b5522fdffcd6", "license": "Apache-2.0", "sha256": "fa754f59be79a59e2870712c21619803259b03008c1d82e5eaaa74a3e36b0b72"},
+        {"name": "OpenCL-ICD-Loader", "version": "v2024.10.24", "commit": "5907ac1114079de4383cecddf1c8640e3f52f92b", "license": "Apache-2.0", "sha256": "1def7925feee07af69c0babe65a350a5ce0c59e70e781c4a4a1a562810212f13"},
+        {"name": "AMD AMF headers", "commit": "57ee0cfb0e1a08d9041f77435653794c1b012be0", "license": "MIT", "sha256": "4255b6cbf2637c778da77ce77ccbb89e92870b3047af5fd56bb680b043ea60b5"}
+      ],
+      "build_script": "tools/build_generic_ffmpeg_nvenc13.py --variant cli",
+      "source_lock": "tools/ffmpeg_gpl_candidate_sources.lock.json",
+      "build_config": "--enable-gpl --enable-version3 --enable-static --disable-shared --disable-autodetect --enable-w32threads --enable-zlib --enable-d3d11va --enable-dxva2 --enable-amf --enable-ffnvcodec --enable-nvenc --enable-nvdec --enable-cuvid --enable-libvpl --enable-libx264 --enable-libx265 --enable-libdav1d --enable-libzimg --enable-opencl --enable-cuda-llvm --disable-cuda-nvcc --disable-cuda-sdk --disable-libnpp (no --enable-nonfree; llvm-mingw 20261006 clang 23.1.3)",
+      "corresponding_source_status": "PINNED_REPRODUCIBLE_IN_REPO"
     },
     {
       "path": "runtime/generic/bin/av*.dll (+ provided_by for runtime/intel/bin)",
-      "component": "FFmpeg 9.0.1 Shared (gyan.dev 9.0.1-full_build-shared)",
+      "component": "FFmpeg 9.0.1 Shared Modern (SportCamHUD pinned GPL, NVENC API 13.1)",
       "files": {
-        "avcodec-63.dll": {"sha256": "f958e8ae31ce50b58e228c354411e406cd46c0021a6d250e90cf007fe65740d3", "size": 97830912},
-        "avformat-63.dll": {"sha256": "8c0615789d41737051cf082351d4b9c869dd2f0abac4b792ff838041638752e5", "size": 20256256},
-        "avutil-61.dll": {"sha256": "e289456490e190e0d74aa34980aeaa68903a6656248e2e7ef830e17acd80eb49", "size": 3160576},
-        "swresample-7.dll": {"sha256": "d240955beb927ff2fb46cc4f80f83db20a10a9b9032f4092a10f492836fb0213", "size": 486912},
-        "swscale-10.dll": {"sha256": "89df1925fc718639cb13e849bc940dca114a10e97d93f8fdfd6c14369941a964", "size": 2421760}
+        "avcodec-63.dll": {"sha256": "3865939b16400097d253aa83d2856eb76eab855cf40f03e8fa3f3eb7853be358", "size": 35147776},
+        "avformat-63.dll": {"sha256": "7f33dd9bb97061f062fd2459566bca8a1298718e8d00eb262a312581793b88f4", "size": 2649088},
+        "avutil-61.dll": {"sha256": "2a2bb7a1bb0ece9c950176f9339175341466e97fb4b6fddbf7df1a77b0a29dd1", "size": 2033664},
+        "swresample-7.dll": {"sha256": "b44091aa94607a415f479b05ef96826446500d572e4b5830d45bd24e5f22e44d", "size": 144384},
+        "swscale-10.dll": {"sha256": "5e426dc9c43489c26cbba7891b0e39c6131bbf6caf30c165d52a5485a6b3a556", "size": 1757696}
       },
       "license": "GPL-3.0-or-later",
-      "build_config": "--enable-gpl --enable-version3 --enable-shared ... (full_build-shared, includes libx264, libx265, etc.; no --enable-nonfree)",
-      "source_commit": "https://github.com/FFmpeg/FFmpeg/commit/bf1b838f2a",
-      "upstream_release": "https://github.com/GyanD/codexffmpeg/releases/tag/9.0.1",
-      "corresponding_source_status": "BLOCKED_MISSING_FULL_DEPENDENCY_SOURCES",
-      "blocker_reason": "gyan.dev / GyanD/codexffmpeg publishes the FFmpeg upstream tag commit (bf1b838f2a / n9.0.1) but does not publish exact source commits/tarballs, patches, or build scripts for all ~75 statically linked libraries in full_build-shared. Replace with a pinned in-house build (analogous to bin_pascal) before 1.19.0."
+      "third_party_inputs": [
+        {"name": "FFmpeg", "tag": "n9.0.1", "commit": "bf1b838f2ab88b4f8fd83443325c782ea0e0f7fa", "license": "GPL-3.0-or-later", "sha256": "fb1931fd4eb29297ee1c1017a24f800c4d8fbea35b4f2aaeb28308a48a9149b4"},
+        {"name": "nv-codec-headers", "tag": "n13.1.15.0", "commit": "0a6fba9a2820628b8103464f4c8753ee05838baa", "license": "MIT", "sha256": "1d2070546de622fd6074a99d4b283e727988b7c3624ef85f97b88962264314d2"},
+        {"name": "x264", "version": "core 164 r3108", "commit": "31e19f92f00c7003fa115047ce50978bc98c3a0d", "license": "GPL-2.0-or-later", "sha256": "d053c9d86988d6bc78237ca5205865c5ddf99c98ef4cd9927eec8f6d388f6dd9"},
+        {"name": "x265", "version": "4.1", "commit": "1d117bed4747758b51bd2c124d738527e30392cb", "license": "GPL-2.0-or-later", "sha256": "ddb45be97924ab3d5da78e9c436418a12f812ae856cf3547e29e2bd69edcdf82"},
+        {"name": "dav1d", "version": "1.5.5", "commit": "6c7bee685677fd997a431302be4fea8ea4017606", "license": "BSD-2-Clause", "sha256": "725d0ebe5bd19316aaaeee84a170b0f6f3930fc7cf53fa0c5bbe3c86ba1c2b15"},
+        {"name": "libvpl", "version": "2.17", "commit": "674d015bcb294bc39fa276e99a652ea045423e82", "license": "MIT", "sha256": "9d5d3c221b9d41468e04add6855cf5eec6df06dae7be649f84e1f846c98e38fb"},
+        {"name": "zlib", "version": "1.3.1", "license": "Zlib", "sha256": "9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23"},
+        {"name": "zimg", "version": "3.0.5", "commit": "e5b0de6bebbcbc66732ed5afaafef6b2c7dfef87", "license": "WTFPL", "sha256": "3ab062eff30067799997bc3e911c0108a5b8cbcd6e0ef14053f17ff0ecd0add8"},
+        {"name": "OpenCL-Headers", "version": "v2024.10.24", "commit": "4ea6df132107e3b4b9407f903204b5522fdffcd6", "license": "Apache-2.0", "sha256": "fa754f59be79a59e2870712c21619803259b03008c1d82e5eaaa74a3e36b0b72"},
+        {"name": "OpenCL-ICD-Loader", "version": "v2024.10.24", "commit": "5907ac1114079de4383cecddf1c8640e3f52f92b", "license": "Apache-2.0", "sha256": "1def7925feee07af69c0babe65a350a5ce0c59e70e781c4a4a1a562810212f13"},
+        {"name": "AMD AMF headers", "commit": "57ee0cfb0e1a08d9041f77435653794c1b012be0", "license": "MIT", "sha256": "4255b6cbf2637c778da77ce77ccbb89e92870b3047af5fd56bb680b043ea60b5"}
+      ],
+      "build_script": "tools/build_generic_ffmpeg_nvenc13.py --variant modern",
+      "source_lock": "tools/ffmpeg_gpl_candidate_sources.lock.json",
+      "build_config": "--enable-gpl --enable-version3 --enable-shared --disable-programs --disable-avdevice --disable-avfilter --disable-autodetect --enable-w32threads --enable-zlib --enable-d3d11va --enable-dxva2 --enable-amf --enable-ffnvcodec --enable-nvenc --enable-nvdec --enable-cuvid --enable-libvpl --enable-libx264 --enable-libx265 --enable-libdav1d --enable-libzimg --enable-opencl --enable-cuda-llvm --disable-cuda-nvcc --disable-cuda-sdk --disable-libnpp (no --enable-nonfree; llvm-mingw 20261006 clang 23.1.3)",
+      "corresponding_source_status": "PINNED_REPRODUCIBLE_IN_REPO"
     },
     {
       "path": "libmpv-2.dll",
@@ -208,8 +246,9 @@
       "sha256": "7aabff029d1fa47cf56ede4dbbe05dc62da3208f07cd16471d4c966a33f9aa31",
       "size": 30876160,
       "license": "LGPL-2.1-or-later",
-      "build_config": "--enable-cross-compile --enable-libaom --enable-libopenh264 --enable-libvpx --enable-static --enable-w32threads (FFmpeg 8.1)",
-      "source_location": "https://github.com/opencv/opencv-python (5.0.0.93) / https://github.com/opencv/opencv_3rdparty",
+      "build_config": "--enable-cross-compile --enable-libaom --enable-libopenh264 --enable-libvpx --enable-static --enable-w32threads (FFmpeg n7.1, Lavc61.19.100 / Lavf61.7.100)",
+      "source_location": "https://github.com/opencv/opencv-python/tree/93 (OpenCV 40738fb16ceddb5fb3fea747585f7ce6abb0605b) / https://github.com/opencv/opencv_3rdparty/tree/664c0098dcb47b361f20c1d6a518653c23f5f2b5",
+      "upstream_inputs": {"prebuilt_revision": "06dc20cad65dc7fcf784f70c95d46750520889a7", "ffmpeg": "n7.1", "openh264": "v2.5.0", "libvpx": "v1.16.0", "aom": "v3.14.1"},
       "corresponding_source_status": "UPSTREAM_ARCHIVE_RECOMMENDED"
     },
     {

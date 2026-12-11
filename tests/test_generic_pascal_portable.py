@@ -16,10 +16,10 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 
 def test_default_ffmpeg_manifest_matches_intel_provided_by():
-    """runtime/generic/ffmpeg_runtime_manifest.json must remain gyan.dev 9.0.1 for Intel/AMD/RTX parity."""
+    """runtime/generic/ffmpeg_runtime_manifest.json must be pinned GPL 9.0.1 and match Intel provided_by."""
     generic = json.loads((ROOT / "runtime/generic/ffmpeg_runtime_manifest.json").read_text(encoding="utf-8"))
     manifest = json.loads((ROOT / "runtime/runtime_manifest.json").read_text(encoding="utf-8"))
-    assert "gyan.dev" in generic["source"]
+    assert "9.0.1" in generic["source"] and "gyan.dev" not in generic["source"].lower()
     for entry in manifest["intel"]:
         if entry.get("provided_by"):
             name = Path(entry["provided_by"]).name

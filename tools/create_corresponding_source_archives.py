@@ -65,6 +65,47 @@ def build_archives(out_dir: Path, *, fetch_pinned: bool = False, audit_only: boo
     pascal_manifest_path = out_dir / "bin_pascal-ffmpeg-n9.0.1-nvenc13-source-manifest.json"
     pascal_manifest_path.write_text(json.dumps(pascal_bundle, indent=2) + "\n", encoding="utf-8")
 
+    candidate_lock = json.loads((REPO / "tools" / "ffmpeg_gpl_candidate_sources.lock.json").read_text(encoding="utf-8"))
+    candidate_bundle = {
+        "schema": "sportcamhud_ffmpeg_gpl_corresponding_source_v1",
+        "build_script": "tools/build_generic_ffmpeg_nvenc13.py",
+        "audit_script": "tools/ffmpeg_gpl_candidate.py",
+        "pins_file": "tools/generic_ffmpeg_nvenc13_pins.json",
+        "source_lock_file": "tools/ffmpeg_gpl_candidate_sources.lock.json",
+        "runtime_manifest": "runtime/generic/ffmpeg_runtime_manifest.json",
+        "common_manifest": "runtime/runtime_manifest.json",
+        "configure_flags": pascal_pins["configure_flags"],
+        "common_configure": candidate_lock["common_configure"],
+        "variants": candidate_lock["variants"],
+        "components": {**pascal_pins["components"], **candidate_lock["components"]},
+        "build_tools": candidate_lock["build_tools"],
+        "toolchain_runtime_sources": candidate_lock.get("toolchain_runtime_sources", []),
+    }
+    candidate_manifest_path = out_dir / "ffmpeg-n9.0.1-gpl-source-manifest.json"
+    candidate_manifest_path.write_text(json.dumps(candidate_bundle, indent=2) + "\n", encoding="utf-8")
+
+    native_snapshots: list[dict[str, Any]] = []
+    snap_dir = out_dir / "native_snapshots"
+    snap_dir.mkdir(parents=True, exist_ok=True)
+    for b in provenance.get("binaries", []):
+        snap_commit = b.get("native_source_snapshot")
+        src_loc = b.get("source_location", "")
+        if snap_commit and src_loc and (REPO / src_loc).exists() and snap_commit != commit:
+            snap_name = f"{Path(b['path']).stem}-{snap_commit[:8]}.zip"
+            snap_zip = snap_dir / snap_name
+            subprocess.run(
+                ["git", "-C", str(REPO), "archive", "--format=zip", "-o", str(snap_zip), snap_commit, src_loc],
+                check=True,
+            )
+            native_snapshots.append({
+                "binary": b["path"],
+                "snapshot_commit": snap_commit,
+                "source_location": src_loc,
+                "archive": f"native_snapshots/{snap_name}",
+                "sha256": sha256_file(snap_zip),
+                "size": snap_zip.stat().st_size,
+            })
+
     fetched: list[dict[str, Any]] = []
     if fetch_pinned:
         up_dir = out_dir / "upstream_sources"
@@ -97,6 +138,8 @@ def build_archives(out_dir: Path, *, fetch_pinned: bool = False, audit_only: boo
         "version": version,
         "source_archive": {"path": src_zip.name, "files": archived_count, "size": src_zip.stat().st_size, "sha256": src_sha},
         "bin_pascal_source_manifest": pascal_manifest_path.name,
+        "ffmpeg_gpl_source_manifest": candidate_manifest_path.name,
+        "native_snapshots": native_snapshots,
         "fetched_pinned_archives": fetched,
         "blocked_binaries": blocked_binaries,
         "blocked_assets": blocked_assets,

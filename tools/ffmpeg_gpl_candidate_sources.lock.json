@@ -1,0 +1,288 @@
+{
+  "schema": "sportcamhud_ffmpeg_gpl_candidate_v1",
+  "base_pins": "tools/generic_ffmpeg_nvenc13_pins.json",
+  "components": {
+    "ffmpeg": {
+      "name": "FFmpeg",
+      "tag": "n9.0.1",
+      "commit": "bf1b838f2ab88b4f8fd83443325c782ea0e0f7fa",
+      "git_url": "https://git.ffmpeg.org/ffmpeg.git",
+      "mirror_url": "https://github.com/FFmpeg/FFmpeg.git",
+      "license": "GPL-3.0-or-later",
+      "url": "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/bf1b838f2ab88b4f8fd83443325c782ea0e0f7fa",
+      "archive": "ffmpeg-bf1b838f2ab88b4f8fd83443325c782ea0e0f7fa.tar.gz",
+      "dir": "FFmpeg-bf1b838f2ab88b4f8fd83443325c782ea0e0f7fa",
+      "sha256": "fb1931fd4eb29297ee1c1017a24f800c4d8fbea35b4f2aaeb28308a48a9149b4",
+      "size": 17326616
+    },
+    "nv_codec_headers": {
+      "name": "nv-codec-headers",
+      "tag": "n13.0.19.1",
+      "commit": "88fee5c37318c991a8762d423530f91681e32e3a",
+      "git_url": "https://github.com/FFmpeg/nv-codec-headers.git",
+      "nvenc_api": "13.0",
+      "min_driver": "570.00",
+      "license": "MIT",
+      "url": "https://codeload.github.com/FFmpeg/nv-codec-headers/tar.gz/88fee5c37318c991a8762d423530f91681e32e3a",
+      "archive": "nv_codec_headers-88fee5c37318c991a8762d423530f91681e32e3a.tar.gz",
+      "dir": "nv-codec-headers-88fee5c37318c991a8762d423530f91681e32e3a",
+      "sha256": "a5f838f82e6208505102c2ce257673288846b18092f1f66368340b1338cd93f4",
+      "size": 84045
+    },
+    "x265": {
+      "name": "x265",
+      "version": "4.1",
+      "commit": "1d117bed4747758b51bd2c124d738527e30392cb",
+      "git_url": "https://bitbucket.org/multicoreware/x265_git.git",
+      "license": "GPL-2.0-or-later",
+      "url": "https://codeload.github.com/videolan/x265/tar.gz/1d117bed4747758b51bd2c124d738527e30392cb",
+      "archive": "x265-1d117bed4747758b51bd2c124d738527e30392cb.tar.gz",
+      "dir": "x265-1d117bed4747758b51bd2c124d738527e30392cb",
+      "sha256": "ddb45be97924ab3d5da78e9c436418a12f812ae856cf3547e29e2bd69edcdf82",
+      "size": 1727318
+    },
+    "amf": {
+      "name": "AMF",
+      "commit": "57ee0cfb0e1a08d9041f77435653794c1b012be0",
+      "git_url": "https://github.com/GPUOpen-LibrariesAndSDKs/AMF.git",
+      "license": "MIT",
+      "url": "https://codeload.github.com/GPUOpen-LibrariesAndSDKs/AMF/tar.gz/57ee0cfb0e1a08d9041f77435653794c1b012be0",
+      "archive": "amf-57ee0cfb0e1a08d9041f77435653794c1b012be0.tar.gz",
+      "dir": "AMF-57ee0cfb0e1a08d9041f77435653794c1b012be0",
+      "sha256": "4255b6cbf2637c778da77ce77ccbb89e92870b3047af5fd56bb680b043ea60b5",
+      "size": 624605813
+    },
+    "modern_headers": {
+      "name": "nv-codec-headers",
+      "version": "n13.1.15.0",
+      "license": "MIT",
+      "url": "https://codeload.github.com/FFmpeg/nv-codec-headers/tar.gz/0a6fba9a2820628b8103464f4c8753ee05838baa",
+      "archive": "modern_headers-0a6fba9a2820628b8103464f4c8753ee05838baa.tar.gz",
+      "dir": "nv-codec-headers-0a6fba9a2820628b8103464f4c8753ee05838baa",
+      "commit": "0a6fba9a2820628b8103464f4c8753ee05838baa",
+      "sha256": "1d2070546de622fd6074a99d4b283e727988b7c3624ef85f97b88962264314d2",
+      "size": 86265
+    },
+    "x264": {
+      "name": "x264",
+      "version": "core 164 r3108",
+      "license": "GPL-2.0-or-later",
+      "url": "https://codeload.github.com/mirror/x264/tar.gz/31e19f92f00c7003fa115047ce50978bc98c3a0d",
+      "archive": "x264-31e19f92f00c7003fa115047ce50978bc98c3a0d.tar.gz",
+      "dir": "x264-31e19f92f00c7003fa115047ce50978bc98c3a0d",
+      "commit": "31e19f92f00c7003fa115047ce50978bc98c3a0d",
+      "sha256": "d053c9d86988d6bc78237ca5205865c5ddf99c98ef4cd9927eec8f6d388f6dd9",
+      "size": 943381
+    },
+    "zimg": {
+      "name": "zimg",
+      "version": "3.0.5",
+      "license": "WTFPL",
+      "url": "https://codeload.github.com/sekrit-twc/zimg/tar.gz/e5b0de6bebbcbc66732ed5afaafef6b2c7dfef87",
+      "archive": "zimg-e5b0de6bebbcbc66732ed5afaafef6b2c7dfef87.tar.gz",
+      "dir": "zimg-e5b0de6bebbcbc66732ed5afaafef6b2c7dfef87",
+      "commit": "e5b0de6bebbcbc66732ed5afaafef6b2c7dfef87",
+      "sha256": "3ab062eff30067799997bc3e911c0108a5b8cbcd6e0ef14053f17ff0ecd0add8",
+      "size": 326769
+    },
+    "opencl_headers": {
+      "name": "OpenCL-Headers",
+      "version": "v2024.10.24",
+      "license": "Apache-2.0",
+      "url": "https://codeload.github.com/KhronosGroup/OpenCL-Headers/tar.gz/4ea6df132107e3b4b9407f903204b5522fdffcd6",
+      "archive": "opencl_headers-4ea6df132107e3b4b9407f903204b5522fdffcd6.tar.gz",
+      "dir": "OpenCL-Headers-4ea6df132107e3b4b9407f903204b5522fdffcd6",
+      "commit": "4ea6df132107e3b4b9407f903204b5522fdffcd6",
+      "sha256": "fa754f59be79a59e2870712c21619803259b03008c1d82e5eaaa74a3e36b0b72",
+      "size": 85220
+    },
+    "opencl_loader": {
+      "name": "OpenCL-ICD-Loader",
+      "version": "v2024.10.24",
+      "license": "Apache-2.0",
+      "url": "https://codeload.github.com/KhronosGroup/OpenCL-ICD-Loader/tar.gz/5907ac1114079de4383cecddf1c8640e3f52f92b",
+      "archive": "opencl_loader-5907ac1114079de4383cecddf1c8640e3f52f92b.tar.gz",
+      "dir": "OpenCL-ICD-Loader-5907ac1114079de4383cecddf1c8640e3f52f92b",
+      "commit": "5907ac1114079de4383cecddf1c8640e3f52f92b",
+      "sha256": "1def7925feee07af69c0babe65a350a5ce0c59e70e781c4a4a1a562810212f13",
+      "size": 98254
+    },
+    "dav1d": {
+      "name": "dav1d",
+      "version": "1.5.5",
+      "license": "BSD-2-Clause",
+      "url": "https://codeload.github.com/videolan/dav1d/tar.gz/6c7bee685677fd997a431302be4fea8ea4017606",
+      "archive": "dav1d-6c7bee685677fd997a431302be4fea8ea4017606.tar.gz",
+      "dir": "dav1d-6c7bee685677fd997a431302be4fea8ea4017606",
+      "commit": "6c7bee685677fd997a431302be4fea8ea4017606",
+      "sha256": "725d0ebe5bd19316aaaeee84a170b0f6f3930fc7cf53fa0c5bbe3c86ba1c2b15",
+      "size": 1773416
+    }
+  },
+  "build_tools": {
+    "msys2": {
+      "url": "https://github.com/msys2/msys2-installer/releases/download/2026-11-20/msys2-base-x86_64-20261120.tar.xz",
+      "archive": "msys2-base-x86_64-20261120.tar.xz",
+      "sha256": "bd267f65e3656706d5e3b27d4f7d6c498e8ee3a54fcc3be200b7079bfc01f74a",
+      "size": 42463788
+    },
+    "make": {
+      "url": "https://repo.msys2.org/msys/x86_64/make-4.4.1-2-x86_64.pkg.tar.zst",
+      "archive": "make-4.4.1-2-x86_64.pkg.tar.zst",
+      "sha256": "2408af61717dae87b00c855b132769a125c708907fc94a46bb16dae076113e5c",
+      "size": 519783
+    },
+    "autotools": [
+      {
+        "archive": "autoconf-wrapper-20260320-3-any.pkg.tar.zst",
+        "url": "https://repo.msys2.org/msys/x86_64/autoconf-wrapper-20260320-3-any.pkg.tar.zst",
+        "sha256": "b8999a4e34de53a813450591681b82e439c250806fbd081e8751386970964aec",
+        "size": 4995
+      },
+      {
+        "archive": "autoconf2.72-2.72-4-any.pkg.tar.zst",
+        "url": "https://repo.msys2.org/msys/x86_64/autoconf2.72-2.72-4-any.pkg.tar.zst",
+        "sha256": "65b3a37edf8bb4221d38db910ce1acc1ed879c7bcba33faa058066d06d35e7b0",
+        "size": 339599
+      },
+      {
+        "archive": "automake-wrapper-20260320-3-any.pkg.tar.zst",
+        "url": "https://repo.msys2.org/msys/x86_64/automake-wrapper-20260320-3-any.pkg.tar.zst",
+        "sha256": "463d356d914c579f54d0ca242c71ba98523049300a6a289e81fbab23b6188823",
+        "size": 4470
+      },
+      {
+        "archive": "automake1.18-1.18.1-2-any.pkg.tar.zst",
+        "url": "https://repo.msys2.org/msys/x86_64/automake1.18-1.18.1-2-any.pkg.tar.zst",
+        "sha256": "6f6934ae6749771f627d0ca2170c87fb8c5c22658d8f2a8963154be8601d81ce",
+        "size": 556131
+      },
+      {
+        "archive": "libtool-2.6.2-2-x86_64.pkg.tar.zst",
+        "url": "https://repo.msys2.org/msys/x86_64/libtool-2.6.2-2-x86_64.pkg.tar.zst",
+        "sha256": "7af0712b50e1f440e0b0c9d7cdd30dc25a6ce82180c0cb61c99c62270d253f60",
+        "size": 425543
+      },
+      {
+        "archive": "m4-1.4.21-1-x86_64.pkg.tar.zst",
+        "url": "https://repo.msys2.org/msys/x86_64/m4-1.4.21-1-x86_64.pkg.tar.zst",
+        "sha256": "b561e8871c7599502d9fae7196ee965b3fed3d7af09154eb8d2f5e4d9e5e5106",
+        "size": 258635
+      },
+      {
+        "archive": "perl-5.42.3-5-x86_64.pkg.tar.zst",
+        "url": "https://repo.msys2.org/msys/x86_64/perl-5.42.3-5-x86_64.pkg.tar.zst",
+        "sha256": "fe3076e4066df5f34feed3be5a382bb54b631c0f1d80175e2ca29392191b69d3",
+        "size": 7511572
+      },
+      {
+        "archive": "pkgconf-3.0.11-1-x86_64.pkg.tar.zst",
+        "url": "https://repo.msys2.org/msys/x86_64/pkgconf-3.0.11-1-x86_64.pkg.tar.zst",
+        "sha256": "7a0ab528bac969e66d65f3a0a510cbc85dad3d8a201b421aab94c485a8eb9022",
+        "size": 121011
+      },
+      {
+        "archive": "diffutils-3.12-1-x86_64.pkg.tar.zst",
+        "url": "https://repo.msys2.org/msys/x86_64/diffutils-3.12-1-x86_64.pkg.tar.zst",
+        "sha256": "7902c8ce3d4dd69a0f5e98dc9d5c83c17b23314ba486169db57ef6e2835ce3b6",
+        "size": 394515
+      }
+    ],
+    "cmake": {
+      "version": "4.4.2",
+      "url": "https://github.com/Kitware/CMake/releases/download/v4.4.2/cmake-4.4.2-windows-x86_64.zip",
+      "archive": "cmake-4.4.2-windows-x86_64.zip",
+      "sha256": "e8139d85b3813bc38833142ae1940472e9a587e9b5d2718ac1804c60f4e57a64",
+      "size": 54405968,
+      "license": "BSD-3-Clause"
+    },
+    "meson": {
+      "version": "1.12.1",
+      "commit": "70598bb7825f0f804fb31ec2795de5e79e7692a0",
+      "url": "https://codeload.github.com/mesonbuild/meson/tar.gz/70598bb7825f0f804fb31ec2795de5e79e7692a0",
+      "archive": "meson-1.12.1.tar.gz",
+      "dir": "meson-70598bb7825f0f804fb31ec2795de5e79e7692a0",
+      "sha256": "b2e94cdeb1f0a773b10760c1add9bb4d359e79d35528679324e3eb679c8ac662",
+      "size": 5094555,
+      "license": "Apache-2.0"
+    },
+    "ninja": {
+      "version": "1.13.2",
+      "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip",
+      "archive": "ninja-win-1.13.2.zip",
+      "dir": "ninja-1.13.2",
+      "sha256": "07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65",
+      "size": 291570,
+      "license": "Apache-2.0"
+    }
+  },
+  "common_configure": [
+    "--enable-libx264",
+    "--enable-libdav1d",
+    "--enable-libzimg",
+    "--enable-opencl",
+    "--enable-cuda-llvm",
+    "--disable-cuda-nvcc",
+    "--disable-cuda-sdk",
+    "--disable-libnpp",
+    "--nvccflags=--cuda-gpu-arch=sm_61 -O2",
+    "--extra-version=SportCamHUD-P10.59L3"
+  ],
+  "variants": {
+    "modern": {
+      "nv_codec_headers": "modern_headers",
+      "configure": [
+        "--disable-programs",
+        "--disable-avdevice",
+        "--disable-avfilter"
+      ],
+      "files": [
+        "avcodec-63.dll",
+        "avformat-63.dll",
+        "avutil-61.dll",
+        "swresample-7.dll",
+        "swscale-10.dll"
+      ]
+    },
+    "cli": {
+      "nv_codec_headers": "nv_codec_headers",
+      "configure": [
+        "--disable-shared",
+        "--enable-static"
+      ],
+      "files": [
+        "ffmpeg.exe",
+        "ffprobe.exe"
+      ]
+    }
+  },
+  "toolchain_runtime_sources": [
+    {
+      "name": "llvm-mingw-build-recipes",
+      "commit": "e1878a59f8bf3e1a73afe28f1b83168b1d029ed8",
+      "url": "https://codeload.github.com/mstorsjo/llvm-mingw/tar.gz/e1878a59f8bf3e1a73afe28f1b83168b1d029ed8",
+      "archive": "llvm-mingw-build-recipes-e1878a59f8bf3e1a73afe28f1b83168b1d029ed8.tar.gz",
+      "sha256": "a3ac2ba6387cc2eb61a3277ebecf411b4125fd8afc42da9a36bb2c29a01dfac4",
+      "size": 71070,
+      "license": "Apache-2.0 WITH LLVM-exception"
+    },
+    {
+      "name": "mingw-w64",
+      "commit": "a3d93999ef0521681d45e445c39964a7af0f593f",
+      "url": "https://codeload.github.com/mingw-w64/mingw-w64/tar.gz/a3d93999ef0521681d45e445c39964a7af0f593f",
+      "archive": "mingw-w64-a3d93999ef0521681d45e445c39964a7af0f593f.tar.gz",
+      "sha256": "c08776647d5744df7f6ae2bf131da4c9c0fd9934f7a11ecc85cd5692d4b01b62",
+      "size": 15823524,
+      "license": "ZPL-2.1 / public domain / BSD"
+    },
+    {
+      "name": "llvm-project",
+      "commit": "0d261d1ca552c95a8f007e061c787ac7132fbcbc",
+      "url": "https://codeload.github.com/llvm/llvm-project/tar.gz/0d261d1ca552c95a8f007e061c787ac7132fbcbc",
+      "archive": "llvm-project-0d261d1ca552c95a8f007e061c787ac7132fbcbc.tar.gz",
+      "sha256": "789daf32fa2cd2ee844fc0262bacf84bc0edaebe780ec2d1669e9b0b047dd410",
+      "size": 277685987,
+      "license": "Apache-2.0 WITH LLVM-exception"
+    }
+  ]
+}

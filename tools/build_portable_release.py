@@ -390,10 +390,12 @@ exit /b %APP_EXIT_CODE%
 
 NOTICES = """SportCamHUD portable — third-party components
 
-FFmpeg (runtime/common/ffmpeg/ffmpeg.exe, ffprobe.exe): gyan.dev "full_build",
-  configured with --enable-gpl --enable-version3 -> GPLv3. Redistribution must
-  be accompanied by an offer of the corresponding source
-  (https://www.gyan.dev/ffmpeg/builds/ and https://ffmpeg.org/download.html).
+FFmpeg (runtime/common/ffmpeg/ffmpeg.exe, ffprobe.exe): SportCamHUD pinned GPL
+  FFmpeg n9.0.1 static build (tools/build_generic_ffmpeg_nvenc13.py --variant cli,
+  tools/ffmpeg_gpl_candidate_sources.lock.json), configured with --enable-gpl
+  --enable-version3 --enable-static -> GPLv3. Redistribution is accompanied by
+  the corresponding source (https://github.com/malcerz/SportCamHUD and
+  https://github.com/malcerz/SportCamHUD/releases).
 FFmpeg shared libraries for the Intel backend (runtime/intel/bin/av*.dll, sw*.dll):
   FFmpeg project, licence per their build configuration (LGPL/GPL); source at ffmpeg.org.
 Generic D3D11 uses separate FFmpeg shared builds in runtime/generic/bin and
