@@ -50,7 +50,7 @@ def build_archives(out_dir: Path, *, fetch_pinned: bool = False, audit_only: boo
     src_zip = out_dir / f"SportCamHUD-{version}-{short}-source.zip"
     if src_zip.exists():
         src_zip.unlink()
-    archived_count = csa.create_source_archive(REPO, src_zip)
+    archived_count = csa.create_source_archive(REPO, src_zip, commit=commit)
     src_sha = sha256_file(src_zip)
 
     pascal_pins = json.loads((REPO / "tools" / "generic_ffmpeg_nvenc13_pins.json").read_text(encoding="utf-8"))

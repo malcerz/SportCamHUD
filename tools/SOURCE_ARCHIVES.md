@@ -11,3 +11,5 @@ binaria runtime wymagają osobnego manifestu dystrybucji. Nie uruchamiaj
 sync_portable ani build_portable w celu tworzenia archiwum źródeł.
 Nie używaj rekurencyjnego Compress-Archive na całym katalogu repozytorium:
 reguły `.gitignore` nie filtrują takiego ZIP-a.
+
+Archiwum zawiera pliki z HEAD. Osobisty layout i lokalne presety pozostają w katalogu roboczym.

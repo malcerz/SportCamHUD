@@ -72,9 +72,11 @@ def test_first_native_preview_state_is_not_lost():
     renderer.handle = None
 
 
-def test_native_font_uses_same_resolved_file_family():
+def test_native_font_uses_same_resolved_file_family(tmp_path):
     from PIL import ImageFont
-    font = Path(__file__).resolve().parents[1] / "third_party/Digital-7 Mono PL.ttf"
+    from src.gui.layout_manager import resolve_font_path
+    font = tmp_path / "custom-font.ttf"
+    font.write_bytes(Path(resolve_font_path("Courier New")).read_bytes())
     assert _resolve_native_font_family({"font": str(font)}, {}) == ImageFont.truetype(str(font), 10).getname()[0]
     assert _resolve_native_font_family({"font": ""}, {"global": {"font": "Arial"}}) == "Arial"
 

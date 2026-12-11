@@ -399,6 +399,7 @@ def normalize_layout(layout_path: Path | str | None, video_width: int, video_hei
 def resolve_font_path(family_name: str) -> str:
     """Znajduje ścieżkę pliku czcionki dla podanej nazwy rodziny (Windows)."""
     from src.indicators.helpers import resolve_indicator_font_path
-    return resolve_indicator_font_path(family_name, default_font_path="")
+    default = resolve_indicator_font_path("Arial", default_font_path="")
+    return resolve_indicator_font_path(family_name, default_font_path=default)
 
 

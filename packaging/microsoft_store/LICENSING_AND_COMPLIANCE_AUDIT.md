@@ -61,3 +61,9 @@ Dokument zawiera faktyczną ocenę komponentów wchodzących w skład pakietu MS
 3. **Link „Postaw mi kawę”:** Może wymagać doprecyzowania w notatkach dla certyfikacji (dobrowolna donacja bez żadnych korzyści w aplikacji) lub decyzji użytkownika o ukryciu w wariancie Store.
 4. **Zdolność `runFullTrust`:** Wymaga podania uzasadnienia w Partner Center (szablon gotowego uzasadnienia znajduje się w `PARTNER_CENTER_GUIDE.md`).
 5. **Dane prywatne i sekrety:** Pakiet MSIX budowany przez `tools/build_msix_release.py` eksportuje kod wyłącznie z commita Git i nie zawiera żadnych tokenów, kluczy API, prywatnych presetów ani plików wideo.
+
+## 6. Aktualizacja P10.59L2 — grafiki i czcionki
+
+- Prywatny Digital-7 Mono PL usunięto z bieżącego drzewa Git i mechanizmów pakietowania. Domyślny layout wydawniczy używa systemowego Arial. Aplikacja umożliwia używanie zainstalowanych czcionek i własnych plików TTF/OTF.
+- Kanoniczna ikona Lean jest przezroczystą pochodną `Ico/rewer1.png`. Według właściciela oryginał wygenerowano przez AI dla projektu, a `assets/SportCam.ico` i `ikona.jpg` powstały w ChatGPT. Ustalenie dotyczy pochodzenia. Status praw autorskich nie został niezależnie ustalony.
+- Bieżące ustalenia dotyczące wycofanej czcionki i dawnej ikony są zamknięte. Font pozostaje w historycznych commitach, tagach i generowanych z nich archiwach źródeł. Dawna ikona pozostaje dostępna m.in. w paczce aplikacyjnej `runtime-p10-48`. Blokery Corresponding Source dla FFmpeg i libmpv pozostają otwarte.

@@ -1,6 +1,7 @@
 # Wideo (duże pliki binarne)
 *.mp4
 *.png
+!/wzor/rower_ico.png
 !packaging/microsoft_store/Assets/*.png
 !packaging/microsoft_store/Screenshots/*.png
 *.MP4

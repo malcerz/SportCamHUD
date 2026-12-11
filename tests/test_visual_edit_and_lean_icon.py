@@ -539,3 +539,34 @@ def test_preview_mixin_compatible_provider_hud_preserved():
     provider.data_layout = current_data_layout
     assert provider is not None
     assert provider.at_time(0.0) is not None
+
+def test_builtin_lean_alpha_rotation_and_fixed_pivot():
+    from PIL import ImageChops, ImageOps
+    from src.indicators.lean import get_lean_gpu_transform_info
+
+    cfg = {"graphic": "bike", "x": 50, "y": 50, "show_label": False, "show_value": False,
+           "show_reference": False, "show_ticks": False}
+    anchors = []
+    rotated = []
+    for value in (-24.0, 0.0, 24.0):
+        info = get_lean_gpu_transform_info(
+            canvas_w=640, canvas_h=360, layout={}, key="lean_indicator", value=value, cfg=cfg,
+            min_dim=360, fs=16, outline=1, thickness=1, size_px=72, ss=1,
+        )
+        angle, graphic, px, py, screen_x, screen_y, *_ = info
+        assert angle == value
+        assert (px, py) == (graphic.width / 2, graphic.height)
+        assert graphic.height == 72
+        assert graphic.getchannel("A").getextrema() == (0, 255)
+        alpha = graphic.getchannel("A")
+        assert ImageChops.difference(alpha, ImageOps.mirror(alpha)).getextrema()[1] <= 1
+        anchors.append((screen_x, screen_y))
+        image, *_ = _render_lean_indicator(
+            640, 360, {}, "", "lean_indicator", value, "°", "", cfg, 360, 1, 16, None,
+            -30, 30, 0, 1, 72, 1,
+        )
+        rotated.append(image.getchannel("A"))
+    assert anchors[0] == anchors[1] == anchors[2]
+    assert ImageChops.difference(rotated[0], rotated[2]).getbbox()
+    left, _, right, _ = rotated[1].getbbox()
+    assert abs(left + right - rotated[1].width) <= 1

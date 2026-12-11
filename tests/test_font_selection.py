@@ -125,3 +125,16 @@ def test_font_invalidation_and_distinct_raster() -> None:
     assert not np.array_equal(img_arial1, img_cour)
     # Reverting to Arial must produce exact match
     assert np.array_equal(img_arial1, img_arial2)
+
+def test_generic_font_resolution_uses_user_file_and_falls_back_without_rewriting_preset(tmp_path):
+    from src.ffmpeg.generic_d3d11_exporter import _resolve_generic_hud_font_path
+    from src.gui.layout_manager import resolve_font_path
+
+    custom = tmp_path / "my-courier.ttf"
+    custom.write_bytes(COURIER.read_bytes())
+    assert Path(_resolve_generic_hud_font_path(str(custom))) == custom.resolve()
+
+    preset = {"global": {"font": str(tmp_path / "old-private-font.ttf")}}
+    original = json.dumps(preset)
+    assert _resolve_generic_hud_font_path(preset["global"]["font"]) == resolve_font_path("Arial")
+    assert json.dumps(preset) == original

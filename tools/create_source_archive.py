@@ -1,4 +1,4 @@
-"""Archive current Git-tracked files, excluding Python bytecode.
+"""Archive Git-tracked files from a commit, excluding Python bytecode.
 
 This is a source snapshot, not a portable runtime distribution. Tracked native
 binaries (including .pyd) are preserved; ignored runtime files are not included.
@@ -12,31 +12,23 @@ import subprocess
 import zipfile
 
 
-def source_members(root: Path) -> list[Path]:
-    tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=root)
-    members = []
-    for name in tracked.decode("utf-8").split("\0"):
-        if not name:
-            continue
-        relative = Path(name)
-        if "__pycache__" in {part.lower() for part in relative.parts}:
-            continue
-        if relative.suffix.lower() in {".pyc", ".pyo"}:
-            continue
-        if (root / relative).is_file():
-            members.append(relative)
-    return members
-
-
-def create_source_archive(root: Path, output: Path) -> int:
+def create_source_archive(root: Path, output: Path, *, commit: str = "HEAD") -> int:
     root, output = root.resolve(), output.resolve()
-    members = source_members(root)
     output.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_DEFLATED) as archive:
-        for relative in members:
-            if (root / relative).resolve() != output:
-                archive.write(root / relative, relative.as_posix())
-    return len(members)
+    excludes = [f":(exclude,glob)**/{pattern}" for pattern in ("__pycache__/**", "*.pyc", "*.pyo")]
+    # Exclusive creation preserves any existing archive if the caller reuses its name.
+    with output.open("xb") as stream:
+        try:
+            subprocess.run(
+                ["git", "archive", "--format=zip", commit, "--", ".", *excludes],
+                cwd=root, stdout=stream, check=True,
+            )
+        except BaseException:
+            stream.close()
+            output.unlink()
+            raise
+    with zipfile.ZipFile(output) as archive:
+        return sum(not member.is_dir() for member in archive.infolist())
 
 
 if __name__ == "__main__":

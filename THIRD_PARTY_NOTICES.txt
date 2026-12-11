@@ -161,13 +161,16 @@ Third-Party Components
    - Binary distributions (Portable ZIP / SFX EXE / MSIX) do NOT ship
      third-party proprietary fonts; fallback rendering uses installed Windows
      system fonts (e.g., Segoe UI / Arial).
-   - Note: third_party/Digital-7 Mono PL.ttf (Style-7, "Freeware for personal
-     use") exists in the source checkout only and is excluded from all binary
-     distributions; see SOURCE_PROVENANCE_MANIFEST.json for repository cleanup
-     status.
-   - HUD vector icons (src/assets/icons/svg/*.svg) and application assets are
-     part of SportCamHUD; wzor/rower_ico.png and ikona.jpg provenance is tracked
-     in SOURCE_PROVENANCE_MANIFEST.json.
+   - The former third_party/Digital-7 Mono PL.ttf is a private user font
+     excluded from all current source and binary distributions. Users can
+     select installed fonts or their own TTF/OTF files. The release templates
+     use system Arial. No Arial or seven-segment font file is bundled.
+   - The project owner states that assets/SportCam.ico and ikona.jpg were
+     generated with ChatGPT and that the replacement Lean icon
+     (wzor/rower_ico.png, derived from Ico/rewer1.png) was generated with AI
+     for the project. These statements record provenance. Copyright status
+     has not been independently established. The prior Lean image of unknown
+     license and the private font may remain accessible in historical artifacts.
    - Online map tiles (OpenStreetMap, CARTO, Esri World Imagery) are fetched at
      runtime under each provider's terms of use and attribution requirements.
 

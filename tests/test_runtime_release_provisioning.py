@@ -39,8 +39,10 @@ def test_every_shipped_component_has_a_release_source():
                      "runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd",
                      "runtime/telemetry_parser/telemetry_parser/telemetry_parser.cp314-win_amd64.pyd",
                      "runtime/generic/bin/avcodec-63.dll", "runtime/generic/bin_pascal/avcodec-63.dll",
-                     "libmpv-2.dll", "wzor/rower_ico.png"):
+                     "libmpv-2.dll"):
         assert required in names, required
+    assert "wzor/rower_ico.png" not in names
+    assert not any("digital-7" in n.lower() for n in names)
     for e in pr.entries():
         if e.get("provided_by") or not e["required"] and "not shipped" in e.get("purpose", ""):
             continue                       # identical file at another pinned path / optional, not shipped
@@ -143,3 +145,32 @@ def test_pascal_actions_artifact_is_not_the_default_source(monkeypatch, tmp_path
     monkeypatch.setattr(pr, "_download_pascal_from_gh_actions", lambda **k: pytest.fail("expiring artifact used"))
     monkeypatch.setattr(sys, "argv", ["provision_runtime.py", "--vendors", "generic_pascal"])
     assert pr.main() == 1                                   # reported missing, Actions never contacted
+
+def test_app_provisioning_never_reads_withdrawn_icon_payload(tmp_path, monkeypatch):
+    import io
+
+    dll, icon = b"pinned libmpv bytes", b"withdrawn icon bytes"
+    entry = _entry("libmpv-2.dll", dll, pr.PINNED_EXTRA[0]["download_url"])
+    entry["range_only"] = pr.PINNED_EXTRA[0]["range_only"]
+    source = _package(tmp_path / "historical.zip", {"libmpv-2.dll": dll, "wzor/rower_ico.png": icon})
+    payload = source.read_bytes()
+    with zipfile.ZipFile(source) as archive:
+        withdrawn = archive.getinfo("wzor/rower_ico.png")
+        manifest = archive.getinfo("manifest.json")
+
+    class Response(io.BytesIO):
+        status = 206
+
+    def urlopen(request, timeout):
+        start, end = map(int, request.get_header("Range").removeprefix("bytes=").split("-"))
+        assert end < withdrawn.header_offset or start >= manifest.header_offset
+        response = Response(payload[start:end + 1])
+        response.headers = {"Content-Range": f"bytes {start}-{end}/{len(payload)}"}
+        return response
+
+    monkeypatch.setattr(pr.urllib.request, "urlopen", urlopen)
+    packages = pr.PackageSource(None, True, [entry])
+    target = tmp_path / "app" / "libmpv-2.dll"
+    assert pr.provision_from_package(entry, target, packages) == "downloaded"
+    assert target.read_bytes() == dll
+    assert list(target.parent.iterdir()) == [target]

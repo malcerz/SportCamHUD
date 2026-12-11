@@ -49,7 +49,7 @@ def test_readmes_and_notices_declare_gplv3_and_preserve_third_party_copyrights()
     assert "GPL-3.0-or-later" in notices
     assert "Corresponding Source" in notices
     assert "FFmpeg" in notices and "libmpv" in notices and "PySide6" in notices
-    assert "Digital-7 Mono PL.ttf" in notices and "excluded from all binary" in notices
+    assert "Digital-7 Mono PL.ttf" in notices and "excluded from all current source and binary" in notices
 
 
 def test_source_provenance_manifest_pins_and_no_private_data() -> None:
@@ -172,7 +172,36 @@ def test_corresponding_source_archiver_blocks_incomplete_and_succeeds_in_audit_o
 
     report = ccsa.build_archives(tmp_path / "audit", audit_only=True)
     assert report["ready_for_gpl_binary_release"] is False
+    assert report["blocked_assets"] == []
     assert len(report["blocked_binaries"]) == 3
     assert len(report["blocked_assets"]) == 1
     assert (tmp_path / "audit" / report["source_archive"]["path"]).is_file()
     assert (tmp_path / "audit" / report["bin_pascal_source_manifest"]).is_file()
+
+def test_committed_release_assets_and_private_layout_isolation(tmp_path: Path) -> None:
+    from build_portable_release import export_commit
+    from create_source_archive import create_source_archive
+    from runtime_dist_check import LEAN_ICON, LEAN_ICON_SHA256, verify_dist_assets
+
+    dist = tmp_path / "portable"
+    export_commit("HEAD", dist)
+    assert verify_dist_assets(dist) == []
+    assert json.loads((dist / "def_layout.json").read_bytes())["global"]["font"] == "Arial"
+    manifest = json.loads((dist / "SOURCE_PROVENANCE_MANIFEST.json").read_bytes())
+    lean = next(a for a in manifest["repository_assets_audit"] if a["path"] == LEAN_ICON)
+    assert lean["sha256"] == LEAN_ICON_SHA256
+    assert (dist / LEAN_ICON).stat().st_size == lean["size"]
+
+    source = tmp_path / "source.zip"
+    create_source_archive(REPO, source)
+    with zipfile.ZipFile(source) as archive:
+        assert json.loads(archive.read("def_layout.json"))["global"]["font"] == "Arial"
+        assert hashlib.sha256(archive.read(LEAN_ICON)).hexdigest() == LEAN_ICON_SHA256
+        assert "third_party/Digital-7 Mono PL.ttf" not in archive.namelist()
+        assert "Ico/rewer1.png" not in archive.namelist()
+
+    (dist / LEAN_ICON).write_bytes(b"old or unverified")
+    (dist / "Digital-7 Mono PL.ttf").touch()
+    problems = verify_dist_assets(dist)
+    assert any(LEAN_ICON in x for x in problems)
+    assert any("Digital-7 Mono PL.ttf" in x for x in problems)

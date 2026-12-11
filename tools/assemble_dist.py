@@ -6,7 +6,8 @@ import shutil
 import sys
 from pathlib import Path
 
-from runtime_dist_check import is_dead_backup, verify_dist
+from build_portable_release import export_commit
+from runtime_dist_check import excluded_release_font, is_dead_backup, verify_dist
 
 REPO_ROOT = Path(r"C:\_DEV\SportCamHUD-generic").resolve()
 NUITKA_DIST = REPO_ROOT / "build" / "nuitka" / "SportCamHUD.dist"
@@ -28,7 +29,7 @@ def should_exclude_dir(dir_path: Path) -> bool:
 
 def should_exclude_file(file_path: Path) -> bool:
     name = file_path.name.lower()
-    if file_path.suffix.lower() in DENYLIST_FILE_EXTS:
+    if file_path.suffix.lower() in DENYLIST_FILE_EXTS or excluded_release_font(name):
         return True
     # exclude backup patterns like .bak_... and dead binary copies (x.dll.before-preview-..., x.dll.prev)
     if ".bak_" in name or ".prev_" in name or is_dead_backup(name):
@@ -89,35 +90,10 @@ def main():
         print("ERROR: libmpv-2.dll not found in root!")
         sys.exit(1)
 
-    # 3. Copy def_layout.json
-    def_layout = REPO_ROOT / "def_layout.json"
-    if def_layout.exists():
-        print("Copying def_layout.json...")
-        copy_file(def_layout, TARGET_DIST / "def_layout.json")
-
-    # 4. Copy presets
-    presets_dir = REPO_ROOT / "presets"
-    if presets_dir.exists():
-        print("Copying presets...")
-        copy_tree(presets_dir, TARGET_DIST / "presets")
-
-    # 5. Copy assets (SportCam.ico, SportCam_source.png)
-    assets_dir = REPO_ROOT / "assets"
-    if assets_dir.exists():
-        print("Copying assets...")
-        copy_tree(assets_dir, TARGET_DIST / "assets")
-
-    # 6. Copy wzor/rower_ico.png
-    rower_ico = REPO_ROOT / "wzor" / "rower_ico.png"
-    if rower_ico.exists():
-        print("Copying wzor/rower_ico.png...")
-        copy_file(rower_ico, TARGET_DIST / "wzor" / "rower_ico.png")
-
-    # 7. Copy third_party font
-    font_file = REPO_ROOT / "third_party" / "Digital-7 Mono PL.ttf"
-    if font_file.exists():
-        print("Copying third_party/Digital-7 Mono PL.ttf...")
-        copy_file(font_file, TARGET_DIST / "third_party" / "Digital-7 Mono PL.ttf")
+    # Export release templates and artwork from Git, independent of user settings.
+    export_commit("HEAD", TARGET_DIST, paths=[
+        "def_layout.json", "presets", "assets/SportCam.ico", "wzor/rower_ico.png",
+    ])
 
     # 8. Copy src/assets/icons
     icons_dir = REPO_ROOT / "src" / "assets" / "icons"

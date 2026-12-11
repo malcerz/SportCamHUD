@@ -39,4 +39,13 @@ By default, the script **refuses** to mark a release source bundle as complete (
 
 1. **`libmpv-2.dll` (`7079ebfb...`)**: Built by `shinchiro/mpv-winbuild-cmake` (`2026-08-08`, release pruned -> HTTP 404; floating HEAD CMake recipes). **Fix:** Build `libmpv-2.dll` in-house from explicitly pinned commits/tarballs (`mpv`, `FFmpeg`, and enabled dependencies) and archive all source tarballs + build script.
 2. **`ffmpeg.exe` / `ffprobe.exe` & `runtime/generic/bin/av*.dll` (`gyan.dev` `full_build`)**: `gyan.dev` only publishes the FFmpeg upstream commit (`426841da9d` / `bf1b838f2a`), not the exact commits/patches/build scripts for all ~75 statically linked libraries. **Fix:** Replace with an in-house pinned build (extending `tools/build_generic_ffmpeg_nvenc13.py` / `tools/generic_ffmpeg_nvenc13_pins.json`) and archive all constituent tarballs.
-3. **`third_party/Digital-7 Mono PL.ttf`**: Tracked in Git under a "Freeware for personal use / contact for commercial use" license, which is incompatible with GPL-3.0-or-later repository redistribution. **Fix:** Remove from Git (or replace with an SIL OFL / GPL-compatible font) with owner approval.
+
+## 5. Asset provenance and historical distributions
+
+P10.59L2 removes the private Digital-7 Mono PL font from the current Git tree and package inputs. Release templates use system Arial. User layouts keep the saved font selection and use a runtime fallback when the selected font cannot be resolved.
+
+The tracked `wzor/rower_ico.png` is a transparent derivative of `Ico/rewer1.png`. The owner states that the original was AI-generated for the project and that `assets/SportCam.ico` and `ikona.jpg` were generated with ChatGPT. The manifest records the owner's statements and asset hashes. Copyright status has not been independently established.
+
+Earlier Git commits, tags and their generated source archives retain the private font. The historical `runtime-p10-48` app runtime ZIP contains the former Lean icon of unknown license. History, releases and third-party copies can continue to expose historical assets.
+
+The current-distribution findings for those two files are closed. The FFmpeg and libmpv Corresponding Source blockers above remain open.

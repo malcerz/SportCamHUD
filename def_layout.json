@@ -4,7 +4,7 @@
     "text_outline": 1,
     "amd_decode_mode": "gpu",
     "amd_encoder_quality": "QUALITY",
-    "font": "Digital-7 Mono PL",
+    "font": "Arial",
     "amd_codec": "hevc",
     "render_mode": "gpu",
     "amd_hdr_mode": "preserve_hlg"

@@ -115,6 +115,41 @@ REQUIRED_LICENSE_FILES = (
 )
 
 
+LEAN_ICON = "wzor/rower_ico.png"
+LEAN_ICON_SHA256 = "106ef883ea32ca4f86fd92eccb07d0b12982e14feebf83aefa9672a666cec7b9"
+EXCLUDED_ASSET_HASHES = {
+    36540: "012017d083db2368ad66918749ca0dbfc34d70a53fdaf0a5605976ca8d913dbc",  # private font
+    5009: "5df0fc1fd26bea117d03ea8835a64a8147ec91df81f0567772c3b4e9eb75d488",  # old Lean icon
+}
+
+
+def excluded_release_font(name: str) -> bool:
+    path = Path(name)
+    stem = re.sub(r"[ _-]", "", path.stem.lower())
+    return path.suffix.lower() in {".ttf", ".otf", ".ttc"} and stem.startswith(
+        ("digital7", "dseg", "arial")
+    )
+
+
+def verify_release_assets(sizes, read_bytes) -> list[str]:
+    """Check unpacked and archived release files with the same asset rules."""
+    problems = []
+    if LEAN_ICON not in sizes or hashlib.sha256(read_bytes(LEAN_ICON)).hexdigest() != LEAN_ICON_SHA256:
+        problems.append(f"missing or incorrect canonical asset: {LEAN_ICON}")
+    for name, size in sizes.items():
+        forbidden_hash = EXCLUDED_ASSET_HASHES.get(size)
+        if excluded_release_font(name) or (
+            forbidden_hash and hashlib.sha256(read_bytes(name)).hexdigest() == forbidden_hash
+        ):
+            problems.append(f"excluded asset in distribution: {name}")
+    return problems
+
+
+def verify_dist_assets(dist: Path) -> list[str]:
+    sizes = {p.relative_to(dist).as_posix(): p.stat().st_size for p in dist.rglob("*") if p.is_file()}
+    return verify_release_assets(sizes, lambda name: (dist / name).read_bytes())
+
+
 def verify_licenses(dist: Path, *, require_python_license: bool | None = None) -> list[str]:
     """Verify that all required application and third-party license documents exist in ``dist``."""
     problems: list[str] = []
@@ -271,7 +306,7 @@ def verify_dist(dist: Path, *, require_pe: bool = True, dev_tree: bool = False) 
     problems += closure["problems"]
     notes += closure["notes"]
     if not dev_tree:
-        problems += verify_licenses(dist)
+        problems += verify_licenses(dist) + verify_dist_assets(dist)
     return {"dist": str(dist), "ok": not problems, "scope": "dev_tree" if dev_tree else "clean_dist",
             "manifest_files_checked": checked, "intel": intel_info,
             "native_imports_checked": closure["checked"], "problems": problems, "notes": notes}

@@ -4,7 +4,7 @@ Git holds sources and manifests (no DLL is tracked; *.dll is ignored):
   runtime/runtime_manifest.json                       common + vendor + Generic native runtime (size/SHA-256)
   runtime/generic/ffmpeg_runtime_manifest.json        FFmpeg 9.0.1 NVENC 13.1 DLLs of Generic D3D11 (default)
   runtime/generic/ffmpeg_runtime_pascal_manifest.json FFmpeg 9.0.1 NVENC 13.0 DLLs (Pascal / driver < 610)
-plus PINNED_EXTRA below (repo-root files: libmpv, graphic assets).
+plus PINNED_EXTRA below (repo-root files: libmpv).
 
 For every listed file that is missing the script, in this order:
   1. verifies a file already in place (never overwrites a different working file, except the NVIDIA
@@ -71,14 +71,11 @@ VENDORS = ("common", "amd", "intel", "nvidia", "generic")
 
 # Repo-root runtime files that are not part of runtime/runtime_manifest.json.
 # libmpv-2.dll: GUI preview player (download_mpv.py fetches mpv-dev builds; this pins the validated build).
-# wzor/rower_ico.png: bicycle icon of the lean (tilt) HUD indicator (src/indicators/lean.py).
 PINNED_EXTRA = [
     {"path": "libmpv-2.dll", "vendor": "app", "size": 119725568,
      "sha256": "7079ebfba8459573a45279f2cc23feb6b228b47c43821cf0620fa5eff9ae1ca1",
-     "download_url": f"{RELEASE_PREFIX}{RUNTIME_RELEASE_TAG}/sportcamhud-runtime-app-win-x64.zip"},
-    {"path": "wzor/rower_ico.png", "vendor": "app", "size": 5009,
-     "sha256": "5df0fc1fd26bea117d03ea8835a64a8147ec91df81f0567772c3b4e9eb75d488",
-     "download_url": f"{RELEASE_PREFIX}{RUNTIME_RELEASE_TAG}/sportcamhud-runtime-app-win-x64.zip"},
+     "download_url": f"{RELEASE_PREFIX}{RUNTIME_RELEASE_TAG}/sportcamhud-runtime-app-win-x64.zip",
+     "range_only": True},
 ]
 
 
@@ -321,6 +318,57 @@ def download_nvidia_package(entry: dict) -> bytes:
     return download_release_asset(entry["download_url"], entry["size"] + 65536)
 
 
+class ReleaseZipRanges(io.RawIOBase):
+    """Seekable release ZIP access without fetching unrelated member payloads."""
+
+    def __init__(self, url: str, limit: int):
+        _split_release_url(url)
+        self.url = url
+        self.position = 0
+        _, self.size = self._fetch("0-0", 1)
+        if not 0 < self.size <= limit:
+            raise ValueError("runtime ZIP exceeds the expected size")
+
+    def _fetch(self, byte_range: str, length: int) -> tuple[bytes, int]:
+        # A distinct URL per range prevents a redirect cache from mixing responses.
+        request = urllib.request.Request(
+            f"{self.url}?provision-range={byte_range}",
+            headers={"Range": f"bytes={byte_range}", "User-Agent": "SportCamHUD-provision"},
+        )
+        with urllib.request.urlopen(request, timeout=120) as response:
+            span = re.fullmatch(r"bytes (\d+-\d+)/(\d+)", response.headers.get("Content-Range", ""))
+            if response.status != 206 or span is None or span[1] != byte_range:
+                raise ValueError("ZIP byte ranges unavailable; use --from or --release-dir")
+            data = response.read(length + 1)
+        if len(data) != length:
+            raise ValueError("runtime ZIP range size mismatch")
+        return data, int(span[2])
+
+    def tell(self) -> int:
+        return self.position
+
+    def seekable(self) -> bool:
+        return True
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
+        start = (0, self.position, self.size)[whence]
+        if start + offset < 0:
+            raise OSError("negative ZIP offset")
+        self.position = start + offset
+        return self.position
+
+    def read(self, size: int = -1) -> bytes:
+        end = self.size if size < 0 else min(self.position + size, self.size)
+        if end <= self.position:
+            return b""
+        data, total = self._fetch(f"{self.position}-{end - 1}", end - self.position)
+        if total != self.size:
+            raise ValueError("runtime ZIP size changed between requests")
+        self.position = end
+        return data
+
+
+
 class PackageSource:
     """Release packages by URL: from a local mirror directory or GitHub, each fetched once per run."""
 
@@ -362,7 +410,14 @@ def _write_atomic(dst: Path, data: bytes) -> None:
 
 
 def provision_from_package(entry: dict, dst: Path, packages: PackageSource) -> str:
-    data = extract_from_package(io.BytesIO(packages.get(entry["download_url"])), entry)
+    url = entry["download_url"]
+    if entry.get("range_only") and packages.release_dir is None and packages.allow_download:
+        # The historical app ZIP also contains a withdrawn icon. Read the
+        # directory, manifest and pinned libmpv member only.
+        with ReleaseZipRanges(url, entry["size"] + (1 << 20)) as archive:
+            data = extract_from_package(archive, entry)
+    else:
+        data = extract_from_package(io.BytesIO(packages.get(url)), entry)
     _write_atomic(dst, data)
     return "downloaded" if packages.release_dir is None else "extracted"
 

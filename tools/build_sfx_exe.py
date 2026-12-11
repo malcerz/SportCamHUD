@@ -26,7 +26,7 @@ LAUNCHER_DIR = REPO_ROOT / "tools" / "sfx_launcher"
 CSC = Path(r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
 MAGIC = b"SCHUD-SFX-PAYLD1"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from runtime_dist_check import REQUIRED_LICENSE_FILES  # noqa: E402
+from runtime_dist_check import REQUIRED_LICENSE_FILES, verify_release_assets  # noqa: E402
 
 
 def verify_zip_licenses(zf: zipfile.ZipFile, names: list[str]) -> list[str]:
@@ -84,6 +84,9 @@ def main() -> int:
         meta = json.loads(z.read("SportCamHUD/build_meta.json"))
         names = [n for n in z.namelist() if not n.endswith("/")]
         lic_problems = verify_zip_licenses(z, names)
+        sizes = {n.removeprefix("SportCamHUD/"): z.getinfo(n).file_size
+                 for n in names if n.startswith("SportCamHUD/")}
+        lic_problems += verify_release_assets(sizes, lambda name: z.read(f"SportCamHUD/{name}"))
         if lic_problems:
             print("[!] License compliance check failed for input portable ZIP:")
             for p in lic_problems:

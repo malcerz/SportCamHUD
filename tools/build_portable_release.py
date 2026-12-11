@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from provision_runtime import NVIDIA_DLL, matches, provision_nvidia
-from runtime_dist_check import verify_licenses
+from runtime_dist_check import verify_dist_assets, verify_licenses
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -74,7 +74,7 @@ COMMIT_PATHS = [
     "pyproject.toml", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.txt",
     "SOURCE_PROVENANCE_MANIFEST.json", "docs/CORRESPONDING_SOURCE.md",
     "licenses", "Start_SportCamHUD.cmd", "def_layout.json",
-    "presets", "src",
+    "presets", "src", "wzor/rower_ico.png",
     "third_party/gpmf-parser/LICENSE-APACHE",
     "third_party/gpmf-parser/LICENSE-MIT",
     "third_party/gpmf-parser/LICENSE.txt",
@@ -86,7 +86,6 @@ COMMIT_EXCLUDE_DIRS = {"__pycache__", "sportcamhud.egg-info", "bikeridehud.egg-i
 # Untracked runtime files from the working tree: (source, destination).
 WORKTREE_FILES = [
     ("libmpv-2.dll", "libmpv-2.dll"),
-    ("wzor/rower_ico.png", "wzor/rower_ico.png"),
     ("runtime/common/ffmpeg/ffmpeg.exe", "runtime/common/ffmpeg/ffmpeg.exe"),
     ("runtime/common/ffmpeg/ffprobe.exe", "runtime/common/ffmpeg/ffprobe.exe"),
     ("runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd", "runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd"),
@@ -217,11 +216,12 @@ def git(*args: str) -> bytes:
     return subprocess.check_output(["git", *args], cwd=REPO)
 
 
-def export_commit(commit: str, target: Path) -> str:
+def export_commit(commit: str, target: Path, *, paths: list[str] | None = None) -> str:
     full = git("rev-parse", commit).decode().strip()
-    paths = list(COMMIT_PATHS)
-    if git("ls-tree", "--name-only", full, "--", "README_PL.md"):
-        paths.append("README_PL.md")
+    if paths is None:
+        paths = list(COMMIT_PATHS)
+        if git("ls-tree", "--name-only", full, "--", "README_PL.md"):
+            paths.append("README_PL.md")
     data = git("archive", "--format=tar", full, *paths)
     with tarfile.open(fileobj=io.BytesIO(data)) as tar:
         for m in tar.getmembers():
@@ -535,7 +535,7 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
     if violations:
         raise RuntimeError("Denylist violations:\n" + "\n".join(violations))
 
-    license_problems = verify_licenses(target, require_python_license=with_python)
+    license_problems = verify_licenses(target, require_python_license=with_python) + verify_dist_assets(target)
     if license_problems:
         raise RuntimeError("License compliance gate failed:\n" + "\n".join(license_problems))
 

@@ -472,16 +472,9 @@ _PREVAL_INFLIGHT: dict[tuple, threading.Event] = {}
 
 
 def _resolve_generic_hud_font_path(font_path: Optional[str]) -> Optional[str]:
-    if font_path and os.path.exists(str(font_path)):
-        return str(font_path)
-    for cand in (
-        r"C:\GoPro\Digital-7 Mono PL.ttf",
-        r"C:\Windows\Fonts\arialbd.ttf",
-        r"C:\Windows\Fonts\arial.ttf",
-    ):
-        if os.path.exists(cand):
-            return cand
-    return None
+    from src.gui.layout_manager import resolve_font_path
+
+    return resolve_font_path(font_path or "Arial") or None
 
 
 def _font_signature(font_path: Optional[str]) -> tuple[str, int, int]:

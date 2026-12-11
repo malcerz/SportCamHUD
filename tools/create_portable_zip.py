@@ -6,6 +6,8 @@ import time
 import zipfile
 from pathlib import Path
 
+from runtime_dist_check import verify_dist_assets
+
 REPO_ROOT = Path(r"C:\_DEV\SportCamHUD-generic").resolve()
 SOURCE_DIR = REPO_ROOT / "dist" / "SportCamHUD"
 ZIP_PATH = REPO_ROOT / "dist" / "SportCamHUD-1.15-win64-portable.zip"
@@ -19,6 +21,10 @@ def create_zip():
     if not SOURCE_DIR.exists():
         print(f"ERROR: Source directory {SOURCE_DIR} does not exist!")
         sys.exit(1)
+
+    problems = verify_dist_assets(SOURCE_DIR)
+    if problems:
+        raise SystemExit("\n".join(problems))
 
     if ZIP_PATH.exists():
         print("Removing existing zip file...")

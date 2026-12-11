@@ -231,23 +231,33 @@
       "size": 36540,
       "license": "Freeware for personal use; commercial use requires contacting Style-7 (Sizenko Alexander, 2008)",
       "shipped_in_binary_packages": false,
-      "tracked_in_git": true,
-      "status": "BLOCKED_NONFREE_IN_REPO",
-      "blocker_reason": "Personal-use-only / non-commercial freeware font is incompatible with GPL-3.0-or-later repository distribution. Must be removed from Git or replaced with an OFL/GPL-compatible font by owner decision."
+      "tracked_in_git": false,
+      "status": "REMOVED_FROM_CURRENT_DISTRIBUTION",
+      "note": "Owner identifies this as a private user font. It remains in historical Git commits and tags."
     },
     {
       "path": "wzor/rower_ico.png",
-      "sha256": "5df0fc1fd26bea117d03ea8835a64a8147ec91df81f0567772c3b4e9eb75d488",
-      "size": 5009,
-      "status": "REQUIRES_OWNER_COPYRIGHT_CONFIRMATION",
-      "note": "Embedded Adobe Photoshop XMP date 2024-04-25; owner confirmation recommended before publishing under GPL-3.0-or-later."
+      "sha256": "106ef883ea32ca4f86fd92eccb07d0b12982e14feebf83aefa9672a666cec7b9",
+      "size": 12764,
+      "status": "TRACKED_PROJECT_ASSET",
+      "tracked_in_git": true,
+      "shipped_in_binary_packages": true,
+      "source": "Ico/rewer1.png (owner-supplied original)",
+      "source_sha256": "cb70300f4ed0494def999ec6125a2f9100a0c877ec2e1cff1fb8172bfb7e88ea",
+      "note": "Owner declares AI generation for the project. The RGBA derivative has a centred silhouette, a contrast outline and a transparent background. Copyright status has not been independently established.",
+      "supersedes": {
+        "sha256": "5df0fc1fd26bea117d03ea8835a64a8147ec91df81f0567772c3b4e9eb75d488",
+        "size": 5009,
+        "status": "REMOVED_FROM_CURRENT_DISTRIBUTION",
+        "note": "Owner declares Internet origin with unknown license. Former bytes remain in the historical runtime-p10-48 app package."
+      }
     },
     {
       "path": "assets/SportCam.ico",
       "sha256": "ff504a90a69e9409af0e7a37f372da50f4c7e0ad6d632a59f0d4e332602bd6eb",
       "size": 169510,
       "status": "TRACKED_PROJECT_ASSET",
-      "note": "Owner confirmation of icon creation rights recommended."
+      "note": "Owner declares generation with ChatGPT. Copyright status has not been independently established."
     },
     {
       "path": "ikona.jpg",
@@ -256,7 +266,7 @@
       "shipped_in_binary_packages": false,
       "tracked_in_git": true,
       "status": "TRACKED_PROJECT_ASSET",
-      "note": "Owner confirmation of image creation rights recommended."
+      "note": "Owner declares generation with ChatGPT. Copyright status has not been independently established."
     }
   ]
 }

@@ -22,49 +22,6 @@ void FontCache::Init(IDWriteFactory* pDWriteFactory) {
         m_pDWriteFactory->QueryInterface(__uuidof(IDWriteFactory3), (void**)&m_pDWriteFactory3);
     }
 
-    const wchar_t* bundledFonts[] = {
-        L"C:\\_DEV\\SportCamHUD\\third_party\\Digital-7 Mono PL.ttf",
-        L"third_party\\Digital-7 Mono PL.ttf",
-        L"C:\\Users\\adminik\\AppData\\Local\\Microsoft\\Windows\\Fonts\\digital-7 (mono).ttf",
-        L"C:\\Users\\adminik\\AppData\\Local\\Microsoft\\Windows\\Fonts\\digital-7 mono.ttf",
-        L"C:\\Users\\adminik\\AppData\\Local\\Microsoft\\Windows\\Fonts\\digital-7.ttf",
-    };
-
-    IDWriteFontSetBuilder* pBuilder = nullptr;
-    if (m_pDWriteFactory3) {
-        m_pDWriteFactory3->CreateFontSetBuilder(&pBuilder);
-    }
-
-    for (const wchar_t* fontPath : bundledFonts) {
-        if (GetFileAttributesW(fontPath) != INVALID_FILE_ATTRIBUTES) {
-            AddFontResourceExW(fontPath, FR_PRIVATE, NULL);
-            m_loadedFontFiles.push_back(fontPath);
-
-            if (pBuilder && m_pDWriteFactory3) {
-                IDWriteFontFaceReference* pFaceRef = nullptr;
-                HRESULT hr = m_pDWriteFactory3->CreateFontFaceReference(fontPath, nullptr, 0, DWRITE_FONT_SIMULATIONS_NONE, &pFaceRef);
-                if (SUCCEEDED(hr) && pFaceRef) {
-                    pBuilder->AddFontFaceReference(pFaceRef);
-                    pFaceRef->Release();
-                }
-            }
-        }
-    }
-
-    if (pBuilder && m_pDWriteFactory3) {
-        IDWriteFontSet* pFontSet = nullptr;
-        HRESULT hr = pBuilder->CreateFontSet(&pFontSet);
-        if (SUCCEEDED(hr) && pFontSet) {
-            IDWriteFontCollection1* pCollection1 = nullptr;
-            hr = m_pDWriteFactory3->CreateFontCollectionFromFontSet(pFontSet, &pCollection1);
-            if (SUCCEEDED(hr) && pCollection1) {
-                if (m_pCustomCollection) m_pCustomCollection->Release();
-                m_pCustomCollection = pCollection1;
-            }
-            pFontSet->Release();
-        }
-        pBuilder->Release();
-    }
 }
 
 void FontCache::Clear() {
