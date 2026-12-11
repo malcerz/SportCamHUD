@@ -1,6 +1,6 @@
 # SportCamHUD — P10.59L3 · własny FFmpeg GPL z kompletnym Corresponding Source
 
-Data: 2026-12-11. **Status: wdrożono lokalnie w gałęzi `main` (`b123b4e`), z pełną walidacją ABI, izolacji, funkcji CLI/LIVE MUX oraz eksportów AMD + CPU. Walidacja sprzętowa NVIDIA RTX / Intel Iris Xe / Quadro P400 + UHD 730: `NOT TESTED` na stanowisku AMD.**
+Data: 2026-12-11. **Status: wdrożono lokalnie w gałęzi `main` (`b123b4e`), z pełną walidacją ABI, izolacji, funkcji CLI/LIVE MUX, offline rebuild obu wariantów (`modern` i `cli`), paczką walidacji cross-GPU oraz eksportów AMD + CPU. Walidacja sprzętowa NVIDIA RTX / Intel Iris Xe / Quadro P400 + UHD 730: `NOT TESTED` na stanowisku AMD.**
 
 ## 1. Zakres prac, architektura wariantów i stan Git
 
@@ -129,7 +129,10 @@ Testy wykonano kanonicznym harnessie SportCamHUD na zintegrowanym układzie **AM
 
 - **Krótka kolejka mieszana + STOP + restart (`<external-staging>/validation\candidate\mixed-queue`, `SC_H_MAX_FRAMES=60`):**
   - `STOP`: zadanie 1 `cancelled` („Anulowano (STOP)”), zadanie 2 pozostało `queued` (`wall=21.0 s`).
-  - Pełne uruchomienie po restarcie: oba zadania (`out_1.mp4` Generic + wycięcie `0.40:0.80` -> `12.04 FPS`; `out_2.mp4` AMD DJI -> `24.77 FPS`, `wall=16.9 s`) uzyskały `status="done"`, pełne dekodowanie wideo (60 klatek) i audio (94 ramki AAC) z `rc=0`. (Uwaga: równoległa próba z `CPU` w `run_queue.py` napotkała zastany błąd w `prepared_native_hud.py:37` `AttributeError` przy `sources_reloaded=False`; uruchomienie kolejki przeniesiono na dysk `F:` z powodu ~11 GB wolnego miejsca w katalogu głównym.)
+  - Pełne uruchomienie po restarcie: oba zadania (`out_1.mp4` Generic + wycięcie `0.40:0.80` -> `12.04 FPS`; `out_2.mp4` AMD DJI -> `24.77 FPS`, `wall=16.9 s`) uzyskały `status="done"`, pełne dekodowanie wideo (60 klatek) i audio (94 ramki AAC) z `rc=0`. (Uruchomienie kolejki przeniesiono na dysk `F:` z powodu ~11 GB wolnego miejsca w katalogu głównym.)
+- **Osobne zadanie diagnostyczne (poza zakresem P10.59L3): błąd kolejki CPU w `src/prepared_native_hud.py:37`:**
+  - Podczas uruchomienia `run_queue.py` (`generic` + `cpu`) w teście `mixed-queue` przy `[QUEUE RESTORE] sources_reloaded=False` ścieżka `render_tab.py:2321` -> `project_mixin.py:2545` (`export_readiness_state`) -> `project_mixin.py:2155` (`_hud_data_readiness`) -> `prepare_native_states(export_provider)` w `src/prepared_native_hud.py:37` (`gps = provider.cache.static.gps_track or []`) rzucała `AttributeError: 'NoneType' object has no attribute 'static'`, co powodowało timeout watchdoga kolejki po 10,1 s (`Render worker did not start`).
+  - Błąd występował już na bazowym runtime Gyan (zastany przed zmianami P10.59L3) i nie był naprawiany w bieżącym zadaniu — odnotowany jako osobne zadanie diagnostyczne dla kolejki CPU po `QUEUE RESTORE`.
 - **Kontrole końcowe po finalnym commicie `b123b4e`:**
   - `provision_runtime.py --vendors common,amd,intel,nvidia,generic,generic_pascal,app --check` -> `provision: OK`, `rc=0` (opcjonalne `intel/bin/avdevice-63.dll` i `avfilter-12.dll` oznaczone `required: false`).
   - `runtime_dist_check.py <workspace> --dev-tree --load-intel` -> `runtime_dist_check: OK`, `problems: []`, `rc=0`.
@@ -155,13 +158,34 @@ Zlokalizowane poza repozytorium poza repozytorium:
 - **Corresponding Source repozytorium (`<external-staging>/candidates\corresponding-source`):**
   - `SportCamHUD-1.18.0-b123b4e-source.zip` — `95 955 406 B`, `5862` pliki, SHA-256 `735208bd892cc2889973c6d97f4bab24373ef24d6cf30897f1589d8c594844a1`
   - `ffmpeg-n9.0.1-gpl-source-manifest.json`, `bin_pascal-ffmpeg-n9.0.1-nvenc13-source-manifest.json`, `corresponding_source_report.json` oraz `native_snapshots/*.zip` dla 6 commitów `SC_H_*`.
-- **Weryfikacja ponownej kompilacji offline (`task-378`):**
-  - Ze spakowanych archiwów na izolowanym drzewie poza repozytorium bez dostępu do sieci przebudowano wariant `modern` (`llvm-mingw 20261006`, `zlib`, `libvpl`, `x265`, `x264`, `zimg`, `opencl`, `dav1d`, `ffmpeg-modern`, `exit=0`).
-  - Przebudowane 5 DLL przeszło `sc_h_generic_verify_libav_abi()` z kodem `0` (`ABI_OK runtime avcodec 63.1.101 avformat 63.1.101 avutil 61.1.101 (9.0.1-SportCamHUD-P10.59L3) headers 63.20/63.10/61.14`). Tymczasowy katalog rekompilacji usunięto po weryfikacji.
+- **Weryfikacja ponownej kompilacji offline obu wariantów (`task-378` Modern i `task-622` CLI):**
+  - Po audycie stwierdzono początkowo brak offline'owego testu ponownej kompilacji dla wariantu CLI — uzupełniono go z archiwów ze `SportCamHUD-P10.59L3-ffmpeg-sources.zip`:
+    - **Wariant `modern` (`task-378`):** przebudowany w izolowanym drzewie bez dostępu do sieci (`llvm-mingw 20261006`, `zlib`, `libvpl`, `x265`, `x264`, `zimg`, `opencl`, `dav1d`, `ffmpeg-modern`, `exit=0`); wszystkie 5 DLL przeszło `sc_h_generic_verify_libav_abi()` z kodem `0` (`ABI_OK runtime avcodec 63.1.101 avformat 63.1.101 avutil 61.1.101 (9.0.1-SportCamHUD-P10.59L3) headers 63.20/63.10/61.14`).
+    - **Wariant `cli` (`task-622` / `task-650`):** przebudowany z przypiętych archiwów `SportCamHUD-P10.59L3-ffmpeg-sources.zip` na dysku NVMe (`ffmpeg.exe` 47 085 056 B, `ffprobe.exe` 46 903 808 B; różnica SHA-256 względem pierwotnego `47 075 840 B` wynika wyłącznie ze ścieżek `--prefix`/`--nvcc` zaszytych w binarce), `ffmpeg -version`, `ffprobe -version`, test kodowania `lavfi` -> `libx264` (`exit=0`) oraz audyt opcji `compare_cli` (`missing_required` puste we wszystkich 9 kategoriach).
+  - Tymczasowe katalogi rekompilacji usunięto po weryfikacji; sprawdzono brak pozostałych procesów kompilacji i testów.
+
+## 10a. Zabezpieczenie lokalnych commitów i paczka walidacyjna cross-GPU
+
+Aby umożliwić walidację tych samych binariów i kodu (`b123b4e8d718b924d19f09e254c9f9641502f364`) na stanowiskach RTX 5070 Ti, Surface Iris Xe i DELLUCK Quadro P400/UHD 730 bez wypychania lokalnego `main` na GitHub:
+
+- Zabezpieczono wszystkie 7 lokalnych commitów (`origin/main` `248dee8d` .. `HEAD` `b123b4e`):
+  - lokalna gałąź zapasowa `backup/p10-59l3-b123b4e` (`b123b4e8d718b924d19f09e254c9f9641502f364`);
+  - pełny samodzielny bundle `SportCamHUD-local-main-b123b4e.bundle` (`88 407 191 B`, SHA-256 `fe10ad9278d3fed335506f6dbcdedc1c9a417ba3071f05ec6c0f377a5a2a9b5e`, `git bundle verify` -> `exit=0`);
+  - przyrostowy bundle `SportCamHUD-origin-to-b123b4e.bundle` (`152 798 B`, SHA-256 `c2d1becd0e55b3b3442d2601828226ccfbdf482e9a7da2777dddb8266c02bc87`, `git bundle verify` -> `exit=0`);
+  - 7 plików `git format-patch` w `<external-staging>/candidates\cross-gpu-validation\patches\`.
+- Przygotowano spójną paczkę transferową `<external-staging>/candidates\SportCamHUD-P10.59L3-cross-gpu-validation.zip` (`137 064 553 B`, SHA-256 `a7e9af3f3989211c60487209838cfdd2763f6d9471dda6685ec12aaff8fb3709`) zawierającą oba bundle, patche, `SportCamHUD-P10.59L3-ffmpeg-runtime.zip`, skrypt `Apply_P10_59L3_Validation.ps1` (obsługujący istniejący checkout oraz `-CloneFresh -ReleaseDir ... -SeedFrom ...`), `README_VALIDATION.md` i `SHA256SUMS.txt`.
+- Przeprowadzono smoke-test świeżego klonu z paczki (`Apply_P10_59L3_Validation.ps1 -CloneFresh -ReleaseDir ...\runtime-release -SeedFrom ...`, `task-578`): `git clone` -> `HEAD=b123b4e`, `provision: OK`, `runtime_dist_check: OK` (`problems: []`, `intel_loaded: true`, `exit=0`).
 
 ## 11. Instrukcja walidacji tych samych binariów na pozostałych GPU (bez rekompilacji FFmpeg)
 
-Na każdym ze stanowisk należy użyć dokładnie tej samej paczki `SportCamHUD-P10.59L3-ffmpeg-runtime.zip` (lub checkoutu commita `b123b4e` + skopiowania gotowych `runtime/common/ffmpeg/*`, `runtime/generic/bin/av*.dll`, `sw*.dll`, `runtime/intel/bin/*`), **bez ponownej kompilacji FFmpeg**:
+Na każdym ze stanowisk należy użyć paczki `SportCamHUD-P10.59L3-cross-gpu-validation.zip` (oraz w razie świeżego klonu bez istniejących binariów `runtime-release\` z `<external-staging>/candidates\runtime-release`), **bez ponownej kompilacji FFmpeg** i bez wypychania `main`:
+
+0. Zastosować kod (`b123b4e`) i identyczne binaria na docelowym stanowisku:
+   ```powershell
+   .\Apply_P10_59L3_Validation.ps1 -TargetRepo <SCIEZKA_REPO>
+   # lub dla czystego katalogu z użyciem lokalnego lustra runtime-release i VC++ CRT/Python DLL:
+   .\Apply_P10_59L3_Validation.ps1 -TargetRepo <SCIEZKA_REPO> -CloneFresh -ReleaseDir <SCIEZKA_RUNTIME_RELEASE> -SeedFrom <ISTNIEJACY_SPORTCAMHUD>
+   ```
 
 1. Zweryfikować integralność i ABI:
    ```powershell
