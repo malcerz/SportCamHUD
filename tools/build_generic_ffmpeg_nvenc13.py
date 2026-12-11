@@ -112,6 +112,7 @@ def pe_imports(path: Path) -> list[str]:
 
 
 def obtain_archive(pin: dict, cache: Path, archives: Path | None, fetch: bool) -> Path:
+    label = pin.get("name") or pin.get("archive", "archive")
     dst = cache / "archives" / pin["archive"]
     if dst.is_file() and sha256(dst) == pin["sha256"]:
         return dst
@@ -124,13 +125,13 @@ def obtain_archive(pin: dict, cache: Path, archives: Path | None, fetch: bool) -
             None,
         )
         if src is None:
-            raise SystemExit(f"{pin['name']}: no archive with SHA-256 {pin['sha256']} in {archives}")
+            raise SystemExit(f"{label}: no archive with SHA-256 {pin['sha256']} in {archives}")
         shutil.copyfile(src, dst)
-        print(f"[archive] {pin['name']}: {src} (sha256 ok)")
+        print(f"[archive] {label}: {src} (sha256 ok)")
         return dst
     if not fetch:
         raise SystemExit(
-            f"{pin['name']} archive missing in cache {cache}.\n"
+            f"{label} archive missing in cache {cache}.\n"
             f"Run with --fetch (downloads {pin['url']}) or --archives DIR."
         )
     part = dst.with_suffix(dst.suffix + ".part")
@@ -141,7 +142,7 @@ def obtain_archive(pin: dict, cache: Path, archives: Path | None, fetch: bool) -
     got = sha256(part)
     if got != pin["sha256"]:
         part.unlink(missing_ok=True)
-        raise SystemExit(f"{pin['name']}: SHA-256 mismatch: got {got}, expected {pin['sha256']}")
+        raise SystemExit(f"{label}: SHA-256 mismatch: got {got}, expected {pin['sha256']}")
     part.replace(dst)
     return dst
 

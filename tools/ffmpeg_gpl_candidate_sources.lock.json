@@ -197,6 +197,7 @@
       "license": "BSD-3-Clause"
     },
     "meson": {
+      "name": "meson",
       "version": "1.12.1",
       "commit": "70598bb7825f0f804fb31ec2795de5e79e7692a0",
       "url": "https://codeload.github.com/mesonbuild/meson/tar.gz/70598bb7825f0f804fb31ec2795de5e79e7692a0",
@@ -207,6 +208,7 @@
       "license": "Apache-2.0"
     },
     "ninja": {
+      "name": "ninja",
       "version": "1.13.2",
       "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip",
       "archive": "ninja-win-1.13.2.zip",
