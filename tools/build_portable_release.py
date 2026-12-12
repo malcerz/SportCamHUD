@@ -53,8 +53,12 @@ EXPECTED_SHA256 = {
     # Intel Native D3D11/oneVPL, P10.59E1a: SC_H migration + native SC_H_*>TELEM_* env, ABI preserved;
     # previous telem_intel_native.dll 7cc71ac2 (P10.58G) superseded.
     "runtime/intel/bin/sc_h_intel_native.dll": "7110b6c854af7a978b7d0aa397453ace9386e333581ea99000a8dbd57574e5aa",
+    # In-house GPL libmpv-2.dll (P10.59L4: mpv v0.41.0-920-gdd5d17d32 + static FFmpeg n9.0.1);
+    # replaces unverified shinchiro/mpv-winbuild-cmake build 7079ebfb.
+    "libmpv-2.dll": "1323a467ab5bbc1e80d4f042867821167af2616571b2f4ee802c072fd22659d2",
 }
 FORBIDDEN_SHA256 = {
+    "7079ebfba8459573a45279f2cc23feb6b228b47c43821cf0620fa5eff9ae1ca1",  # Superseded shinchiro libmpv-2.dll without Corresponding Source
     "12b048fe5673b68e8b320b31c058f713368717641fd491bd5f66cd335d463495",  # Superseded P10.53E telem_d3d11_generic.dll before SC_H migration
     "7cc71ac2b9f09a67c9f0d69aed1c1bb12eea565e719d4903c4c27924a22c96c9",  # Superseded P10.58G telem_intel_native.dll before SC_H migration
     "b3004eec457a08643b5b41d8e630bbce1429e2f52bdc215b74e3282fd38f6272",  # Superseded P10.58D telem_amd_native.dll without bounded LIVE MUX I/O / GPU waits
@@ -397,11 +401,14 @@ FFmpeg (runtime/common/ffmpeg/ffmpeg.exe, ffprobe.exe): SportCamHUD pinned GPL
   the corresponding source (https://github.com/malcerz/SportCamHUD and
   https://github.com/malcerz/SportCamHUD/releases).
 FFmpeg shared libraries for the Intel backend (runtime/intel/bin/av*.dll, sw*.dll):
-  FFmpeg project, licence per their build configuration (LGPL/GPL); source at ffmpeg.org.
-Generic D3D11 uses separate FFmpeg shared builds in runtime/generic/bin and
-  runtime/generic/bin_pascal. Source, build configuration and exact binaries
-  are identified in the accompanying FFmpeg runtime manifests.
-libmpv (libmpv-2.dll): mpv project, GPLv2+/LGPLv2.1+ depending on build; source at mpv.io.
+  SportCamHUD pinned GPL FFmpeg n9.0.1 Modern shared build (tools/build_generic_ffmpeg_nvenc13.py
+  --variant modern, tools/ffmpeg_gpl_candidate_sources.lock.json) -> GPLv3.
+Generic D3D11 uses the same Modern build in runtime/generic/bin and the pinned Pascal
+  FFmpeg shared build in runtime/generic/bin_pascal. Source, build configuration and exact
+  binaries are identified in the accompanying FFmpeg runtime manifests and SOURCE_PROVENANCE_MANIFEST.json.
+libmpv (libmpv-2.dll): SportCamHUD pinned GPL build of mpv v0.41.0-920-gdd5d17d32 with
+  statically linked FFmpeg 9.0.1 (tools/build_libmpv_gpl.py, tools/libmpv_gpl_sources.lock.json)
+  -> GPLv3+; Corresponding Source in libmpv-gpl-win64-corresponding-source.zip.
 Python (python/): Python Software Foundation License.
 PySide6 / Qt 6 (python/Lib/site-packages/PySide6, shiboken6): LGPLv3 (dynamically
   linked, unmodified); Qt sources at https://download.qt.io/.
@@ -446,9 +453,11 @@ def verify_amd_dll(path: Path) -> dict[str, Any]:
             "build_info": build_info}
 
 
-def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
+def build(commit: str, target: Path, with_python: bool, *, internal_test_version: str | None = None) -> dict[str, Any]:
     if target.exists() and any(target.iterdir()):
         raise RuntimeError(f"SAFETY STOP: target {target} exists and is not empty")
+    if internal_test_version is not None and not re.fullmatch(r"\d+(?:\.\d+)+", internal_test_version):
+        raise RuntimeError(f"Invalid --internal-test-version: {internal_test_version!r}")
     target.mkdir(parents=True, exist_ok=True)
 
     full_commit = export_commit(commit, target)
@@ -512,7 +521,22 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
     (target / "Start_SportCamHUD.cmd").write_text(LAUNCHER.replace("\n", "\r\n"), encoding="ascii")
     if not (target / "THIRD_PARTY_NOTICES.txt").is_file():
         (target / "THIRD_PARTY_NOTICES.txt").write_text(NOTICES, encoding="utf-8")
-    app_version = re.search(r"APP_VERSION\s*=\s*'([^']+)'", (target / "src/version.py").read_text()).group(1)
+    version_py = target / "src/version.py"
+    version_text = version_py.read_text(encoding="utf-8")
+    repo_app_version = re.search(r"APP_VERSION\s*=\s*'([^']+)'", version_text).group(1)
+    if internal_test_version is not None:
+        patched_version, replaced = re.subn(
+            r"(APP_VERSION\s*=\s*')([^']+)(')",
+            rf"\g<1>{internal_test_version}\g<3>",
+            version_text,
+            count=1,
+        )
+        if replaced != 1:
+            raise RuntimeError("Failed to patch staged src/version.py for --internal-test-version")
+        version_py.write_text(patched_version, encoding="utf-8")
+        app_version = internal_test_version
+    else:
+        app_version = repo_app_version
     (target / "build_meta.json").write_text(json.dumps({"commit": full_commit[:7]}), encoding="utf-8")
     amd_check = verify_amd_dll(target / "runtime/amd/bin/sc_h_amd_native.dll")
     ffmpeg_version = subprocess.run([str(target / "runtime/common/ffmpeg/ffmpeg.exe"), "-hide_banner", "-version"],
@@ -580,9 +604,18 @@ def build(commit: str, target: Path, with_python: bool) -> dict[str, Any]:
         "total_bytes": total,
         "files": files,
     }
+    if internal_test_version is not None:
+        manifest["internal_test_only"] = True
+        manifest["public_release_allowed"] = False
+        manifest["repo_app_version"] = repo_app_version
+        manifest["internal_test_notice"] = (
+            "INTERNAL TEST ONLY — DO NOT PUBLISH PUBLICLY "
+            "(private owner test package; not for public distribution)"
+        )
     (target / "portable_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return {"target": str(target), "commit": full_commit, "files": len(files) + 1,
             "total_mb": round(total / 1e6, 1), "app_version": app_version,
+            "internal_test_only": internal_test_version is not None,
             "python": py_info.get("python_version")}
 
 
@@ -591,8 +624,16 @@ def main() -> None:
     ap.add_argument("--commit", default="HEAD")
     ap.add_argument("--target", default=str(REPO / "dist" / "portable-stage"))
     ap.add_argument("--no-python", action="store_true", help="do not bundle the Python runtime")
+    ap.add_argument(
+        "--internal-test-version",
+        default=None,
+        help="INTERNAL TEST ONLY: override staged APP_VERSION without modifying repo src/version.py; marks package non-publishable",
+    )
     args = ap.parse_args()
-    print(json.dumps(build(args.commit, Path(args.target).resolve(), not args.no_python), indent=2))
+    print(json.dumps(
+        build(args.commit, Path(args.target).resolve(), not args.no_python, internal_test_version=args.internal_test_version),
+        indent=2,
+    ))
 
 
 if __name__ == "__main__":

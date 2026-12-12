@@ -66,6 +66,11 @@ def main() -> int:
     ap.add_argument("--out-dir", required=True, type=Path)
     ap.add_argument("--name", default="SportCamHUD-1.18.0-win64.exe")
     ap.add_argument("--file-version", default="1.18.0.0")
+    ap.add_argument(
+        "--allow-internal-test",
+        action="store_true",
+        help="Required to wrap an INTERNAL TEST ONLY portable ZIP; never for public GitHub Releases",
+    )
     args = ap.parse_args()
 
     expected = args.sha256_file.read_text(encoding="utf-8").split()[0].lower()
@@ -92,6 +97,10 @@ def main() -> int:
             for p in lic_problems:
                 print(f"    - {p}")
             return 1
+    is_internal_test = bool(manifest.get("internal_test_only"))
+    if is_internal_test and not args.allow_internal_test:
+        print("[!] Refusing to build SFX from INTERNAL TEST ONLY ZIP without --allow-internal-test")
+        return 1
     app_version = manifest["app_version"]
     commit_full = manifest["source_commit"]
     commit = meta["commit"]
@@ -102,7 +111,11 @@ def main() -> int:
         print("[!] ZIP entries outside SportCamHUD/")
         return 1
     build_id = f"{app_version}-{commit}-{payload_sha[:16]}"
-    product_version = f"{app_version} (portable P10.54, commit {commit})"
+    if is_internal_test:
+        product_version = f"{app_version} (INTERNAL TEST ONLY, commit {commit})"
+        print("[*] WARNING: INTERNAL TEST ONLY build — DO NOT PUBLISH PUBLICLY")
+    else:
+        product_version = f"{app_version} (portable P10.54, commit {commit})"
     print(f"[*] app_version={app_version} commit={commit_full} build_id={build_id} entries={len(names)}")
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -165,8 +178,15 @@ def main() -> int:
         "file_version": args.file_version,
         "product_version": product_version,
         "mechanism": ".NET Framework 4.x launcher stub + stored portable ZIP payload + trailer; one-time extraction to %LOCALAPPDATA%\\Programs\\SportCamHUD",
+        "internal_test_only": is_internal_test,
+        "public_release_allowed": not is_internal_test,
         "built_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
+    if is_internal_test:
+        info["internal_test_notice"] = manifest.get(
+            "internal_test_notice",
+            "INTERNAL TEST ONLY — DO NOT PUBLISH PUBLICLY",
+        )
     (args.out_dir / "sfx_build_info.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
     print(json.dumps(info, indent=2))
     return 0

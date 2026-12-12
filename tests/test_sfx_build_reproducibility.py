@@ -39,12 +39,14 @@ def test_build_sfx_exe_synthetic_roundtrip_and_tamper_rejection(tmp_path: Path) 
     sample_py = b"print('ok')\n"
     sample_sha = hashlib.sha256(sample_py).hexdigest()
     build_meta = json.dumps({"commit": "0123456"}).encode("utf-8")
-    from runtime_dist_check import REQUIRED_LICENSE_FILES  # noqa: E402
+    from runtime_dist_check import LEAN_ICON, REQUIRED_LICENSE_FILES  # noqa: E402
+    lean_bytes = (REPO / LEAN_ICON).read_bytes()
     manifest_files = [
         {"path": "SportCamHUD.py", "size": len(sample_py), "sha256": sample_sha},
         {"path": "build_meta.json", "size": len(build_meta), "sha256": hashlib.sha256(build_meta).hexdigest()},
         {"path": "python/python.exe", "size": 2},
         {"path": "src/marker.txt", "size": 2},
+        {"path": LEAN_ICON, "size": len(lean_bytes), "sha256": hashlib.sha256(lean_bytes).hexdigest()},
     ]
     py_lic = (REPO / "python" / "LICENSE.txt").read_bytes() if (REPO / "python" / "LICENSE.txt").is_file() else b"PSF"
     manifest_files.append({"path": "python/LICENSE.txt", "size": len(py_lic)})
@@ -69,6 +71,7 @@ def test_build_sfx_exe_synthetic_roundtrip_and_tamper_rejection(tmp_path: Path) 
         zf.writestr("SportCamHUD/python/python.exe", b"MZ")
         zf.writestr("SportCamHUD/python/LICENSE.txt", py_lic)
         zf.writestr("SportCamHUD/src/marker.txt", b"ok")
+        zf.writestr(f"SportCamHUD/{LEAN_ICON}", lean_bytes)
         zf.writestr("SportCamHUD/portable_manifest.json", manifest)
         for rel, raw in lic_payloads:
             zf.writestr(f"SportCamHUD/{rel}", raw)
@@ -119,3 +122,40 @@ def test_build_sfx_exe_synthetic_roundtrip_and_tamper_rejection(tmp_path: Path) 
     )
     assert r_bad.returncode == 2
     assert not (bad_dir / "SportCamHUD.py").exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows .NET Framework csc.exe SFX test")
+def test_build_sfx_exe_rejects_internal_test_without_flag(tmp_path: Path) -> None:
+    from runtime_dist_check import LEAN_ICON, REQUIRED_LICENSE_FILES  # noqa: E402
+
+    sample_py = b"print('ok')\n"
+    build_meta = json.dumps({"commit": "0123456"}).encode("utf-8")
+    lean_bytes = (REPO / LEAN_ICON).read_bytes()
+    manifest = json.dumps({
+        "schema": "sportcamhud_portable_manifest_v3",
+        "app_version": "1.18.1",
+        "source_commit": "0123456789abcdef0123456789abcdef01234567",
+        "internal_test_only": True,
+        "public_release_allowed": False,
+        "files": [],
+    }).encode("utf-8")
+    zip_path = tmp_path / "internal-test.zip"
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("SportCamHUD/SportCamHUD.py", sample_py)
+        zf.writestr("SportCamHUD/build_meta.json", build_meta)
+        zf.writestr(f"SportCamHUD/{LEAN_ICON}", lean_bytes)
+        zf.writestr("SportCamHUD/portable_manifest.json", manifest)
+        for rel in REQUIRED_LICENSE_FILES:
+            zf.writestr(f"SportCamHUD/{rel}", (REPO / rel).read_bytes())
+    sha_file = tmp_path / "internal-test.zip.sha256"
+    sha_file.write_text(f"{hashlib.sha256(zip_path.read_bytes()).hexdigest()}  {zip_path.name}\n", encoding="utf-8")
+
+    out_dir = tmp_path / "blocked_out"
+    res = subprocess.run(
+        [sys.executable, str(BUILD_SFX), "--zip", str(zip_path), "--sha256-file", str(sha_file),
+         "--out-dir", str(out_dir), "--name", "blocked.exe"],
+        cwd=str(REPO), capture_output=True, text=True, timeout=60,
+    )
+    assert res.returncode == 1
+    assert "INTERNAL TEST ONLY" in res.stdout + res.stderr
+    assert not (out_dir / "blocked.exe").exists()
