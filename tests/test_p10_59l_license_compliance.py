@@ -77,7 +77,12 @@ def test_source_provenance_manifest_pins_and_no_private_data() -> None:
     assert by_path["runtime/generic/bin_pascal/*"]["corresponding_source_status"] == "PINNED_REPRODUCIBLE_IN_REPO"
     assert by_path["runtime/common/ffmpeg/*"]["corresponding_source_status"] == "PINNED_REPRODUCIBLE_IN_REPO"
     assert by_path["runtime/generic/bin/av*.dll (+ provided_by for runtime/intel/bin)"]["corresponding_source_status"] == "PINNED_REPRODUCIBLE_IN_REPO"
-    assert by_path["libmpv-2.dll"]["corresponding_source_status"].startswith("BLOCKED")
+    assert by_path["libmpv-2.dll"]["corresponding_source_status"] == "COMPLETE_IN_COMPANION_ARCHIVE"
+    assert by_path["libmpv-2.dll"]["sha256"] == "1323a467ab5bbc1e80d4f042867821167af2616571b2f4ee802c072fd22659d2"
+    assert by_path["libmpv-2.dll"]["build_script"] == "tools/build_libmpv_gpl.py"
+    assert by_path["libmpv-2.dll"]["source_lock"] == "tools/libmpv_gpl_sources.lock.json"
+    assert by_path["libmpv-2.dll"]["source_archive"]["name"] == "libmpv-gpl-win64-corresponding-source.zip"
+    assert by_path["libmpv-2.dll"]["source_archive"]["sha256"] == "8cd2866c073ca955570520e26b5541866f8aa3b58a250321becd7a96fc9facaa"
 
 
 def test_about_dialog_opens_from_settings_and_shows_gpl_info() -> None:
@@ -164,20 +169,16 @@ def test_build_sfx_exe_blocks_zip_without_required_licenses(tmp_path: Path) -> N
     assert not (tmp_path / "out" / "blocked.exe").exists()
 
 
-def test_corresponding_source_archiver_blocks_incomplete_and_succeeds_in_audit_only(tmp_path: Path) -> None:
+def test_corresponding_source_archiver_succeeds_with_complete_manifest(tmp_path: Path) -> None:
     import create_corresponding_source_archives as ccsa
 
-    with pytest.raises(RuntimeError, match="Corresponding Source incomplete"):
-        ccsa.build_archives(tmp_path / "strict", audit_only=False)
-
-    report = ccsa.build_archives(tmp_path / "audit", audit_only=True)
-    assert report["ready_for_gpl_binary_release"] is False
+    report = ccsa.build_archives(tmp_path / "strict", audit_only=False)
+    assert report["ready_for_gpl_binary_release"] is True
     assert report["blocked_assets"] == []
-    assert len(report["blocked_binaries"]) == 1
-    assert report["blocked_binaries"][0]["path"] == "libmpv-2.dll"
-    assert (tmp_path / "audit" / report["source_archive"]["path"]).is_file()
-    assert (tmp_path / "audit" / report["bin_pascal_source_manifest"]).is_file()
-    assert (tmp_path / "audit" / report["ffmpeg_gpl_source_manifest"]).is_file()
+    assert report["blocked_binaries"] == []
+    assert (tmp_path / "strict" / report["source_archive"]["path"]).is_file()
+    assert (tmp_path / "strict" / report["bin_pascal_source_manifest"]).is_file()
+    assert (tmp_path / "strict" / report["ffmpeg_gpl_source_manifest"]).is_file()
 
 def test_committed_release_assets_and_private_layout_isolation(tmp_path: Path) -> None:
     from build_portable_release import export_commit

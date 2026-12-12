@@ -35,10 +35,14 @@ py -3.14 tools\create_corresponding_source_archives.py --out-dir dist\correspond
 
 By default, the script **refuses** to mark a release source bundle as complete (`exit 1`) while any distributed GPL/LGPL binary has `BLOCKED_*` status in `SOURCE_PROVENANCE_MANIFEST.json`. Pass `--audit-only` to generate the SportCamHUD source snapshot + `bin_pascal` source bundle + provenance report while inspecting remaining third-party blockers.
 
-## 4. Current Blockers to Resolve Before Release 1.19.0
+## 4. Corresponding Source Status & Remaining Release Gates Before 1.19.0
 
-1. **`libmpv-2.dll` (`7079ebfb...`)**: Built by `shinchiro/mpv-winbuild-cmake` (`2026-08-08`, release pruned -> HTTP 404; floating HEAD CMake recipes). **Fix:** Build `libmpv-2.dll` in-house from explicitly pinned commits/tarballs (`mpv`, `FFmpeg`, and enabled dependencies) and archive all source tarballs + build script (planned for P10.59L4).
-2. **`ffmpeg.exe` / `ffprobe.exe` & `runtime/generic/bin/av*.dll`**: **Resolved locally in P10.59L3** — replaced `gyan.dev` binaries with in-house pinned GPLv3 builds (`tools/build_generic_ffmpeg_nvenc13.py` + `tools/ffmpeg_gpl_candidate_sources.lock.json`) validated on AMD/CPU (cross-station RTX 5070 Ti / Iris Xe / P400+UHD 730 validation pending before `1.19.0`).
+1. **`libmpv-2.dll` (`1323a467...`, 64,693,248 B)**: **Resolved locally in P10.59L4 / P10.59L4a** — replaced the pruned `shinchiro/mpv-winbuild-cmake` build (`7079ebfb...`) with an in-house GPLv3+ build (`tools/build_libmpv_gpl.py` + `tools/libmpv_gpl_sources.lock.json`), archived with all 31 pinned dependency/toolchain archives in `libmpv-gpl-win64-corresponding-source.zip` (`8cd2866c...`, 673,496,014 B) and `libmpv-gpl-win64-runtime.zip` (`af2560d4...`, 20,931,871 B).
+2. **`ffmpeg.exe` / `ffprobe.exe` & `runtime/generic/bin/av*.dll`**: **Resolved locally in P10.59L3** — replaced `gyan.dev` binaries with in-house pinned GPLv3 builds (`tools/build_generic_ffmpeg_nvenc13.py` + `tools/ffmpeg_gpl_candidate_sources.lock.json`) validated on AMD/CPU.
+3. **Remaining gates before publishing `1.19.0`**:
+   - Cross-GPU hardware validation of the L3/L4 candidate on NVIDIA RTX 5070 Ti, Intel Iris Xe, and NVIDIA Quadro P400 + Intel UHD 730.
+   - Public upload of the companion Corresponding Source archives (`SportCamHUD-1.19.0-source.zip`, FFmpeg sources, `libmpv-gpl-win64-corresponding-source.zip`, and `runtime-p10-59l3` / `runtime-p10-59l4` runtime packages) alongside the `1.19.0` release.
+   - Historical releases (`1.18.0` and earlier) and historical `runtime-p10-48` app assets remain separate from the new compliant candidate; do not rewrite Git history or delete earlier releases silently.
 
 ## 5. Asset provenance and historical distributions
 
@@ -46,6 +50,6 @@ P10.59L2 removes the private Digital-7 Mono PL font from the current Git tree an
 
 The tracked `wzor/rower_ico.png` is a transparent derivative of `Ico/rewer1.png`. The owner states that the original was AI-generated for the project and that `assets/SportCam.ico` and `ikona.jpg` were generated with ChatGPT. The manifest records the owner's statements and asset hashes. Copyright status has not been independently established.
 
-Earlier Git commits, tags and their generated source archives retain the private font. The historical `runtime-p10-48` app runtime ZIP contains the former Lean icon of unknown license. History, releases and third-party copies can continue to expose historical assets.
+Earlier Git commits, tags and their generated source archives retain the private font. The historical `runtime-p10-48` app runtime ZIP contains the former Lean icon of unknown license and the former `shinchiro` `libmpv-2.dll`. History, releases and third-party copies can continue to expose historical assets.
 
-The current-distribution findings for those two files are closed. The FFmpeg and libmpv Corresponding Source blockers above remain open.
+The current-distribution Corresponding Source and asset findings for `libmpv-2.dll`, FFmpeg, `SC_H` native libraries, fonts, and the Lean icon are closed locally; hardware validation across NVIDIA/Intel stations and public source-archive upload remain required before `1.19.0`.

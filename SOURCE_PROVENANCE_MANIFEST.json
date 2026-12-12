@@ -228,17 +228,23 @@
     },
     {
       "path": "libmpv-2.dll",
-      "component": "libmpv (mpv v0.41.0-920-gdd5d17d32, shinchiro/mpv-winbuild-cmake 2026-08-08)",
-      "sha256": "7079ebfba8459573a45279f2cc23feb6b228b47c43821cf0620fa5eff9ae1ca1",
-      "size": 119725568,
-      "license": "GPL-2.0-or-later / GPL-3.0-or-later (bundled static GPL FFmpeg N-125994-gf944afd04, x264, x265, libbluray, libdvdnav, libdvdread, rubberband, etc.)",
+      "component": "SportCamHUD libmpv GPL for Windows x64",
+      "sha256": "1323a467ab5bbc1e80d4f042867821167af2616571b2f4ee802c072fd22659d2",
+      "size": 64693248,
+      "license": "GPL-3.0-or-later (including statically linked GPL FFmpeg)",
       "embedded_versions": {
         "mpv": "v0.41.0-920-gdd5d17d32",
-        "ffmpeg": "N-125994-gf944afd04",
-        "build_date": "2026-08-08T02:31:43"
+        "ffmpeg": "9.0.1",
+        "libplacebo": "7.387.0",
+        "libmpv_client_api": "2.5"
       },
-      "corresponding_source_status": "BLOCKED_MISSING_FULL_DEPENDENCY_SOURCES",
-      "blocker_reason": "shinchiro/mpv-winbuild-cmake release 20260808 returns HTTP 404 (pruned rolling release) and its CMake recipes fetch mpv, FFmpeg, and ~60 dependencies from floating git HEAD without pinned commits; local mpv-dev.7z is from 2026-06-10 and holds only headers/import library. Replace with a commit-pinned in-house mpv build + source archive before 1.19.0."
+      "build_script": "tools/build_libmpv_gpl.py",
+      "source_lock": "tools/libmpv_gpl_sources.lock.json",
+      "corresponding_source_status": "COMPLETE_IN_COMPANION_ARCHIVE",
+      "source_archive": {
+        "name": "libmpv-gpl-win64-corresponding-source.zip",
+        "sha256": "8cd2866c073ca955570520e26b5541866f8aa3b58a250321becd7a96fc9facaa"
+      }
     },
     {
       "path": "python/Lib/site-packages/cv2/opencv_videoio_ffmpeg500_64.dll",

@@ -1,0 +1,300 @@
+{
+  "schema": "sportcamhud_libmpv_gpl_v1",
+  "components": {
+    "ffmpeg": {
+      "name": "FFmpeg",
+      "tag": "n9.0.1",
+      "commit": "bf1b838f2ab88b4f8fd83443325c782ea0e0f7fa",
+      "git_url": "https://git.ffmpeg.org/ffmpeg.git",
+      "mirror_url": "https://github.com/FFmpeg/FFmpeg.git",
+      "license": "GPL-3.0-or-later",
+      "url": "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/bf1b838f2ab88b4f8fd83443325c782ea0e0f7fa",
+      "archive": "ffmpeg-bf1b838f2ab88b4f8fd83443325c782ea0e0f7fa.tar.gz",
+      "dir": "FFmpeg-bf1b838f2ab88b4f8fd83443325c782ea0e0f7fa",
+      "sha256": "fb1931fd4eb29297ee1c1017a24f800c4d8fbea35b4f2aaeb28308a48a9149b4",
+      "size": 17326616
+    },
+    "dav1d": {
+      "name": "dav1d",
+      "version": "1.5.5",
+      "license": "BSD-2-Clause",
+      "url": "https://codeload.github.com/videolan/dav1d/tar.gz/6c7bee685677fd997a431302be4fea8ea4017606",
+      "archive": "dav1d-6c7bee685677fd997a431302be4fea8ea4017606.tar.gz",
+      "dir": "dav1d-6c7bee685677fd997a431302be4fea8ea4017606",
+      "commit": "6c7bee685677fd997a431302be4fea8ea4017606",
+      "sha256": "725d0ebe5bd19316aaaeee84a170b0f6f3930fc7cf53fa0c5bbe3c86ba1c2b15",
+      "size": 1773416
+    },
+    "ffnvcodec": {
+      "name": "nv-codec-headers",
+      "tag": "n13.0.19.1",
+      "commit": "88fee5c37318c991a8762d423530f91681e32e3a",
+      "git_url": "https://github.com/FFmpeg/nv-codec-headers.git",
+      "nvenc_api": "13.0",
+      "min_driver": "570.00",
+      "license": "MIT",
+      "url": "https://codeload.github.com/FFmpeg/nv-codec-headers/tar.gz/88fee5c37318c991a8762d423530f91681e32e3a",
+      "archive": "nv_codec_headers-88fee5c37318c991a8762d423530f91681e32e3a.tar.gz",
+      "dir": "nv-codec-headers-88fee5c37318c991a8762d423530f91681e32e3a",
+      "sha256": "a5f838f82e6208505102c2ce257673288846b18092f1f66368340b1338cd93f4",
+      "size": 84045
+    },
+    "zlib": {
+      "name": "zlib",
+      "version": "1.3.1",
+      "url": "https://zlib.net/fossils/zlib-1.3.1.tar.gz",
+      "archive": "zlib-1.3.1.tar.gz",
+      "sha256": "9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23",
+      "size": 1512791,
+      "dir": "zlib-1.3.1",
+      "license": "Zlib"
+    },
+    "mpv": {
+      "commit": "dd5d17d3285a095a0f712fa9d116e22a076492de",
+      "license": "GPL-2.0-or-later",
+      "url": "https://codeload.github.com/mpv-player/mpv/tar.gz/dd5d17d3285a095a0f712fa9d116e22a076492de",
+      "archive": "mpv-dd5d17d3285a095a0f712fa9d116e22a076492de.tar.gz",
+      "dir": "mpv-dd5d17d3285a095a0f712fa9d116e22a076492de",
+      "sha256": "d90dd835a04c9f87fb89affe48be972c225537639e1d7a8d1afb03b4a813890e",
+      "size": 7403139
+    },
+    "libplacebo": {
+      "commit": "275f7dea27924cdd34ab2e6c20e448b6bc4fab65",
+      "license": "LGPL-2.1-or-later",
+      "url": "https://codeload.github.com/haasn/libplacebo/tar.gz/275f7dea27924cdd34ab2e6c20e448b6bc4fab65",
+      "archive": "libplacebo-275f7dea27924cdd34ab2e6c20e448b6bc4fab65.tar.gz",
+      "dir": "libplacebo-275f7dea27924cdd34ab2e6c20e448b6bc4fab65",
+      "sha256": "adbca47395410ada01414bc527e0103c716b9b758be857464c40e5ff0ec695be",
+      "size": 973669
+    },
+    "libass": {
+      "commit": "bbb3c7f1570a4a021e52683f3fbdf74fe492ae84",
+      "license": "ISC",
+      "url": "https://codeload.github.com/libass/libass/tar.gz/bbb3c7f1570a4a021e52683f3fbdf74fe492ae84",
+      "archive": "libass-bbb3c7f1570a4a021e52683f3fbdf74fe492ae84.tar.gz",
+      "dir": "libass-bbb3c7f1570a4a021e52683f3fbdf74fe492ae84",
+      "sha256": "93796cd47cc878220f3466352315888daba8a48d673cdd8c44350b26f516e064",
+      "size": 341875
+    },
+    "freetype": {
+      "commit": "f4205da14867c5387cd6a329b90ee10a6df6eeff",
+      "license": "FTL OR GPL-2.0-or-later",
+      "url": "https://codeload.github.com/freetype/freetype/tar.gz/f4205da14867c5387cd6a329b90ee10a6df6eeff",
+      "archive": "freetype-f4205da14867c5387cd6a329b90ee10a6df6eeff.tar.gz",
+      "dir": "freetype-f4205da14867c5387cd6a329b90ee10a6df6eeff",
+      "sha256": "911a21558d3602232e6037e06a751c99089f06927256e35757d8fb96245c228a",
+      "size": 2517021
+    },
+    "harfbuzz": {
+      "commit": "b42511e071162fe76102f613a6ccc009726c99af",
+      "license": "MIT",
+      "url": "https://codeload.github.com/harfbuzz/harfbuzz/tar.gz/b42511e071162fe76102f613a6ccc009726c99af",
+      "archive": "harfbuzz-b42511e071162fe76102f613a6ccc009726c99af.tar.gz",
+      "dir": "harfbuzz-b42511e071162fe76102f613a6ccc009726c99af",
+      "sha256": "dc174fac26fcfde362775858542dc2934c3b82f677e3d4fe4e6d0d256a06baae",
+      "size": 36940786
+    },
+    "fribidi": {
+      "commit": "68162babff4f39c4e2dc164a5e825af93bda9983",
+      "license": "LGPL-2.1-or-later",
+      "url": "https://codeload.github.com/fribidi/fribidi/tar.gz/68162babff4f39c4e2dc164a5e825af93bda9983",
+      "archive": "fribidi-68162babff4f39c4e2dc164a5e825af93bda9983.tar.gz",
+      "dir": "fribidi-68162babff4f39c4e2dc164a5e825af93bda9983",
+      "sha256": "fa34a057a414c85f7e1f3c0fd717bc93d74d370ed474ef2feca90868b4938f72",
+      "size": 2144204
+    },
+    "glad": {
+      "commit": "73db193f853e2ee079bf3ca8a64aa2eaf6459043",
+      "license": "MIT",
+      "url": "https://codeload.github.com/Dav1dde/glad/tar.gz/73db193f853e2ee079bf3ca8a64aa2eaf6459043",
+      "archive": "glad-73db193f853e2ee079bf3ca8a64aa2eaf6459043.tar.gz",
+      "dir": "glad-73db193f853e2ee079bf3ca8a64aa2eaf6459043",
+      "sha256": "33dbeae44d8315ece57e14eba4b1b4a02ac5406d1c4f49cd20048c91522a6b9a",
+      "size": 645779
+    },
+    "jinja": {
+      "commit": "15206881c006c79667fe5154fe80c01c65410679",
+      "license": "BSD-3-Clause",
+      "url": "https://codeload.github.com/pallets/jinja/tar.gz/15206881c006c79667fe5154fe80c01c65410679",
+      "archive": "jinja-15206881c006c79667fe5154fe80c01c65410679.tar.gz",
+      "dir": "jinja-15206881c006c79667fe5154fe80c01c65410679",
+      "sha256": "b88a20dcc2e34072fcf4159325bc6c34cd4b29a81a8b83d15d2f28ba561da296",
+      "size": 276954
+    },
+    "markupsafe": {
+      "commit": "297fc8e356e6836a62087949245d09a28e9f1b13",
+      "license": "BSD-3-Clause",
+      "url": "https://codeload.github.com/pallets/markupsafe/tar.gz/297fc8e356e6836a62087949245d09a28e9f1b13",
+      "archive": "markupsafe-297fc8e356e6836a62087949245d09a28e9f1b13.tar.gz",
+      "dir": "markupsafe-297fc8e356e6836a62087949245d09a28e9f1b13",
+      "sha256": "da7c010c9c81a66ac73036558c1fcb6212b50482f43211cd1254035b94f82414",
+      "size": 83817
+    },
+    "fast_float": {
+      "commit": "97b54ca9e75f5303507699d27c6b4f4efe4641a1",
+      "license": "Apache-2.0 OR MIT OR BSL-1.0",
+      "url": "https://codeload.github.com/fastfloat/fast_float/tar.gz/97b54ca9e75f5303507699d27c6b4f4efe4641a1",
+      "archive": "fast_float-97b54ca9e75f5303507699d27c6b4f4efe4641a1.tar.gz",
+      "dir": "fast_float-97b54ca9e75f5303507699d27c6b4f4efe4641a1",
+      "sha256": "2b132274539286e41f37857cac22aa8441d21bd86d55de825a3342b149f66801",
+      "size": 120200
+    },
+    "shaderc": {
+      "commit": "73743588fe9c39f2f1c780a087d94afac691a189",
+      "license": "Apache-2.0",
+      "url": "https://codeload.github.com/google/shaderc/tar.gz/73743588fe9c39f2f1c780a087d94afac691a189",
+      "archive": "shaderc-73743588fe9c39f2f1c780a087d94afac691a189.tar.gz",
+      "dir": "shaderc-73743588fe9c39f2f1c780a087d94afac691a189",
+      "sha256": "8779dea9ca12a630efaa3db0c36d338128475027fe3c0ac144b53e0ed4707cf9",
+      "size": 229082
+    },
+    "glslang": {
+      "commit": "d213562e35573012b6348b2d584457c3704ac09b",
+      "license": "BSD-3-Clause",
+      "url": "https://codeload.github.com/KhronosGroup/glslang/tar.gz/d213562e35573012b6348b2d584457c3704ac09b",
+      "archive": "glslang-d213562e35573012b6348b2d584457c3704ac09b.tar.gz",
+      "dir": "glslang-d213562e35573012b6348b2d584457c3704ac09b",
+      "sha256": "9537e5896d10bc493775675153687e078d83aead3a5a3b90e9ac28af2bc966fc",
+      "size": 4233045
+    },
+    "SPIRV-Tools": {
+      "commit": "19042c8921f35f7bec56b9e5c96c5f5691588ca8",
+      "license": "Apache-2.0",
+      "url": "https://codeload.github.com/KhronosGroup/SPIRV-Tools/tar.gz/19042c8921f35f7bec56b9e5c96c5f5691588ca8",
+      "archive": "SPIRV-Tools-19042c8921f35f7bec56b9e5c96c5f5691588ca8.tar.gz",
+      "dir": "SPIRV-Tools-19042c8921f35f7bec56b9e5c96c5f5691588ca8",
+      "sha256": "7ab19030df38a50cc93be26ebd3913c3e7ef3a118e1ded65a829e63b0c7ccf12",
+      "size": 3401218
+    },
+    "Vulkan-Headers": {
+      "commit": "74d8a6cb930c68ef617b202c3ff3c59d919e086b",
+      "license": "Apache-2.0 OR MIT",
+      "url": "https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/74d8a6cb930c68ef617b202c3ff3c59d919e086b",
+      "archive": "Vulkan-Headers-74d8a6cb930c68ef617b202c3ff3c59d919e086b.tar.gz",
+      "dir": "Vulkan-Headers-74d8a6cb930c68ef617b202c3ff3c59d919e086b",
+      "sha256": "75967a8288ff16044a86d1af462b96d2e75c435937efb75f2bb4102ab0382f29",
+      "size": 3029927
+    },
+    "SPIRV-Headers": {
+      "commit": "01e0577914a75a2569c846778c2f93aa8e6feddd",
+      "license": "MIT",
+      "url": "https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/01e0577914a75a2569c846778c2f93aa8e6feddd",
+      "archive": "SPIRV-Headers-01e0577914a75a2569c846778c2f93aa8e6feddd.tar.gz",
+      "dir": "SPIRV-Headers-01e0577914a75a2569c846778c2f93aa8e6feddd",
+      "sha256": "494bd30dc13ba798af70edd989f8df82c90757c8ce9433598480f5e00e04c454",
+      "size": 545892
+    },
+    "SPIRV-Cross": {
+      "commit": "7affe74d77f93a622bb5002789d5332d32e512ee",
+      "license": "Apache-2.0 OR MIT",
+      "url": "https://codeload.github.com/KhronosGroup/SPIRV-Cross/tar.gz/7affe74d77f93a622bb5002789d5332d32e512ee",
+      "archive": "SPIRV-Cross-7affe74d77f93a622bb5002789d5332d32e512ee.tar.gz",
+      "dir": "SPIRV-Cross-7affe74d77f93a622bb5002789d5332d32e512ee",
+      "sha256": "3d54721c7db5cf955c6b5f01be2702ea1154c86d5ef322685a3738788a093b3e",
+      "size": 1947452
+    }
+  },
+  "tools": {
+    "llvm": {
+      "name": "llvm-mingw",
+      "version": "20261006",
+      "variant": "ucrt-x86_64",
+      "url": "https://github.com/mstorsjo/llvm-mingw/releases/download/20261006/llvm-mingw-20261006-ucrt-x86_64.zip",
+      "archive": "llvm-mingw-20261006-ucrt-x86_64.zip",
+      "sha256": "317492c456aa27ee607a5919f1d2d38dcdc1112516a24d0bf4b00d078f52d17a",
+      "size": 190836485,
+      "dir": "llvm-mingw-20261006-ucrt-x86_64",
+      "clang_version": "23.1.3",
+      "license": "Apache-2.0 WITH LLVM-exception / ZPL-2.1"
+    },
+    "nasm": {
+      "name": "nasm",
+      "version": "2.16.03",
+      "url": "https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/win64/nasm-2.16.03-win64.zip",
+      "archive": "nasm-2.16.03-win64.zip",
+      "sha256": "3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6",
+      "size": 513543,
+      "dir": "nasm-2.16.03",
+      "license": "BSD-2-Clause"
+    },
+    "cmake": {
+      "version": "4.4.2",
+      "url": "https://github.com/Kitware/CMake/releases/download/v4.4.2/cmake-4.4.2-windows-x86_64.zip",
+      "archive": "cmake-4.4.2-windows-x86_64.zip",
+      "sha256": "e8139d85b3813bc38833142ae1940472e9a587e9b5d2718ac1804c60f4e57a64",
+      "size": 54405968,
+      "license": "BSD-3-Clause"
+    },
+    "meson": {
+      "name": "meson",
+      "version": "1.12.1",
+      "commit": "70598bb7825f0f804fb31ec2795de5e79e7692a0",
+      "url": "https://codeload.github.com/mesonbuild/meson/tar.gz/70598bb7825f0f804fb31ec2795de5e79e7692a0",
+      "archive": "meson-1.12.1.tar.gz",
+      "dir": "meson-70598bb7825f0f804fb31ec2795de5e79e7692a0",
+      "sha256": "b2e94cdeb1f0a773b10760c1add9bb4d359e79d35528679324e3eb679c8ac662",
+      "size": 5094555,
+      "license": "Apache-2.0"
+    },
+    "ninja": {
+      "name": "ninja",
+      "version": "1.13.2",
+      "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip",
+      "archive": "ninja-win-1.13.2.zip",
+      "dir": "ninja-1.13.2",
+      "sha256": "07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65",
+      "size": 291570,
+      "license": "Apache-2.0",
+      "unpack": "ninja"
+    },
+    "msys2": {
+      "url": "https://github.com/msys2/msys2-installer/releases/download/2026-11-20/msys2-base-x86_64-20261120.tar.xz",
+      "archive": "msys2-base-x86_64-20261120.tar.xz",
+      "sha256": "bd267f65e3656706d5e3b27d4f7d6c498e8ee3a54fcc3be200b7079bfc01f74a",
+      "size": 42463788
+    },
+    "make": {
+      "url": "https://repo.msys2.org/msys/x86_64/make-4.4.1-2-x86_64.pkg.tar.zst",
+      "archive": "make-4.4.1-2-x86_64.pkg.tar.zst",
+      "sha256": "2408af61717dae87b00c855b132769a125c708907fc94a46bb16dae076113e5c",
+      "size": 519783,
+      "unpack": "msys64"
+    },
+    "pkgconf": {
+      "archive": "pkgconf-3.0.11-1-x86_64.pkg.tar.zst",
+      "url": "https://repo.msys2.org/msys/x86_64/pkgconf-3.0.11-1-x86_64.pkg.tar.zst",
+      "sha256": "7a0ab528bac969e66d65f3a0a510cbc85dad3d8a201b421aab94c485a8eb9022",
+      "size": 121011,
+      "unpack": "msys64"
+    }
+  },
+  "toolchain_runtime_sources": [
+    {
+      "name": "llvm-mingw-build-recipes",
+      "commit": "e1878a59f8bf3e1a73afe28f1b83168b1d029ed8",
+      "url": "https://codeload.github.com/mstorsjo/llvm-mingw/tar.gz/e1878a59f8bf3e1a73afe28f1b83168b1d029ed8",
+      "archive": "llvm-mingw-build-recipes-e1878a59f8bf3e1a73afe28f1b83168b1d029ed8.tar.gz",
+      "sha256": "a3ac2ba6387cc2eb61a3277ebecf411b4125fd8afc42da9a36bb2c29a01dfac4",
+      "size": 71070,
+      "license": "Apache-2.0 WITH LLVM-exception"
+    },
+    {
+      "name": "mingw-w64",
+      "commit": "a3d93999ef0521681d45e445c39964a7af0f593f",
+      "url": "https://codeload.github.com/mingw-w64/mingw-w64/tar.gz/a3d93999ef0521681d45e445c39964a7af0f593f",
+      "archive": "mingw-w64-a3d93999ef0521681d45e445c39964a7af0f593f.tar.gz",
+      "sha256": "c08776647d5744df7f6ae2bf131da4c9c0fd9934f7a11ecc85cd5692d4b01b62",
+      "size": 15823524,
+      "license": "ZPL-2.1 / public domain / BSD"
+    },
+    {
+      "name": "llvm-project",
+      "commit": "0d261d1ca552c95a8f007e061c787ac7132fbcbc",
+      "url": "https://codeload.github.com/llvm/llvm-project/tar.gz/0d261d1ca552c95a8f007e061c787ac7132fbcbc",
+      "archive": "llvm-project-0d261d1ca552c95a8f007e061c787ac7132fbcbc.tar.gz",
+      "sha256": "789daf32fa2cd2ee844fc0262bacf84bc0edaebe780ec2d1669e9b0b047dd410",
+      "size": 277685987,
+      "license": "Apache-2.0 WITH LLVM-exception"
+    }
+  ]
+}

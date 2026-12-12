@@ -151,7 +151,7 @@ def test_app_provisioning_never_reads_withdrawn_icon_payload(tmp_path, monkeypat
 
     dll, icon = b"pinned libmpv bytes", b"withdrawn icon bytes"
     entry = _entry("libmpv-2.dll", dll, pr.PINNED_EXTRA[0]["download_url"])
-    entry["range_only"] = pr.PINNED_EXTRA[0]["range_only"]
+    entry["range_only"] = True
     source = _package(tmp_path / "historical.zip", {"libmpv-2.dll": dll, "wzor/rower_ico.png": icon})
     payload = source.read_bytes()
     with zipfile.ZipFile(source) as archive:
@@ -174,3 +174,18 @@ def test_app_provisioning_never_reads_withdrawn_icon_payload(tmp_path, monkeypat
     assert pr.provision_from_package(entry, target, packages) == "downloaded"
     assert target.read_bytes() == dll
     assert list(target.parent.iterdir()) == [target]
+
+
+def test_libmpv_gpl_pin_and_no_shinchiro_download():
+    mpv_entry = next(e for e in pr.PINNED_EXTRA if e["path"] == "libmpv-2.dll")
+    expected_sha = "1323a467ab5bbc1e80d4f042867821167af2616571b2f4ee802c072fd22659d2"
+    old_shinchiro_sha = "7079ebfba8459573a45279f2cc23feb6b228b47c43821cf0620fa5eff9ae1ca1"
+    assert mpv_entry["size"] == 64693248
+    assert mpv_entry["sha256"] == expected_sha
+    assert "runtime-p10-48" not in mpv_entry["download_url"]
+    assert "shinchiro" not in mpv_entry["download_url"].lower()
+    assert bpr.EXPECTED_SHA256["libmpv-2.dll"] == expected_sha
+    assert old_shinchiro_sha in bpr.FORBIDDEN_SHA256
+    dl_script = (pr.ROOT / "download_mpv.py").read_text(encoding="utf-8")
+    assert "shinchiro" not in dl_script.lower()
+    assert "mpv-winbuild-cmake" not in dl_script.lower()

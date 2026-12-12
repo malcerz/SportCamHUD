@@ -248,6 +248,18 @@ def verify_dist(dist: Path, *, require_pe: bool = True, dev_tree: bool = False) 
             checked += 1
             if sha256(p) != e["sha256"] or p.stat().st_size != e["size"]:
                 problems.append(f"SHA-256/size mismatch generic/bin_pascal/{name}")
+    try:
+        from provision_runtime import PINNED_EXTRA
+    except Exception:                                  # pragma: no cover - provisioning not importable
+        PINNED_EXTRA = []
+    for e in PINNED_EXTRA:
+        p = dist / e["path"]
+        if not p.is_file():
+            problems.append(f"missing {e['path']}")
+            continue
+        checked += 1
+        if sha256(p) != e["sha256"] or (e.get("size") and p.stat().st_size != e["size"]):
+            problems.append(f"SHA-256/size mismatch {e['path']} (manifest {e['sha256'][:12]})")
 
     intel = runtime / INTEL_DLL
     intel_info = {"present": intel.is_file()}
@@ -294,7 +306,7 @@ def verify_dist(dist: Path, *, require_pe: bool = True, dev_tree: bool = False) 
             legacy_names.append(rel)
         if p.suffix.lower() in (".dll", ".exe", ".pyd") and not rel.startswith("python/"):
             digest = sha256(p)
-            if rel.startswith("runtime/") and digest in FORBIDDEN_SHA256:
+            if digest in FORBIDDEN_SHA256:
                 forbidden.append(rel)
             elif digest in legacy_sha256:
                 legacy_content.append(rel)             # a pre-SC_H build shipped under another name

@@ -51,7 +51,7 @@ def build(out: Path, source: Path | None) -> dict:
         tag, name = pr._split_release_url(url)
         dst = out / name
         part = dst.with_suffix(".zip.part")
-        if len(members) == 1 and tag != pr.RUNTIME_RELEASE_TAG:          # NVIDIA single-file format
+        if len(members) == 1 and members[0]["vendor"] == "nvidia":        # NVIDIA single-file format
             e = members[0]
             fname = Path(e["path"]).name
             meta = {"file": fname, "size": e["size"], "sha256": e["sha256"],

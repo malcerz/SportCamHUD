@@ -16,11 +16,11 @@
 |---|---|
 | `runtime/generic/bin/{avcodec-63,avformat-63,avutil-61,swresample-7,swscale-10}.dll` | SportCamHUD pinned GPL FFmpeg **9.0.1 Modern** shared DLLs (`nv-codec-headers n13.1.15.0`); verified against the manifest by the build |
 | `runtime/common/ffmpeg/ffmpeg.exe`, `ffprobe.exe` | the project's common FFmpeg CLI (live mux, probes) — shared by all backends |
-| `libmpv-2.dll` (repo root) | GUI preview player — shared by all backends |
+| `libmpv-2.dll` (repo root) | SportCamHUD pinned GPL GUI preview player (`tools/build_libmpv_gpl.py`, `tools/libmpv_gpl_sources.lock.json`) — shared by all backends |
 
 Every one of these is pinned by size + SHA-256: the common/vendor runtime in
 `runtime/runtime_manifest.json`, the Generic FFmpeg DLLs in
-`runtime/generic/ffmpeg_runtime_manifest.json`, `libmpv-2.dll` in `tools/provision_runtime.py`.
+`runtime/generic/ffmpeg_runtime_manifest.json`, `libmpv-2.dll` in `tools/provision_runtime.py` and `tools/build_portable_release.py`.
 
 ## Fresh checkout: provision, build, run
 

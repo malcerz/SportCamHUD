@@ -82,16 +82,15 @@ Third-Party Components
      built by tools/build_generic_ffmpeg_nvenc13.py.
 
 4. libmpv (libmpv-2.dll)
-   - Version / build: mpv v0.41.0-920-gdd5d17d32 (2026-08-08,
-     mpv-winbuild-cmake, bundled FFmpeg N-125994-gf944afd04)
+   - Version / build: SportCamHUD Windows x64 build of mpv
+     v0.41.0-920-gdd5d17d32 with statically linked FFmpeg 9.0.1.
    - Copyright: (C) 2000-2026 mpv / MPlayer / mplayer2 / FFmpeg projects
-   - License: GNU GPL v2 or later / GNU GPL v3 or later (static GPL FFmpeg,
-     x264, x265, libbluray, libdvdnav, libdvdread, rubberband, etc.)
+   - License: GNU GPL v3 or later for the combined binary.
    - License texts: LICENSE / licenses/GPL-3.0.txt, licenses/GPL-2.0.txt,
      licenses/LGPL-2.1.txt.
-   - Corresponding Source status: see SOURCE_PROVENANCE_MANIFEST.json
-     (upstream release 20260808 pruned on mpv-winbuild-cmake; replacement with
-     commit-pinned in-house mpv build required before release 1.19.0).
+   - Corresponding Source: libmpv-gpl-win64-corresponding-source.zip accompanies
+     the runtime. SOURCE_PROVENANCE_MANIFEST.json pins the archive and DLL.
+     The archive includes the component notices, source lock and build recipe.
 
 5. CPython Runtime (python/)
    - Version: 3.14.7 (pythoncore-3.14-64)

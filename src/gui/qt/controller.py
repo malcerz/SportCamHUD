@@ -56,12 +56,6 @@ except ImportError:
     _QT_MULTIMEDIA_AVAILABLE = False
 
 try:
-    import mpv
-    _MPV_AVAILABLE = True
-except Exception:
-    _MPV_AVAILABLE = False
-
-try:
     from telemetry_gpx import find_gpx_for_video, process_gpx
     _GPX_AVAILABLE = True
 except ImportError:
@@ -90,6 +84,7 @@ from src.gui.qt._mixins import (
     RenderMixin,
     SyncMixin,
 )
+from src.gui.qt._mixins.playback_mixin import _MPV_AVAILABLE as _MPV_AVAILABLE
 
 
 class AppController(

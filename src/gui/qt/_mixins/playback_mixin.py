@@ -18,20 +18,27 @@ from src.gui.qt.mpv_hwdec import (
 from src.gui.qt.mpv_hwdec import vendor_label as _vendor_label
 
 from src.runtime_paths import get_app_root
-for _base in (get_app_root(), Path(__file__).resolve().parents[3], Path(__file__).resolve().parents[4] if len(Path(__file__).resolve().parents) > 4 else None):
-    if _base is not None and _base.exists():
-        os.environ["PATH"] = str(_base) + os.pathsep + os.environ.get("PATH", "")
-        if hasattr(os, "add_dll_directory"):
-            try:
-                os.add_dll_directory(str(_base))
-            except Exception:
-                pass
 
+_bundled_mpv = get_app_root() / "libmpv-2.dll"
+_use_bundled_mpv = os.name == "nt" and _bundled_mpv.is_file()
+_original_path = os.environ.get("PATH")
 try:
+    if _use_bundled_mpv:
+        # python-mpv probes alternative DLL names using ctypes.find_library().
+        # Restrict that probe to the application root and restore the process PATH.
+        os.environ["PATH"] = str(_bundled_mpv.parent)
     import mpv
+    if _use_bundled_mpv and not _bundled_mpv.samefile(mpv.backend._name):
+        raise OSError(f"Unexpected libmpv module: {mpv.backend._name}")
     _MPV_AVAILABLE = True
 except Exception:
     _MPV_AVAILABLE = False
+finally:
+    if _use_bundled_mpv:
+        if _original_path is None:
+            os.environ.pop("PATH", None)
+        else:
+            os.environ["PATH"] = _original_path
 
 try:
     from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QVideoSink

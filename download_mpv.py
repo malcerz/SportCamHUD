@@ -1,54 +1,28 @@
-import urllib.request
-import json
-import os
-import shutil
-import sys
+"""Provision the pinned GPL libmpv-2.dll runtime (delegates to tools/provision_runtime.py).
 
-api_url = "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest"
-req = urllib.request.Request(api_url, headers={'User-Agent': 'Mozilla/5.0'})
-try:
-    with urllib.request.urlopen(req) as response:
-        data = json.loads(response.read().decode())
-        dev_url = None
-        for asset in data['assets']:
-            if asset['name'].startswith('mpv-dev-x86_64') and asset['name'].endswith('.zip'):
-                dev_url = asset['browser_download_url']
-                break
-        if not dev_url:
-            print("Did not find .zip, trying .7z...")
-            for asset in data['assets']:
-                if asset['name'].startswith('mpv-dev-x86_64') and asset['name'].endswith('.7z'):
-                    dev_url = asset['browser_download_url']
-                    break
-            if dev_url:
-                os.system('pip install py7zr')
-                import py7zr
-                print(f"Downloading {dev_url}...")
-                urllib.request.urlretrieve(dev_url, "mpv-dev.7z")
-                print("Extracting...")
-                with py7zr.SevenZipFile("mpv-dev.7z", mode='r') as z:
-                    z.extractall(path="mpv-dev")
-        else:
-            import zipfile
-            print(f"Downloading {dev_url}...")
-            urllib.request.urlretrieve(dev_url, "mpv-dev.zip")
-            print("Extracting...")
-            with zipfile.ZipFile("mpv-dev.zip", 'r') as z:
-                z.extractall("mpv-dev")
-        
-        dll_path = None
-        for root, dirs, files in os.walk("mpv-dev"):
-            for file in files:
-                if file in ("mpv-2.dll", "libmpv-2.dll", "mpv-1.dll", "libmpv-1.dll"):
-                    dll_path = os.path.join(root, file)
-                    break
-        if dll_path:
-            # We must place it in the same directory as the python executable OR in PATH
-            # Easiest is to place it next to TeleMGP0.py
-            shutil.copy(dll_path, "libmpv-2.dll")
-            shutil.copy(dll_path, "mpv-2.dll")
-            print(f"Successfully copied {os.path.basename(dll_path)} to root.")
-        else:
-            print("Could not find dll inside archive.")
-except Exception as e:
-    print(f"Error: {e}")
+Historical rolling third-party builds are no longer fetched because their corresponding
+source archives are pruned upstream. SportCamHUD uses an in-house GPL build pinned in
+tools/libmpv_gpl_sources.lock.json and verified by tools/provision_runtime.py.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+import provision_runtime  # noqa: E402
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if "--vendors" not in args:
+        args.extend(["--vendors", "app"])
+    sys.argv = [str(ROOT / "tools" / "provision_runtime.py"), *args]
+    return provision_runtime.main()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

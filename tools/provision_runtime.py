@@ -67,15 +67,16 @@ DEFAULT_PASCAL_GH_WORKFLOW = "build-pascal-ffmpeg-nvenc13.yml"
 DEFAULT_PASCAL_GH_ARTIFACT = "ffmpeg-9.0.1-nvenc13-pascal-win64"
 PACKAGE_SCHEMA = "sportcamhud_runtime_package_v1"
 RUNTIME_RELEASE_TAG = "runtime-p10-48"
+LIBMPV_RELEASE_TAG = "runtime-p10-59l4"
 VENDORS = ("common", "amd", "intel", "nvidia", "generic")
 
 # Repo-root runtime files that are not part of runtime/runtime_manifest.json.
-# libmpv-2.dll: GUI preview player (download_mpv.py fetches mpv-dev builds; this pins the validated build).
+# libmpv-2.dll: GUI preview player built in-house from pinned GPL sources
+# (tools/build_libmpv_gpl.py + tools/libmpv_gpl_sources.lock.json).
 PINNED_EXTRA = [
-    {"path": "libmpv-2.dll", "vendor": "app", "size": 119725568,
-     "sha256": "7079ebfba8459573a45279f2cc23feb6b228b47c43821cf0620fa5eff9ae1ca1",
-     "download_url": f"{RELEASE_PREFIX}{RUNTIME_RELEASE_TAG}/sportcamhud-runtime-app-win-x64.zip",
-     "range_only": True},
+    {"path": "libmpv-2.dll", "vendor": "app", "size": 64693248,
+     "sha256": "1323a467ab5bbc1e80d4f042867821167af2616571b2f4ee802c072fd22659d2",
+     "download_url": f"{RELEASE_PREFIX}{LIBMPV_RELEASE_TAG}/sportcamhud-runtime-app-win-x64.zip"},
 ]
 
 
