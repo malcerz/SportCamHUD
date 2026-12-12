@@ -123,7 +123,10 @@ def test_verify_licenses_blocks_missing_or_tampered_documents(tmp_path: Path) ->
     for rel in rdc.REQUIRED_LICENSE_FILES:
         dst = dist / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes((REPO / rel).read_bytes())
+        src = REPO / rel
+        if not src.is_file() and rel.startswith("runtime/common/telemetry/telemetry_parser/"):
+            src = REPO / rel.replace("runtime/common/telemetry/telemetry_parser/", "runtime/telemetry_parser/", 1)
+        dst.write_bytes(src.read_bytes())
     (dist / "python").mkdir()
     (dist / "python" / "LICENSE.txt").write_text("PSF", encoding="utf-8")
 

@@ -146,7 +146,10 @@ def test_build_sfx_exe_rejects_internal_test_without_flag(tmp_path: Path) -> Non
         zf.writestr(f"SportCamHUD/{LEAN_ICON}", lean_bytes)
         zf.writestr("SportCamHUD/portable_manifest.json", manifest)
         for rel in REQUIRED_LICENSE_FILES:
-            zf.writestr(f"SportCamHUD/{rel}", (REPO / rel).read_bytes())
+            src = REPO / rel
+            if not src.is_file() and rel.startswith("runtime/common/telemetry/telemetry_parser/"):
+                src = REPO / rel.replace("runtime/common/telemetry/telemetry_parser/", "runtime/telemetry_parser/", 1)
+            zf.writestr(f"SportCamHUD/{rel}", src.read_bytes())
     sha_file = tmp_path / "internal-test.zip.sha256"
     sha_file.write_text(f"{hashlib.sha256(zip_path.read_bytes()).hexdigest()}  {zip_path.name}\n", encoding="utf-8")
 
