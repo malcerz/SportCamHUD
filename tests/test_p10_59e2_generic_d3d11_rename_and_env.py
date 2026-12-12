@@ -46,11 +46,11 @@ EXPECTED_EXPORTS = sorted([
 ])
 
 FFMPEG_SHA256 = {
-    "avcodec-63.dll": "f958e8ae31ce50b58e228c354411e406cd46c0021a6d250e90cf007fe65740d3",
-    "avformat-63.dll": "8c0615789d41737051cf082351d4b9c869dd2f0abac4b792ff838041638752e5",
-    "avutil-61.dll": "e289456490e190e0d74aa34980aeaa68903a6656248e2e7ef830e17acd80eb49",
-    "swresample-7.dll": "d240955beb927ff2fb46cc4f80f83db20a10a9b9032f4092a10f492836fb0213",
-    "swscale-10.dll": "89df1925fc718639cb13e849bc940dca114a10e97d93f8fdfd6c14369941a964",
+    "avcodec-63.dll": "3865939b16400097d253aa83d2856eb76eab855cf40f03e8fa3f3eb7853be358",
+    "avformat-63.dll": "7f33dd9bb97061f062fd2459566bca8a1298718e8d00eb262a312581793b88f4",
+    "avutil-61.dll": "2a2bb7a1bb0ece9c950176f9339175341466e97fb4b6fddbf7df1a77b0a29dd1",
+    "swresample-7.dll": "b44091aa94607a415f479b05ef96826446500d572e4b5830d45bd24e5f22e44d",
+    "swscale-10.dll": "5e426dc9c43489c26cbba7891b0e39c6131bbf6caf30c165d52a5485a6b3a556",
 }
 
 
@@ -107,10 +107,20 @@ def test_sc_h_generic_dll_has_exact_17_sc_h_exports_and_abi_v2():
 
 
 def test_ffmpeg_shared_dll_hashes_unchanged():
+    manifest_path = ROOT / "runtime" / "generic" / "ffmpeg_runtime_manifest.json"
+    assert manifest_path.is_file(), f"Missing {manifest_path}"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest_files = manifest.get("files") or {}
+    assert set(manifest_files) == set(FFMPEG_SHA256), (
+        f"Manifest file set mismatch: {sorted(manifest_files)} != {sorted(FFMPEG_SHA256)}"
+    )
     gen_bin = ROOT / "runtime" / "generic" / "bin"
     for name, expected in FFMPEG_SHA256.items():
+        meta = manifest_files[name]
+        assert meta["sha256"].lower() == expected, f"Manifest SHA-256 drift for {name}"
         p = gen_bin / name
         assert p.is_file(), f"Missing {p}"
+        assert p.stat().st_size == int(meta["size"]), f"Size changed for {name}"
         assert _sha256(p) == expected, f"Hash changed for {name}"
 
 

@@ -20,6 +20,7 @@ from pathlib import Path
 USER_FILES = (
     ("APPDATA", r"SportCamHUD\app_preferences.json"),
     ("APPDATA", r"SportCamHUD\export_queue.json"),
+    ("LOCALAPPDATA", r"SportCamHUD\config\def_layout.json"),
     ("LOCALAPPDATA", r"SportCamHUD\session\active_layout.json"),
 )
 

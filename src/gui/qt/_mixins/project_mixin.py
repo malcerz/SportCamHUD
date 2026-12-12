@@ -2154,13 +2154,19 @@ class ProjectMixin:
 
                     prepare_native_states(export_provider)
 
+            from src.ffmpeg.intel_native_exporter import detach_hud_export_provider
             old_export = getattr(self, "_prepared_hud_export_provider", None)
             if export_provider is not provider:
                 if old_export is not None and old_export is not provider and old_export is not export_provider:
+                    detach_hud_export_provider(old_export)
                     if hasattr(old_export, "cleanup"):
                         old_export.cleanup()
                 self._prepared_hud_export_provider = export_provider
-            elif old_export is None:
+            else:
+                if old_export is not None and old_export is not provider:
+                    detach_hud_export_provider(old_export)
+                    if hasattr(old_export, "cleanup"):
+                        old_export.cleanup()
                 self._prepared_hud_export_provider = provider
 
             if getattr(self, "_prepared_hud_provider", None) is not provider:

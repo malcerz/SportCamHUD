@@ -723,24 +723,29 @@ namespace SportCamHUDLauncher
             }
         }
 
+        static void PreserveExtraSubtree(string installDir, string stageDir, string folderName, Dictionary<string, string> oldShipped, Dictionary<string, string> newShipped, List<string> kept, string logKind)
+        {
+            string srcDir = Path.Combine(installDir, folderName);
+            if (!Directory.Exists(LP(srcDir))) return;
+            foreach (string srcFile in Directory.GetFiles(LP(srcDir), "*", SearchOption.AllDirectories))
+            {
+                string relFromInstall = GetRelativePath(installDir, srcFile).Replace('\\', '/');
+                if (newShipped.ContainsKey(relFromInstall)) continue;
+                if (oldShipped != null && oldShipped.ContainsKey(relFromInstall)) continue;
+                string dstFile = LP(Path.Combine(stageDir, relFromInstall.Replace('/', '\\')));
+                Directory.CreateDirectory(LP(Path.GetDirectoryName(dstFile)));
+                File.Copy(srcFile, dstFile, true);
+                if (kept != null) kept.Add(relFromInstall);
+                if (!string.IsNullOrEmpty(logKind)) Log("kept " + logKind + ": " + relFromInstall);
+            }
+        }
+
         static void PreserveExtraUserFiles(string installDir, string stageDir, Dictionary<string, string> oldShipped, Dictionary<string, string> newShipped, List<string> kept)
         {
             if (!Directory.Exists(LP(installDir))) return;
-            string presetsDir = Path.Combine(installDir, "presets");
-            if (Directory.Exists(LP(presetsDir)))
-            {
-                foreach (string srcFile in Directory.GetFiles(LP(presetsDir), "*", SearchOption.AllDirectories))
-                {
-                    string relFromInstall = GetRelativePath(installDir, srcFile).Replace('\\', '/');
-                    if (newShipped.ContainsKey(relFromInstall)) continue;
-                    if (oldShipped != null && oldShipped.ContainsKey(relFromInstall)) continue; // stale shipped preset removed in new release
-                    string dstFile = LP(Path.Combine(stageDir, relFromInstall.Replace('/', '\\')));
-                    Directory.CreateDirectory(LP(Path.GetDirectoryName(dstFile)));
-                    File.Copy(srcFile, dstFile, true);
-                    kept.Add(relFromInstall);
-                    Log("kept user-added preset: " + relFromInstall);
-                }
-            }
+            PreserveExtraSubtree(installDir, stageDir, "presets", oldShipped, newShipped, kept, "user-added preset");
+            PreserveExtraSubtree(installDir, stageDir, "wzor", oldShipped, newShipped, kept, "user-added graphic");
+            PreserveExtraSubtree(installDir, stageDir, "fonts", oldShipped, newShipped, kept, "user-added font");
 
             // Preserve user cache/ inside installDir if present (e.g. legacy media cache folder).
             string userCacheDir = Path.Combine(installDir, "cache");

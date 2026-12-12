@@ -1816,20 +1816,29 @@ class RenderMixin:
             _exp_prov = getattr(self, "_prepared_hud_export_provider", None) or _base_prov
             _cur_cuts = list(getattr(self, "_cut_regions", ()) or ())
             if _base_prov is not None:
+                from src.ffmpeg.intel_native_exporter import _provider_is_alive, detach_hud_export_provider
                 from src.prepared_hud_frames import prepare_export_view
                 from src.prepared_native_hud import native_states_ready, prepare_native_states
                 # A view built for OTHER cuts (earlier export, undo/redo, another
                 # queue job) would pair HUD frames with the wrong source frames.
                 _want_cuts = tuple((float(a), float(b)) for a, b in _cur_cuts)
-                if _cur_cuts and (_exp_prov is _base_prov or getattr(_exp_prov, "frame_index_map", None) is None
-                                  or getattr(_exp_prov, "export_cut_regions", None) != _want_cuts):
-                    if _exp_prov is not None and _exp_prov is not _base_prov and hasattr(_exp_prov, "cleanup"):
-                        _exp_prov.cleanup()
+                if _cur_cuts and (
+                    _exp_prov is _base_prov
+                    or not _provider_is_alive(_exp_prov)
+                    or getattr(_exp_prov, "frame_index_map", None) is None
+                    or getattr(_exp_prov, "export_cut_regions", None) != _want_cuts
+                ):
+                    if _exp_prov is not None and _exp_prov is not _base_prov:
+                        detach_hud_export_provider(_exp_prov)
+                        if hasattr(_exp_prov, "cleanup"):
+                            _exp_prov.cleanup()
                     _exp_prov = prepare_export_view(_base_prov, _cur_cuts)
                     self._prepared_hud_export_provider = _exp_prov
                 elif not _cur_cuts and _exp_prov is not _base_prov:
-                    if _exp_prov is not None and hasattr(_exp_prov, "cleanup"):
-                        _exp_prov.cleanup()
+                    if _exp_prov is not None:
+                        detach_hud_export_provider(_exp_prov)
+                        if hasattr(_exp_prov, "cleanup"):
+                            _exp_prov.cleanup()
                     _exp_prov = _base_prov
                     self._prepared_hud_export_provider = _base_prov
                 _ns_ok, _ns_reason = native_states_ready(_exp_prov)

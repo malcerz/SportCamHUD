@@ -367,11 +367,17 @@ class AppController(
         if clear_telemetry:
             if getattr(self, "_prepared_hud_export_provider", None) is not None:
                 eprov = self._prepared_hud_export_provider
-                if eprov is not getattr(self, "_prepared_hud_provider", None) and hasattr(eprov, "cleanup"):
+                if eprov is not getattr(self, "_prepared_hud_provider", None):
                     try:
-                        eprov.cleanup()
+                        from src.ffmpeg.intel_native_exporter import detach_hud_export_provider
+                        detach_hud_export_provider(eprov)
                     except Exception:
                         pass
+                    if hasattr(eprov, "cleanup"):
+                        try:
+                            eprov.cleanup()
+                        except Exception:
+                            pass
             if getattr(self, "_prepared_hud_provider", None) is not None:
                 self._preview_previous_hud_provider = self._prepared_hud_provider
                 self._preview_previous_source_token = self._hud_source_token()

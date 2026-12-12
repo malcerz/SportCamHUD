@@ -58,7 +58,8 @@ def test_msix_writable_paths_isolate_from_github_and_app_root(tmp_path, monkeypa
     monkeypatch.delenv("TELEM_CACHE_ROOT", raising=False)
     monkeypatch.setattr(runtime_paths, "_APP_ROOT", app_root)
 
-    # 1. GitHub (unpackaged) keeps exact existing paths
+    # 1. GitHub (unpackaged) keeps app_root/def_layout.json read-only as distribution template
+    # and isolates writable user def_layout.json under LOCALAPPDATA/SportCamHUD/config
     monkeypatch.setattr(msix_runtime, "get_current_package_full_name", lambda: "")
     assert export_paths.preferences_path() == roaming / "SportCamHUD" / "app_preferences.json"
     assert export_queue._appdata_dir() == roaming / "SportCamHUD"
@@ -67,7 +68,11 @@ def test_msix_writable_paths_isolate_from_github_and_app_root(tmp_path, monkeypa
     assert amd_capabilities.get_capabilities_cache_path() == local / "SportCamHUD" / "gpu_capabilities.json"
     assert remote_cache.get_remote_cache_root() == local / "SportCamHUD" / "remote_telemetry"
     assert telemetry_sync._store_path() == local / "SportCamHUD" / "session" / "telemetry_sync.json"
-    assert config_paths.default_layout_path(app_root) == bundled_layout
+    assert config_paths.distribution_layout_path(app_root) == bundled_layout
+    unpackaged_user_layout = config_paths.default_layout_path(app_root)
+    assert unpackaged_user_layout == local / "SportCamHUD" / "config" / "def_layout.json"
+    assert unpackaged_user_layout.read_text(encoding="utf-8") == '{"bundled": true}\n'
+    assert bundled_layout.read_text(encoding="utf-8") == '{"bundled": true}\n'
 
     # 2. Store (MSIX packaged) isolates every writable path and keeps app_root read-only
     monkeypatch.setattr(

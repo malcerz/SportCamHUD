@@ -971,9 +971,10 @@ class LoadTab(QWidget):
             
         if not cfg:
             try:
-                from pathlib import Path
+                from src.config_paths import distribution_layout_path
+                from src.runtime_paths import get_app_root
                 import json
-                def_file = Path("def_layout.json")
+                def_file = distribution_layout_path(get_app_root())
                 if def_file.exists():
                     cfg = json.loads(def_file.read_text(encoding="utf-8")).get("integrations", {})
             except Exception:

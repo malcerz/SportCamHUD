@@ -32,9 +32,30 @@ def _frame_accepts_channels(frame) -> bool:
     return positional >= 2
 
 
+def _provider_closed(provider) -> bool:
+    if provider is None:
+        return True
+    checker = getattr(provider, "is_closed", None)
+    if callable(checker):
+        try:
+            if checker():
+                return True
+        except Exception:
+            return True
+    return False
+
+
 def prepare_native_states(provider):
+    from src.prepared_hud_frames import HUDNotReady, HUDProviderClosed
+    if provider is None:
+        raise HUDNotReady("NOT READY: brak przygotowanego providera HUD (provider=None)")
+    if _provider_closed(provider):
+        raise HUDProviderClosed("NOT READY: provider HUD został zamknięty przed przygotowaniem nvidia_states.bin")
+    cache = getattr(provider, "cache", None)
+    if cache is None:
+        raise HUDProviderClosed("NOT READY: provider HUD ma pusty cache (cache=None); nie można przygotować nvidia_states.bin")
     states = (ScHFrameState * provider.frames)()
-    gps = provider.cache.static.gps_track or []
+    gps = cache.static.gps_track or []
     indicators = getattr(provider, "data_layout", {}).get("indicators", {})
     map_cfg = indicators.get("track_map")
     compass_cfg = indicators.get("compass")
@@ -165,6 +186,8 @@ def derive_native_states(source_provider, provider, speed_changed: bool, alt_cha
     columns, formatted exactly as prepare_native_states does (float32 value, then formatted string / "--").
     Returns False when there is no source file; readiness then runs prepare_native_states.
     """
+    if _provider_closed(source_provider) or _provider_closed(provider):
+        return False
     src = getattr(source_provider, "native_states_path", None)
     size = ctypes.sizeof(ScHFrameState)
     frames = int(provider.frames)
@@ -212,6 +235,8 @@ def derive_cut_native_states(source_provider, view, indices) -> bool:
     prepare_native_states(view) writes them.  Nothing is resolved or formatted again.
     Returns False when the source has no complete states file; the caller then prepares the view.
     """
+    if _provider_closed(source_provider) or _provider_closed(view):
+        return False
     src = getattr(source_provider, "native_states_path", None)
     size = ctypes.sizeof(ScHFrameState)
     indices = np.asarray(indices, dtype=np.int64)
@@ -240,6 +265,8 @@ def native_states_ready(provider, required_frames: int | None = None) -> tuple[b
     """Check whether provider has a valid, complete nvidia_states.bin file on disk."""
     if provider is None:
         return False, "brak obiektu PreparedHUDFrameProvider (provider=None)"
+    if _provider_closed(provider):
+        return False, "provider HUD został już zamknięty (cache zwolniony)"
     path_str = getattr(provider, "native_states_path", None)
     if not path_str:
         return False, "brak ścieżki native_states_path w PreparedHUDFrameProvider"

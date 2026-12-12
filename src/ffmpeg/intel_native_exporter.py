@@ -2344,6 +2344,78 @@ _HUD_BUILD_LOCK = threading.Lock()
 _HUD_DATA_STORE: dict = {}
 
 
+def _provider_is_alive(provider: Any) -> bool:
+    """Return True when a prepared HUD provider still has an open, populated cache."""
+    if provider is None:
+        return False
+    checker = getattr(provider, "is_closed", None)
+    if callable(checker):
+        try:
+            if checker():
+                return False
+        except Exception:
+            return False
+    return getattr(provider, "cache", None) is not None
+
+
+def _normalize_cut_regions(cut_regions: Any) -> tuple[tuple[float, float], ...]:
+    if not cut_regions:
+        return ()
+    return tuple((float(a), float(b)) for a, b in cut_regions)
+
+
+def detach_hud_export_provider(export_provider: Any) -> None:
+    """Detach an about-to-be-cleaned cut export_provider from _HUD_DATA_STORE."""
+    if export_provider is None:
+        return
+    with _HUD_DATA_LOCK:
+        for entry in list(_HUD_DATA_STORE.values()):
+            data = entry.get("data") if isinstance(entry, dict) else None
+            if not isinstance(data, dict):
+                continue
+            if data.get("export_provider") is export_provider:
+                base = data.get("provider")
+                data["export_provider"] = base if base is not export_provider else None
+
+
+def _ensure_data_export_provider(data: Any, cut_regions: Any) -> Any:
+    """Ensure ``data`` has an alive base ``provider`` and an alive ``export_provider`` matching ``cut_regions``."""
+    if not isinstance(data, dict):
+        return None
+    provider = data.get("provider")
+    if not _provider_is_alive(provider):
+        return None
+    want_cuts = _normalize_cut_regions(cut_regions)
+    exp = data.get("export_provider")
+    if not want_cuts:
+        if exp is not None and exp is not provider:
+            data["export_provider"] = provider
+            if hasattr(exp, "cleanup"):
+                try:
+                    exp.cleanup()
+                except Exception:
+                    pass
+        else:
+            data["export_provider"] = provider
+        return data
+    if (
+        exp is not None
+        and exp is not provider
+        and _provider_is_alive(exp)
+        and _normalize_cut_regions(getattr(exp, "export_cut_regions", None)) == want_cuts
+    ):
+        return data
+    from src.prepared_hud_frames import prepare_export_view
+    new_exp = prepare_export_view(provider, list(want_cuts))
+    if exp is not None and exp is not provider and exp is not new_exp and hasattr(exp, "cleanup"):
+        try:
+            exp.cleanup()
+        except Exception:
+            pass
+    data["export_provider"] = new_exp
+    return data
+
+
 def clear_hud_data_store(force: bool = False) -> None:
     """Clear _HUD_DATA_STORE and clean up temporary directories of evicted providers."""
     with _HUD_DATA_LOCK:
@@ -2613,13 +2685,14 @@ def prepare_intel_hud_data(ctx: dict, progress_cb=None) -> dict:
 
     with _HUD_BUILD_LOCK:
 
-        with _HUD_DATA_LOCK:
-
-            entry = _HUD_DATA_STORE.get(fingerprint)
-
-        if entry is not None:
-
-            return entry["data"]
+        with _HUD_DATA_LOCK:
+            entry = _HUD_DATA_STORE.get(fingerprint)
+            if entry is not None:
+                req_cuts = (ctx.get("layout") or {}).get("cut_regions")
+                ensured = _ensure_data_export_provider(entry.get("data"), req_cuts)
+                if ensured is not None:
+                    return ensured
+                _HUD_DATA_STORE.pop(fingerprint, None)
 
         t0 = time.perf_counter()
 
@@ -2717,19 +2790,11 @@ def prepare_intel_hud_data(ctx: dict, progress_cb=None) -> dict:
 
 
 
-def is_hud_provider_compatible(provider: Any, req_layout: dict, cut_regions: Optional[list] = None) -> bool:
-
-    """Check whether a prepared HUD provider covers all data dependencies of req_layout."""
-
-    if provider is None:
-
-        return False
-
+def is_hud_provider_compatible(provider: Any, req_layout: dict, cut_regions: Optional[list] = None) -> bool:
+    """Check whether a prepared HUD provider covers all data dependencies of req_layout."""
+    if not _provider_is_alive(provider):
+        return False
     cache = getattr(provider, "cache", None)
-
-    if cache is None:
-
-        return False
 
     try:
 
@@ -3158,41 +3223,46 @@ def prepared_intel_hud_data(ctx: dict):
 
     fingerprint = intel_hud_data_fingerprint(ctx)
 
-    with _HUD_DATA_LOCK:
-
-        entry = _HUD_DATA_STORE.get(fingerprint)
-
-        if entry is not None:
-
-            return entry["data"]
-
-
-
-        # Fast compatibility check over existing entries
-
-        from src.hud_source_rebind import rebind_prepared_hud_data, source_binding_changes
-        req_data_layout = intel_hud_data_layout(ctx["layout"])
-        candidates = list(_HUD_DATA_STORE.items())
-        # Same sources first; a candidate prepared for other indicator sources is rebound below.
-        candidates.sort(key=lambda item: bool(source_binding_changes(item[1]["data"].get("provider"), req_data_layout)))
-        for cand_fp, candidate in candidates:
-
-            ok, reason = is_hud_data_candidate_compatible(candidate["ctx"], candidate["data"], ctx)
-
-            if ok and source_binding_changes(candidate["data"].get("provider"), req_data_layout):
-                derived = rebind_prepared_hud_data(candidate["data"], ctx)
-                if derived is None:
-                    continue
-                _HUD_DATA_STORE[fingerprint] = {"data": derived, "ctx": dict(ctx), "rebound_from": cand_fp}
-                return derived
-            if ok:
-
-                cand_data = candidate["data"]
-
-                _HUD_DATA_STORE[fingerprint] = candidate
-
-                print(f"[HUD DATA] DATA_REUSED: ponowne użycie przygotowanych danych ({reason})", flush=True)
-
+    req_cuts = (ctx.get("layout") or {}).get("cut_regions")
+    with _HUD_DATA_LOCK:
+        entry = _HUD_DATA_STORE.get(fingerprint)
+        if entry is not None:
+            ensured = _ensure_data_export_provider(entry.get("data"), req_cuts)
+            if ensured is not None:
+                return ensured
+            _HUD_DATA_STORE.pop(fingerprint, None)
+
+        # Fast compatibility check over existing entries
+        from src.hud_source_rebind import rebind_prepared_hud_data, source_binding_changes
+        req_data_layout = intel_hud_data_layout(ctx["layout"])
+        candidates = list(_HUD_DATA_STORE.items())
+        # Same sources first; a candidate prepared for other indicator sources is rebound below.
+        candidates.sort(key=lambda item: bool(source_binding_changes(item[1]["data"].get("provider"), req_data_layout)))
+        for cand_fp, candidate in candidates:
+            if not _provider_is_alive(candidate.get("data", {}).get("provider")):
+                _HUD_DATA_STORE.pop(cand_fp, None)
+                continue
+            ok, reason = is_hud_data_candidate_compatible(candidate["ctx"], candidate["data"], ctx)
+            if ok and source_binding_changes(candidate["data"].get("provider"), req_data_layout):
+                ensured_cand = _ensure_data_export_provider(candidate["data"], None)
+                if ensured_cand is None:
+                    _HUD_DATA_STORE.pop(cand_fp, None)
+                    continue
+                derived = rebind_prepared_hud_data(ensured_cand, ctx)
+                if derived is None:
+                    continue
+                ensured_derived = _ensure_data_export_provider(derived, req_cuts)
+                if ensured_derived is None:
+                    continue
+                _HUD_DATA_STORE[fingerprint] = {"data": ensured_derived, "ctx": dict(ctx), "rebound_from": cand_fp}
+                return ensured_derived
+            if ok:
+                cand_data = _ensure_data_export_provider(candidate["data"], req_cuts)
+                if cand_data is None:
+                    _HUD_DATA_STORE.pop(cand_fp, None)
+                    continue
+                _HUD_DATA_STORE[fingerprint] = {"data": cand_data, "ctx": dict(ctx)}
+                print(f"[HUD DATA] DATA_REUSED: ponowne użycie przygotowanych danych ({reason})", flush=True)
                 return cand_data
 
 

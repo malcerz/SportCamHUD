@@ -8,6 +8,17 @@ from pathlib import Path
 from src.sc_h_env import sc_h_env, sc_h_env_set
 
 
+def distribution_layout_path(base_dir=None):
+    """Return the read-only shipped distribution default layout path."""
+    if base_dir is None:
+        try:
+            from src.runtime_paths import get_app_root
+            base_dir = get_app_root()
+        except Exception:
+            base_dir = Path(__file__).resolve().parents[1]
+    return Path(base_dir) / "def_layout.json"
+
+
 def default_layout_path(base_dir=None):
     root = sc_h_env("CONFIG_DIR")
     if root:
@@ -19,10 +30,16 @@ def default_layout_path(base_dir=None):
         except Exception:
             base_dir = Path(__file__).resolve().parents[1]
     try:
-        from src.msix_runtime import ensure_msix_user_layout, is_msix_packaged
+        from src.msix_runtime import (
+            ensure_msix_user_layout,
+            ensure_unpackaged_user_layout,
+            is_msix_packaged,
+        )
         from src.runtime_paths import get_app_root
-        if is_msix_packaged() and Path(base_dir).resolve() == get_app_root().resolve():
-            return ensure_msix_user_layout(base_dir)
+        if Path(base_dir).resolve() == get_app_root().resolve():
+            if is_msix_packaged():
+                return ensure_msix_user_layout(base_dir)
+            return ensure_unpackaged_user_layout(base_dir)
     except Exception:
         pass
     return Path(base_dir) / "def_layout.json"

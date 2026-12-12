@@ -39,6 +39,7 @@ def main() -> int:
     ap.add_argument("--backend", default="native_d3d11", help="GUI 'Backend NVIDIA' value (nv encoder only)")
     ap.add_argument("--codec", default="hevc_main10")
     ap.add_argument("--quality", default="P1")
+    ap.add_argument("--resolution", default="source", help="GUI resolution (e.g. source, 1080p, 1440p, 2160p)")
     ap.add_argument("--bitrate", default="40M")
     ap.add_argument("--preview", action="store_true", help="enable the GPU preview tap like the GUI checkbox")
     ap.add_argument("--legacy-desc-abi", action="store_true",
@@ -127,7 +128,7 @@ def main() -> int:
         "nvidia_backend": args.backend,
         "nvidia_codec": args.codec,
         "nvidia_quality": args.quality,
-        "resolution": "source",
+        "resolution": args.resolution,
         "rotation": "auto",
         "update_rate": "Full",
         "bitrate": args.bitrate,

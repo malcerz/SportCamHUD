@@ -212,12 +212,12 @@ def _atomic_write_json(dst: Path, data: Any) -> None:
         tmp.unlink(missing_ok=True)
 
 
-def ensure_msix_user_layout(bundled_app_root: Path | None = None) -> Path:
-    """Ensure Store user def_layout.json exists in writable user config dir."""
+def ensure_user_layout(bundled_app_root: Path | None = None, *, packaged: bool | None = None) -> Path:
+    """Ensure active user def_layout.json exists in writable per-user config dir."""
     from src.runtime_paths import get_app_root
 
     app_root = Path(bundled_app_root) if bundled_app_root is not None else get_app_root()
-    user_layout = get_user_config_dir(packaged=True) / "def_layout.json"
+    user_layout = get_user_config_dir(packaged=packaged) / "def_layout.json"
     if not user_layout.exists():
         bundled = app_root / "def_layout.json"
         if bundled.is_file():
@@ -226,6 +226,16 @@ def ensure_msix_user_layout(bundled_app_root: Path | None = None) -> Path:
             except OSError:
                 pass
     return user_layout
+
+
+def ensure_msix_user_layout(bundled_app_root: Path | None = None) -> Path:
+    """Ensure Store user def_layout.json exists in writable user config dir."""
+    return ensure_user_layout(bundled_app_root, packaged=True)
+
+
+def ensure_unpackaged_user_layout(bundled_app_root: Path | None = None) -> Path:
+    """Ensure unpackaged user def_layout.json exists in %LOCALAPPDATA%/SportCamHUD/config."""
+    return ensure_user_layout(bundled_app_root, packaged=False)
 
 
 def migrate_github_user_data_to_store(
@@ -271,28 +281,32 @@ def migrate_github_user_data_to_store(
         copied: list[str] = []
         presets_copied: list[str] = []
 
-        # 1. Copy user-added or modified presets from GitHub install presets/
-        gh_presets = gh_install / "presets"
+        # 1. Copy user-added or modified presets from unpackaged user presets/ and legacy install presets/
         bundled_presets = app_root / "presets"
-        if gh_presets.is_dir():
-            for src_preset in sorted(gh_presets.glob("*.json")):
-                bundled_cand = bundled_presets / src_preset.name
-                is_customized = not bundled_cand.is_file()
-                if not is_customized:
-                    try:
-                        is_customized = _sha256_bytes(src_preset) != _sha256_bytes(bundled_cand)
-                    except OSError:
-                        is_customized = False
-                if is_customized:
-                    dst_preset = st_presets / src_preset.name
-                    if _copy_if_missing(src_preset, dst_preset):
-                        presets_copied.append(src_preset.name)
+        for src_presets_dir in (gh_local / "presets", gh_install / "presets"):
+            if src_presets_dir.is_dir():
+                for src_preset in sorted(src_presets_dir.glob("*.json")):
+                    bundled_cand = bundled_presets / src_preset.name
+                    is_customized = not bundled_cand.is_file()
+                    if not is_customized:
+                        try:
+                            is_customized = _sha256_bytes(src_preset) != _sha256_bytes(bundled_cand)
+                        except OSError:
+                            is_customized = False
+                    if is_customized:
+                        dst_preset = st_presets / src_preset.name
+                        if _copy_if_missing(src_preset, dst_preset):
+                            presets_copied.append(src_preset.name)
 
-        # 2. Active def_layout.json (prefer GitHub install's modified layout, else bundled read-only default)
+        # 2. Active def_layout.json (prefer unpackaged user config, then legacy GitHub install, else bundled default)
         st_def_layout = st_config / "def_layout.json"
         if not st_def_layout.exists():
+            gh_user_def = gh_local / "config" / "def_layout.json"
             gh_def = gh_install / "def_layout.json"
-            if gh_def.is_file():
+            if gh_user_def.is_file():
+                if _copy_if_missing(gh_user_def, st_def_layout):
+                    copied.append("def_layout.json (github-user)")
+            elif gh_def.is_file():
                 if _copy_if_missing(gh_def, st_def_layout):
                     copied.append("def_layout.json (github)")
             else:
@@ -320,7 +334,7 @@ def migrate_github_user_data_to_store(
                     if sp:
                         try:
                             sp_path = Path(sp)
-                            if sp_path.is_relative_to(gh_presets):
+                            if any(sp_path.is_relative_to(d) for d in (gh_local / "presets", gh_install / "presets")):
                                 migrated_p = st_presets / sp_path.name
                                 if migrated_p.is_file():
                                     cleaned["startup_preset"] = str(migrated_p)

@@ -342,8 +342,14 @@ def _prepare_in_process(ctx, progress_cb=None, cancelled=None):
             raise HUDNotReady("NOT READY: nieaktualna generacja przygotowania HUD")
         with model._HUD_DATA_LOCK:
             entry = model._HUD_DATA_STORE.get(fingerprint)
-        if entry is not None:
-            return entry["data"]
+            if entry is not None:
+                ensured = model._ensure_data_export_provider(
+                    entry.get("data"),
+                    (ctx.get("layout") or {}).get("cut_regions"),
+                )
+                if ensured is not None:
+                    return ensured
+                model._HUD_DATA_STORE.pop(fingerprint, None)
         from src import hud_profile
         _hp = hud_profile.start("proc.input_snapshot")
         snapshot = InputSnapshot(ctx)

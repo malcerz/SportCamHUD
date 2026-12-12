@@ -2277,8 +2277,7 @@ class RenderTab(QWidget):
             return
 
         self._restore_job_snapshot_onto_controller(job)
-
-
+        self._show_job_settings_in_gui(job)
 
         # Phase 17: Backend availability check before starting queue job
 
@@ -2297,6 +2296,8 @@ class RenderTab(QWidget):
                 error_msg = f"UNSUPPORTED_BACKEND_QUEUE_START=BLOCKED: Backend '{job_enc}' is not available on this machine ({reason}). QUEUE_CROSS_VENDOR_SILENT_FALLBACK=NO."
 
                 print(f"[QUEUE DISPATCH BLOCKED] {error_msg}", flush=True)
+
+                self._restore_gui_after_queue_job()
 
                 if self._export_queue:
 
@@ -2327,6 +2328,8 @@ class RenderTab(QWidget):
             log_queue_trace("QUEUE READY FAILED", job_id=job.job_id, output_path=job.output_path,
 
                             input_videos=job.video_paths, extra=reason)
+
+            self._restore_gui_after_queue_job()
 
             if self._export_queue:
 
@@ -2616,6 +2619,7 @@ class RenderTab(QWidget):
             # Cancelled or finished while waiting: the stale waiter is dropped.
 
             self._queue_wait = None
+            self._restore_gui_after_queue_job()
 
             return
 
@@ -2626,6 +2630,7 @@ class RenderTab(QWidget):
             if ctrl is None:
 
                 self._queue_wait = None
+                self._restore_gui_after_queue_job()
 
                 self._export_queue.notify_render_done(job.job_id, success=False, error_message="brak kontrolera", **akw)
 
@@ -2638,6 +2643,7 @@ class RenderTab(QWidget):
             if not getattr(ctrl, "project_ready", False) or not self._loaded_sources_match_job(job):
 
                 self._queue_wait = None
+                self._restore_gui_after_queue_job()
 
                 msg = (tr('Nie udało się wczytać źródeł zadania (MP4/FIT/GPX); szczegóły w logu (wideo: {0}; FIT: {1})', f"{', '.join(job.video_paths)}", f"{job.fit_path or '-'}"))
 
@@ -2652,6 +2658,7 @@ class RenderTab(QWidget):
             wait.pop("load")
 
             self._restore_job_snapshot_onto_controller(job)  # layout, cuts, sync (sources already loaded)
+            self._show_job_settings_in_gui(job)
 
         state, reason = ctrl.export_readiness_state() if ctrl is not None else ("failed", "brak kontrolera")
 
@@ -2668,6 +2675,8 @@ class RenderTab(QWidget):
             log_queue_trace("QUEUE READY FAILED", job_id=job.job_id, output_path=job.output_path,
 
                             input_videos=job.video_paths, extra=reason)
+
+            self._restore_gui_after_queue_job()
 
             self._export_queue.notify_render_done(job.job_id, success=False, error_message=reason, **akw)
 
