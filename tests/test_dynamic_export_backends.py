@@ -657,7 +657,7 @@ def test_nvenc_params_minimal_fallback() -> None:
     )
 
     max_q = resolve_nvenc_ffmpeg_params("hevc", "Max Quality", is_10bit=False, caps_override=caps_minimal)
-    assert max_q["ffmpeg_args"] == ["-c:v", "hevc_nvenc", "-preset", "p1", "-tune", "hq", "-rc", "vbr", "-cq", "24"]
+    assert max_q["ffmpeg_args"] == ["-c:v", "hevc_nvenc", "-preset", "p1", "-tune", "hq", "-rc", "vbr"]
 
 
 def test_real_host_nvenc_caps_probing_p400() -> None:

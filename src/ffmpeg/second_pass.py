@@ -276,7 +276,7 @@ def apply_overlay_video(
     if encoder == "nv":
         cmd.extend([
             "-c:v", "hevc_nvenc", "-preset", "p1", "-tune", "hq", "-rc", "vbr",
-            "-cq", "24", "-pix_fmt", "yuv420p", "-gpu", str(gpu), "-c:a", "copy",
+            "-pix_fmt", "yuv420p", "-gpu", str(gpu), "-c:a", "copy",
         ])
     elif encoder == "amd":
         amf_encoder = "hevc_amf" if _test_encoder("hevc_amf") else "h264_amf"

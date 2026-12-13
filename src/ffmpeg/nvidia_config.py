@@ -371,7 +371,6 @@ def query_nvenc_encoder_capabilities(
         "-preset", "p7",
         "-tune", "uhq",
         "-rc", "vbr",
-        "-cq", "24",
         "-rc-lookahead", "32",
         "-spatial-aq", "1",
         "-temporal-aq", "1",
@@ -431,7 +430,8 @@ def resolve_nvenc_ffmpeg_params(
     Respects hardware capability limits discovered via capability probe.
     Ensures modern GPUs (e.g. RTX 5070) retain full features while older GPUs (e.g. Pascal P400)
     gracefully omit unsupported features without failing initialization.
-    Bitrate is explicitly excluded (remains independent user setting).
+    The command builder adds the user bitrate and VBV limits. Leave CQ unset:
+    a positive CQ makes NVENC ignore the average bitrate and VBV buffer size.
     """
     preset_info = resolve_nvidia_preset(quality, log=log)
     profile_name = resolve_nvidia_profile(codec, quality)
@@ -458,7 +458,7 @@ def resolve_nvenc_ffmpeg_params(
     if preset_info["preset_num"] >= 7:
         preset = "p7" if caps.preset_p7 else ("p5" if caps.preset_p5 else "p1")
         tune = "uhq" if caps.tune_uhq else "hq"
-        args.extend(["-preset", preset, "-tune", tune, "-rc", "vbr", "-cq", "24"])
+        args.extend(["-preset", preset, "-tune", tune, "-rc", "vbr"])
         if caps.rc_lookahead_32:
             args.extend(["-rc-lookahead", "32"])
         elif caps.rc_lookahead_16:
@@ -471,7 +471,7 @@ def resolve_nvenc_ffmpeg_params(
             args.extend(["-b_ref_mode", "middle"])
     elif preset_info["preset_num"] != 1:
         preset = preset_p if preset_info["preset_num"] < 5 or caps.preset_p5 else "p1"
-        args.extend(["-preset", preset, "-tune", "hq", "-rc", "vbr", "-cq", "24"])
+        args.extend(["-preset", preset, "-tune", "hq", "-rc", "vbr"])
         if caps.rc_lookahead_16:
             args.extend(["-rc-lookahead", "8" if preset == "p3" else "16"])
         if caps.spatial_aq:
@@ -479,7 +479,7 @@ def resolve_nvenc_ffmpeg_params(
         if caps.temporal_aq and preset != "p3":
             args.extend(["-temporal-aq", "1"])
     else:  # Fast
-        args.extend(["-preset", "p1", "-tune", "hq", "-rc", "vbr", "-cq", "24"])
+        args.extend(["-preset", "p1", "-tune", "hq", "-rc", "vbr"])
 
     if "264" in c_norm or "AVC" in c_norm:
         args.extend(["-profile:v", "high"])
