@@ -11,6 +11,7 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(_REPO_ROOT)
 sys.path.insert(0, _REPO_ROOT)
 
+from src.export_log import export_log_path  # noqa: E402
 from src.runtime_paths import get_nvidia_native_dll, is_nvidia_p400_detected  # noqa: E402
 from src.ffmpeg.nvidia_config import (  # noqa: E402
     ScHCompressionStats,
@@ -118,9 +119,9 @@ def _run_pascal_4k_export(work_dir: Path, *, max_frames: int) -> dict:
 
     out_path = work_dir / f"test_qp_stats_{max_frames}f_out.mp4"
     csv_path = work_dir / f"test_qp_stats_{max_frames}f.csv"
-    log_path = work_dir / f"test_qp_stats_{max_frames}f.log"
+    expected_log_path = export_log_path(out_path)
     tmp_mp4 = out_path.with_name(out_path.stem + ".tmp.mp4")
-    for p in (out_path, tmp_mp4, csv_path, log_path):
+    for p in (out_path, tmp_mp4, csv_path, expected_log_path):
         if p.exists():
             try:
                 p.unlink()
@@ -160,8 +161,8 @@ def _run_pascal_4k_export(work_dir: Path, *, max_frames: int) -> dict:
         options["hud_preview"] = True
         options["enable_compression_analysis"] = True
         options["compression_csv_path"] = str(csv_path)
-        options["_export_log_path"] = str(log_path)
-        # Export logs are opt-in (1.16.1, src/export_log.py): enable for this job snapshot.
+        # Export logs are opt-in (1.16.1, src/export_log.py): enable for this job snapshot;
+        # _render_pipeline resolves the actual sidecar path via reserve_export_log_path(out_path).
         options["export_logging_enabled"] = True
 
         active_process_holder: dict = {}
@@ -172,6 +173,14 @@ def _run_pascal_4k_export(work_dir: Path, *, max_frames: int) -> dict:
         t_render_start = time.perf_counter()
         stats = ctrl._render_pipeline(options)
         total_wall_s = time.perf_counter() - t_render_start
+
+        resolved_log_raw = str(
+            options.get("_export_log_path")
+            or (stats.get("_export_log_path") if isinstance(stats, dict) else "")
+            or ""
+        ).strip()
+        assert resolved_log_raw, "Expected _render_pipeline to reserve _export_log_path"
+        log_path = Path(resolved_log_raw)
 
         stream_metrics = active_process_holder.get("stream_metrics") or {}
         pipeline_stats = active_process_holder.get("pipeline_stats")
