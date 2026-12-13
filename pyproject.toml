@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sportcamhud"
-version = "1.18.0"
+version = "1.19.0"
 description = "SportCamHUD – Action camera & cycling video telemetry overlay application"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE", "licenses/**/*", "THIRD_PARTY_NOTICES.txt"]

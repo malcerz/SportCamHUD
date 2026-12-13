@@ -1,0 +1,25 @@
+# Changelog
+
+## 1.19.0 (2026-12-13)
+
+### Polski
+
+- **Własny FFmpeg GPL (`9.0.1-SportCamHUD-P10.59L3`):** zastąpiono zewnętrzne binaria Gyan własnymi kompilacjami GPLv3+ (`ffmpeg.exe`, `ffprobe.exe`, `runtime/generic/bin/*.dll`, `runtime/generic/bin_pascal/*.dll`) z przypiętym manifestem źródeł (`tools/ffmpeg_gpl_candidate_sources.lock.json`) i wsparciem NVIDIA NVENC API 13.0/13.1.
+- **Własny `libmpv-2.dll` GPL (`v0.41.0-920-gdd5d17d32`):** zastąpiono zewnętrzną bibliotekę Shinchiro własną kompilacją GPLv3+ ze statycznym FFmpeg `n9.0.1`, zachowując sprzętowe dekodowanie `d3d11va`, tonemapping HLG `bt.2390` i izolację ładowania lokalnej biblioteki DLL.
+- **Migracja bibliotek `SC_H`:** ujednolicono wszystkie siedem natywnych modułów (`sc_h_amd_native.dll`, `sc_h_d3d11_generic.dll`, `sc_h_intel_native.dll`, `sc_h_nvenc_native.dll`, `sc_h_nvenc_p400.dll`, `sc_h_trackup_rotate.dll`, `sc_h_gpmf_native.pyd`) oraz obsługę zmiennych `SC_H_*` z kompatybilnością wsteczną `TELEM_*`.
+- **Nowe presety i grupowanie wskaźników:** przeorganizowano panel wskaźników na czytelne grupy (`Dane kamery`, `Dane aktywności`), dodano dolny pasek presetów oraz usunięto nieaktywną kontrolkę „Wygładzanie”.
+- **Poprawki kolejki CPU:** naprawiono cykl życia przygotowanych danych HUD (`_HUD_DATA_STORE`, `detach_hud_export_provider`) oraz kolejność aktualizacji UI przed sprawdzeniem gotowości w kolejce, eliminując błędy zamkniętego widoku eksportu i zawieszenia na przejściach `Generic <-> CPU`.
+- **Zachowanie prywatnych fontów, layoutów i grafik:** oddzielono dystrybucyjny szablon `def_layout.json` (czcionka `Arial`, ikona `wzor/rower_ico.png`) od aktywnego układu użytkownika w `%LOCALAPPDATA%\SportCamHUD\config\def_layout.json`; instalator SFX i AutoUpdate chronią prywatne fonty (`fonts/`), układy, presety i własne grafiki w `wzor/`.
+- **Poprawiony VBR NVIDIA (FFmpeg NVENC):** usunięto wymuszone `-cq 24` w `src/ffmpeg/nvidia_config.py` i `src/ffmpeg/second_pass.py` (gałąź `nv`), przywracając poszanowanie docelowego `-b:v` we wszystkich profilach bitrate (`P1`/`P3`/`P5`/`P7`).
+- **Zmniejszenie rozmiaru instalatora:** dzięki odchudzonym własnym kompilacjom `libmpv-2.dll` (64,7 MB zamiast 119,7 MB) i FFmpeg GPL pakiet instalacyjny EXE/ZIP zajmuje wyraźnie mniej miejsca niż w wersji 1.18.0.
+
+### English
+
+- **In-house GPL FFmpeg (`9.0.1-SportCamHUD-P10.59L3`):** replaced external Gyan binaries with pinned in-house GPLv3+ builds (`ffmpeg.exe`, `ffprobe.exe`, `runtime/generic/bin/*.dll`, `runtime/generic/bin_pascal/*.dll`) backed by `tools/ffmpeg_gpl_candidate_sources.lock.json` and NVIDIA NVENC API 13.0/13.1 support.
+- **In-house GPL `libmpv-2.dll` (`v0.41.0-920-gdd5d17d32`):** replaced the external Shinchiro build with a trimmed in-house GPLv3+ build statically linked with FFmpeg `n9.0.1`, preserving `d3d11va` hardware decoding, `bt.2390` HLG tone mapping, and strict local DLL loading isolation.
+- **`SC_H` native library migration:** unified all seven native libraries (`sc_h_amd_native.dll`, `sc_h_d3d11_generic.dll`, `sc_h_intel_native.dll`, `sc_h_nvenc_native.dll`, `sc_h_nvenc_p400.dll`, `sc_h_trackup_rotate.dll`, `sc_h_gpmf_native.pyd`) and `SC_H_*` environment variables with backward-compatible `TELEM_*` support.
+- **New presets and indicator grouping:** reorganized HUD indicators into grouped streams (Camera data / Activity data), added the bottom preset bar, and removed the inactive smoothing control.
+- **CPU export queue fixes:** fixed prepared HUD provider lifecycle (`_HUD_DATA_STORE`, `detach_hud_export_provider`) and queue GUI synchronization before readiness checks, eliminating closed-provider errors and stalls across `Generic <-> CPU` queue transitions.
+- **Preservation of private fonts, layouts, and graphics:** separated the read-only distribution `def_layout.json` template (`Arial`, `wzor/rower_ico.png`) from the writable user layout under `%LOCALAPPDATA%\SportCamHUD\config\def_layout.json`; SFX installer and AutoUpdate preserve user fonts (`fonts/`), layouts, presets, and custom artwork in `wzor/`.
+- **Fixed NVIDIA FFmpeg NVENC VBR:** removed forced `-cq 24` from `src/ffmpeg/nvidia_config.py` and the `nv` branch of `src/ffmpeg/second_pass.py`, restoring `-b:v` target bitrate control across all quality profiles (`P1`/`P3`/`P5`/`P7`).
+- **Smaller installer footprint:** trimmed in-house `libmpv-2.dll` (64.7 MB vs 119.7 MB) and GPL FFmpeg builds substantially reduce the Windows portable ZIP and SFX EXE size compared to 1.18.0.

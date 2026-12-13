@@ -2,7 +2,7 @@
   "schema": "sportcamhud_source_provenance_v1",
   "project": {
     "name": "SportCamHUD",
-    "version": "1.18.0",
+    "version": "1.19.0",
     "license": "GPL-3.0-or-later",
     "copyright": "Copyright (C) 2024-2026 Malcerz",
     "repository": "https://github.com/malcerz/SportCamHUD",
