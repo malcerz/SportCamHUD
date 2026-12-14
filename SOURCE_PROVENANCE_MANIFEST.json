@@ -296,7 +296,7 @@
           "modules": [
             "Qt6Core", "Qt6DBus", "Qt6Gui", "Qt6Network", "Qt6Qml", "Qt6QmlCore", "Qt6QmlLocalStorage", "Qt6QmlMeta", "Qt6QmlModels", "Qt6QmlNetwork", "Qt6QmlWorkerScript", "Qt6QmlXmlListModel",
             "Qt6Quick", "Qt6QuickControls2 (+ Basic/FluentWinUI3/Fusion/Imagine/Material/Universal/Windows style impls & Impl)", "Qt6QuickDialogs2 (+ QuickImpl/Utils)", "Qt6QuickEffects", "Qt6QuickLayouts", "Qt6QuickParticles", "Qt6QuickShapes", "Qt6QuickTemplates2", "Qt6QuickTest", "Qt6QuickVectorImage*", "Qt6QuickWidgets",
-            "Qt6Test", "Qt6Widgets", "Qt63D*", "Qt6Bluetooth", "Qt6Concurrent", "Qt6Designer", "Qt6DesignerComponents", "Qt6Help", "Qt6Labs*", "Qt6Location", "Qt6Multimedia*", "Qt6Nfc", "Qt6OpenGL*", "Qt6Pdf* (with PDFium)", "Qt6Positioning*", "Qt6PrintSupport", "Qt6RemoteObjects*", "Qt6Scxml*", "Qt6Sensors*", "Qt6SerialBus", "Qt6SerialPort", "Qt6ShaderTools", "Qt6SpatialAudio", "Qt6Sql", "Qt6StateMachine*", "Qt6Svg*", "Qt6TextToSpeech", "Qt6UiTools", "Qt6WebChannel*", "Qt6WebEngine* (Qt parts LGPLv3/GPLv2/GPLv3; Chromium includes LGPL-2.1)", "Qt6WebSockets", "Qt6WebView*", "Qt6Xml", "QtAxContainer.pyd"
+            "Qt6Test", "Qt6Widgets", "Qt63D*", "Qt6Bluetooth", "Qt6Concurrent", "Qt6Designer", "Qt6DesignerComponents", "Qt6Help", "Qt6Labs*", "Qt6Location", "Qt6Multimedia*", "Qt6Nfc", "Qt6OpenGL*", "Qt6Pdf* (with PDFium)", "Qt6Positioning*", "Qt6PrintSupport", "Qt6RemoteObjects*", "Qt6Scxml*", "Qt6Sensors*", "Qt6SerialBus", "Qt6SerialPort", "Qt6ShaderTools", "Qt6SpatialAudio", "Qt6Sql", "Qt6StateMachine*", "Qt6Svg*", "Qt6TextToSpeech", "Qt6UiTools", "Qt6WebChannel*", "Qt6WebEngine* (Qt parts LGPLv3/GPLv2/GPLv3; Chromium includes LGPL-2.1)", "Qt6WebSockets", "Qt6WebView*", "Qt6Xml", "QtAxContainer.pyd", "Qt5Compat (qml/Qt5Compat/)"
           ]
         },
         "qt_gpl_modules": {
@@ -322,9 +322,17 @@
           "executables": ["assistant.exe", "balsam.exe", "balsamui.exe", "designer.exe", "linguist.exe", "lrelease.exe", "lupdate.exe", "qmlcachegen.exe", "qmlformat.exe", "qmlimportscanner.exe", "qmllint.exe", "qmlls.exe", "qmltyperegistrar.exe", "qsb.exe", "rcc.exe", "svgtoqml.exe", "uic.exe"]
         },
         "bundled_ffmpeg_n7_1_3": {
-          "license": "LGPL-2.1-or-later",
-          "build_config": "--prefix=/c/FFmpeg-n7.1.3/build/msvc/installed --disable-programs --disable-doc --enable-network --enable-zlib --toolchain=msvc --enable-shared --disable-static",
-          "files": ["PySide6/avcodec-61.dll", "PySide6/avformat-61.dll", "PySide6/avutil-59.dll", "PySide6/swresample-5.dll", "PySide6/swscale-8.dll"]
+          "version": "n7.1.3",
+          "license": "LGPL-2.1-or-later (with Zlib, IJG, BSL-1.0, BSD-2-Clause, BSD-3-Clause, BSD-Source-Code, ISC, MIT, MPL-2.0 notices per licenses/Qt_FFmpeg_n7_1_3/qt_attribution.json)",
+          "build_recipe": "qt-everywhere-src-6.11.1/coin/provisioning/common/windows/install-ffmpeg.ps1 + coin/provisioning/common/shared/ffmpeg_config_options.txt",
+          "build_config": "--prefix=/c/FFmpeg-n7.1.3/build/msvc/installed --disable-programs --disable-doc --disable-debug --enable-network --disable-lzma --enable-pic --disable-vulkan --disable-v4l2-m2m --disable-decoder=truemotion1 --enable-zlib --extra-cflags='-IC:/zlib-1.3.1/build/amd64' --extra-ldflags='-LIBPATH:C:/zlib-1.3.1/build/amd64' --toolchain=msvc --enable-shared --disable-static",
+          "files": {
+            "PySide6/avcodec-61.dll": {"size": 13921592, "sha256": "a3127f36742b58827411a561489505e38a8ccbcc6a3bc2f1ee58abfe700ced15"},
+            "PySide6/avformat-61.dll": {"size": 2643256, "sha256": "bbacff3524c192eaf129dd6f838c0eee65abe56fe5109b9bede839a0823f8fa3"},
+            "PySide6/avutil-59.dll": {"size": 1198392, "sha256": "615df5bb9903887b6f56a47f17fc169cd42753b9b9db7f162c74731c45612df6"},
+            "PySide6/swresample-5.dll": {"size": 247096, "sha256": "878e0fbf647dc8e6becb32dc031701b19dac8c9867192d571f0d72d02842f7ed"},
+            "PySide6/swscale-8.dll": {"size": 751928, "sha256": "2f21c52fd2eb73484b448666903c5eee1b4948d28239cb18d93428a989ed3ecc"}
+          }
         },
         "software_opengl_and_msvc_crt": {
           "opengl32sw.dll": "Mesa / LLVMpipe (MIT / BSD)",
@@ -334,7 +342,9 @@
       "lgpl_replacement_rights": "Dynamically loaded standalone .dll/.pyd files under python/Lib/site-packages/{PySide6,shiboken6}/; unmodified and replaceable by users under LGPL-3.0 / LGPL-2.1.",
       "source_archives": [
         {"name": "upstream/qt-everywhere-src-6.11.1.tar.xz", "sha256": "252acef8c5ae68074d91cadba2ee4a83465051bbb970dd26e8f0daa0f3904e03", "url": "https://download.qt.io/official_releases/qt/6.11/6.11.1/single/qt-everywhere-src-6.11.1.tar.xz"},
-        {"name": "upstream/pyside-setup-everywhere-src-6.11.1.tar.xz", "sha256": "6ffd9835bb0dd2c56f061d62f1616bb1707cfc0202b80e3165d6be087f3965e2", "url": "https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.11.1-src/pyside-setup-everywhere-src-6.11.1.tar.xz"}
+        {"name": "upstream/pyside-setup-everywhere-src-6.11.1.tar.xz", "sha256": "6ffd9835bb0dd2c56f061d62f1616bb1707cfc0202b80e3165d6be087f3965e2", "url": "https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.11.1-src/pyside-setup-everywhere-src-6.11.1.tar.xz"},
+        {"name": "upstream/FFmpeg-n7.1.3.tar.gz", "sha1": "27051817deec88bed3b9652d49f9127d22268d83", "sha256": "e0b04c4b43d7e6d67cb6710334fb513adf13ac860532f30e1d0ac4c231f232fb", "size": 15908274, "url": "https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n7.1.3.tar.gz"},
+        {"name": "ffmpeg_sources/zlib-1.3.1.tar.gz", "sha256": "9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23", "size": 1512791, "note": "zlib 1.3.1 source used by Qt Multimedia FFmpeg n7.1.3 (--enable-zlib)"}
       ],
       "build_instructions": [
         "https://doc.qt.io/qt-6/windows-building.html",
