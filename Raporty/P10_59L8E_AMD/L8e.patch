@@ -1,0 +1,41 @@
+From 21d38a88b65b13a9c62d737614b29c1b3b7feb5d Mon Sep 17 00:00:00 2001
+From: agent <agent@local>
+Date: Mon, 14 Dec 2026 14:09:22 +0100
+Subject: [PATCH] P10.59L8e: test_qp_stats_real_4k_export reads native
+ ScHCompressionStats from the production render_process_holder
+
+---
+ tests/test_nvidia_qp_stats.py | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/tests/test_nvidia_qp_stats.py b/tests/test_nvidia_qp_stats.py
+index d8985fa..dea3864 100644
+--- a/tests/test_nvidia_qp_stats.py
++++ b/tests/test_nvidia_qp_stats.py
+@@ -182,8 +182,12 @@ def _run_pascal_4k_export(work_dir: Path, *, max_frames: int) -> dict:
+         assert resolved_log_raw, "Expected _render_pipeline to reserve _export_log_path"
+         log_path = Path(resolved_log_raw)
+ 
+-        stream_metrics = active_process_holder.get("stream_metrics") or {}
+-        pipeline_stats = active_process_holder.get("pipeline_stats")
++        # Production contract: AppController._render_pipeline runs the NVIDIA native export
++        # in-process and publishes native results into ctrl.render_process_holder (options[
++        # "active_process_holder"] is not consulted; the isolated child is bisect-only).
++        prod_holder = ctrl.render_process_holder
++        stream_metrics = prod_holder.get("stream_metrics") or active_process_holder.get("stream_metrics") or {}
++        pipeline_stats = prod_holder.get("pipeline_stats") or active_process_holder.get("pipeline_stats")
+         frame_render_s = float(stream_metrics.get("frame_render_seconds") or 0.0)
+         startup_s = float(stream_metrics.get("startup_seconds") or 0.0)
+         finalization_s = float(stream_metrics.get("finalization_seconds") or 0.0)
+@@ -202,6 +206,8 @@ def _run_pascal_4k_export(work_dir: Path, *, max_frames: int) -> dict:
+         comp_stats = None
+         if captured_stats:
+             comp_stats = captured_stats[0]
++        elif prod_holder.get("compression_stats") is not None:
++            comp_stats = prod_holder["compression_stats"]
+         elif "compression_stats" in active_process_holder:
+             comp_stats = active_process_holder["compression_stats"]
+ 
+-- 
+2.56.1.windows.2
+
