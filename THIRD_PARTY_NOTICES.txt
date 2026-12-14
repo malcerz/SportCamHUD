@@ -16,9 +16,32 @@ Third-party libraries, SDK headers, runtime components, fonts, and
 external tools retain their own copyrights and licenses as listed below.
 Nothing in SportCamHUD's license alters the terms of third-party components.
 
-Corresponding Source Offer (GPLv3 Section 6 / LGPLv3)
------------------------------------------------------
-Source code for SportCamHUD and pinned native/FFmpeg builds is available
+GPL-3.0-or-later Compatibility Summary
+--------------------------------------
+SportCamHUD is licensed under GNU GPL-3.0-or-later. All third-party components
+redistributed in the Portable ZIP, SFX EXE, and source archives are compatible
+with distribution of the combined work under GPL-3.0-or-later:
+  - Application code & native SC_H libraries: GPL-3.0-or-later.
+  - SportCamHUD FFmpeg n9.0.1 builds & libmpv-2.dll: GPL-3.0-or-later.
+  - Qt 6.11.1 GPL add-ons & tools: GPL-3.0-only (and GPL-3.0-only WITH
+    Qt-GPL-exception-1.0 for Qt developer tools); GPL-3.0-or-later permits
+    distribution under GPL-3.0.
+  - Qt 6.11.1 LGPL modules, PySide6/Shiboken6, Qt Multimedia FFmpeg n7.1.3,
+    OpenCV FFmpeg plugin, python-mpv, siphash24: LGPL-3.0-only /
+    LGPL-2.1-or-later / GPL-3.0-only (all dynamically linked, unmodified,
+    with user replacement rights preserved).
+  - MPL-2.0 Python components (orjson, certifi): Mozilla Public License 2.0
+    without Exhibit B ("Incompatible With Secondary Licenses"), compatible
+    with GPL-3.0-or-later under MPL 2.0 Section 3.3.
+  - Permissive components (PSF-2.0, Apache-2.0, MIT, MIT-0, MIT-CMU,
+    BSD-2-Clause, BSD-3-Clause, Zlib, WTFPL, 0BSD, CC0-1.0): GPLv3 compatible.
+  - Microsoft VC++ Redistributable DLLs: GPLv3 Section 1 System Libraries.
+
+Corresponding Source Offer (GPLv3 Section 6 / LGPLv3 / LGPLv2.1 / MPL 2.0)
+--------------------------------------------------------------------------
+Source code for SportCamHUD, pinned native/FFmpeg/libmpv builds, and pinned
+upstream open-source dependencies (Qt 6.11.1, PySide6/Shiboken6 6.11.1,
+OpenCV 5.0.0.93 / opencv_3rdparty FFmpeg n7.1, telemetry-parser) is available
 without fee from the official SportCamHUD repository and GitHub Releases:
   - Repository: https://github.com/malcerz/SportCamHUD
   - Releases:   https://github.com/malcerz/SportCamHUD/releases
@@ -28,6 +51,20 @@ without fee from the official SportCamHUD repository and GitHub Releases:
 For binary-to-source mapping (SHA-256 -> exact source revision -> build
 configuration), inspect SOURCE_PROVENANCE_MANIFEST.json included with this
 package.
+
+User Rights to Replace LGPL Libraries (LGPLv3 Section 4 / LGPLv2.1 Section 6)
+----------------------------------------------------------------------------
+All LGPL-licensed third-party shared libraries shipped in SportCamHUD —
+including Qt 6.11.1 LGPL modules, PySide6 and Shiboken6 bindings, Qt Multimedia's
+bundled FFmpeg n7.1.3 DLLs (PySide6/avcodec-61.dll, avformat-61.dll,
+avutil-59.dll, swresample-5.dll, swscale-8.dll), OpenCV's bundled FFmpeg plugin
+(cv2/opencv_videoio_ffmpeg500_64.dll), and LGPL-compatible Python extensions —
+are dynamically linked/loaded as separate .dll/.pyd files under
+python/Lib/site-packages/, unmodified and without technical barriers to
+modification or replacement. Recipients may modify these LGPL components and
+replace the corresponding .dll/.pyd files with ABI-compatible rebuilt versions.
+Full SportCamHUD Python source code and native build scripts are provided under
+GPL-3.0-or-later to enable modification, rebinding, and debugging.
 
 Third-Party Components
 ----------------------
@@ -48,8 +85,10 @@ Third-Party Components
      licenses/zimg/COPYING, licenses/OpenCL/LICENSE, licenses/libvpl/LICENSE,
      licenses/zlib/LICENSE, licenses/AMF/LICENSE.txt,
      licenses/nv-codec-headers/LICENSE.txt.
-   - Corresponding Source: pinned in tools/ffmpeg_gpl_candidate_sources.lock.json
-     and built by tools/build_generic_ffmpeg_nvenc13.py --variant cli.
+   - Corresponding Source: pinned in tools/ffmpeg_gpl_candidate_sources.lock.json,
+     built by tools/build_generic_ffmpeg_nvenc13.py --variant cli, and archived
+     with all 31 dependency/toolchain tarballs, BUILDINFO, and build scripts in
+     SportCamHUD-P10.59L3-ffmpeg-sources-repacked.zip (and corresponding-source/ffmpeg_sources/).
 
 2. FFmpeg 9.0.1 Shared Modern Libraries (runtime/generic/bin/ & runtime/intel/bin/)
    - Files: avcodec-63.dll, avformat-63.dll, avutil-61.dll,
@@ -66,8 +105,9 @@ Third-Party Components
      licenses/zimg/COPYING, licenses/OpenCL/LICENSE, licenses/libvpl/LICENSE,
      licenses/zlib/LICENSE, licenses/AMF/LICENSE.txt,
      licenses/nv-codec-headers/LICENSE.txt.
-   - Corresponding Source: pinned in tools/ffmpeg_gpl_candidate_sources.lock.json
-     and built by tools/build_generic_ffmpeg_nvenc13.py --variant modern.
+   - Corresponding Source: pinned in tools/ffmpeg_gpl_candidate_sources.lock.json,
+     built by tools/build_generic_ffmpeg_nvenc13.py --variant modern, and archived
+     in SportCamHUD-P10.59L3-ffmpeg-sources-repacked.zip (and corresponding-source/ffmpeg_sources/).
 
 3. FFmpeg 9.0.1 Pascal NVENC 13.0 Shared Libraries (runtime/generic/bin_pascal/)
    - Files: avcodec-63.dll, avformat-63.dll, avutil-61.dll,
@@ -90,7 +130,7 @@ Third-Party Components
      licenses/LGPL-2.1.txt.
    - Corresponding Source: libmpv-gpl-win64-corresponding-source.zip accompanies
      the runtime. SOURCE_PROVENANCE_MANIFEST.json pins the archive and DLL.
-     The archive includes the component notices, source lock and build recipe.
+     The archive includes the component notices, source lock, and build recipe.
 
 5. CPython Runtime (python/)
    - Version: 3.14.7 (pythoncore-3.14-64)
@@ -98,23 +138,120 @@ Third-Party Components
    - License: Python Software Foundation License Version 2 (PSF-2.0)
    - License text: python/LICENSE.txt
 
-6. PySide6 / Shiboken6 / Qt 6 (python/Lib/site-packages/PySide6, shiboken6)
-   - Version: 6.11.1 (PySide6, PySide6_Addons, PySide6_Essentials, shiboken6)
+6. PySide6 / Shiboken6 / Qt 6.11.1 (python/Lib/site-packages/PySide6, shiboken6)
+   - Version: 6.11.1 (PySide6, PySide6_Essentials, PySide6_Addons, shiboken6)
    - Copyright: (C) The Qt Company Ltd. and contributors
-   - License: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
-     (dynamically linked, unmodified)
-   - License texts: licenses/Qt_PySide6.txt, licenses/LGPL-3.0.txt,
-     LICENSE / licenses/GPL-3.0.txt.
-   - Upstream source: https://download.qt.io/official_releases/qt/ and
-     https://code.qt.io/cgit/pyside/pyside-setup.git/
+   - Upstream PyPI wheels omit open-source license texts in *.dist-info/licenses/
+     (shipping only LicenseRef-Qt-Commercial.txt); full license texts are
+     provided in licenses/Qt_PySide6.txt, licenses/LGPL-3.0.txt,
+     licenses/GPL-2.0.txt, and LICENSE / licenses/GPL-3.0.txt.
+   - License breakdown of actually distributed binaries:
+     a) PySide6 & Shiboken6 bindings:
+        shiboken6/shiboken6.abi3.dll, shiboken6/Shiboken.pyd,
+        PySide6/pyside6.abi3.dll, PySide6/pyside6qml.abi3.dll, and 59
+        PySide6/Qt*.pyd Python binding modules (plus QtAsyncio and scripts/).
+        License: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only (unmodified,
+        dynamically loaded; bindings wrapping GPLv3-only Qt modules operate
+        under GPL-3.0-only).
+     b) Distributed Qt 6.11.1 LGPL modules (LGPL-3.0-only OR GPL-2.0-only OR
+        GPL-3.0-only, dynamically linked, unmodified):
+        - Qt Essentials: Qt6Core.dll, Qt6DBus.dll, Qt6Gui.dll, Qt6Network.dll,
+          Qt6Qml.dll, Qt6QmlCore.dll, Qt6QmlModels.dll, Qt6QmlWorkerScript.dll,
+          Qt6Quick.dll, Qt6QuickControls2.dll (+ Basic, FluentWinUI3, Fusion,
+          Imagine, Material, Universal, Windows style impls & Impl),
+          Qt6QuickDialogs2.dll (+ QuickImpl, Utils), Qt6QuickLayouts.dll,
+          Qt6QuickTemplates2.dll, Qt6QuickTest.dll, Qt6Test.dll, Qt6Widgets.dll.
+        - Qt Add-Ons & Extension Modules: Qt63DAnimation/Core/Extras/Input/Logic/
+          Quick*/Render.dll, Qt6Bluetooth.dll, Qt6Concurrent.dll, Qt6Designer.dll,
+          Qt6DesignerComponents.dll, Qt6Help.dll, Qt6LabsAnimation/FolderListModel/
+          Platform/QmlModels/Settings/SharedImage/StyleKit*/Synchronizer/
+          WavefrontMesh.dll, Qt6Location.dll, Qt6Multimedia.dll,
+          Qt6MultimediaQuick.dll, Qt6MultimediaWidgets.dll, Qt6Nfc.dll,
+          Qt6OpenGL.dll, Qt6OpenGLWidgets.dll, Qt6Pdf.dll, Qt6PdfQuick.dll,
+          Qt6PdfWidgets.dll (bundles PDFium & permissive/FTL third-party libs),
+          Qt6Positioning.dll, Qt6PositioningQuick.dll, Qt6PrintSupport.dll,
+          Qt6QmlLocalStorage.dll, Qt6QmlMeta.dll, Qt6QmlNetwork.dll,
+          Qt6QmlXmlListModel.dll, Qt6QuickEffects.dll, Qt6QuickParticles.dll,
+          Qt6QuickShapes.dll, Qt6QuickVectorImage*.dll, Qt6QuickWidgets.dll,
+          Qt6RemoteObjects.dll, Qt6RemoteObjectsQml.dll, Qt6Scxml.dll,
+          Qt6ScxmlQml.dll, Qt6Sensors.dll, Qt6SensorsQuick.dll, Qt6SerialBus.dll,
+          Qt6SerialPort.dll, Qt6ShaderTools.dll, Qt6SpatialAudio.dll, Qt6Sql.dll,
+          Qt6StateMachine.dll, Qt6StateMachineQml.dll, Qt6Svg.dll,
+          Qt6SvgWidgets.dll, Qt6TextToSpeech.dll, Qt6UiTools.dll,
+          Qt6WebChannel.dll, Qt6WebChannelQuick.dll, Qt6WebEngineCore.dll,
+          Qt6WebEngineQuick.dll, Qt6WebEngineQuickDelegatesQml.dll,
+          Qt6WebEngineWidgets.dll, QtWebEngineProcess.exe (Qt parts LGPL-3.0-only
+          OR GPL-2.0-only OR GPL-3.0-only; embedded Chromium includes LGPL-2.1
+          and permissive notices), Qt6WebSockets.dll, Qt6WebView.dll,
+          Qt6WebViewQuick.dll, Qt6Xml.dll, QtAxContainer.pyd, and corresponding
+          Qt/QML plugins under PySide6/plugins/ and PySide6/qml/.
+     c) Distributed Qt 6.11.1 GPL-3.0-only modules & tools:
+        - GPL-3.0-only modules: Qt6CanvasPainter.dll (QtCanvasPainter.pyd),
+          Qt6Charts.dll / Qt6ChartsQml.dll (QtCharts.pyd, qml/QtCharts/),
+          Qt6DataVisualization.dll / Qt6DataVisualizationQml.dll
+          (QtDataVisualization.pyd, qml/QtDataVisualization/),
+          Qt6Graphs.dll / Qt6GraphsWidgets.dll (QtGraphs.pyd,
+          QtGraphsWidgets.pyd, qml/QtGraphs/),
+          Qt6HttpServer.dll (QtHttpServer.pyd),
+          Qt6Lottie.dll / Qt6LottieVectorImageGenerator.dll /
+          Qt6LottieVectorImageHelpers.dll,
+          Qt6NetworkAuth.dll (QtNetworkAuth.pyd),
+          Qt6QmlCompiler.dll (plugins/qmllint/),
+          Qt6Quick3D*.dll (11 DLLs, QtQuick3D.pyd, qml/QtQuick3D/,
+          plugins/assetimporters/),
+          Qt6QuickTimeline.dll / Qt6QuickTimelineBlendTrees.dll
+          (qml/QtQuick/Timeline/),
+          Qt6VirtualKeyboard.dll / Qt6VirtualKeyboardQml.dll /
+          Qt6VirtualKeyboardSettings.dll (qml/QtQuick/VirtualKeyboard/,
+          plugins/platforminputcontexts/).
+        - Qt Tools & Utilities (GPL-3.0-only WITH Qt-GPL-exception-1.0):
+          assistant.exe, balsam.exe, balsamui.exe, designer.exe, linguist.exe,
+          lrelease.exe, lupdate.exe, qmlcachegen.exe, qmlformat.exe,
+          qmlimportscanner.exe, qmllint.exe, qmlls.exe, qmltyperegistrar.exe,
+          qsb.exe, rcc.exe, svgtoqml.exe, uic.exe.
+        - Compatibility note: SportCamHUD runtime Python code imports only
+          LGPL-licensed Qt modules (QtCore, QtGui, QtWidgets, QtSvg, QtOpenGL,
+          QtTest), while the full package is distributed under GPL-3.0-or-later,
+          which satisfies GPL-3.0-only terms for all bundled Qt GPL modules.
+     d) Bundled support binaries inside PySide6/ and shiboken6/:
+        - Qt Multimedia FFmpeg n7.1.3 DLLs (PySide6/avcodec-61.dll,
+          avformat-61.dll, avutil-59.dll, swresample-5.dll, swscale-8.dll):
+          LGPL-2.1-or-later (--toolchain=msvc --enable-shared --disable-static
+          --enable-zlib), separate from SportCamHUD's GPLv3+ FFmpeg n9.0.1.
+        - PySide6/opengl32sw.dll: Mesa / LLVMpipe software OpenGL rasterizer
+          (MIT / BSD Mesa licenses).
+        - MSVC CRT DLLs in PySide6/ and shiboken6/ (concrt140.dll,
+          msvcp140*.dll, vcamp140.dll, vccorlib140.dll, vcomp140.dll,
+          vcruntime140*.dll): Microsoft Visual Studio Redistributable
+          (GPLv3 Section 1 System Libraries, licenses/MSVC_REDIST.txt).
+   - Source code & build instructions:
+     - Qt 6.11.1 full source: qt-everywhere-src-6.11.1.tar.xz
+       (SHA-256 252acef8c5ae68074d91cadba2ee4a83465051bbb970dd26e8f0daa0f3904e03),
+       https://download.qt.io/official_releases/qt/6.11/6.11.1/single/qt-everywhere-src-6.11.1.tar.xz
+     - PySide6 & Shiboken6 6.11.1 source: pyside-setup-everywhere-src-6.11.1.tar.xz
+       (SHA-256 6ffd9835bb0dd2c56f061d62f1616bb1707cfc0202b80e3165d6be087f3965e2),
+       https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.11.1-src/pyside-setup-everywhere-src-6.11.1.tar.xz
+     - Mirrored in corresponding-source/upstream/ on GitHub Releases; build guides:
+       https://doc.qt.io/qt-6/windows-building.html and
+       https://doc.qt.io/qtforpython-6.11/building_from_source/index.html
+   - User replacement rights: LGPL Qt, PySide6/Shiboken6, and Qt FFmpeg DLLs
+     are dynamically linked and may be modified and replaced by users under
+     LGPLv3 / LGPLv2.1 (see "User Rights to Replace LGPL Libraries" above).
 
 7. OpenCV (opencv-python 5.0.0.93)
    - Copyright: OpenCV contributors / opencv-python maintainers
-   - License: Apache-2.0; bundled opencv_videoio_ffmpeg500_64.dll under LGPL-2.1+
-   - FFmpeg n7.1 (Lavc61.19.100 / Lavf61.7.100). Source build recipes:
-     opencv/opencv_3rdparty at 664c0098dcb47b361f20c1d6a518653c23f5f2b5.
-     Prebuilt revision: 06dc20cad65dc7fcf784f70c95d46750520889a7.
-     The bundle is separate from the SportCamHUD FFmpeg runtime.
+   - License:
+     - opencv-python packaging wrapper (cv2/LICENSE.txt): MIT
+     - OpenCV library (cv2/cv2.pyd, cv2/LICENSE-3RD-PARTY.txt): Apache-2.0
+     - Bundled cv2/opencv_videoio_ffmpeg500_64.dll: LGPL-2.1-or-later
+       (FFmpeg n7.1, Lavc61.19.100 / Lavf61.7.100, libaom v3.14.1,
+       libopenh264 v2.5.0, libvpx v1.16.0; separate from SportCamHUD's FFmpeg).
+   - Corresponding Source & build recipes (archived in corresponding-source/upstream/):
+     - opencv-python-93.tar.gz (SHA-256 319712e131f336dd5d1e3d6131d20ec7c7e922b93038858ef015c58f634ab1ee)
+     - opencv-40738fb16ceddb5fb3fea747585f7ce6abb0605b.tar.gz (SHA-256 23affb17b8f7a46517a62b5e9fa637a8bc660acb5460bef9f130ee939df01ebb)
+     - opencv_3rdparty-664c0098dcb47b361f20c1d6a518653c23f5f2b5.tar.gz (SHA-256 51d9a7006ae61f623930cf1daf53e253d8db1e3626ce3da3bb43f378cebb42c8)
+     - Prebuilt revision: 06dc20cad65dc7fcf784f70c95d46750520889a7 (Win64 DLL SHA-256
+       7aabff029d1fa47cf56ede4dbbe05dc62da3208f07cd16471d4c966a33f9aa31).
    - License texts: python/Lib/site-packages/cv2/LICENSE.txt,
      python/Lib/site-packages/cv2/LICENSE-3RD-PARTY.txt, licenses/LGPL-2.1.txt.
 
@@ -124,7 +261,9 @@ Third-Party Components
      (third_party/gpmf-parser/LICENSE-APACHE, LICENSE-MIT, LICENSE.txt).
    - telemetry_parser (runtime/common/telemetry/telemetry_parser):
      AdrianEddy/telemetry-parser (commit d45ebf2afce85fa691838fd32b3da8ae2fcac773)
-     — MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE).
+     — MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE); pinned source snapshot
+     archived in corresponding-source/upstream/telemetry-parser-d45ebf2afce85fa691838fd32b3da8ae2fcac773.tar.gz
+     (SHA-256 d56cd7f18b2881afc30e2ca935ee898f55acdcd7541f380a6364674e26eca952).
    - Insta360 / DJI AC20X NumPy decoders (src/telemetry_insta360.py,
      src/telemetry_dji_ac20x.py): cleanroom NumPy decoders following record
      layouts documented in AdrianEddy/telemetry-parser (MIT OR Apache-2.0).
@@ -141,39 +280,61 @@ Third-Party Components
    - zlib (1.3.1): Copyright (C) Jean-loup Gailly and Mark Adler — Zlib
      (licenses/zlib/LICENSE).
 
-10. Python Packages (python/Lib/site-packages/*.dist-info)
-   - certifi 2026.7.22 (MPL-2.0)
+10. Mozilla Public License 2.0 (MPL-2.0) Components & Source Access (MPL 2.0 §3.2)
+   - certifi 2026.7.22 (python/Lib/site-packages/certifi):
+     - License: MPL-2.0 (no Exhibit B "Incompatible With Secondary Licenses" notice;
+       compatible with GPL-3.0-or-later under MPL 2.0 §3.3).
+     - License text: python/Lib/site-packages/certifi-2026.7.22.dist-info/licenses/LICENSE
+     - Source access (MPL 2.0 §3.2(a)):
+       https://github.com/certifi/python-certifi
+       https://pypi.org/project/certifi/2026.7.22/#files
+       Mozilla NSS certdata.txt:
+       https://hg.mozilla.org/mozilla-central/file/tip/security/nss/lib/ckfw/builtins/certdata.txt
+   - orjson 3.11.9 (python/Lib/site-packages/orjson/orjson.cp314-win_amd64.pyd):
+     - License: MPL-2.0 AND (Apache-2.0 OR MIT) (no Exhibit B "Incompatible With
+       Secondary Licenses" notice applied; compatible with GPL-3.0-or-later under MPL 2.0 §3.3).
+     - License texts: python/Lib/site-packages/orjson-3.11.9.dist-info/licenses/
+       (LICENSE-MPL-2.0, LICENSE-APACHE, LICENSE-MIT).
+     - Source access (MPL 2.0 §3.2(a)): complete offline-buildable source tarball
+       including all Rust crate dependencies at
+       https://files.pythonhosted.org/packages/source/o/orjson/orjson-3.11.9.tar.gz
+       and https://github.com/ijl/orjson (PyPI: https://pypi.org/project/orjson/3.11.9/#files).
+
+11. All Remaining Python Packages (python/Lib/site-packages/*.dist-info)
    - cffi 2.1.1 (MIT-0)
    - charset-normalizer 3.5.2 (MIT)
-   - curl_cffi 0.16.3 (MIT)
+   - curl_cffi 0.16.3 (MIT; bundles libcurl-impersonate DLL — https://github.com/lexiforest/curl_cffi)
    - fitparse 1.2.0 (MIT)
    - garminconnect 0.3.17 (MIT)
    - idna 3.20 (BSD-3-Clause)
-   - numpy 2.5.1 (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0)
-   - orjson 3.11.9 (MPL-2.0 AND (Apache-2.0 OR MIT))
-   - pillow 12.3.0 (MIT-CMU)
+   - numpy 2.5.1 (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0; bundles
+     OpenBLAS libscipy_openblas64_ [BSD-3-Clause] and msvcp140 runtime)
+   - pillow 12.3.0 (MIT-CMU; includes _avif/_webp extensions and third-party
+     notices in pillow-12.3.0.dist-info/licenses/LICENSE)
    - platformdirs 4.11.1 (MIT)
    - psutil 7.2.2 (BSD-3-Clause)
    - pycparser 3.0 (BSD-3-Clause)
    - pyopencl 2026.1.2 (MIT)
-   - python-mpv 1.0.8 (GPLv2+ or LGPLv2.1+)
+   - python-mpv 1.0.8 (GPL-2.0-or-later OR LGPL-2.1-or-later — https://github.com/jaseg/python-mpv)
    - pytools 2026.1.1 (MIT)
    - requests 2.34.2 (Apache-2.0)
-   - siphash24 1.8 (Apache-2.0 OR LGPL-2.1-or-later — licenses/siphash24/LICENSE)
+   - siphash24 1.8 (Apache-2.0 OR LGPL-2.1-or-later — licenses/siphash24/LICENSE;
+     https://github.com/dnicolodi/python-siphash24)
    - typing_extensions 4.16.0 (PSF-2.0)
-   - tzdata 2026.6 (Apache-2.0)
-   - ua-generator 2.1.6 (Apache-2.0)
+   - tzdata 2026.6 (Apache-2.0; IANA tz database public domain)
+   - ua-generator 2.1.6 (Apache-2.0 — https://github.com/iamdual/ua-generator)
    - urllib3 2.8.0 (MIT)
    Individual license files are stored in each package's *.dist-info directory
    under python/Lib/site-packages/ and under licenses/.
 
-11. Microsoft Visual C++ Redistributable (msvcp140.dll, vcruntime140.dll,
-    vcruntime140_1.dll in runtime/amd/bin and runtime/common/telemetry/gpmf)
+12. Microsoft Visual C++ Redistributable (msvcp140.dll, vcruntime140.dll,
+    vcruntime140_1.dll in runtime/amd/bin and runtime/common/telemetry/gpmf,
+    plus VC++ runtime DLLs bundled inside PySide6/, shiboken6/, and numpy.libs/)
    - Copyright (C) Microsoft Corporation — Microsoft Visual Studio
      Redistributable (Microsoft.VC14x.CRT), GPLv3 Section 1 System Libraries.
      See licenses/MSVC_REDIST.txt.
 
-12. Fonts, Icons & Map Tiles
+13. Fonts, Icons & Map Tiles
    - Binary distributions (Portable ZIP / SFX EXE / MSIX) do NOT ship
      third-party proprietary fonts; fallback rendering uses installed Windows
      system fonts (e.g., Segoe UI / Arial).

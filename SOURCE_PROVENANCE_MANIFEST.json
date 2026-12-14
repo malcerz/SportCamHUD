@@ -146,7 +146,12 @@
       "build_config": "maturin release wheel for CPython 3.14 Windows x64",
       "source_location": "https://github.com/AdrianEddy/telemetry-parser",
       "source_commit": "d45ebf2afce85fa691838fd32b3da8ae2fcac773",
-      "corresponding_source_status": "UPSTREAM_COMMIT_PINNED"
+      "source_archive": {
+        "name": "upstream/telemetry-parser-d45ebf2afce85fa691838fd32b3da8ae2fcac773.tar.gz",
+        "sha256": "d56cd7f18b2881afc30e2ca935ee898f55acdcd7541f380a6364674e26eca952",
+        "size": 417416
+      },
+      "corresponding_source_status": "COMPLETE_IN_COMPANION_ARCHIVE"
     },
     {
       "path": "runtime/generic/bin_pascal/*",
@@ -194,6 +199,12 @@
       ],
       "build_script": "tools/build_generic_ffmpeg_nvenc13.py --variant cli",
       "source_lock": "tools/ffmpeg_gpl_candidate_sources.lock.json",
+      "source_archive": {
+        "name": "SportCamHUD-P10.59L3-ffmpeg-sources-repacked.zip",
+        "sha256": "0e94f813cb4798c31ec26492d68d934034e8a0b03f2391f7ac6cd4d2398988f1",
+        "size": 1258956651,
+        "note": "Reconstructed from exact locked inputs (31 archives + BUILDINFO-cli/modern + build scripts) after original L3 ZIP b5f8a764... was absent from F:\\_SportCamHUD_P10_59L3_candidates."
+      },
       "build_config": "--enable-gpl --enable-version3 --enable-static --disable-shared --disable-autodetect --enable-w32threads --enable-zlib --enable-d3d11va --enable-dxva2 --enable-amf --enable-ffnvcodec --enable-nvenc --enable-nvdec --enable-cuvid --enable-libvpl --enable-libx264 --enable-libx265 --enable-libdav1d --enable-libzimg --enable-opencl --enable-cuda-llvm --disable-cuda-nvcc --disable-cuda-sdk --disable-libnpp (no --enable-nonfree; llvm-mingw 20261006 clang 23.1.3)",
       "corresponding_source_status": "PINNED_REPRODUCIBLE_IN_REPO"
     },
@@ -223,6 +234,11 @@
       ],
       "build_script": "tools/build_generic_ffmpeg_nvenc13.py --variant modern",
       "source_lock": "tools/ffmpeg_gpl_candidate_sources.lock.json",
+      "source_archive": {
+        "name": "SportCamHUD-P10.59L3-ffmpeg-sources-repacked.zip",
+        "sha256": "0e94f813cb4798c31ec26492d68d934034e8a0b03f2391f7ac6cd4d2398988f1",
+        "size": 1258956651
+      },
       "build_config": "--enable-gpl --enable-version3 --enable-shared --disable-programs --disable-avdevice --disable-avfilter --disable-autodetect --enable-w32threads --enable-zlib --enable-d3d11va --enable-dxva2 --enable-amf --enable-ffnvcodec --enable-nvenc --enable-nvdec --enable-cuvid --enable-libvpl --enable-libx264 --enable-libx265 --enable-libdav1d --enable-libzimg --enable-opencl --enable-cuda-llvm --disable-cuda-nvcc --disable-cuda-sdk --disable-libnpp (no --enable-nonfree; llvm-mingw 20261006 clang 23.1.3)",
       "corresponding_source_status": "PINNED_REPRODUCIBLE_IN_REPO"
     },
@@ -251,11 +267,102 @@
       "component": "OpenCV bundled FFmpeg videoio plugin (opencv-python 5.0.0.93)",
       "sha256": "7aabff029d1fa47cf56ede4dbbe05dc62da3208f07cd16471d4c966a33f9aa31",
       "size": 30876160,
-      "license": "LGPL-2.1-or-later",
+      "license": "LGPL-2.1-or-later (cv2.pyd: Apache-2.0; opencv-python wrapper: MIT)",
       "build_config": "--enable-cross-compile --enable-libaom --enable-libopenh264 --enable-libvpx --enable-static --enable-w32threads (FFmpeg n7.1, Lavc61.19.100 / Lavf61.7.100)",
       "source_location": "https://github.com/opencv/opencv-python/tree/93 (OpenCV 40738fb16ceddb5fb3fea747585f7ce6abb0605b) / https://github.com/opencv/opencv_3rdparty/tree/664c0098dcb47b361f20c1d6a518653c23f5f2b5",
       "upstream_inputs": {"prebuilt_revision": "06dc20cad65dc7fcf784f70c95d46750520889a7", "ffmpeg": "n7.1", "openh264": "v2.5.0", "libvpx": "v1.16.0", "aom": "v3.14.1"},
-      "corresponding_source_status": "UPSTREAM_ARCHIVE_RECOMMENDED"
+      "source_archives": [
+        {"name": "upstream/opencv-python-93.tar.gz", "sha256": "319712e131f336dd5d1e3d6131d20ec7c7e922b93038858ef015c58f634ab1ee"},
+        {"name": "upstream/opencv-40738fb16ceddb5fb3fea747585f7ce6abb0605b.tar.gz", "sha256": "23affb17b8f7a46517a62b5e9fa637a8bc660acb5460bef9f130ee939df01ebb"},
+        {"name": "upstream/opencv_3rdparty-664c0098dcb47b361f20c1d6a518653c23f5f2b5.tar.gz", "sha256": "51d9a7006ae61f623930cf1daf53e253d8db1e3626ce3da3bb43f378cebb42c8"}
+      ],
+      "lgpl_replacement_rights": "Dynamically loaded standalone DLL under python/Lib/site-packages/cv2/; unmodified and replaceable by users under LGPL-2.1.",
+      "corresponding_source_status": "COMPLETE_IN_COMPANION_ARCHIVE"
+    },
+    {
+      "path": "python/Lib/site-packages/{PySide6,shiboken6}/*",
+      "component": "PySide6 / Shiboken6 / Qt 6.11.1 (PySide6_Essentials, PySide6_Addons, shiboken6)",
+      "version": "6.11.1",
+      "license": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only (LGPL modules & bindings); GPL-3.0-only (Qt GPL add-on modules); GPL-3.0-only WITH Qt-GPL-exception-1.0 (Qt tools); LGPL-2.1-or-later (bundled Qt Multimedia FFmpeg n7.1.3 DLLs)",
+      "module_license_breakdown": {
+        "bindings": {
+          "license": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+          "note": "Bindings to GPLv3-only Qt modules operate under GPL-3.0-only.",
+          "binaries": ["shiboken6/shiboken6.abi3.dll", "shiboken6/Shiboken.pyd", "PySide6/pyside6.abi3.dll", "PySide6/pyside6qml.abi3.dll", "PySide6/Qt*.pyd (59 modules)"]
+        },
+        "qt_lgpl_modules": {
+          "license": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only",
+          "dynamically_linked_unmodified": true,
+          "modules": [
+            "Qt6Core", "Qt6DBus", "Qt6Gui", "Qt6Network", "Qt6Qml", "Qt6QmlCore", "Qt6QmlLocalStorage", "Qt6QmlMeta", "Qt6QmlModels", "Qt6QmlNetwork", "Qt6QmlWorkerScript", "Qt6QmlXmlListModel",
+            "Qt6Quick", "Qt6QuickControls2 (+ Basic/FluentWinUI3/Fusion/Imagine/Material/Universal/Windows style impls & Impl)", "Qt6QuickDialogs2 (+ QuickImpl/Utils)", "Qt6QuickEffects", "Qt6QuickLayouts", "Qt6QuickParticles", "Qt6QuickShapes", "Qt6QuickTemplates2", "Qt6QuickTest", "Qt6QuickVectorImage*", "Qt6QuickWidgets",
+            "Qt6Test", "Qt6Widgets", "Qt63D*", "Qt6Bluetooth", "Qt6Concurrent", "Qt6Designer", "Qt6DesignerComponents", "Qt6Help", "Qt6Labs*", "Qt6Location", "Qt6Multimedia*", "Qt6Nfc", "Qt6OpenGL*", "Qt6Pdf* (with PDFium)", "Qt6Positioning*", "Qt6PrintSupport", "Qt6RemoteObjects*", "Qt6Scxml*", "Qt6Sensors*", "Qt6SerialBus", "Qt6SerialPort", "Qt6ShaderTools", "Qt6SpatialAudio", "Qt6Sql", "Qt6StateMachine*", "Qt6Svg*", "Qt6TextToSpeech", "Qt6UiTools", "Qt6WebChannel*", "Qt6WebEngine* (Qt parts LGPLv3/GPLv2/GPLv3; Chromium includes LGPL-2.1)", "Qt6WebSockets", "Qt6WebView*", "Qt6Xml", "QtAxContainer.pyd"
+          ]
+        },
+        "qt_gpl_modules": {
+          "license": "GPL-3.0-only",
+          "compatible_with_app_gpl_3_0_or_later": true,
+          "sportcamhud_imports_only_lgpl_modules": true,
+          "modules": [
+            "Qt6CanvasPainter (QtCanvasPainter.pyd)",
+            "Qt6Charts / Qt6ChartsQml (QtCharts.pyd, qml/QtCharts/)",
+            "Qt6DataVisualization / Qt6DataVisualizationQml (QtDataVisualization.pyd, qml/QtDataVisualization/)",
+            "Qt6Graphs / Qt6GraphsWidgets (QtGraphs.pyd, QtGraphsWidgets.pyd, qml/QtGraphs/)",
+            "Qt6HttpServer (QtHttpServer.pyd)",
+            "Qt6Lottie / Qt6LottieVectorImageGenerator / Qt6LottieVectorImageHelpers",
+            "Qt6NetworkAuth (QtNetworkAuth.pyd)",
+            "Qt6QmlCompiler (plugins/qmllint/)",
+            "Qt6Quick3D* (11 DLLs, QtQuick3D.pyd, qml/QtQuick3D/, plugins/assetimporters/)",
+            "Qt6QuickTimeline / Qt6QuickTimelineBlendTrees (qml/QtQuick/Timeline/)",
+            "Qt6VirtualKeyboard / Qt6VirtualKeyboardQml / Qt6VirtualKeyboardSettings (qml/QtQuick/VirtualKeyboard/, plugins/platforminputcontexts/)"
+          ]
+        },
+        "qt_tools": {
+          "license": "GPL-3.0-only WITH Qt-GPL-exception-1.0",
+          "executables": ["assistant.exe", "balsam.exe", "balsamui.exe", "designer.exe", "linguist.exe", "lrelease.exe", "lupdate.exe", "qmlcachegen.exe", "qmlformat.exe", "qmlimportscanner.exe", "qmllint.exe", "qmlls.exe", "qmltyperegistrar.exe", "qsb.exe", "rcc.exe", "svgtoqml.exe", "uic.exe"]
+        },
+        "bundled_ffmpeg_n7_1_3": {
+          "license": "LGPL-2.1-or-later",
+          "build_config": "--prefix=/c/FFmpeg-n7.1.3/build/msvc/installed --disable-programs --disable-doc --enable-network --enable-zlib --toolchain=msvc --enable-shared --disable-static",
+          "files": ["PySide6/avcodec-61.dll", "PySide6/avformat-61.dll", "PySide6/avutil-59.dll", "PySide6/swresample-5.dll", "PySide6/swscale-8.dll"]
+        },
+        "software_opengl_and_msvc_crt": {
+          "opengl32sw.dll": "Mesa / LLVMpipe (MIT / BSD)",
+          "msvc_crt_dlls": "Microsoft Visual Studio Redistributable (GPLv3 Section 1 System Libraries)"
+        }
+      },
+      "lgpl_replacement_rights": "Dynamically loaded standalone .dll/.pyd files under python/Lib/site-packages/{PySide6,shiboken6}/; unmodified and replaceable by users under LGPL-3.0 / LGPL-2.1.",
+      "source_archives": [
+        {"name": "upstream/qt-everywhere-src-6.11.1.tar.xz", "sha256": "252acef8c5ae68074d91cadba2ee4a83465051bbb970dd26e8f0daa0f3904e03", "url": "https://download.qt.io/official_releases/qt/6.11/6.11.1/single/qt-everywhere-src-6.11.1.tar.xz"},
+        {"name": "upstream/pyside-setup-everywhere-src-6.11.1.tar.xz", "sha256": "6ffd9835bb0dd2c56f061d62f1616bb1707cfc0202b80e3165d6be087f3965e2", "url": "https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.11.1-src/pyside-setup-everywhere-src-6.11.1.tar.xz"}
+      ],
+      "build_instructions": [
+        "https://doc.qt.io/qt-6/windows-building.html",
+        "https://doc.qt.io/qtforpython-6.11/building_from_source/index.html"
+      ],
+      "corresponding_source_status": "COMPLETE_IN_COMPANION_ARCHIVE"
+    },
+    {
+      "path": "python/Lib/site-packages/orjson/orjson.cp314-win_amd64.pyd",
+      "component": "orjson 3.11.9",
+      "license": "MPL-2.0 AND (Apache-2.0 OR MIT)",
+      "mpl_secondary_license_compatible": true,
+      "source_location": "https://files.pythonhosted.org/packages/source/o/orjson/orjson-3.11.9.tar.gz",
+      "repository": "https://github.com/ijl/orjson",
+      "build_config": "maturin build --release --strip (sdist contains all Rust crate dependencies for offline build)",
+      "corresponding_source_status": "UPSTREAM_SOURCE_PINNED"
+    },
+    {
+      "path": "python/Lib/site-packages/certifi/*",
+      "component": "certifi 2026.7.22",
+      "license": "MPL-2.0",
+      "mpl_secondary_license_compatible": true,
+      "source_location": "https://github.com/certifi/python-certifi",
+      "upstream_source_urls": [
+        "https://pypi.org/project/certifi/2026.7.22/#files",
+        "https://hg.mozilla.org/mozilla-central/file/tip/security/nss/lib/ckfw/builtins/certdata.txt"
+      ],
+      "corresponding_source_status": "UPSTREAM_SOURCE_PINNED"
     },
     {
       "path": "runtime/amd/bin/{msvcp140.dll,vcruntime140.dll,vcruntime140_1.dll}",
@@ -268,6 +375,35 @@
       "license": "Microsoft Visual Studio Redistributable (GPLv3 Section 1 System Libraries)",
       "corresponding_source_status": "EXEMPT_GPLV3_SECTION_1_SYSTEM_LIBRARY"
     }
+  ],
+  "python_packages_audit": [
+    {"name": "certifi", "version": "2026.7.22", "license": "MPL-2.0", "source": "https://github.com/certifi/python-certifi"},
+    {"name": "cffi", "version": "2.1.1", "license": "MIT-0"},
+    {"name": "charset-normalizer", "version": "3.5.2", "license": "MIT"},
+    {"name": "curl_cffi", "version": "0.16.3", "license": "MIT", "bundled_binaries": ["curl_cffi.libs/libcurl-impersonate-*.dll", "curl_cffi/_wrapper.pyd"]},
+    {"name": "fitparse", "version": "1.2.0", "license": "MIT"},
+    {"name": "garminconnect", "version": "0.3.17", "license": "MIT"},
+    {"name": "idna", "version": "3.20", "license": "BSD-3-Clause"},
+    {"name": "numpy", "version": "2.5.1", "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0", "bundled_binaries": ["numpy.libs/libscipy_openblas64_*.dll", "numpy.libs/msvcp140-*.dll"]},
+    {"name": "opencv-python", "version": "5.0.0.93", "license": "MIT (wrapper) AND Apache-2.0 (OpenCV) AND LGPL-2.1-or-later (opencv_videoio_ffmpeg500_64.dll)"},
+    {"name": "orjson", "version": "3.11.9", "license": "MPL-2.0 AND (Apache-2.0 OR MIT)", "source": "https://files.pythonhosted.org/packages/source/o/orjson/orjson-3.11.9.tar.gz"},
+    {"name": "pillow", "version": "12.3.0", "license": "MIT-CMU"},
+    {"name": "platformdirs", "version": "4.11.1", "license": "MIT"},
+    {"name": "psutil", "version": "7.2.2", "license": "BSD-3-Clause"},
+    {"name": "pycparser", "version": "3.0", "license": "BSD-3-Clause"},
+    {"name": "pyopencl", "version": "2026.1.2", "license": "MIT"},
+    {"name": "PySide6", "version": "6.11.1", "license": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only (Qt Add-ons include GPL-3.0-only modules; Qt Tools include GPL-3.0-only WITH Qt-GPL-exception-1.0)"},
+    {"name": "PySide6_Addons", "version": "6.11.1", "license": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only (includes GPL-3.0-only Qt modules & LGPL-2.1-or-later FFmpeg n7.1.3)"},
+    {"name": "PySide6_Essentials", "version": "6.11.1", "license": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"},
+    {"name": "python-mpv", "version": "1.0.8", "license": "GPL-2.0-or-later OR LGPL-2.1-or-later", "source": "https://github.com/jaseg/python-mpv"},
+    {"name": "pytools", "version": "2026.1.1", "license": "MIT"},
+    {"name": "requests", "version": "2.34.2", "license": "Apache-2.0"},
+    {"name": "shiboken6", "version": "6.11.1", "license": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"},
+    {"name": "siphash24", "version": "1.8", "license": "Apache-2.0 OR LGPL-2.1-or-later", "source": "https://github.com/dnicolodi/python-siphash24"},
+    {"name": "typing_extensions", "version": "4.16.0", "license": "PSF-2.0"},
+    {"name": "tzdata", "version": "2026.6", "license": "Apache-2.0"},
+    {"name": "ua-generator", "version": "2.1.6", "license": "Apache-2.0", "source": "https://github.com/iamdual/ua-generator"},
+    {"name": "urllib3", "version": "2.8.0", "license": "MIT"}
   ],
   "repository_assets_audit": [
     {
