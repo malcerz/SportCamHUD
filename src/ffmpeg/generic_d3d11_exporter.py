@@ -16,20 +16,30 @@ CPU x265 path (the fallback) and logs why.
 """
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import json
 import math
 import msvcrt
 import os
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 from src.ffmpeg import generic_d3d11 as tg
+
+
+# Adaptive scaler gating (P10.59L10a): restricted strictly to tested AMD Barcelo / gfx90c
+# APU (device_id=0x15e7). Never applied automatically to NVIDIA, Intel, or all AMD GPUs.
+_AMD_VENDOR_ID = 0x1002
+_AMD_GFX90C_TESTED_DEVICE_IDS = frozenset({0x15E7})
+_GENERIC_ADAPTIVE_DOWNSCALE_THRESHOLD = 2.5
+_GENERIC_SCALER_OPEN_LOCK = threading.Lock()
 
 
 @dataclass
@@ -57,6 +67,11 @@ class GenericPlan:
     # P10.53E: output colour signal, independent of the bit depth (main10).  "" = legacy coupling
     # (main10 => HLG BT.2020, else SDR BT.709), kept for plans built before the field existed.
     color_signal: str = ""
+    # P10.59L10a: per-task scaler selection and source dimensions (no global env leakage).
+    src_w: int = 0
+    src_h: int = 0
+    scaler: str = ""
+    scaler_detail: dict = field(default_factory=dict)
 
     @property
     def signal(self) -> str:
@@ -175,6 +190,214 @@ def fps_fraction(target_fps: float) -> Fraction:
     return Fraction(target_fps).limit_denominator(1001)
 
 
+def compute_effective_scale_factors(
+    src_w: int,
+    src_h: int,
+    out_w: int,
+    out_h: int,
+    rotation: int = 0,
+) -> dict[str, Any]:
+    """Compute effective downscale ratios from actual dimensions, orientation, and aspect ratio."""
+    sw = int(src_w or 0)
+    sh = int(src_h or 0)
+    ow = int(out_w or 0)
+    oh = int(out_h or 0)
+    rot = int(rotation or 0) % 360
+    if sw <= 0 or sh <= 0 or ow <= 0 or oh <= 0:
+        return {
+            "valid": False,
+            "scaled": False,
+            "src_w": sw,
+            "src_h": sh,
+            "eff_src_w": sw,
+            "eff_src_h": sh,
+            "out_w": ow,
+            "out_h": oh,
+            "rotation": rot,
+            "scale_x": 1.0,
+            "scale_y": 1.0,
+            "max_scale": 1.0,
+            "aligned_scale": 1.0,
+            "src_aspect": None,
+            "out_aspect": None,
+            "aspect_mismatch": False,
+        }
+    eff_sw, eff_sh = (sh, sw) if rot in (90, 270) else (sw, sh)
+    scaled = (eff_sw != ow) or (eff_sh != oh)
+    scale_x = eff_sw / float(ow)
+    scale_y = eff_sh / float(oh)
+    max_scale = max(scale_x, scale_y)
+    aligned_scale = max(
+        max(eff_sw, eff_sh) / float(max(ow, oh)),
+        min(eff_sw, eff_sh) / float(min(ow, oh)),
+    )
+    src_aspect = eff_sw / float(eff_sh)
+    out_aspect = ow / float(oh)
+    aspect_mismatch = abs(src_aspect - out_aspect) > 0.05
+    return {
+        "valid": True,
+        "scaled": scaled,
+        "src_w": sw,
+        "src_h": sh,
+        "eff_src_w": eff_sw,
+        "eff_src_h": eff_sh,
+        "out_w": ow,
+        "out_h": oh,
+        "rotation": rot,
+        "scale_x": round(scale_x, 4),
+        "scale_y": round(scale_y, 4),
+        "max_scale": round(max_scale, 4),
+        "aligned_scale": round(aligned_scale, 4),
+        "src_aspect": round(src_aspect, 4),
+        "out_aspect": round(out_aspect, 4),
+        "aspect_mismatch": aspect_mismatch,
+    }
+
+
+def resolve_generic_scaler(
+    src_w: int,
+    src_h: int,
+    out_w: int,
+    out_h: int,
+    *,
+    rotation: int = 0,
+    vendor_id: int = 0,
+    device_id: int = 0,
+    forced_env: Optional[str] = None,
+    allow_bilinear_adaptive: Optional[bool] = None,
+) -> tuple[str, dict[str, Any]]:
+    """Select per-task Generic base scaler from actual dimensions and target GPU.
+
+    Preserves explicit ``SC_H_GENERIC_SCALER`` / ``TELEM_GENERIC_SCALER`` overrides.
+    Gated strictly to tested AMD gfx90c (vendor=0x1002, device=0x15e7).
+    Because unprefiltered D3D11 Bilinear causes measurable aliasing degradation at
+    >2.5x downscale (P10.59L10a quality gate), ``auto`` keeps ``lanczos`` by default
+    unless explicitly opted in via ``SC_H_GENERIC_SCALER=auto_bilinear`` or
+    ``SC_H_GENERIC_ALLOW_BILINEAR_ADAPTIVE=1``.
+    """
+    from src.sc_h_env import sc_h_env
+
+    metrics = compute_effective_scale_factors(src_w, src_h, out_w, out_h, rotation=rotation)
+    vid = int(vendor_id or 0)
+    did = int(device_id or 0)
+    is_tested_amd = (vid == _AMD_VENDOR_ID and did in _AMD_GFX90C_TESTED_DEVICE_IDS)
+
+    if forced_env is None:
+        raw_env = sc_h_env("GENERIC_SCALER", "") or ""
+    else:
+        raw_env = str(forced_env)
+    forced_norm = raw_env.strip().lower()
+
+    if allow_bilinear_adaptive is None:
+        opt_in = (sc_h_env("GENERIC_ALLOW_BILINEAR_ADAPTIVE", "") or "").strip().lower() in ("1", "true", "yes", "on")
+    else:
+        opt_in = bool(allow_bilinear_adaptive)
+
+    base_detail = {
+        **metrics,
+        "vendor_id": f"0x{vid:04x}",
+        "device_id": f"0x{did:04x}",
+        "tested_amd_gfx90c": is_tested_amd,
+        "threshold": _GENERIC_ADAPTIVE_DOWNSCALE_THRESHOLD,
+        "env_raw": forced_norm or "auto",
+    }
+
+    if forced_norm in ("bilinear", "lanczos", "lanczos3"):
+        chosen = "bilinear" if forced_norm == "bilinear" else "lanczos"
+        return chosen, {**base_detail, "mode": "forced", "reason": f"forced_by_env:{forced_norm}", "selected": chosen}
+
+    if forced_norm in ("auto_bilinear", "adaptive_bilinear"):
+        opt_in = True
+    elif forced_norm not in ("", "auto"):
+        return "lanczos", {**base_detail, "mode": "default", "reason": f"unknown_env_fallback:{forced_norm}", "selected": "lanczos"}
+
+    if not metrics["valid"]:
+        return "lanczos", {**base_detail, "mode": "default", "reason": "unknown_source_dimensions", "selected": "lanczos"}
+
+    if not metrics["scaled"]:
+        return "unscaled", {**base_detail, "mode": "unscaled", "reason": "dimensions_match_no_scaling", "selected": "unscaled"}
+
+    if not is_tested_amd:
+        return "lanczos", {**base_detail, "mode": "default", "reason": "non_target_gpu_keep_lanczos", "selected": "lanczos"}
+
+    effective_scale = max(float(metrics["max_scale"]), float(metrics["aligned_scale"]))
+    if effective_scale <= _GENERIC_ADAPTIVE_DOWNSCALE_THRESHOLD:
+        return "lanczos", {
+            **base_detail,
+            "mode": "adaptive_threshold",
+            "reason": f"scale_le_2.5({effective_scale:.3f})",
+            "selected": "lanczos",
+        }
+
+    if opt_in:
+        return "bilinear", {
+            **base_detail,
+            "mode": "adaptive_bilinear_optin",
+            "reason": f"amd_gfx90c_scale_gt_2.5_optin({effective_scale:.3f})",
+            "selected": "bilinear",
+        }
+
+    return "lanczos", {
+        **base_detail,
+        "mode": "quality_gate",
+        "reason": f"amd_gfx90c_scale_gt_2.5_bilinear_withheld_quality_gate({effective_scale:.3f})",
+        "selected": "lanczos",
+    }
+
+
+def _read_win32_env_exact(name: str) -> tuple[bool, Optional[str]]:
+    if sys.platform != "win32":
+        return (name in os.environ, os.environ.get(name))
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        get_env = kernel32.GetEnvironmentVariableW
+        get_env.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
+        get_env.restype = ctypes.c_uint32
+        kernel32.SetLastError(0)
+        needed = get_env(name, None, 0)
+        err = ctypes.get_last_error()
+        if needed == 0:
+            if err == 0:
+                return True, ""
+            return False, None
+        buf = ctypes.create_unicode_buffer(needed + 1)
+        copied = get_env(name, buf, needed + 1)
+        if copied == 0 and ctypes.get_last_error() == 203:  # ERROR_ENVVAR_NOT_FOUND
+            return False, None
+        return True, buf.value
+    except Exception:
+        return (name in os.environ, os.environ.get(name))
+
+
+@contextlib.contextmanager
+def _scoped_generic_scaler_env(scaler: str) -> Iterator[None]:
+    """Apply ``SC_H_GENERIC_SCALER`` only for ``sc_h_generic_pipeline_open`` and restore prior env."""
+    from src.sc_h_env import _propagate_windows_crt_env, sc_h_env_set
+
+    desired = "bilinear" if str(scaler).strip().lower() == "bilinear" else "lanczos"
+    with _GENERIC_SCALER_OPEN_LOCK:
+        py_sc_present = "SC_H_GENERIC_SCALER" in os.environ
+        py_sc_val = os.environ.get("SC_H_GENERIC_SCALER")
+        py_leg_present = "TELEM_GENERIC_SCALER" in os.environ
+        py_leg_val = os.environ.get("TELEM_GENERIC_SCALER")
+        w32_sc_present, w32_sc_val = _read_win32_env_exact("SC_H_GENERIC_SCALER")
+        w32_leg_present, w32_leg_val = _read_win32_env_exact("TELEM_GENERIC_SCALER")
+        try:
+            sc_h_env_set("GENERIC_SCALER", desired, sync_legacy=True, propagate_crt=True)
+            yield
+        finally:
+            if py_sc_present and py_sc_val is not None:
+                os.environ["SC_H_GENERIC_SCALER"] = py_sc_val
+            else:
+                os.environ.pop("SC_H_GENERIC_SCALER", None)
+            if py_leg_present and py_leg_val is not None:
+                os.environ["TELEM_GENERIC_SCALER"] = py_leg_val
+            else:
+                os.environ.pop("TELEM_GENERIC_SCALER", None)
+            _propagate_windows_crt_env("SC_H_GENERIC_SCALER", w32_sc_val if w32_sc_present else None)
+            _propagate_windows_crt_env("TELEM_GENERIC_SCALER", w32_leg_val if w32_leg_present else None)
+
+
 def plan_generic_export(
     ffmpeg_exe: str,
     input_files: Any,
@@ -242,12 +465,25 @@ def plan_generic_export(
     if diagnostic_only:
         print("[GENERIC D3D11] DIAGNOSTIC ONLY: hevc_amf Main10 passed only with "
               "SC_H_GENERIC_AMF_MAIN10_GATE=override; not a production result", flush=True)
+    src_w = int(getattr(_color, "width", 0) or 0)
+    src_h = int(getattr(_color, "height", 0) or 0)
+    scaler, scaler_detail = resolve_generic_scaler(
+        src_w, src_h, render_w, render_h,
+        rotation=rotation,
+        vendor_id=int(getattr(sel.adapter, "vendor_id", 0) or 0),
+        device_id=int(getattr(sel.adapter, "device_id", 0) or 0),
+    )
+    print(f"[GENERIC D3D11 SCALER] selected={scaler} src={src_w}x{src_h} out={render_w}x{render_h} "
+          f"max_scale={scaler_detail.get('max_scale')} mode={scaler_detail.get('mode')} "
+          f"reason={scaler_detail.get('reason')} vendor={scaler_detail.get('vendor_id')} "
+          f"device={scaler_detail.get('device_id')}", flush=True)
     return GenericPlan(
         input_path=str(Path(clips[0]).resolve()), adapter_index=sel.adapter.index, adapter_name=sel.adapter.name,
         encoder=sel.encoder, main10=main10, full_range=full_range, out_w=render_w, out_h=render_h,
         fps_num=fps.numerator, fps_den=fps.denominator, target_kbps=target, max_kbps=peak, buffer_kbits=vbv,
         rotation=rotation, selection=summary, diagnostic_only=diagnostic_only,
-        encoder_profile=encoder_profile, segments=segments, color_signal=color_signal)
+        encoder_profile=encoder_profile, segments=segments, color_signal=color_signal,
+        src_w=src_w, src_h=src_h, scaler=scaler, scaler_detail=scaler_detail)
 
 
 def _audio_duration_s(ffprobe: str, path: str) -> Optional[float]:
@@ -1588,8 +1824,22 @@ class GenericD3D11Process:
         else:
             cfg.segment_count = 0
             cfg.segments = None
+        self._resolved_scaler = str(getattr(plan, "scaler", "") or "").strip().lower()
+        self._resolved_scaler_detail = dict(getattr(plan, "scaler_detail", None) or {})
+        if not self._resolved_scaler:
+            _sel_ad = ((plan.selection or {}).get("adapter") or {})
+            self._resolved_scaler, self._resolved_scaler_detail = resolve_generic_scaler(
+                int(getattr(plan, "src_w", 0) or 0),
+                int(getattr(plan, "src_h", 0) or 0),
+                int(plan.out_w),
+                int(plan.out_h),
+                rotation=int(getattr(plan, "rotation", 0) or 0),
+                vendor_id=int(_sel_ad.get("vendor_id", 0) or 0),
+                device_id=int(_sel_ad.get("device_id", 0) or 0),
+            )
         t0 = time.perf_counter()
-        rc = self._lib.sc_h_generic_pipeline_open(ctypes.byref(cfg))
+        with _scoped_generic_scaler_env(self._resolved_scaler):
+            rc = self._lib.sc_h_generic_pipeline_open(ctypes.byref(cfg))
         self.open_ms = (time.perf_counter() - t0) * 1000.0
         if rc != 0:
             err = tg.last_error(self._lib)
@@ -1718,6 +1968,9 @@ class GenericD3D11Process:
                 self.stats["hud_rect_audit"] = dict(self.audit, ms_per_frame=self.audit["ms"] / max(1, self.audit["frames"]))
             self.stats["diagnostic_only"] = self.plan.diagnostic_only or self.hud_mode != "full"
             self.stats["hud_mode"] = self.hud_mode
+            self.stats["scaler"] = self._resolved_scaler
+            if self._resolved_scaler_detail:
+                self.stats["scaler_detail"] = self._resolved_scaler_detail
             self.stats["actual_backend"] = "generic_d3d11"
             self.stats["actual_encoder"] = self.pipeline_info["encoder_name"]
             self.stats["actual_adapter"] = self.pipeline_info["adapter_name"]
