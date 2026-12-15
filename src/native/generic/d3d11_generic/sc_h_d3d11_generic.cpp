@@ -592,6 +592,7 @@ cbuffer Params : register(b0) {
     float4 store;   // unorm_max (65535 / 255), shift (64 / 1), hud_scaled, 0
     float4 sizes;   // out_w, out_h, hud_w, hud_h
     float4 base;    // base_w, base_h, base_scaled, lanczos
+    float4 pre;     // pre_w, pre_h, pre_uv_w, pre_uv_h
 };
 // SC_H_GENERIC_BASE_ARRAY (P2.B O1, SC_H_GENERIC_DECODE_SRV=1): the base planes are
 // one-slice views of a texture array - the D3D11VA decoder surface itself, or
@@ -620,12 +621,15 @@ Texture2D<float2> TmpUV  : register(t4);   // horizontally filtered chroma codes
 SamplerState Lin : register(s0);
 
 // Lanczos-3, the CPU reference path's scaler (FFmpeg scale flags=lanczos).
+// Uses sin(3t) = sin(t)*(3 - 4*sin^2(t)) with t = pi*x/3 for one sin() per tap.
 float lanczos3(float x) {
     x = abs(x);
     if (x < 1e-5) return 1.0;
     if (x >= 3.0) return 0.0;
-    float px = 3.14159265 * x;
-    return 3.0 * sin(px) * sin(px / 3.0) / (px * px);
+    float t = 1.04719755 * x;
+    float s = sin(t);
+    float s2 = s * s;
+    return (s2 * (3.0 - 4.0 * s2)) / (3.0 * t * t);
 }
 
 struct VSOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
@@ -670,6 +674,10 @@ float src_pos(int d, float src_len, float dst_len) { return (d + 0.5) * src_len 
 #ifndef SC_H_GENERIC_LANCZOS
 #define SC_H_GENERIC_LANCZOS 0
 #endif
+// SC_H_GENERIC_BOX_PREFILTER: 2x hardware box prefilter stage before Lanczos-3.
+#ifndef SC_H_GENERIC_BOX_PREFILTER
+#define SC_H_GENERIC_BOX_PREFILTER 0
+#endif
 // SC_H_GENERIC_NO_HUD: diagnostic permutation (SC_H_GENERIC_HUD_MODE=none) - the video
 // conversion passes without any HUD sampling or blending.
 #ifndef SC_H_GENERIC_NO_HUD
@@ -682,13 +690,20 @@ float src_pos(int d, float src_len, float dst_len) { return (d + 0.5) * src_len 
 float base_y(int2 p, float2 uv) {
 #if SC_H_GENERIC_LANCZOS
     {  // vertical lanczos over the horizontal pass
-        float scale = max(1.0, base.y / sizes.y);
-        float sy = src_pos(p.y, base.y, sizes.y);
+#if SC_H_GENERIC_BOX_PREFILTER
+        float src_len = base.y * 0.5;
+        int max_y = (int)pre.y - 1;
+#else
+        float src_len = base.y;
+        int max_y = (int)base.y - 1;
+#endif
+        float scale = max(1.0, src_len / sizes.y);
+        float sy = src_pos(p.y, src_len, sizes.y);
         int r = (int)ceil(3.0 * scale);
         float acc = 0.0, wsum = 0.0;
         for (int i = (int)floor(sy) - r + 1; i <= (int)floor(sy) + r; ++i) {
             float w = lanczos3((i - sy) / scale);
-            acc += w * TmpY.Load(int3(p.x, clamp(i, 0, (int)base.y - 1), 0));
+            acc += w * TmpY.Load(int3(p.x, clamp(i, 0, max_y), 0));
             wsum += w;
         }
         return clamp(round(acc / wsum), 0.0, k.w);
@@ -702,14 +717,21 @@ float base_y(int2 p, float2 uv) {
 float2 base_uv(int2 p, float2 uv) {
 #if SC_H_GENERIC_LANCZOS
     {
-        float scale = max(1.0, (base.y * 0.5) / (sizes.y * 0.5));
-        float sy = src_pos(p.y, base.y * 0.5, sizes.y * 0.5);
+#if SC_H_GENERIC_BOX_PREFILTER
+        float src_len = floor(base.y * 0.5) * 0.5;
+        int max_y = (int)pre.w - 1;
+#else
+        float src_len = base.y * 0.5;
+        int max_y = (int)(base.y * 0.5) - 1;
+#endif
+        float scale = max(1.0, src_len / (sizes.y * 0.5));
+        float sy = src_pos(p.y, src_len, sizes.y * 0.5);
         int r = (int)ceil(3.0 * scale);
         float2 acc = 0.0;
         float wsum = 0.0;
         for (int i = (int)floor(sy) - r + 1; i <= (int)floor(sy) + r; ++i) {
             float w = lanczos3((i - sy) / scale);
-            acc += w * TmpUV.Load(int3(p.x, clamp(i, 0, (int)(base.y * 0.5) - 1), 0));
+            acc += w * TmpUV.Load(int3(p.x, clamp(i, 0, max_y), 0));
             wsum += w;
         }
         return clamp(round(acc / wsum), 0.0, k.w);
@@ -725,8 +747,29 @@ float2 base_uv(int2 p, float2 uv) {
 }
 
 // Horizontal lanczos passes (scaled outputs): output = float codes.
+// When SC_H_GENERIC_BOX_PREFILTER=1, each tap uses hardware bilinear sampling
+// at the exact 2x2 block midpoint (2*jj + 1, 2*p.y + 1) in BaseY/BaseUV,
+// eliminating intermediate prefilter render targets while preserving float code precision.
 float PS_HY(VSOut i) : SV_Target {
     int2 p = int2(i.pos.xy);
+#if SC_H_GENERIC_BOX_PREFILTER
+    float src_len = base.x * 0.5;
+    int max_x = (int)pre.x - 1;
+    float scale = max(1.0, src_len / sizes.x);
+    float sx = src_pos(p.x, src_len, sizes.x);
+    int r = (int)ceil(3.0 * scale);
+    float acc = 0.0, wsum = 0.0;
+    float v = (2.0 * p.y + 1.0) / base.y;
+    float cscale = store.x / store.y;
+    for (int j = (int)floor(sx) - r + 1; j <= (int)floor(sx) + r; ++j) {
+        float w = lanczos3((j - sx) / scale);
+        int jj = clamp(j, 0, max_x);
+        float u = (2.0 * jj + 1.0) / base.x;
+        acc += w * (BASEY_SAMPLE(float2(u, v)) * cscale);
+        wsum += w;
+    }
+    return acc / wsum;
+#else
     float scale = max(1.0, base.x / sizes.x);
     float sx = src_pos(p.x, base.x, sizes.x);
     int r = (int)ceil(3.0 * scale);
@@ -737,10 +780,31 @@ float PS_HY(VSOut i) : SV_Target {
         wsum += w;
     }
     return acc / wsum;
+#endif
 }
 
 float2 PS_HUV(VSOut i) : SV_Target {
     int2 p = int2(i.pos.xy);
+#if SC_H_GENERIC_BOX_PREFILTER
+    float2 uv_src = floor(base.xy * 0.5);
+    float src_len = uv_src.x * 0.5;
+    int max_x = (int)pre.z - 1;
+    float scale = max(1.0, src_len / (sizes.x * 0.5));
+    float sx = src_pos(p.x, src_len, sizes.x * 0.5);
+    int r = (int)ceil(3.0 * scale);
+    float2 acc = 0.0;
+    float wsum = 0.0;
+    float v = (2.0 * p.y + 1.0) / uv_src.y;
+    float cscale = store.x / store.y;
+    for (int j = (int)floor(sx) - r + 1; j <= (int)floor(sx) + r; ++j) {
+        float w = lanczos3((j - sx) / scale);
+        int jj = clamp(j, 0, max_x);
+        float u = (2.0 * jj + 1.0) / uv_src.x;
+        acc += w * (BASEUV_SAMPLE(float2(u, v)) * cscale);
+        wsum += w;
+    }
+    return acc / wsum;
+#else
     float scale = max(1.0, base.x / sizes.x);
     float sx = src_pos(p.x, base.x * 0.5, sizes.x * 0.5);
     int r = (int)ceil(3.0 * scale);
@@ -753,6 +817,7 @@ float2 PS_HUV(VSOut i) : SV_Target {
         wsum += w;
     }
     return acc / wsum;
+#endif
 }
 
 float PS_Y(VSOut i) : SV_Target {
@@ -810,7 +875,7 @@ typedef HRESULT(WINAPI* PFN_D3DCompile)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADE
 static bool g_base_array;  // SC_H_GENERIC_BASE_ARRAY for the pipeline being opened (O1)
 
 static HRESULT compile(const char* entry, const char* target, ID3DBlob** blob, bool lanczos = false,
-                       bool no_hud = false, bool premul_hud = false) {
+                       bool no_hud = false, bool premul_hud = false, bool box_prefilter = false) {
     static PFN_D3DCompile fn = nullptr;
     if (!fn) {
         HMODULE m = LoadLibraryW(L"d3dcompiler_47.dll");
@@ -824,6 +889,7 @@ static HRESULT compile(const char* entry, const char* target, ID3DBlob** blob, b
         { "SC_H_GENERIC_NO_HUD", no_hud ? "1" : "0" },
         { "SC_H_GENERIC_BASE_ARRAY", g_base_array ? "1" : "0" },
         { "SC_H_GENERIC_HUD_PREMUL", premul_hud ? "1" : "0" },
+        { "SC_H_GENERIC_BOX_PREFILTER", box_prefilter ? "1" : "0" },
         { nullptr, nullptr },
     };
     HRESULT hr = fn(kShaderSrc, strlen(kShaderSrc), "sc_h_generic_compositor", defines, nullptr, entry, target,
@@ -834,7 +900,7 @@ static HRESULT compile(const char* entry, const char* target, ID3DBlob** blob, b
 }
 
 struct ShaderParams {
-    float k[4], rng[4], store[4], sizes[4], base[4];
+    float k[4], rng[4], store[4], sizes[4], base[4], pre[4];
 };
 
 // ---------------------------------------------------------------------------
@@ -922,6 +988,8 @@ struct Pipeline {
     ID3D11Buffer* cb;
     ID3D11SamplerState* sampler;
     bool lanczos;                       // scaled output: 2-pass lanczos-3 base scaler
+    bool box_lanczos;                   // 2x box prefilter + 2-pass lanczos-3
+    int pre_w, pre_h, pre_uv_w, pre_uv_h;
     ID3D11Texture2D* tmp_tex[2];
     ID3D11RenderTargetView* tmp_rtv[2];
     ID3D11ShaderResourceView* tmp_srv[2];
@@ -1648,10 +1716,21 @@ static int create_compositor(Pipeline* p, int main10) {
 
     ID3DBlob *bvs = nullptr, *by = nullptr, *buv = nullptr;
     bool scaled = p->src_w != p->cfg.out_width || p->src_h != p->cfg.out_height;
-    p->lanczos = scaled && !sc_h_generic_env_is("SC_H_GENERIC_SCALER", "TELEM_GENERIC_SCALER", "bilinear");
+    auto scaler_env = sc_h_generic_env("SC_H_GENERIC_SCALER", "TELEM_GENERIC_SCALER");
+    const char* scaler_str = (scaler_env && !scaler_env->empty()) ? scaler_env->c_str() : "lanczos";
+    bool want_bilinear = _stricmp(scaler_str, "bilinear") == 0;
+    bool want_box_lanczos = _stricmp(scaler_str, "box_lanczos") == 0 || _stricmp(scaler_str, "box-lanczos") == 0;
+    p->lanczos = scaled && !want_bilinear;
+    p->box_lanczos = p->lanczos && want_box_lanczos && p->src_w >= 4 && p->src_h >= 4;
+    p->pre_w = p->box_lanczos ? (p->src_w + 1) / 2 : p->src_w;
+    p->pre_h = p->box_lanczos ? (p->src_h + 1) / 2 : p->src_h;
+    int uv_src_w = p->src_w / 2;
+    int uv_src_h = p->src_h / 2;
+    p->pre_uv_w = p->box_lanczos ? (uv_src_w + 1) / 2 : uv_src_w;
+    p->pre_uv_h = p->box_lanczos ? (uv_src_h + 1) / 2 : uv_src_h;
     if (FAILED(compile("VS", "vs_4_0", &bvs)) ||
-        FAILED(compile("PS_Y", "ps_4_0", &by, p->lanczos, p->hud_none, p->gpu_hud)) ||
-        FAILED(compile("PS_UV", "ps_4_0", &buv, p->lanczos, p->hud_none, p->gpu_hud))) {
+        FAILED(compile("PS_Y", "ps_4_0", &by, p->lanczos, p->hud_none, p->gpu_hud, p->box_lanczos)) ||
+        FAILED(compile("PS_UV", "ps_4_0", &buv, p->lanczos, p->hud_none, p->gpu_hud, p->box_lanczos))) {
         SAFE_RELEASE(bvs); SAFE_RELEASE(by); SAFE_RELEASE(buv);
         return sc_h_generic_fail(SC_H_GENERIC_ERR_SHADERS, "compositor shader compilation failed");
     }
@@ -1691,17 +1770,38 @@ static int create_compositor(Pipeline* p, int main10) {
     sp.base[0] = (float)p->src_w; sp.base[1] = (float)p->src_h;
     sp.base[2] = (p->src_w != p->cfg.out_width || p->src_h != p->cfg.out_height) ? 1.f : 0.f;
     sp.base[3] = p->lanczos ? 1.f : 0.f;
-    if (sp.base[2] > 0.5f) sc_h_generic_log("base scaler: %s (%dx%d -> %dx%d)", p->lanczos ? "LANCZOS3 (2-pass)" : "BILINEAR",
-                                  p->src_w, p->src_h, p->cfg.out_width, p->cfg.out_height);
+    sp.pre[0] = (float)p->pre_w; sp.pre[1] = (float)p->pre_h;
+    sp.pre[2] = (float)p->pre_uv_w; sp.pre[3] = (float)p->pre_uv_h;
+    if (sp.base[2] > 0.5f) {
+        if (p->box_lanczos) {
+            double sx = (double)p->src_w / (double)p->cfg.out_width;
+            double sy = (double)p->src_h / (double)p->cfg.out_height;
+            double rsx = ((double)p->src_w * 0.5) / (double)p->cfg.out_width;
+            double rsy = ((double)p->src_h * 0.5) / (double)p->cfg.out_height;
+            int rx = (int)ceil(3.0 * (rsx > 1.0 ? rsx : 1.0));
+            int ry = (int)ceil(3.0 * (rsy > 1.0 ? rsy : 1.0));
+            sc_h_generic_log(
+                "base scaler: BOX2X_LANCZOS3 (%dx%d -> prefilter %dx%d [uv %dx%d] -> %dx%d, "
+                "scale=%.3fx%.3f, post_prefilter=%.3fx%.3f, radius=%dx%d, env=%s)",
+                p->src_w, p->src_h, p->pre_w, p->pre_h, p->pre_uv_w, p->pre_uv_h,
+                p->cfg.out_width, p->cfg.out_height, sx, sy, rsx, rsy, rx, ry, scaler_str);
+        } else {
+            sc_h_generic_log("base scaler: %s (%dx%d -> %dx%d)", p->lanczos ? "LANCZOS3 (2-pass)" : "BILINEAR",
+                             p->src_w, p->src_h, p->cfg.out_width, p->cfg.out_height);
+        }
+    }
     if (p->lanczos) {
-        // Horizontal-pass targets: luma (out_w x src_h), chroma (out_w/2 x src_h/2), float codes.
+        // Horizontal-pass targets: luma (out_w x pre_h), chroma (out_w/2 x pre_uv_h), float codes.
+        // 8-bit SDR fits comfortably in R16_FLOAT (11-bit mantissa); 10-bit HLG uses R32_FLOAT.
         D3D11_TEXTURE2D_DESC tt = {};
         tt.MipLevels = 1; tt.ArraySize = 1; tt.SampleDesc.Count = 1; tt.Usage = D3D11_USAGE_DEFAULT;
         tt.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-        tt.Width = p->cfg.out_width; tt.Height = p->src_h; tt.Format = DXGI_FORMAT_R32_FLOAT;
+        tt.Width = p->cfg.out_width; tt.Height = p->pre_h;
+        tt.Format = main10 ? DXGI_FORMAT_R32_FLOAT : DXGI_FORMAT_R16_FLOAT;
         hr = p->dev->CreateTexture2D(&tt, nullptr, &p->tmp_tex[0]);
         if (SUCCEEDED(hr)) {
-            tt.Width = p->cfg.out_width / 2; tt.Height = p->src_h / 2; tt.Format = DXGI_FORMAT_R32G32_FLOAT;
+            tt.Width = p->cfg.out_width / 2; tt.Height = p->pre_uv_h;
+            tt.Format = main10 ? DXGI_FORMAT_R32G32_FLOAT : DXGI_FORMAT_R16G16_FLOAT;
             hr = p->dev->CreateTexture2D(&tt, nullptr, &p->tmp_tex[1]);
         }
         for (int i = 0; SUCCEEDED(hr) && i < 2; ++i) {
@@ -1709,8 +1809,8 @@ static int create_compositor(Pipeline* p, int main10) {
             if (SUCCEEDED(hr)) hr = p->dev->CreateShaderResourceView(p->tmp_tex[i], nullptr, &p->tmp_srv[i]);
         }
         ID3DBlob *bh = nullptr, *bhuv = nullptr;
-        if (SUCCEEDED(hr)) hr = compile("PS_HY", "ps_4_0", &bh, true);
-        if (SUCCEEDED(hr)) hr = compile("PS_HUV", "ps_4_0", &bhuv, true);
+        if (SUCCEEDED(hr)) hr = compile("PS_HY", "ps_4_0", &bh, true, false, false, p->box_lanczos);
+        if (SUCCEEDED(hr)) hr = compile("PS_HUV", "ps_4_0", &bhuv, true, false, false, p->box_lanczos);
         if (SUCCEEDED(hr)) hr = p->dev->CreatePixelShader(bh->GetBufferPointer(), bh->GetBufferSize(), nullptr, &p->ps_hy);
         if (SUCCEEDED(hr)) hr = p->dev->CreatePixelShader(bhuv->GetBufferPointer(), bhuv->GetBufferSize(), nullptr, &p->ps_huv);
         SAFE_RELEASE(bh); SAFE_RELEASE(bhuv);
@@ -1762,12 +1862,12 @@ static void draw_passes(Pipeline* p, RtvCacheEntry* e) {
                                           p->cur_base_srv[1] ? p->cur_base_srv[1] : p->base_srv[1], p->hud_srv };
     c->PSSetShaderResources(0, 3, srvs);
     if (p->lanczos) {
-        D3D11_VIEWPORT hv = { 0, 0, (float)p->cfg.out_width, (float)p->src_h, 0, 1 };
+        D3D11_VIEWPORT hv = { 0, 0, (float)p->cfg.out_width, (float)p->pre_h, 0, 1 };
         c->OMSetRenderTargets(1, &p->tmp_rtv[0], nullptr);
         c->RSSetViewports(1, &hv);
         c->PSSetShader(p->ps_hy, nullptr, 0);
         c->Draw(3, 0);
-        hv.Width = (float)(p->cfg.out_width / 2); hv.Height = (float)(p->src_h / 2);
+        hv.Width = (float)(p->cfg.out_width / 2); hv.Height = (float)p->pre_uv_h;
         c->OMSetRenderTargets(1, &p->tmp_rtv[1], nullptr);
         c->RSSetViewports(1, &hv);
         c->PSSetShader(p->ps_huv, nullptr, 0);

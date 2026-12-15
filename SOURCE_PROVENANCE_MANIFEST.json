@@ -122,11 +122,11 @@
     {
       "path": "runtime/generic/bin/sc_h_d3d11_generic.dll",
       "native_source_snapshot": "e2a313c93c0b99817d9f6908593106ccdabe30d6",
-      "native_source_evidence": "P10.59E2 build report and source change. Historical release manifest confirms the binary hash but does not embed the build commit.",
+      "native_source_evidence": "P10.59L10b build (2x hardware box prefilter + Lanczos-3, ABI 2 preserved); supersedes 1.19.0 P10.59E2 build 8bb2a2a8.",
       "component": "SportCamHUD Generic D3D11 Pipeline",
-      "sha256": "8bb2a2a8d26eb4de7898b4361688a83e1ba9db8c5482c8be25209b01ee90fc73",
-      "size": 116736,
-      "pin_prefix": "8bb2a2a8",
+      "sha256": "8cd36776631e14029041bba08d938fcb98b5cb5d97ce0aebab33e5d8c2809053",
+      "size": 120320,
+      "pin_prefix": "8cd36776",
       "license": "GPL-3.0-or-later (dynamically linked against GPLv3 FFmpeg 9.0.1)",
       "third_party_inputs": [
         {"name": "FFmpeg headers", "commit": "e9b3c55fe0321915a70f44f30b276ef2afdc3a0c", "license": "LGPL-2.1-or-later", "path": "third_party/ffmpeg-headers"}

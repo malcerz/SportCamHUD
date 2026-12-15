@@ -12,8 +12,8 @@ import build_portable_release as bpr  # noqa: E402
 import provision_runtime as pr  # noqa: E402
 
 GENERIC_DLL_REL = "runtime/generic/bin/sc_h_d3d11_generic.dll"
-GENERIC_DLL_SHA = "8bb2a2a8d26eb4de7898b4361688a83e1ba9db8c5482c8be25209b01ee90fc73"
-GENERIC_DLL_SIZE = 116736
+GENERIC_DLL_SHA = "8cd36776631e14029041bba08d938fcb98b5cb5d97ce0aebab33e5d8c2809053"
+GENERIC_DLL_SIZE = 120320
 
 
 def _entry(path, data, url):

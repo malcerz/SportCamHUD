@@ -66,7 +66,7 @@ def test_source_provenance_manifest_pins_and_no_private_data() -> None:
         "runtime/nvidia/bin/sc_h_nvenc_native.dll": "13b67e50",
         "runtime/nvidia/bin/sc_h_nvenc_p400.dll": "f0ff449e",
         "runtime/intel/bin/sc_h_intel_native.dll": "7110b6c8",
-        "runtime/generic/bin/sc_h_d3d11_generic.dll": "8bb2a2a8",
+        "runtime/generic/bin/sc_h_d3d11_generic.dll": "8cd36776",
     }
     by_path = {b["path"]: b for b in data["binaries"]}
     for path, prefix in expected_pins.items():

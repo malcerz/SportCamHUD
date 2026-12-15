@@ -34,11 +34,12 @@ from typing import Any, Iterator, Optional
 from src.ffmpeg import generic_d3d11 as tg
 
 
-# Adaptive scaler gating (P10.59L10a): restricted strictly to tested AMD Barcelo / gfx90c
+# Adaptive scaler gating (P10.59L10a/L10b): restricted strictly to tested AMD Barcelo / gfx90c
 # APU (device_id=0x15e7). Never applied automatically to NVIDIA, Intel, or all AMD GPUs.
 _AMD_VENDOR_ID = 0x1002
 _AMD_GFX90C_TESTED_DEVICE_IDS = frozenset({0x15E7})
 _GENERIC_ADAPTIVE_DOWNSCALE_THRESHOLD = 2.5
+_GENERIC_BOX_LANCZOS_DOWNSCALE_THRESHOLD = 3.5
 _GENERIC_SCALER_OPEN_LOCK = threading.Lock()
 
 
@@ -268,12 +269,13 @@ def resolve_generic_scaler(
 ) -> tuple[str, dict[str, Any]]:
     """Select per-task Generic base scaler from actual dimensions and target GPU.
 
-    Preserves explicit ``SC_H_GENERIC_SCALER`` / ``TELEM_GENERIC_SCALER`` overrides.
-    Gated strictly to tested AMD gfx90c (vendor=0x1002, device=0x15e7).
-    Because unprefiltered D3D11 Bilinear causes measurable aliasing degradation at
-    >2.5x downscale (P10.59L10a quality gate), ``auto`` keeps ``lanczos`` by default
-    unless explicitly opted in via ``SC_H_GENERIC_SCALER=auto_bilinear`` or
-    ``SC_H_GENERIC_ALLOW_BILINEAR_ADAPTIVE=1``.
+    Preserves explicit ``SC_H_GENERIC_SCALER`` / ``TELEM_GENERIC_SCALER`` overrides
+    (``lanczos``, ``bilinear``, ``box_lanczos``).
+    Gated strictly to tested AMD gfx90c (vendor=0x1002, device=0x15e7):
+    - Large downscales (effective scale > 3.5 and both axes >= 2.0, e.g. 4K -> 480p)
+      select ``box_lanczos`` (2x hardware box prefilter + Lanczos-3, P10.59L10b).
+    - Moderate downscales (4K -> 720p at 3.0x, 4K -> 1080p at 2.0x, 1080p -> 480p at 2.25x)
+      keep full ``lanczos`` unless opted into ``auto_bilinear`` diagnostic mode (>2.5x).
     """
     from src.sc_h_env import sc_h_env
 
@@ -293,18 +295,46 @@ def resolve_generic_scaler(
     else:
         opt_in = bool(allow_bilinear_adaptive)
 
+    pre_w = (metrics["eff_src_w"] + 1) // 2 if metrics["valid"] else 0
+    pre_h = (metrics["eff_src_h"] + 1) // 2 if metrics["valid"] else 0
+    post_sx = round(metrics["scale_x"] * 0.5, 4) if metrics["valid"] else 1.0
+    post_sy = round(metrics["scale_y"] * 0.5, 4) if metrics["valid"] else 1.0
     base_detail = {
         **metrics,
         "vendor_id": f"0x{vid:04x}",
         "device_id": f"0x{did:04x}",
         "tested_amd_gfx90c": is_tested_amd,
-        "threshold": _GENERIC_ADAPTIVE_DOWNSCALE_THRESHOLD,
+        "threshold": _GENERIC_BOX_LANCZOS_DOWNSCALE_THRESHOLD,
+        "bilinear_optin_threshold": _GENERIC_ADAPTIVE_DOWNSCALE_THRESHOLD,
         "env_raw": forced_norm or "auto",
+        "prefilter_w": 0,
+        "prefilter_h": 0,
+        "post_prefilter_scale_x": metrics["scale_x"],
+        "post_prefilter_scale_y": metrics["scale_y"],
     }
 
-    if forced_norm in ("bilinear", "lanczos", "lanczos3"):
-        chosen = "bilinear" if forced_norm == "bilinear" else "lanczos"
-        return chosen, {**base_detail, "mode": "forced", "reason": f"forced_by_env:{forced_norm}", "selected": chosen}
+    def _with_box_meta(detail: dict[str, Any], sel: str) -> dict[str, Any]:
+        if sel == "box_lanczos" and metrics["valid"] and metrics["scaled"]:
+            return {
+                **detail,
+                "prefilter_w": pre_w,
+                "prefilter_h": pre_h,
+                "post_prefilter_scale_x": post_sx,
+                "post_prefilter_scale_y": post_sy,
+            }
+        return detail
+
+    if forced_norm in ("bilinear", "lanczos", "lanczos3", "box_lanczos", "box-lanczos"):
+        if forced_norm == "bilinear":
+            chosen = "bilinear"
+        elif forced_norm in ("box_lanczos", "box-lanczos"):
+            chosen = "box_lanczos"
+        else:
+            chosen = "lanczos"
+        return chosen, _with_box_meta(
+            {**base_detail, "mode": "forced", "reason": f"forced_by_env:{forced_norm}", "selected": chosen},
+            chosen,
+        )
 
     if forced_norm in ("auto_bilinear", "adaptive_bilinear"):
         opt_in = True
@@ -321,15 +351,9 @@ def resolve_generic_scaler(
         return "lanczos", {**base_detail, "mode": "default", "reason": "non_target_gpu_keep_lanczos", "selected": "lanczos"}
 
     effective_scale = max(float(metrics["max_scale"]), float(metrics["aligned_scale"]))
-    if effective_scale <= _GENERIC_ADAPTIVE_DOWNSCALE_THRESHOLD:
-        return "lanczos", {
-            **base_detail,
-            "mode": "adaptive_threshold",
-            "reason": f"scale_le_2.5({effective_scale:.3f})",
-            "selected": "lanczos",
-        }
+    min_axis_scale = min(float(metrics["scale_x"]), float(metrics["scale_y"]))
 
-    if opt_in:
+    if opt_in and effective_scale > _GENERIC_ADAPTIVE_DOWNSCALE_THRESHOLD:
         return "bilinear", {
             **base_detail,
             "mode": "adaptive_bilinear_optin",
@@ -337,10 +361,18 @@ def resolve_generic_scaler(
             "selected": "bilinear",
         }
 
+    if effective_scale > _GENERIC_BOX_LANCZOS_DOWNSCALE_THRESHOLD and min_axis_scale >= 2.0:
+        return "box_lanczos", _with_box_meta({
+            **base_detail,
+            "mode": "adaptive_box_lanczos",
+            "reason": f"amd_gfx90c_large_downscale_gt_3.5({effective_scale:.3f})",
+            "selected": "box_lanczos",
+        }, "box_lanczos")
+
     return "lanczos", {
         **base_detail,
-        "mode": "quality_gate",
-        "reason": f"amd_gfx90c_scale_gt_2.5_bilinear_withheld_quality_gate({effective_scale:.3f})",
+        "mode": "adaptive_threshold",
+        "reason": f"scale_le_3.5_or_min_axis_lt_2.0({effective_scale:.3f},min={min_axis_scale:.3f})",
         "selected": "lanczos",
     }
 
@@ -374,7 +406,13 @@ def _scoped_generic_scaler_env(scaler: str) -> Iterator[None]:
     """Apply ``SC_H_GENERIC_SCALER`` only for ``sc_h_generic_pipeline_open`` and restore prior env."""
     from src.sc_h_env import _propagate_windows_crt_env, sc_h_env_set
 
-    desired = "bilinear" if str(scaler).strip().lower() == "bilinear" else "lanczos"
+    norm = str(scaler).strip().lower()
+    if norm == "bilinear":
+        desired = "bilinear"
+    elif norm in ("box_lanczos", "box-lanczos"):
+        desired = "box_lanczos"
+    else:
+        desired = "lanczos"
     with _GENERIC_SCALER_OPEN_LOCK:
         py_sc_present = "SC_H_GENERIC_SCALER" in os.environ
         py_sc_val = os.environ.get("SC_H_GENERIC_SCALER")
@@ -473,9 +511,15 @@ def plan_generic_export(
         vendor_id=int(getattr(sel.adapter, "vendor_id", 0) or 0),
         device_id=int(getattr(sel.adapter, "device_id", 0) or 0),
     )
-    print(f"[GENERIC D3D11 SCALER] selected={scaler} src={src_w}x{src_h} out={render_w}x{render_h} "
-          f"max_scale={scaler_detail.get('max_scale')} mode={scaler_detail.get('mode')} "
-          f"reason={scaler_detail.get('reason')} vendor={scaler_detail.get('vendor_id')} "
+    pre_str = (
+        f"{scaler_detail.get('prefilter_w')}x{scaler_detail.get('prefilter_h')}"
+        if scaler_detail.get("prefilter_w")
+        else "none"
+    )
+    print(f"[GENERIC D3D11 SCALER] selected={scaler} src={src_w}x{src_h} prefilter={pre_str} out={render_w}x{render_h} "
+          f"scale={scaler_detail.get('scale_x')}x{scaler_detail.get('scale_y')} max_scale={scaler_detail.get('max_scale')} "
+          f"post_prefilter={scaler_detail.get('post_prefilter_scale_x')}x{scaler_detail.get('post_prefilter_scale_y')} "
+          f"mode={scaler_detail.get('mode')} reason={scaler_detail.get('reason')} vendor={scaler_detail.get('vendor_id')} "
           f"device={scaler_detail.get('device_id')}", flush=True)
     return GenericPlan(
         input_path=str(Path(clips[0]).resolve()), adapter_index=sel.adapter.index, adapter_name=sel.adapter.name,

@@ -39,7 +39,7 @@ from runtime_dist_check import verify_dist_assets, verify_licenses
 REPO = Path(__file__).resolve().parents[1]
 
 GENERIC_NATIVE_SHA256 = {
-    "runtime/generic/bin/sc_h_d3d11_generic.dll": "8bb2a2a8d26eb4de7898b4361688a83e1ba9db8c5482c8be25209b01ee90fc73",  # P10.59E2 (SC_H rename + Win32 env); previous telem_d3d11_generic.dll 12b048fe
+    "runtime/generic/bin/sc_h_d3d11_generic.dll": "8cd36776631e14029041bba08d938fcb98b5cb5d97ce0aebab33e5d8c2809053",  # P10.59L10b (box_lanczos); previous 1.19.0 8bb2a2a8 / telem_d3d11_generic.dll 12b048fe
     "runtime/generic/bin/sc_h_trackup_rotate.dll": "9a521957808d82b0b2824f186fd39814c03bbadfa024c9a409f5a75af2ab6077",  # P10.59D1; previous telem_trackup_rotate.dll 8b2e9790 in runtime-p10-48
 }
 

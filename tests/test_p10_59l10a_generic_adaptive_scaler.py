@@ -73,10 +73,16 @@ def test_quality_gate_keeps_lanczos_by_default_and_optin_follows_2_5_rule(monkey
     monkeypatch.delenv("TELEM_GENERIC_SCALER", raising=False)
     monkeypatch.delenv("SC_H_GENERIC_ALLOW_BILINEAR_ADAPTIVE", raising=False)
 
-    # Default production quality gate: unprefiltered bilinear withheld at scale > 2.5
+    # Production P10.59L10b: 4K -> 480p (4.5x) on tested AMD gfx90c selects box_lanczos;
+    # 720p (3.0x), 1080p (2.0x), and 1080p -> 480p (2.25x) keep full lanczos.
     sc, det = gx.resolve_generic_scaler(3840, 2160, 854, 480, vendor_id=0x1002, device_id=0x15E7)
-    assert sc == "lanczos"
-    assert det["mode"] == "quality_gate"
+    assert sc == "box_lanczos"
+    assert det["mode"] == "adaptive_box_lanczos"
+    assert (det["prefilter_w"], det["prefilter_h"]) == (1920, 1080)
+
+    sc_720_def, det_720_def = gx.resolve_generic_scaler(3840, 2160, 1280, 720, vendor_id=0x1002, device_id=0x15E7)
+    assert sc_720_def == "lanczos"
+    assert det_720_def["mode"] == "adaptive_threshold"
 
     # Explicit opt-in tests the 2.5 threshold on tested AMD gfx90c
     sc_480, det_480 = gx.resolve_generic_scaler(
@@ -190,8 +196,8 @@ def test_plan_generic_export_records_scaler_and_handles_missing_color_dims(monke
 
     plan_default = gx.plan_generic_export("ffmpeg", ["a.mp4"], None, {}, 854, 480, 29.97, "5M", 180, 180)
     assert plan_default.src_w == 3840 and plan_default.src_h == 2160
-    assert plan_default.scaler == "lanczos"
-    assert plan_default.scaler_detail["mode"] == "quality_gate"
+    assert plan_default.scaler == "box_lanczos"
+    assert plan_default.scaler_detail["mode"] == "adaptive_box_lanczos"
 
     monkeypatch.setenv("SC_H_GENERIC_SCALER", "auto_bilinear")
     plan_optin = gx.plan_generic_export("ffmpeg", ["a.mp4"], None, {}, 854, 480, 29.97, "5M", 180, 180)
