@@ -363,6 +363,8 @@ def bundle_python(target: Path) -> dict[str, Any]:
             src = Path(dist.locate_file(f))
             if not src.is_file() or "__pycache__" in f.parts or src.suffix == ".pyc":
                 continue
+            if {"tests", "test"}.intersection(f.parts[:-1]) or f.name.startswith("test_"):
+                continue
             dst = site / f
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
