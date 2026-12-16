@@ -337,3 +337,124 @@ def test_apply_script_existing_checkout_and_clone_fresh_offline(tmp_path):
     assert any(p.name.lower().startswith("python3") and p.name.lower() != "python3.dll" for p in (fresh / "python").glob("python3*.dll"))
     # User's Digital-7 font in LOCALAPPDATA stayed untouched after fresh clone
     assert json.loads(migrated_user_layout.read_text(encoding="utf-8"))["indicators"]["speed_text"]["font"] == "Digital-7 Mono PL"
+
+
+def test_apply_script_prefers_py314_checks_test_exit_code_and_protects_bundle_history(tmp_path):
+    apply_ps1 = REPO / "tools" / "Apply_P10_59L4_Validation.ps1"
+
+    # Build a repo with c0 -> c1 -> c2, and an incremental bundle c1..c2
+    upstream = tmp_path / "upstream"
+    upstream.mkdir()
+    subprocess.run(["git", "init", "-b", "main", str(upstream)], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(upstream), "config", "user.email", "test@local"], check=True)
+    subprocess.run(["git", "-C", str(upstream), "config", "user.name", "Test"], check=True)
+    (upstream / "a.txt").write_text("c0\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(upstream), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(upstream), "commit", "-m", "c0"], check=True, capture_output=True)
+    c0 = subprocess.check_output(["git", "-C", str(upstream), "rev-parse", "HEAD"], text=True).strip()
+
+    # Clone behind_repo at c0 BEFORE c1/c2 exist so c1 is genuinely missing from its object database
+    behind_repo = tmp_path / "behind"
+    subprocess.run(["git", "clone", str(upstream), str(behind_repo)], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(behind_repo), "remote", "remove", "origin"], check=True, capture_output=True)
+
+    (upstream / "a.txt").write_text("c1\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(upstream), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(upstream), "commit", "-m", "c1"], check=True, capture_output=True)
+    c1 = subprocess.check_output(["git", "-C", str(upstream), "rev-parse", "HEAD"], text=True).strip()
+
+    (upstream / "a.txt").write_text("c2\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(upstream), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(upstream), "commit", "-m", "c2"], check=True, capture_output=True)
+    c2 = subprocess.check_output(["git", "-C", str(upstream), "rev-parse", "HEAD"], text=True).strip()
+
+    inc_bundle = tmp_path / "inc_c1_to_c2.bundle"
+    subprocess.run(["git", "-C", str(upstream), "bundle", "create", str(inc_bundle), f"{c1}..main"], check=True, capture_output=True)
+
+    full_bundle = tmp_path / "full_c0_to_c2.bundle"
+    subprocess.run(["git", "-C", str(upstream), "bundle", "create", str(full_bundle), f"{c0}..main"], check=True, capture_output=True)
+
+    # Put a fake python 3.10 shim at the front of PATH
+    fake_bin = tmp_path / "fake_py310"
+    fake_bin.mkdir()
+    (fake_bin / "python.cmd").write_text(
+        "@echo off\r\n"
+        "echo 3.10.11\r\n"
+        "exit /b 1\r\n",
+        encoding="ascii",
+    )
+
+    iso_local = tmp_path / "iso_local"
+    iso_roaming = tmp_path / "iso_roaming"
+    env = dict(os.environ)
+    env["LOCALAPPDATA"] = str(iso_local)
+    env["APPDATA"] = str(iso_roaming)
+    env["PATH"] = f"{fake_bin};{env.get('PATH', '')}"
+
+    # 1. Missing base commit c1 in checkout at c0 -> must fail cleanly without touching HEAD
+    res_missing_base = subprocess.run(
+        [
+            "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(apply_ps1),
+            "-TargetPath", str(behind_repo), "-GitBundle", str(inc_bundle),
+            "-ExpectedBaseCommit", c1, "-ExpectedTargetCommit", c2, "-SkipDistCheck",
+        ],
+        capture_output=True, text=True, env=env, timeout=60,
+    )
+    assert res_missing_base.returncode != 0
+    assert c1 in (res_missing_base.stdout + res_missing_base.stderr)
+    assert subprocess.check_output(["git", "-C", str(behind_repo), "rev-parse", "HEAD"], text=True).strip() == c0
+
+    # 2. Divergent local commit on main -> refuses to force merge without -ValidationBranch
+    div_repo = tmp_path / "divergent"
+    subprocess.run(["git", "clone", str(upstream), str(div_repo)], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(div_repo), "reset", "--hard", c0], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(div_repo), "config", "user.email", "test@local"], check=True)
+    subprocess.run(["git", "-C", str(div_repo), "config", "user.name", "Test"], check=True)
+    (div_repo / "local_only.txt").write_text("local\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(div_repo), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(div_repo), "commit", "-m", "local_div"], check=True, capture_output=True)
+    local_head = subprocess.check_output(["git", "-C", str(div_repo), "rev-parse", "HEAD"], text=True).strip()
+
+    res_div_refuse = subprocess.run(
+        [
+            "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(apply_ps1),
+            "-TargetPath", str(div_repo), "-GitBundle", str(full_bundle),
+            "-ExpectedBaseCommit", c0, "-ExpectedTargetCommit", c2, "-SkipDistCheck",
+        ],
+        capture_output=True, text=True, env=env, timeout=60,
+    )
+    assert res_div_refuse.returncode != 0
+    assert subprocess.check_output(["git", "-C", str(div_repo), "rev-parse", "HEAD"], text=True).strip() == local_head
+
+    # 3. With -ValidationBranch, main stays untouched at local_head while validation branch moves to c2
+    #    AND test runner uses Python 3.14+ (ignoring fake python 3.10) and fails when a test fails.
+    (div_repo / "tests").mkdir()
+    failing_test = div_repo / "tests" / "test_fail.py"
+    failing_test.write_text("import sys\ndef test_py314_and_fail():\n    assert sys.version_info[:2] >= (3, 14)\n    assert False\n", encoding="utf-8")
+    res_fail_test = subprocess.run(
+        [
+            "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(apply_ps1),
+            "-TargetPath", str(div_repo), "-GitBundle", str(full_bundle),
+            "-ExpectedBaseCommit", c0, "-ExpectedTargetCommit", c2,
+            "-ValidationBranch", "validation/test", "-SkipDistCheck",
+            "-TestModules", "tests/test_fail.py",
+        ],
+        capture_output=True, text=True, env=env, timeout=60,
+    )
+    assert res_fail_test.returncode != 0
+    assert subprocess.check_output(["git", "-C", str(div_repo), "rev-parse", "refs/heads/main"], text=True).strip() == local_head
+    assert subprocess.check_output(["git", "-C", str(div_repo), "rev-parse", "HEAD"], text=True).strip() == c2
+
+    # Passing test exits 0 on Python 3.14+
+    passing_test = div_repo / "tests" / "test_pass.py"
+    passing_test.write_text("import sys\ndef test_py314_ok():\n    assert sys.version_info[:2] >= (3, 14)\n", encoding="utf-8")
+    res_pass = subprocess.run(
+        [
+            "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(apply_ps1),
+            "-TargetPath", str(div_repo), "-GitBundle", str(full_bundle),
+            "-ExpectedBaseCommit", c0, "-ExpectedTargetCommit", c2,
+            "-SkipDistCheck", "-TestModules", "tests/test_pass.py",
+        ],
+        capture_output=True, text=True, env=env, timeout=60,
+    )
+    assert res_pass.returncode == 0, res_pass.stdout + res_pass.stderr

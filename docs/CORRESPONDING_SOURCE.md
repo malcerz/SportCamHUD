@@ -53,3 +53,13 @@ The tracked `wzor/rower_ico.png` is a transparent derivative of `Ico/rewer1.png`
 Earlier Git commits, tags and their generated source archives retain the private font. The historical `runtime-p10-48` app runtime ZIP contains the former Lean icon of unknown license and the former `shinchiro` `libmpv-2.dll`. History, releases and third-party copies can continue to expose historical assets.
 
 The current-distribution Corresponding Source and asset findings for `libmpv-2.dll`, FFmpeg, `SC_H` native libraries, fonts, and the Lean icon are closed locally; hardware validation across NVIDIA/Intel stations and public source-archive upload remain required before `1.19.0`.
+
+## 6. Runtime 1.19.1 Generic D3D11 Update (P10.59L10b / P10.59L10f — Staged, Unpublished)
+
+- **Binary:** `runtime/generic/bin/sc_h_d3d11_generic.dll` (`120320` B, SHA-256 `8cd36776631e14029041bba08d938fcb98b5cb5d97ce0aebab33e5d8c2809053`, ABI 2, 17 exports).
+- **Exact Native Source Snapshot:** commit `8ddd9251c45e62638e585a977096b885bbb52648` (`src/native/generic/d3d11_generic/`). This build is NOT derived from the historical `1.19.0` P10.59E2 snapshot (`e2a313c93c0b99817d9f6908593106ccdabe30d6`, `8bb2a2a8`).
+- **Build Inputs & Script:** `tools/build_generic_d3d11.py` (MSVC 2022 BuildTools, `/O2 /W3 /EHsc /std:c++17 /MD /LD`), `third_party/ffmpeg-headers/` (`LGPL-2.1-or-later`, commit `e9b3c55fe0321915a70f44f30b276ef2afdc3a0c`), `src/native/amd/d3d11_amf_pipeline/include/AMF/` (`MIT`), dynamically linked against FFmpeg 9.0.1 Shared Modern (`GPL-3.0-or-later`, `runtime/generic/ffmpeg_runtime_manifest.json`).
+- **Planned Distribution URL (NOT YET PUBLISHED / NOT YET AVAILABLE):**
+  - `https://github.com/malcerz/SportCamHUD/releases/download/sc-h-d3d11-generic-p10-59l10b-8cd36776/sc-h-d3d11-generic-win-x64.zip` (`release_status: staged_unpublished`).
+  - Do **not** treat this URL as live until the release asset and companion Corresponding Source archive (`native_snapshots/sc_h_d3d11_generic-8ddd9251.zip` + full source ZIP) are uploaded and verified on GitHub Releases.
+- **Historical `1.19.0` Preservation:** The `1.19.0` release (`cb3b6fc6d12c9e39950fedc35292e0c3e9de08bd`) and its `sc-h-d3d11-generic-p10-59e2-8bb2a2a8` package (`8bb2a2a8`, `116736` B) remain unchanged.

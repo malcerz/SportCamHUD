@@ -74,6 +74,14 @@ def test_source_provenance_manifest_pins_and_no_private_data() -> None:
         assert by_path[path]["sha256"].startswith(prefix)
         assert by_path[path]["corresponding_source_status"] == "COMPLETE_IN_REPO"
 
+    assert by_path["runtime/generic/bin/sc_h_d3d11_generic.dll"]["native_source_snapshot"] == "8ddd9251c45e62638e585a977096b885bbb52648"
+    assert by_path["runtime/generic/bin/sc_h_d3d11_generic.dll"]["size"] == 120320
+    generic_inputs = {i.get("path") for i in by_path["runtime/generic/bin/sc_h_d3d11_generic.dll"]["third_party_inputs"]}
+    assert "third_party/ffmpeg-headers" in generic_inputs
+    assert "src/native/amd/d3d11_amf_pipeline/include/AMF" in generic_inputs
+    assert by_path["runtime/generic/bin/sc_h_d3d11_generic.dll"]["planned_runtime_package"]["status"] == "STAGED_UNPUBLISHED"
+    assert "p10-59l10b-8cd36776" in by_path["runtime/generic/bin/sc_h_d3d11_generic.dll"]["planned_runtime_package"]["download_url"]
+
     assert by_path["runtime/generic/bin_pascal/*"]["corresponding_source_status"] == "PINNED_REPRODUCIBLE_IN_REPO"
     assert by_path["runtime/common/ffmpeg/*"]["corresponding_source_status"] == "PINNED_REPRODUCIBLE_IN_REPO"
     assert by_path["runtime/generic/bin/av*.dll (+ provided_by for runtime/intel/bin)"]["corresponding_source_status"] == "PINNED_REPRODUCIBLE_IN_REPO"

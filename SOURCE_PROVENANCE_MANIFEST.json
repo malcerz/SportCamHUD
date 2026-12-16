@@ -121,19 +121,26 @@
     },
     {
       "path": "runtime/generic/bin/sc_h_d3d11_generic.dll",
-      "native_source_snapshot": "e2a313c93c0b99817d9f6908593106ccdabe30d6",
-      "native_source_evidence": "P10.59L10b build (2x hardware box prefilter + Lanczos-3, ABI 2 preserved); supersedes 1.19.0 P10.59E2 build 8bb2a2a8.",
+      "native_source_snapshot": "8ddd9251c45e62638e585a977096b885bbb52648",
+      "native_source_evidence": "Built from commit 8ddd9251c45e62638e585a977096b885bbb52648 (P10.59L10b: 2x hardware box prefilter + Lanczos-3, ABI 2 preserved, 17 exports); supersedes 1.19.0 P10.59E2 build 8bb2a2a8 (snapshot e2a313c93c0b99817d9f6908593106ccdabe30d6).",
       "component": "SportCamHUD Generic D3D11 Pipeline",
       "sha256": "8cd36776631e14029041bba08d938fcb98b5cb5d97ce0aebab33e5d8c2809053",
       "size": 120320,
       "pin_prefix": "8cd36776",
       "license": "GPL-3.0-or-later (dynamically linked against GPLv3 FFmpeg 9.0.1)",
       "third_party_inputs": [
-        {"name": "FFmpeg headers", "commit": "e9b3c55fe0321915a70f44f30b276ef2afdc3a0c", "license": "LGPL-2.1-or-later", "path": "third_party/ffmpeg-headers"}
+        {"name": "FFmpeg headers", "commit": "e9b3c55fe0321915a70f44f30b276ef2afdc3a0c", "license": "LGPL-2.1-or-later", "path": "third_party/ffmpeg-headers"},
+        {"name": "AMD AMF SDK headers", "license": "MIT", "path": "src/native/amd/d3d11_amf_pipeline/include/AMF"}
       ],
       "build_script": "tools/build_generic_d3d11.py",
-      "build_config": "MSVC 2022 BuildTools, ABI 2, 17 exports",
+      "build_config": "MSVC 2022 BuildTools (/O2 /W3 /EHsc /std:c++17 /MD /LD), ABI 2, 17 exports; dynamically linked against FFmpeg 9.0.1 Shared Modern (avcodec-63, avformat-63, avutil-61)",
       "source_location": "src/native/generic/d3d11_generic",
+      "planned_runtime_package": {
+        "tag": "sc-h-d3d11-generic-p10-59l10b-8cd36776",
+        "asset": "sc-h-d3d11-generic-win-x64.zip",
+        "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/sc-h-d3d11-generic-p10-59l10b-8cd36776/sc-h-d3d11-generic-win-x64.zip",
+        "status": "STAGED_UNPUBLISHED"
+      },
       "corresponding_source_status": "COMPLETE_IN_REPO"
     },
     {

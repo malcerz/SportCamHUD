@@ -170,11 +170,14 @@
       "path": "generic/bin/sc_h_d3d11_generic.dll",
       "sha256": "8cd36776631e14029041bba08d938fcb98b5cb5d97ce0aebab33e5d8c2809053",
       "size": 120320,
+      "source_commit": "8ddd9251c45e62638e585a977096b885bbb52648",
       "purpose": "Generic D3D11 pipeline (P10.59L10b 2x hardware box prefilter + Lanczos-3, MSVC 2022 BuildTools, ABI 2, 17 sc_h_generic_* exports, direct Win32 SC_H_*>TELEM_* env): D3D11VA decode + VideoProcessor/shader composite + D2D HUD/CPU Pillow + libav NVENC/AMF/QSV encode; 8-bit SDR, 10-bit SDR BT.709 and 10-bit HLG; ScHGenericPipelineConfig.color_signal and sc_h_generic_get_color_caps(). Supersedes 1.19.0 release build 8bb2a2a8 (P10.59E2), telem_d3d11_generic.dll 12b048fe (P10.53E) and 12bfc1be (runtime-p10-48).",
       "required": true,
       "vendor": "generic",
-      "origin": "src/native/generic/d3d11_generic (this repository, tools/build_generic_d3d11.py)",
-      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/sc-h-d3d11-generic-p10-59e2-8bb2a2a8/sc-h-d3d11-generic-win-x64.zip"
+      "origin": "src/native/generic/d3d11_generic (this repository, commit 8ddd9251c45e62638e585a977096b885bbb52648, tools/build_generic_d3d11.py)",
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/sc-h-d3d11-generic-p10-59l10b-8cd36776/sc-h-d3d11-generic-win-x64.zip",
+      "release_status": "staged_unpublished",
+      "supersedes_download_url": "https://github.com/malcerz/SportCamHUD/releases/download/sc-h-d3d11-generic-p10-59e2-8bb2a2a8/sc-h-d3d11-generic-win-x64.zip"
     },
     {
       "path": "generic/bin/sc_h_trackup_rotate.dll",

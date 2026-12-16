@@ -55,6 +55,8 @@ def test_generic_dll_pin_is_the_verified_build():
     e = next(e for e in pr.entries() if e["path"] == GENERIC_DLL_REL)
     assert (e["sha256"], e["size"]) == (GENERIC_DLL_SHA, GENERIC_DLL_SIZE)
     assert e.get("download_url", "").startswith(pr.RELEASE_PREFIX)
+    assert "sc-h-d3d11-generic-p10-59l10b-8cd36776" in e["download_url"]
+    assert e.get("release_status") == "staged_unpublished"
 
     # 2. Independent raw runtime/runtime_manifest.json check
     raw_manifest = json.loads((pr.ROOT / "runtime" / "runtime_manifest.json").read_text(encoding="utf-8"))
@@ -62,6 +64,9 @@ def test_generic_dll_pin_is_the_verified_build():
         item for item in raw_manifest["generic"] if item["path"] == "generic/bin/sc_h_d3d11_generic.dll"
     )
     assert (raw_entry["sha256"], raw_entry["size"]) == (GENERIC_DLL_SHA, GENERIC_DLL_SIZE)
+    assert raw_entry.get("source_commit") == "8ddd9251c45e62638e585a977096b885bbb52648"
+    assert raw_entry.get("release_status") == "staged_unpublished"
+    assert "p10-59e2" not in raw_entry["download_url"]
 
     # 3. Independent portable release builder configuration check
     assert bpr.GENERIC_NATIVE_SHA256[GENERIC_DLL_REL] == GENERIC_DLL_SHA

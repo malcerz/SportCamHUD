@@ -118,7 +118,9 @@ def test_quality_gate_keeps_lanczos_by_default_and_optin_follows_2_5_rule(monkey
 
 
 @pytest.mark.parametrize("vid,did", [
-    (0x10DE, 0x1CB3),  # NVIDIA Quadro P400
+    (0x10DE, 0x2C05),  # NVIDIA GeForce RTX 5070 Ti
+    (0x8086, 0x9A49),  # Intel Iris Xe
+    (0x8086, 0x46A6),  # Intel Iris Xe (Raptor Lake)
     (0x8086, 0x4690),  # Intel UHD 770
     (0x1002, 0x73FF),  # Other AMD GPU (not tested gfx90c)
 ])
@@ -131,6 +133,29 @@ def test_non_target_gpus_never_receive_adaptive_bilinear(monkeypatch, vid, did):
     assert sc == "lanczos"
     assert det["mode"] == "default"
     assert det["tested_amd_gfx90c"] is False
+    assert det["tested_box_lanczos_gpu"] is False
+
+
+@pytest.mark.parametrize("vid,did", [
+    (0x10DE, 0x1CB3),  # NVIDIA Quadro P400
+    (0x8086, 0x4692),  # Intel UHD 730
+])
+def test_p400_and_uhd730_never_receive_adaptive_bilinear_optin(monkeypatch, vid, did):
+    monkeypatch.delenv("SC_H_GENERIC_SCALER", raising=False)
+    monkeypatch.delenv("TELEM_GENERIC_SCALER", raising=False)
+    sc_480, det_480 = gx.resolve_generic_scaler(
+        3840, 2160, 854, 480, vendor_id=vid, device_id=did, allow_bilinear_adaptive=True,
+    )
+    assert sc_480 == "box_lanczos"
+    assert det_480["mode"] == "adaptive_box_lanczos"
+    assert det_480["tested_amd_gfx90c"] is False
+    assert det_480["tested_box_lanczos_gpu"] is True
+
+    sc_720, det_720 = gx.resolve_generic_scaler(
+        3840, 2160, 1280, 720, vendor_id=vid, device_id=did, allow_bilinear_adaptive=True,
+    )
+    assert sc_720 == "lanczos"
+    assert det_720["mode"] == "adaptive_threshold"
 
 
 def test_explicit_env_override_is_preserved(monkeypatch):

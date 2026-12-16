@@ -21,7 +21,27 @@ param(
     [string]$BundleZip = "",
 
     [Parameter(Mandatory = $false)]
+    [string]$GitBundle = "",
+
+    [Parameter(Mandatory = $false)]
+    [string]$ExpectedBaseCommit = "",
+
+    [Parameter(Mandatory = $false)]
+    [string]$ExpectedTargetCommit = "",
+
+    [Parameter(Mandatory = $false)]
+    [string]$ValidationBranch = "",
+
+    [Parameter(Mandatory = $false)]
     [string]$Branch = "main",
+
+    [Parameter(Mandatory = $false)]
+    [string]$PythonExe = "",
+
+    [Parameter(Mandatory = $false)]
+    [string[]]$TestModules = @(),
+
+    [switch]$AllowMissingPytest,
 
     [switch]$CloneFresh,
 
@@ -120,18 +140,127 @@ function Copy-VerifiedDll {
     return [PSCustomObject]@{ File = $DestFile; Status = "copied"; Sha256 = $copiedHash; Source = $SourceFile }
 }
 
-function Get-TrustedPythonBasePrefix {
-    $candidates = @()
-    foreach ($cmd in @("py -3.14", "python")) {
-        $prevEap = $ErrorActionPreference
+function Test-PythonVersionCompatible {
+    param(
+        [Parameter(Mandatory = $true)][string]$ExePath,
+        [int]$MinMajor = 3,
+        [int]$MinMinor = 14
+    )
+    if (-not (Test-Path -LiteralPath $ExePath -PathType Leaf)) {
+        return $false
+    }
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $ExePath -c "import sys; raise SystemExit(0 if sys.version_info[:2] >= ($MinMajor, $MinMinor) else 1)" 2>$null | Out-Null
+        return ($LASTEXITCODE -eq 0)
+    }
+    catch {
+        return $false
+    }
+    finally {
+        $ErrorActionPreference = $prevEap
+    }
+}
+
+function Resolve-ProjectPython {
+    param(
+        [Parameter(Mandatory = $true)][string]$RepoDir,
+        [string]$ExplicitPython = "",
+        [switch]$RequirePytest
+    )
+    if ($ExplicitPython) {
+        if (-not (Test-PythonVersionCompatible -ExePath $ExplicitPython)) {
+            throw "Wskazany interpreter Python jest nieobecny lub niezgodny (wymagany >= 3.14): $ExplicitPython"
+        }
+        if ($RequirePytest) {
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            try {
+                & $ExplicitPython -c "import pytest" 2>$null | Out-Null
+                if ($LASTEXITCODE -ne 0) {
+                    throw "Wskazany interpreter Python 3.14+ nie posiada modulu pytest: $ExplicitPython"
+                }
+            }
+            finally {
+                $ErrorActionPreference = $prevEap
+            }
+        }
+        return $ExplicitPython
+    }
+
+    $candidates = New-Object System.Collections.Generic.List[string]
+    foreach ($localCand in @(
+        (Join-Path $RepoDir ".venv\Scripts\python.exe"),
+        (Join-Path $RepoDir "python\python.exe")
+    )) {
+        if (Test-Path -LiteralPath $localCand -PathType Leaf) {
+            $candidates.Add($localCand)
+        }
+    }
+
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        if (Get-Command py -ErrorAction SilentlyContinue) {
+            $py314 = (& py -3.14 -c "import sys; print(sys.executable)" 2>$null | Select-Object -First 1)
+            if ($LASTEXITCODE -eq 0 -and $py314) {
+                $candidates.Add($py314.Trim())
+            }
+        }
+        foreach ($cmdPy in @(Get-Command python -All -ErrorAction SilentlyContinue)) {
+            if ($cmdPy -and $cmdPy.Source -and ($cmdPy.Source -notmatch "\\WindowsApps\\python\.exe$")) {
+                $candidates.Add($cmdPy.Source)
+            }
+        }
+        $localCores = Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "Python") -Directory -Filter "pythoncore-3.14*" -ErrorAction SilentlyContinue |
+            Sort-Object Name -Descending
+        foreach ($dir in $localCores) {
+            $candExe = Join-Path $dir.FullName "python.exe"
+            if (Test-Path -LiteralPath $candExe -PathType Leaf) {
+                $candidates.Add($candExe)
+            }
+        }
+    }
+    finally {
+        $ErrorActionPreference = $prevEap
+    }
+
+    $compat = New-Object System.Collections.Generic.List[string]
+    foreach ($cand in ($candidates | Select-Object -Unique)) {
+        if (Test-PythonVersionCompatible -ExePath $cand) {
+            $compat.Add($cand)
+        }
+    }
+    if ($compat.Count -eq 0) {
+        throw "Nie znaleziono interpretera Python >= 3.14 (sprawdzono .venv, python\\python.exe, py -3.14 oraz PATH)."
+    }
+
+    if ($RequirePytest) {
         $ErrorActionPreference = "Continue"
         try {
-            $parts = $cmd -split " "
-            if ($parts.Count -eq 2) {
-                $p = & $parts[0] $parts[1] -c "import sys; print(sys.base_prefix)" 2>$null
-            } else {
-                $p = & $parts[0] -c "import sys; print(sys.base_prefix)" 2>$null
+            foreach ($cand in $compat) {
+                & $cand -c "import pytest" 2>$null | Out-Null
+                if ($LASTEXITCODE -eq 0) {
+                    return $cand
+                }
             }
+        }
+        finally {
+            $ErrorActionPreference = $prevEap
+        }
+        return ""
+    }
+    return $compat[0]
+}
+
+function Get-TrustedPythonBasePrefix {
+    $candidates = @()
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        if (Get-Command py -ErrorAction SilentlyContinue) {
+            $p = & py -3.14 -c "import sys; print(sys.base_prefix)" 2>$null
             if ($LASTEXITCODE -eq 0 -and $p) {
                 $pTrim = ($p | Select-Object -First 1).Trim()
                 if ($pTrim -and (Test-Path -LiteralPath $pTrim -PathType Container)) {
@@ -139,10 +268,21 @@ function Get-TrustedPythonBasePrefix {
                 }
             }
         }
-        catch {}
-        finally {
-            $ErrorActionPreference = $prevEap
+        foreach ($cmdPy in @(Get-Command python -All -ErrorAction SilentlyContinue)) {
+            if ($cmdPy -and $cmdPy.Source -and (Test-PythonVersionCompatible -ExePath $cmdPy.Source)) {
+                $p = & $cmdPy.Source -c "import sys; print(sys.base_prefix)" 2>$null
+                if ($LASTEXITCODE -eq 0 -and $p) {
+                    $pTrim = ($p | Select-Object -First 1).Trim()
+                    if ($pTrim -and (Test-Path -LiteralPath $pTrim -PathType Container)) {
+                        $candidates += $pTrim
+                    }
+                }
+            }
         }
+    }
+    catch {}
+    finally {
+        $ErrorActionPreference = $prevEap
     }
     $localPy = Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "Python") -Directory -Filter "pythoncore-3.14*" -ErrorAction SilentlyContinue |
         Select-Object -ExpandProperty FullName
@@ -356,6 +496,107 @@ else {
         throw "Brak istniejacego katalogu checkoutu: $target"
     }
     Backup-UserData -RepoDir $target -BackupDir $BackupRoot
+    if ($GitBundle) {
+        if (-not (Test-Path -LiteralPath $GitBundle -PathType Leaf)) {
+            throw "Brak pliku git bundle: $GitBundle"
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $target ".git"))) {
+            throw "Katalog docelowy dla -GitBundle nie jest repozytorium Git: $target"
+        }
+        $curHead = (& git -C $target rev-parse HEAD).Trim()
+        if ($LASTEXITCODE -ne 0 -or -not $curHead) {
+            throw "Nie mozna odczytac HEAD w $target"
+        }
+        $curBranch = (& git -C $target branch --show-current).Trim()
+
+        if ($ExpectedBaseCommit) {
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            try {
+                & git -C $target cat-file -e "$ExpectedBaseCommit^{commit}" 2>$null | Out-Null
+                $hasBase = ($LASTEXITCODE -eq 0)
+                if (-not $hasBase) {
+                    $hasOrigin = ((& git -C $target remote 2>$null) -contains "origin")
+                    if ($hasOrigin) {
+                        Write-Info "Brak lokalnego commita bazowego $ExpectedBaseCommit — proba git fetch origin..."
+                        & git -C $target fetch origin 2>$null | Out-Null
+                        & git -C $target cat-file -e "$ExpectedBaseCommit^{commit}" 2>$null | Out-Null
+                        $hasBase = ($LASTEXITCODE -eq 0)
+                    }
+                }
+            }
+            finally {
+                $ErrorActionPreference = $prevEap
+            }
+            if (-not $hasBase) {
+                throw "Brak commita bazowego bundle ($ExpectedBaseCommit) w $target. Pobierz brakujaca baze ('git fetch origin') lub uzyj pelnego bundle zawierajacego przodka aktualnego HEAD ($curHead)."
+            }
+        }
+
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            $verifyOut = (& git -C $target bundle verify $GitBundle 2>&1 | Out-String)
+            $verifyEc = $LASTEXITCODE
+        }
+        finally {
+            $ErrorActionPreference = $prevEap
+        }
+        if ($verifyEc -ne 0) {
+            throw "Weryfikacja git bundle nie powiodla sie (brak wymaganego commita bazowego w $target): $verifyOut"
+        }
+
+        & git -C $target fetch $GitBundle "refs/heads/*:refs/remotes/bundle_apply/*"
+        if ($LASTEXITCODE -ne 0) {
+            throw "git fetch z bundle nie powiodl sie."
+        }
+        $targetCommit = $ExpectedTargetCommit
+        if (-not $targetCommit) {
+            $targetCommit = (& git -C $target rev-parse "refs/remotes/bundle_apply/$Branch").Trim()
+            if ($LASTEXITCODE -ne 0 -or -not $targetCommit) {
+                throw "Nie znaleziono galezi '$Branch' w bundle $GitBundle"
+            }
+        }
+
+        if ($curHead -ne $targetCommit) {
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            try {
+                & git -C $target merge-base --is-ancestor $curHead $targetCommit 2>$null | Out-Null
+                $canFf = ($LASTEXITCODE -eq 0)
+            }
+            finally {
+                $ErrorActionPreference = $prevEap
+            }
+            if ($canFf) {
+                if ($curBranch -ne $Branch) {
+                    throw "Oczekiwano galezi '$Branch' w $target (aktualna: '$curBranch'). Przelacz recznie lub podaj -ValidationBranch."
+                }
+                Write-Info "Fast-forward $Branch ($curHead -> $targetCommit) z offline bundle..."
+                & git -C $target merge --ff-only $targetCommit
+                if ($LASTEXITCODE -ne 0) {
+                    throw "git merge --ff-only do $targetCommit nie powiodl sie."
+                }
+            }
+            else {
+                $divCommits = ((& git -C $target log --oneline "$targetCommit..$curHead" 2>$null) -join "; ")
+                if ($ValidationBranch) {
+                    $bakBranch = "backup/pre-validation-$stamp"
+                    & git -C $target branch $bakBranch $curHead
+                    if ($LASTEXITCODE -ne 0) { throw "Nie udalo sie utworzyc galezi zapasowej $bakBranch" }
+                    Write-Info "Rozbiezna historia na '$curBranch' ($divCommits) — pozostawiam '$curBranch' bez zmian i tworze osobna galaz '$ValidationBranch' @ $targetCommit."
+                    & git -C $target checkout -B $ValidationBranch $targetCommit
+                    if ($LASTEXITCODE -ne 0) { throw "Nie udalo sie przelaczyc na galaz walidacyjna $ValidationBranch" }
+                }
+                else {
+                    throw "Wykryto rozbiezna historie na galezi '$curBranch' ($curHead vs $targetCommit; lokalne commity: $divCommits). Nie wymuszam scalenia ani resetu. Podaj -ValidationBranch <nazwa>, aby utworzyc osobna galaz walidacyjna bez naruszania '$curBranch'."
+                }
+            }
+        }
+        else {
+            Write-Info "Repozytorium jest juz na docelowym commicie $targetCommit."
+        }
+    }
     if ($BundleZip) {
         if (-not (Test-Path -LiteralPath $BundleZip -PathType Leaf)) {
             throw "Brak paczki aktualizacyjnej ZIP: $BundleZip"
@@ -390,11 +631,14 @@ $dllReport = Repair-AppLocalRuntimeDlls -RepoDir $target -TrustedSourceDir $Sour
 $copiedCount = @($dllReport | Where-Object { $_.Status -eq "copied" }).Count
 Write-Info "App-local DLL: sprawdzono=$($dllReport.Count), skopiowano=$copiedCount"
 
+$projectPy = Resolve-ProjectPython -RepoDir $target -ExplicitPython $PythonExe
+Write-Info "Wybrany interpreter projektu (>= 3.14): $projectPy"
+
 if ($ArchiveLegacy) {
     $provScript = Join-Path $target "tools\provision_runtime.py"
     if (Test-Path -LiteralPath $provScript -PathType Leaf) {
         Write-Info "Uruchamianie kontrolowanej archiwizacji znanych starych bibliotek (--archive-legacy)..."
-        & py -3.14 $provScript --archive-legacy
+        & $projectPy $provScript --archive-legacy
         if ($LASTEXITCODE -ne 0) { throw "provision_runtime.py --archive-legacy nie powiodl sie ($LASTEXITCODE)" }
     }
 }
@@ -402,13 +646,38 @@ if ($ArchiveLegacy) {
 if (-not $SkipDistCheck) {
     $provScript = Join-Path $target "tools\provision_runtime.py"
     if (Test-Path -LiteralPath $provScript -PathType Leaf) {
-        & py -3.14 $provScript --check
-        if ($LASTEXITCODE -ne 0) { throw "provision_runtime.py --check nie powiodl sie ($LASTEXITCODE)" }
+        & $projectPy $provScript --check --no-download
+        if ($LASTEXITCODE -ne 0) { throw "provision_runtime.py --check --no-download nie powiodl sie ($LASTEXITCODE)" }
     }
     $distScript = Join-Path $target "tools\runtime_dist_check.py"
     if (Test-Path -LiteralPath $distScript -PathType Leaf) {
-        & py -3.14 $distScript $target --dev-tree --load-intel
+        & $projectPy $distScript $target --dev-tree --load-intel
         if ($LASTEXITCODE -ne 0) { throw "runtime_dist_check.py nie powiodl sie ($LASTEXITCODE)" }
+    }
+}
+
+if ($TestModules -and $TestModules.Count -gt 0) {
+    $testPy = Resolve-ProjectPython -RepoDir $target -ExplicitPython $PythonExe -RequirePytest
+    if (-not $testPy) {
+        if ($AllowMissingPytest) {
+            Write-Info "Uwaga: brak modulu pytest w srodowisku Python >= 3.14 (pominieto na wyrazne -AllowMissingPytest)."
+        }
+        else {
+            throw "Brak modulu pytest w zadnym z wykrytych interpreterow Python >= 3.14 (odmawiam uruchomienia testow na starszym Pythonie z PATH)."
+        }
+    }
+    else {
+        Write-Info "Uruchamianie testow weryfikacyjnych ($testPy): $($TestModules -join ', ')"
+        Push-Location $target
+        try {
+            & $testPy -m pytest @TestModules -q
+            if ($LASTEXITCODE -ne 0) {
+                throw "Testy weryfikacyjne pytest nie przeszly (kod wyjscia: $LASTEXITCODE)."
+            }
+        }
+        finally {
+            Pop-Location
+        }
     }
 }
 

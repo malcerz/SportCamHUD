@@ -47,9 +47,9 @@ The first run stages and verifies the FFmpeg DLLs; later runs without `--ffmpeg-
 the staged copies. After linking, the script loads the new DLL and runs `sc_h_generic_verify_libav_abi`
 (majors + struct offsets against the real runtime); a failure returns exit code 2.
 
-## Validation reference values (P10.59E3)
+## Validation reference values (P10.59E3 / P10.59L10b)
 
-Checklists and measurement scripts compare against these values (`sc_h_d3d11_generic.dll` `8bb2a2a8`):
+Checklists and measurement scripts compare against these ABI/HUD values (`1.19.0` `8bb2a2a8` and `P10.59L10b` `8cd36776`, 120320 B, staged for `1.19.1` at tag `sc-h-d3d11-generic-p10-59l10b-8cd36776` — unpublished):
 
 | Check | Expected |
 |---|---|
@@ -84,4 +84,4 @@ Checklists and measurement scripts compare against these values (`sc_h_d3d11_gen
 | `SC_H_GENERIC_AMF_MAIN10_GATE=override` | **DIAGNOSTIC ONLY**: lifts FFmpeg's AMF runtime-version gate for Main10; exports are labelled diagnostic |
 | `SC_H_GENERIC_HUD_RECTS=1` | experimental layout-rectangle HUD upload (unsafe: misses painted pixels; full canvas is the default) |
 | `SC_H_GENERIC_HUD_RECT_AUDIT=1` | per-frame check that no HUD pixel lies outside the uploaded rectangles |
-| `SC_H_GENERIC_SCALER` | `lanczos` (default) or `bilinear` for scaled outputs |
+| `SC_H_GENERIC_SCALER` | `auto` (default: `box_lanczos` on verified `0x1002:0x15e7`, `0x10DE:0x1CB3`, `0x8086:0x4692` when `effective_scale > 3.5` and `min_axis_scale >= 2.0`; `lanczos` otherwise), or explicit `lanczos`, `box_lanczos`, `bilinear` |

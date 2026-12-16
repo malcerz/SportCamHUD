@@ -34,10 +34,15 @@ from typing import Any, Iterator, Optional
 from src.ffmpeg import generic_d3d11 as tg
 
 
-# Adaptive scaler gating (P10.59L10a/L10b): restricted strictly to tested AMD Barcelo / gfx90c
-# APU (device_id=0x15e7). Never applied automatically to NVIDIA, Intel, or all AMD GPUs.
+# Adaptive scaler gating (P10.59L10a/L10b/L10f): box_lanczos auto-selection is strictly
+# restricted to hardware-verified GPUs; RTX 5070 Ti, Iris Xe, and other GPUs keep lanczos.
 _AMD_VENDOR_ID = 0x1002
 _AMD_GFX90C_TESTED_DEVICE_IDS = frozenset({0x15E7})
+_BOX_LANCZOS_VERIFIED_GPUS: dict[tuple[int, int], str] = {
+    (0x1002, 0x15E7): "amd_gfx90c",
+    (0x10DE, 0x1CB3): "nvidia_quadro_p400",
+    (0x8086, 0x4692): "intel_uhd_730",
+}
 _GENERIC_ADAPTIVE_DOWNSCALE_THRESHOLD = 2.5
 _GENERIC_BOX_LANCZOS_DOWNSCALE_THRESHOLD = 3.5
 _GENERIC_SCALER_OPEN_LOCK = threading.Lock()
@@ -271,11 +276,13 @@ def resolve_generic_scaler(
 
     Preserves explicit ``SC_H_GENERIC_SCALER`` / ``TELEM_GENERIC_SCALER`` overrides
     (``lanczos``, ``bilinear``, ``box_lanczos``).
-    Gated strictly to tested AMD gfx90c (vendor=0x1002, device=0x15e7):
-    - Large downscales (effective scale > 3.5 and both axes >= 2.0, e.g. 4K -> 480p)
-      select ``box_lanczos`` (2x hardware box prefilter + Lanczos-3, P10.59L10b).
+    Gated strictly to hardware-verified GPUs for automatic ``box_lanczos``:
+    - AMD gfx90c (0x1002:0x15e7), NVIDIA Quadro P400 (0x10DE:0x1CB3), Intel UHD 730 (0x8086:0x4692):
+      large downscales (effective scale > 3.5 and both axes >= 2.0, e.g. 4K -> 480p)
+      select ``box_lanczos`` (2x hardware box prefilter + Lanczos-3, P10.59L10b/L10f).
     - Moderate downscales (4K -> 720p at 3.0x, 4K -> 1080p at 2.0x, 1080p -> 480p at 2.25x)
-      keep full ``lanczos`` unless opted into ``auto_bilinear`` diagnostic mode (>2.5x).
+      keep full ``lanczos`` (unless AMD gfx90c opts into ``auto_bilinear`` >2.5x).
+    - RTX 5070 Ti, Iris Xe, and all other GPUs keep ``lanczos`` by default.
     """
     from src.sc_h_env import sc_h_env
 
@@ -283,6 +290,8 @@ def resolve_generic_scaler(
     vid = int(vendor_id or 0)
     did = int(device_id or 0)
     is_tested_amd = (vid == _AMD_VENDOR_ID and did in _AMD_GFX90C_TESTED_DEVICE_IDS)
+    box_lanczos_gpu_tag = _BOX_LANCZOS_VERIFIED_GPUS.get((vid, did), "")
+    is_box_lanczos_gpu = bool(box_lanczos_gpu_tag)
 
     if forced_env is None:
         raw_env = sc_h_env("GENERIC_SCALER", "") or ""
@@ -304,6 +313,8 @@ def resolve_generic_scaler(
         "vendor_id": f"0x{vid:04x}",
         "device_id": f"0x{did:04x}",
         "tested_amd_gfx90c": is_tested_amd,
+        "tested_box_lanczos_gpu": is_box_lanczos_gpu,
+        "box_lanczos_gpu_tag": box_lanczos_gpu_tag,
         "threshold": _GENERIC_BOX_LANCZOS_DOWNSCALE_THRESHOLD,
         "bilinear_optin_threshold": _GENERIC_ADAPTIVE_DOWNSCALE_THRESHOLD,
         "env_raw": forced_norm or "auto",
@@ -347,13 +358,13 @@ def resolve_generic_scaler(
     if not metrics["scaled"]:
         return "unscaled", {**base_detail, "mode": "unscaled", "reason": "dimensions_match_no_scaling", "selected": "unscaled"}
 
-    if not is_tested_amd:
+    if not is_box_lanczos_gpu:
         return "lanczos", {**base_detail, "mode": "default", "reason": "non_target_gpu_keep_lanczos", "selected": "lanczos"}
 
     effective_scale = max(float(metrics["max_scale"]), float(metrics["aligned_scale"]))
     min_axis_scale = min(float(metrics["scale_x"]), float(metrics["scale_y"]))
 
-    if opt_in and effective_scale > _GENERIC_ADAPTIVE_DOWNSCALE_THRESHOLD:
+    if opt_in and is_tested_amd and effective_scale > _GENERIC_ADAPTIVE_DOWNSCALE_THRESHOLD:
         return "bilinear", {
             **base_detail,
             "mode": "adaptive_bilinear_optin",
@@ -365,7 +376,7 @@ def resolve_generic_scaler(
         return "box_lanczos", _with_box_meta({
             **base_detail,
             "mode": "adaptive_box_lanczos",
-            "reason": f"amd_gfx90c_large_downscale_gt_3.5({effective_scale:.3f})",
+            "reason": f"{box_lanczos_gpu_tag}_large_downscale_gt_3.5({effective_scale:.3f})",
             "selected": "box_lanczos",
         }, "box_lanczos")
 
