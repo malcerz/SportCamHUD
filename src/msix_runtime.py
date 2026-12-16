@@ -15,6 +15,8 @@ import hashlib
 import json
 import os
 import shutil
+import sqlite3
+from contextlib import closing
 import sys
 import tempfile
 import threading
@@ -196,8 +198,10 @@ def _copy_if_missing(src: Path, dst: Path) -> bool:
     tmp = dst.with_name(f".{dst.name}.{os.getpid()}.tmp")
     try:
         shutil.copy2(src, tmp)
-        os.replace(tmp, dst)
+        os.link(tmp, dst)
         return True
+    except FileExistsError:
+        return False
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -207,7 +211,7 @@ def _atomic_write_json(dst: Path, data: Any) -> None:
     tmp = dst.with_name(f".{dst.name}.{os.getpid()}.tmp")
     try:
         tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        os.replace(tmp, dst)
+        os.link(tmp, dst)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -268,7 +272,7 @@ def migrate_github_user_data_to_store(
     st_config = st_local / "config"
     st_presets = st_local / "presets"
     st_session = st_local / "session"
-    marker = st_local / ".migrated_from_github.json"
+    marker = st_local / ".migrated_from_github_v2.json"
 
     root_key = str(st_local.resolve())
     with _MIGRATION_LOCK:
@@ -280,6 +284,66 @@ def migrate_github_user_data_to_store(
 
         copied: list[str] = []
         presets_copied: list[str] = []
+
+        roots = (gh_local, gh_install, gh_roaming)
+        extensions = {".ttf", ".otf", ".ttc", ".png", ".jpg", ".jpeg", ".svg", ".webp", ".bmp", ".ico"}
+        for root in roots:
+            for folder in ("fonts", "wzor"):
+                for asset in (root / folder).rglob("*"):
+                    if asset.suffix.lower() in extensions and asset.resolve().is_relative_to(root.resolve()):
+                        _copy_if_missing(asset, st_local / asset.relative_to(root))
+
+        def relocate(value):
+            if isinstance(value, dict):
+                return {k: relocate(v) for k, v in value.items()}
+            if isinstance(value, list):
+                return [relocate(v) for v in value]
+            if isinstance(value, str) and Path(value).suffix.lower() in extensions:
+                path = Path(value)
+                for root in roots:
+                    candidate = (root / path).resolve()
+                    if candidate.is_relative_to(root.resolve()) and candidate.is_file():
+                        destination = st_local / candidate.relative_to(root.resolve())
+                        _copy_if_missing(candidate, destination)
+                        return str(destination)
+                if not path.is_absolute() and ".." not in path.parts:
+                    for folder in ("fonts", "wzor"):
+                        dest = st_local / folder / path
+                        if dest.is_file():
+                            return str(dest)
+            return value
+
+        def copy_document(source, dest):
+            if dest.exists() or not source.is_file():
+                return False
+            try:
+                data = json.loads(source.read_text(encoding="utf-8-sig"))
+            except ValueError:
+                return _copy_if_missing(source, dest)
+            updated = relocate(data)
+            if updated == data:
+                return _copy_if_missing(source, dest)
+            _atomic_write_json(dest, updated)
+            return True
+
+        # Use a consistent snapshot, never copy a live SQLite database directly.
+        cache = get_default_map_tile_cache_dir(packaged=False) / "tilecache.sqlite"
+        target = st_local / "cache" / "map_tiles" / cache.name
+        if cache.is_file() and not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+                snapshot = Path(tmp) / cache.name
+                try:
+                    with closing(sqlite3.connect(cache.as_uri() + "?mode=ro", uri=True)) as db:
+                        db.execute("SELECT provider,service,version,user_context,style,z,x,y,data,"
+                                   "cached_at,expires_at,etag,last_modified FROM tiles LIMIT 0")
+                        with closing(sqlite3.connect(snapshot)) as out:
+                            db.backup(out)
+                            valid = out.execute("PRAGMA quick_check").fetchone() == ("ok",)
+                    if valid and _copy_if_missing(snapshot, target):
+                        copied.append("cache/map_tiles/tilecache.sqlite")
+                except sqlite3.DatabaseError:
+                    pass  # Optional, incompatible or unavailable cache.
 
         # 1. Copy user-added or modified presets from unpackaged user presets/ and legacy install presets/
         bundled_presets = app_root / "presets"
@@ -295,7 +359,7 @@ def migrate_github_user_data_to_store(
                             is_customized = False
                     if is_customized:
                         dst_preset = st_presets / src_preset.name
-                        if _copy_if_missing(src_preset, dst_preset):
+                        if copy_document(src_preset, dst_preset):
                             presets_copied.append(src_preset.name)
 
         # 2. Active def_layout.json (prefer unpackaged user config, then legacy GitHub install, else bundled default)
@@ -304,14 +368,14 @@ def migrate_github_user_data_to_store(
             gh_user_def = gh_local / "config" / "def_layout.json"
             gh_def = gh_install / "def_layout.json"
             if gh_user_def.is_file():
-                if _copy_if_missing(gh_user_def, st_def_layout):
+                if copy_document(gh_user_def, st_def_layout):
                     copied.append("def_layout.json (github-user)")
             elif gh_def.is_file():
-                if _copy_if_missing(gh_def, st_def_layout):
+                if copy_document(gh_def, st_def_layout):
                     copied.append("def_layout.json (github)")
             else:
                 bundled_def = app_root / "def_layout.json"
-                if bundled_def.is_file() and _copy_if_missing(bundled_def, st_def_layout):
+                if bundled_def.is_file() and copy_document(bundled_def, st_def_layout):
                     copied.append("def_layout.json (bundled)")
 
         # 3. app_preferences.json (strip GitHub-specific update state & rewrite internal preset/tile paths)
@@ -356,19 +420,19 @@ def migrate_github_user_data_to_store(
                                 cleaned.pop("map_tile_cache_dir", None)
                         except Exception:
                             pass
-                    _atomic_write_json(st_prefs, cleaned)
+                    _atomic_write_json(st_prefs, relocate(cleaned))
                     copied.append("app_preferences.json")
-            except Exception:
-                pass
+            except (ValueError, OSError) as exc:
+                return {"retry": str(exc)}
 
         # 4. Export queue, session layout, telemetry sync, GPU capabilities
-        if _copy_if_missing(gh_roaming / "export_queue.json", st_roaming / "export_queue.json"):
+        if copy_document(gh_roaming / "export_queue.json", st_roaming / "export_queue.json"):
             copied.append("export_queue.json")
-        if _copy_if_missing(gh_local / "session" / "telemetry_sync.json", st_session / "telemetry_sync.json"):
+        if copy_document(gh_local / "session" / "telemetry_sync.json", st_session / "telemetry_sync.json"):
             copied.append("session/telemetry_sync.json")
-        if _copy_if_missing(gh_local / "session" / "active_layout.json", st_session / "active_layout.json"):
+        if copy_document(gh_local / "session" / "active_layout.json", st_session / "active_layout.json"):
             copied.append("session/active_layout.json")
-        if _copy_if_missing(gh_local / "gpu_capabilities.json", st_local / "gpu_capabilities.json"):
+        if copy_document(gh_local / "gpu_capabilities.json", st_local / "gpu_capabilities.json"):
             copied.append("gpu_capabilities.json")
 
         result = {

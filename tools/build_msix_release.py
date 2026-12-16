@@ -301,6 +301,19 @@ def build_msix(
 
     pri_path = generate_pri(stage, work) if use_makepri else None
 
+    # Inventory the finished stage, including the GUI launcher and PRI.
+    inventory = stage / "portable_manifest.json"
+    manifest = json.loads(inventory.read_text(encoding="utf-8"))
+    files = [
+        {"path": f.relative_to(stage).as_posix(), "size": f.stat().st_size,
+         "sha256": sha256_file(f)}
+        for f in sorted(stage.rglob("*")) if f.is_file() and f != inventory
+    ]
+    manifest.update(files=files, file_count=len(files) + 1,
+                    total_bytes=sum(f["size"] for f in files))
+    manifest["key_sha256"].pop("Start_SportCamHUD.cmd", None)
+    inventory.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
     msix_name = f"SportCamHUD-{version_4part}-x64.msix"
     msix_path = out_dir / msix_name
     makeappx = find_sdk_tool("makeappx.exe")
