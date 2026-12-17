@@ -13,6 +13,8 @@ oraz przyciskiem „+” na końcu listy.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt, QEvent, QRect, QSize, QPoint, Signal
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QLabel, QScrollArea, QPushButton,
@@ -169,7 +171,17 @@ class PresetTileWidget(QWidget):
         self.load_btn = QPushButton(self)
         self.load_btn.setGeometry(0, 0, _PRESET_TILE_SIZE, _PRESET_TILE_SIZE)
         self.load_btn.setCursor(Qt.PointingHandCursor)
-        self.load_btn.setToolTip(tr("Preset: {0}\nKliknij, aby wczytać", name))
+        if Path(path).is_file():
+            self.load_btn.setToolTip(
+                tr("Profil HUD: {0}\nPlik: {1}\nKliknij, aby wczytać", name, path)
+            )
+        else:
+            self.load_btn.setToolTip(
+                tr(
+                    "Profil HUD: {0}\nPlik (brak na dysku): {1}\nKliknij, aby sprawdzić lub usunąć wpis",
+                    name, path,
+                )
+            )
         self.load_btn.clicked.connect(lambda _=False: self.load_clicked.emit(self.preset_path))
 
         self.delete_btn = QToolButton(self)
@@ -178,7 +190,9 @@ class PresetTileWidget(QWidget):
         self.delete_btn.move(_PRESET_TILE_SIZE - 15, 1)
         self.delete_btn.setCursor(Qt.PointingHandCursor)
         self.delete_btn.setFocusPolicy(Qt.NoFocus)
-        self.delete_btn.setToolTip(tr("Usuń preset „{0}”", name))
+        self.delete_btn.setToolTip(
+            tr("Usuń „{0}” z listy profili (plik pozostaje na dysku)", name)
+        )
         self.delete_btn.clicked.connect(lambda _=False: self.delete_clicked.emit(self.preset_path))
         self.delete_btn.raise_()
 
@@ -200,7 +214,7 @@ class PresetTileWidget(QWidget):
                 "QPushButton {"
                 "  background-color: #262a34; color: #e8eaf0;"
                 "  border: 1px solid #3c4252; border-radius: 5px;"
-                "  padding: 12px 2px 2px 2px; font-size: 9px; font-weight: bold;"
+                "  padding: 6px 3px 2px 3px; font-size: 9px; font-weight: bold;"
                 "}"
                 "QPushButton:hover {"
                 "  background-color: #2d4a6e; border-color: #4da3ff;"
@@ -227,7 +241,7 @@ class PresetTileWidget(QWidget):
                 "QPushButton {"
                 "  background-color: #ffffff; color: #1b1b1b;"
                 "  border: 1px solid #b8b8b8; border-radius: 5px;"
-                "  padding: 12px 2px 2px 2px; font-size: 9px; font-weight: bold;"
+                "  padding: 6px 3px 2px 3px; font-size: 9px; font-weight: bold;"
                 "}"
                 "QPushButton:hover {"
                 "  background-color: #e8f1fb; border-color: #0067c0;"
@@ -380,12 +394,12 @@ class DataStreamBar(QWidget):
         self.reset_btn.clicked.connect(lambda: self.signals.sig_reset_layout.emit())
         controls_layout.addWidget(self.reset_btn)
 
-        self.import_btn = QPushButton(tr("Importuj…"))
-        self.import_btn.setFixedHeight(21)
-        self.import_btn.setCursor(Qt.PointingHandCursor)
-        self.import_btn.setToolTip(tr("Wczytaj preset z innego katalogu…"))
-        self.import_btn.clicked.connect(lambda: self.signals.sig_load_preset.emit())
-        controls_layout.addWidget(self.import_btn)
+        self.save_profile_btn = QPushButton(tr("Zapisz profil..."))
+        self.save_profile_btn.setFixedHeight(21)
+        self.save_profile_btn.setCursor(Qt.PointingHandCursor)
+        self.save_profile_btn.setToolTip(tr("Zapisz aktualny układ HUD do pliku profilu…"))
+        self.save_profile_btn.clicked.connect(lambda: self.signals.sig_save_preset.emit())
+        controls_layout.addWidget(self.save_profile_btn)
 
         preset_bar_layout.addWidget(controls_col, 0, Qt.AlignVCenter)
 
@@ -415,8 +429,8 @@ class DataStreamBar(QWidget):
         self.add_preset_btn = QPushButton("+")
         self.add_preset_btn.setFixedSize(_PRESET_TILE_SIZE, _PRESET_TILE_SIZE)
         self.add_preset_btn.setCursor(Qt.PointingHandCursor)
-        self.add_preset_btn.setToolTip(tr("Zapisz aktualny układ jako nowy preset"))
-        self.add_preset_btn.clicked.connect(lambda: self.signals.sig_save_preset.emit())
+        self.add_preset_btn.setToolTip(tr("Dodaj istniejący profil HUD do listy…"))
+        self.add_preset_btn.clicked.connect(lambda: self.signals.sig_add_profile.emit())
 
         self.preset_row_layout.addWidget(self.add_preset_btn)
         self.preset_row_layout.addStretch(1)
@@ -444,7 +458,7 @@ class DataStreamBar(QWidget):
         is_dark = self._is_dark_theme()
         self._clear_theme_props(
             self.scroll, self.button_widget, self.camera_header, self.activity_header,
-            self.group_separator, self.preset_bar, self.reset_btn, self.import_btn,
+            self.group_separator, self.preset_bar, self.reset_btn, self.save_profile_btn,
             self.preset_vline, self.preset_scroll, self.preset_container, self.add_preset_btn,
         )
 
@@ -471,7 +485,7 @@ class DataStreamBar(QWidget):
                 "QPushButton:hover { background-color: #642222; }"
                 "QPushButton:pressed { background-color: #381212; }"
             )
-            self.import_btn.setStyleSheet(
+            self.save_profile_btn.setStyleSheet(
                 "QPushButton { background-color: #1c2c40; color: #88bbff;"
                 "  border: 1px solid #304b6e; border-radius: 3px; padding: 1px 8px;"
                 "  font-size: 9px; font-weight: bold; }"
@@ -508,7 +522,7 @@ class DataStreamBar(QWidget):
                 "QPushButton:hover { background-color: #fadbd8; }"
                 "QPushButton:pressed { background-color: #f4c2bd; }"
             )
-            self.import_btn.setStyleSheet(
+            self.save_profile_btn.setStyleSheet(
                 "QPushButton { background-color: #eef4fb; color: #0b5cad;"
                 "  border: 1px solid #b4cce6; border-radius: 3px; padding: 1px 8px;"
                 "  font-size: 9px; font-weight: bold; }"
@@ -531,9 +545,9 @@ class DataStreamBar(QWidget):
     # ── Pasek presetów ────────────────────────────────────────────────────
 
     def refresh_presets(self) -> None:
-        """Przebuduj listę presetów bezpośrednio z katalogu presetów."""
-        from src.gui.qt._mixins.preset_mixin import list_user_presets
-        self.on_presets_changed(list_user_presets())
+        """Przebuduj listę profili HUD na podstawie trwałej konfiguracji."""
+        from src.gui.qt._mixins.preset_mixin import load_saved_profile_entries
+        self.on_presets_changed(load_saved_profile_entries())
 
     def on_presets_changed(self, presets: list[tuple[str, str]]) -> None:
         """Odśwież przyciski na pasku presetów na podstawie listy (nazwa, ścieżka)."""

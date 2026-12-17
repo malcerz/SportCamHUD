@@ -310,8 +310,9 @@ def test_no_gps_material_hides_activity_group(app, isolated_user):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 2-6. Pasek presetów: brak, dodawanie, wczytywanie, usuwanie, nadpisywanie,
-#      wiele presetów, restart, motywy, PL/EN
+# 2-6. Pasek profili HUD (P10.60D1): Zapisz profil..., kafelek +, wczytywanie,
+#      usuwanie z listy bez usuwania pliku, brak duplikatów, uszkodzone/brakujące,
+#      trwałość po restarcie, wiele profili, motywy Jasny/Ciemny, PL/EN
 # ══════════════════════════════════════════════════════════════════════════════
 
 
@@ -327,106 +328,200 @@ def test_preset_bar_empty_add_overwrite_load_delete_restart(app, isolated_user):
     bar.show()
     app.processEvents()
 
-    # Brak zapisanych presetów -> pusta lista kafelków, obecny przycisk '+'
+    assert bar.reset_btn.text() == "Resetuj układ"
+    assert bar.save_profile_btn.text() == "Zapisz profil..."
+    assert not hasattr(bar, "import_btn")
     assert len(bar._preset_tiles) == 0
     assert bar.add_preset_btn.text() == "+"
 
-    # 1. Dodawanie nowego presetu 'Rower'
-    rower_path = ctrl.get_presets_dir() / "Rower.json"
-    with patch("src.gui.qt._mixins.preset_mixin.QFileDialog.getSaveFileName", return_value=(str(rower_path), "")):
-        bar.add_preset_btn.click()
-    app.processEvents()
-
-    assert rower_path.is_file()
-    assert [t.preset_name for t in bar._preset_tiles] == ["Rower"]
-    assert bar._preset_tiles[0].load_btn.text().startswith("Ro")
-    assert "Rower" in bar._preset_tiles[0].load_btn.toolTip()
-
-    # 2. Próba nadpisania -> anulowanie zostawia stary plik bez zmian
-    rower_path.write_text(json.dumps({"indicators": {"marker_old": {"enabled": True}}}), encoding="utf-8")
-    with patch("src.gui.qt._mixins.preset_mixin.QFileDialog.getSaveFileName", return_value=(str(rower_path), "")), \
-         patch("src.gui.qt._mixins.preset_mixin.QMessageBox.question", return_value=QMessageBox.No) as qmock:
-        bar.add_preset_btn.click()
-    assert qmock.called
-    assert "marker_old" in json.loads(rower_path.read_text(encoding="utf-8"))["indicators"]
-
-    # Potwierdzenie nadpisania aktualizuje plik bez zmiany bieżącego układu
-    before_inds = dict(ctrl.layout["indicators"])
-    with patch("src.gui.qt._mixins.preset_mixin.QFileDialog.getSaveFileName", return_value=(str(rower_path), "")), \
-         patch("src.gui.qt._mixins.preset_mixin.QMessageBox.question", return_value=QMessageBox.Yes):
-        bar.add_preset_btn.click()
-    assert "iso_text" in json.loads(rower_path.read_text(encoding="utf-8"))["indicators"]
-    assert ctrl.layout["indicators"] == before_inds
-
-    # 3. Dodaj drugi preset 'Rower2' z innym układem
-    rower2_path = ctrl.get_presets_dir() / "Rower2.json"
-    rower2_path.write_text(json.dumps({"indicators": {"custom_rower2_text": {"enabled": True, "form": "text"}}}), encoding="utf-8")
-    bar.refresh_presets()
-    app.processEvents()
-    assert [t.preset_name for t in bar._preset_tiles] == ["Rower", "Rower2"]
-
-    # 4. Kliknięcie presetu -> anulowanie wczytania zostawia aktualny układ
-    with patch("src.gui.qt._mixins.preset_mixin.QMessageBox.question", return_value=QMessageBox.No) as qmock:
-        bar._preset_tiles[1].load_btn.click()
-    assert "Rower2" in qmock.call_args[0][2]
-    assert "iso_text" in ctrl.layout["indicators"]
-    assert "custom_rower2_text" not in ctrl.layout["indicators"]
-
-    # Potwierdzenie wczytania zmienia układ bez otwierania wideo / przygotowywania HUD
+    # Szpiegowanie braku zbędnego przeliczania map / telemetrii / okien przygotowania
     prep_signals = []
     ctrl.signals.sig_hud_preparation.connect(prep_signals.append)
-    with patch("src.gui.qt._mixins.preset_mixin.QMessageBox.question", return_value=QMessageBox.Yes):
-        bar._preset_tiles[1].load_btn.click()
-    assert "custom_rower2_text" in ctrl.layout["indicators"]
-    assert "iso_text" not in ctrl.layout["indicators"]
+    map_prefetch_calls = []
+    ctrl._trigger_map_background_prefetch = lambda **kw: map_prefetch_calls.append(kw)
+    map_switch_calls = []
+    ctrl._map_preload_provider_switch = lambda prov: map_switch_calls.append(prov)
+
+    # 1. Zapis aktualnego układu przez 'Zapisz profil...' NIE dodaje go automatycznie do kafelków
+    saved_only_path = isolated_user / "MojProfilZapisany.json"
+    with patch("src.gui.qt._mixins.preset_mixin.QFileDialog.getSaveFileName", return_value=(str(saved_only_path), "")):
+        bar.save_profile_btn.click()
+    app.processEvents()
+
+    assert saved_only_path.is_file()
+    saved_data = json.loads(saved_only_path.read_text(encoding="utf-8"))
+    assert "iso_text" in saved_data["indicators"]
+    assert "telemetry_sync_offset_s" not in saved_data
+    assert len(bar._preset_tiles) == 0
+    assert map_prefetch_calls == []
+    assert map_switch_calls == []
     assert prep_signals == []
 
-    # 5. Kliknięcie '-' w prawym górnym rogu: nie wywołuje wczytywania!
-    tile_r = bar._preset_tiles[0]
-    load_emitted = []
-    tile_r.load_clicked.connect(load_emitted.append)
+    # Nadpisanie: anulowanie zostawia stary plik, potwierdzenie nadpisuje
+    saved_only_path.write_text(json.dumps({"indicators": {"marker_old": {"enabled": True}}}), encoding="utf-8")
+    with patch("src.gui.qt._mixins.preset_mixin.QFileDialog.getSaveFileName", return_value=(str(saved_only_path), "")), \
+         patch("src.gui.qt._mixins.preset_mixin.QMessageBox.question", return_value=QMessageBox.No) as qmock:
+        bar.save_profile_btn.click()
+    assert qmock.called
+    assert "marker_old" in json.loads(saved_only_path.read_text(encoding="utf-8"))["indicators"]
 
-    # Anulowanie usunięcia zachowuje plik
+    with patch("src.gui.qt._mixins.preset_mixin.QFileDialog.getSaveFileName", return_value=(str(saved_only_path), "")), \
+         patch("src.gui.qt._mixins.preset_mixin.QMessageBox.question", return_value=QMessageBox.Yes):
+        bar.save_profile_btn.click()
+    assert "iso_text" in json.loads(saved_only_path.read_text(encoding="utf-8"))["indicators"]
+    assert len(bar._preset_tiles) == 0
+
+    # 2. Przygotowanie 3 plików profili oraz anulowanie '+' i dodanie przez '+'
+    ext_dir = isolated_user / "external_profiles"
+    ext_dir.mkdir(parents=True, exist_ok=True)
+    p1 = ext_dir / "Profil 1.json"
+    p2 = ext_dir / "Profil 2.json"
+    p3 = ext_dir / "Profil 3.json"
+    p1.write_text(json.dumps({"indicators": {"marker_p1": {"enabled": True, "form": "text"}}}), encoding="utf-8")
+    p2.write_text(json.dumps({"indicators": {"marker_p2": {"enabled": True, "form": "text"}}}), encoding="utf-8")
+    p3.write_text(json.dumps({"indicators": {"marker_p3": {"enabled": True, "form": "text"}}}), encoding="utf-8")
+
+    # Anulowanie '+' nie zmienia listy
+    with patch("src.gui.qt._mixins.preset_mixin.QFileDialog.getOpenFileName", return_value=("", "")):
+        bar.add_preset_btn.click()
+    app.processEvents()
+    assert [t.preset_name for t in bar._preset_tiles] == []
+
+    # Próba dodania uszkodzonego pliku zgłasza błąd i nie dodaje kafelka
+    bad_json = ext_dir / "Uszkodzony.json"
+    bad_json.write_text("{not valid json", encoding="utf-8")
+    errors = []
+    ctrl.signals.sig_error.connect(errors.append)
+    with patch("src.gui.qt._mixins.preset_mixin.QFileDialog.getOpenFileName", return_value=(str(bad_json), "")):
+        bar.add_preset_btn.click()
+    app.processEvents()
+    assert len(errors) == 1
+    assert [t.preset_name for t in bar._preset_tiles] == []
+
+    # Dodanie trzech różnych profili przez '+' (bez zmiany aktualnego HUD)
+    before_inds = dict(ctrl.layout["indicators"])
+    for p_item in (p1, p2, p3):
+        with patch("src.gui.qt._mixins.preset_mixin.QFileDialog.getOpenFileName", return_value=(str(p_item), "")):
+            bar.add_preset_btn.click()
+        app.processEvents()
+
+    assert [t.preset_name for t in bar._preset_tiles] == ["Profil 1", "Profil 2", "Profil 3"]
+    assert ctrl.layout["indicators"] == before_inds
+    assert map_prefetch_calls == []
+    assert map_switch_calls == []
+    assert prep_signals == []
+    # '+' zawsze po ostatnim kafelku profilu
+    assert bar.preset_row_layout.indexOf(bar.add_preset_btn) > bar.preset_row_layout.indexOf(bar._preset_tiles[-1])
+
+    # Brak duplikatów przy ponownym dodaniu tego samego pliku
+    with patch("src.gui.qt._mixins.preset_mixin.QFileDialog.getOpenFileName", return_value=(str(p2), "")):
+        bar.add_preset_btn.click()
+    app.processEvents()
+    assert [t.preset_name for t in bar._preset_tiles] == ["Profil 1", "Profil 2", "Profil 3"]
+
+    # 3. Kliknięcie kafelka -> anulowanie wczytania zostawia aktualny układ
     with patch("src.gui.qt._mixins.preset_mixin.QMessageBox.question", return_value=QMessageBox.No) as qmock:
-        QTest.mouseClick(tile_r.delete_btn, Qt.LeftButton)
-    assert load_emitted == []
-    assert "Rower" in qmock.call_args[0][2]
-    assert rower_path.is_file()
+        bar._preset_tiles[1].load_btn.click()
+    assert "Profil 2" in qmock.call_args[0][2]
+    assert "iso_text" in ctrl.layout["indicators"]
+    assert "marker_p2" not in ctrl.layout["indicators"]
 
-    # Potwierdzenie usunięcia usuwa wyłącznie Rower.json, układ niezmieniony
+    # Potwierdzenie wczytania zmienia układ; identyczna konfiguracja mapy nie wyzwala map prefetch
     with patch("src.gui.qt._mixins.preset_mixin.QMessageBox.question", return_value=QMessageBox.Yes):
-        QTest.mouseClick(tile_r.delete_btn, Qt.LeftButton)
+        bar._preset_tiles[1].load_btn.click()
+    assert "marker_p2" in ctrl.layout["indicators"]
+    assert "iso_text" not in ctrl.layout["indicators"]
+    assert map_prefetch_calls == []
+    assert map_switch_calls == []
+    assert prep_signals == []
+
+    # 4. Usunięcie środkowego kafelka ('Profil 2') przez '−':
+    #    - nie wywołuje wczytywania
+    #    - nie usuwa fizycznego pliku Profil 2.json
+    #    - nie zmienia aktualnego układu ani map/telemetrii
+    tile_mid = bar._preset_tiles[1]
+    load_emitted = []
+    tile_mid.load_clicked.connect(load_emitted.append)
+    QTest.mouseClick(tile_mid.delete_btn, Qt.LeftButton)
     app.processEvents()
     assert load_emitted == []
-    assert not rower_path.is_file()
-    assert rower2_path.is_file()
-    assert "custom_rower2_text" in ctrl.layout["indicators"]
-    assert [t.preset_name for t in bar._preset_tiles] == ["Rower2"]
+    assert p2.is_file()
+    assert "marker_p2" in ctrl.layout["indicators"]
+    assert [t.preset_name for t in bar._preset_tiles] == ["Profil 1", "Profil 3"]
+    assert map_prefetch_calls == []
 
-    # Ochrona przed usunięciem pliku spoza katalogu presetów / def_layout.json
-    outside = isolated_user / "def_layout.json"
-    outside.write_text("{}", encoding="utf-8")
+    # 5. Ponowne dodanie usuniętego profilu ('Profil 2')
+    with patch("src.gui.qt._mixins.preset_mixin.QFileDialog.getOpenFileName", return_value=(str(p2), "")):
+        bar.add_preset_btn.click()
+    app.processEvents()
+    assert [t.preset_name for t in bar._preset_tiles] == ["Profil 1", "Profil 3", "Profil 2"]
+
+    # 6. Obsługa brakującego i uszkodzonego pliku na liście bez awarii
+    p3.unlink()
+    bar.refresh_presets()
+    app.processEvents()
+    # Kliknięcie brakującego pliku z odpowiedzią 'No' pozostawia go na liście i nie psuje układu
+    with patch("src.gui.qt._mixins.preset_mixin.QMessageBox.question", return_value=QMessageBox.No):
+        bar._preset_tiles[1].load_btn.click()
+    assert [t.preset_name for t in bar._preset_tiles] == ["Profil 1", "Profil 3", "Profil 2"]
+
+    # Uszkodzenie zawartości Profil 1 przed kliknięciem zgłasza sig_error bez awarii
+    p1.write_text("{corrupt", encoding="utf-8")
+    bar._preset_tiles[0].load_btn.click()
+    assert len(errors) == 2
+    assert "marker_p2" in ctrl.layout["indicators"]
+
+    # Usunięcie brakującego 'Profil 3' z listy po potwierdzeniu
     with patch("src.gui.qt._mixins.preset_mixin.QMessageBox.question", return_value=QMessageBox.Yes):
-        ctrl._on_preset_delete_requested(str(outside))
-    assert outside.is_file()
+        bar._preset_tiles[1].load_btn.click()
+    app.processEvents()
+    assert [t.preset_name for t in bar._preset_tiles] == ["Profil 1", "Profil 2"]
 
-    # 6. Ponowne uruchomienie (nowa instancja DataStreamBar) wczytuje presety automatycznie
+    # 7. Zachowanie kolejności i listy po restarcie (nowa instancja DataStreamBar)
     bar.close()
     bar2 = DataStreamBar()
-    assert [t.preset_name for t in bar2._preset_tiles] == ["Rower2"]
+    assert [t.preset_name for t in bar2._preset_tiles] == ["Profil 1", "Profil 2"]
     bar2.close()
 
 
-def test_many_presets_horizontal_scroll_and_elided_tooltip_and_themes(app, isolated_user):
+def test_legacy_presets_seeded_once_and_no_static_limit(app, isolated_user):
+    from src.export_paths import load_app_preferences, preferences_path
     from src.gui.qt.controller import AppController
 
+    pdir = isolated_user / "roaming" / "SportCamHUD"
+    # Pre-seed user presets directory (simulating upgrade from <=1.19.1 without 'hud_profiles' key)
     ctrl = AppController()
-    pdir = ctrl.get_presets_dir()
+    up_dir = ctrl.get_presets_dir()
+    up_dir.mkdir(parents=True, exist_ok=True)
+    for i in range(15):
+        (up_dir / f"Legacy_{i:02d}.json").write_text('{"indicators":{}}', encoding="utf-8")
+    # def_layout.json must be ignored
+    (up_dir / "def_layout.json").write_text('{"indicators":{}}', encoding="utf-8")
+
+    # Remove hud_profiles if created prematurely, simulate fresh upgrade prefs file
+    if preferences_path().is_file():
+        prefs = load_app_preferences()
+        prefs.pop("hud_profiles", None)
+        preferences_path().write_text(json.dumps(prefs), encoding="utf-8")
+
+    entries = ctrl.list_presets()
+    assert len(entries) == 15
+    assert all(name.startswith("Legacy_") for name, _ in entries)
+    assert "hud_profiles" in load_app_preferences()
+
+
+def test_many_presets_horizontal_scroll_and_elided_tooltip_and_themes(app, isolated_user):
+    from src.gui.qt._mixins.preset_mixin import add_saved_profile
+
+    pdir = isolated_user / "profiles"
     pdir.mkdir(parents=True, exist_ok=True)
-    long_name = "BardzoDlugaNazwaPresetuSzosowego"
-    names = ["Rower", "Rower2", "Motocykl", long_name] + [f"Preset_{i:02d}" for i in range(20)]
+    long_name = "BardzoDlugaNazwaProfiluSzosowego"
+    names = ["Profil 1", "Profil 2", "Profil 3", long_name] + [f"Profil_{i:02d}" for i in range(30)]
     for n in names:
-        (pdir / f"{n}.json").write_text('{"indicators":{}}', encoding="utf-8")
+        fp = pdir / f"{n}.json"
+        fp.write_text('{"indicators":{}}', encoding="utf-8")
+        ok, err, _ = add_saved_profile(fp)
+        assert ok, err
 
     ThemeManager.install(app, THEME_LIGHT)
     bar = DataStreamBar()
@@ -440,14 +535,14 @@ def test_many_presets_horizontal_scroll_and_elided_tooltip_and_themes(app, isola
         app.processEvents()
 
     assert len(bar._preset_tiles) == len(names)
-    # Poziome przewijanie przy dużej liczbie presetów
+    # Brak stałego limitu i poziome przewijanie bez rozciągania okna
     assert bar.preset_scroll.horizontalScrollBar().maximum() > 0
-    # Brak sztucznego powiększania minimalnej szerokości
     assert bar.minimumSizeHint().width() < 400
 
-    # Długa nazwa skrócona wizualnie, pełna w tooltipie
+    # Długa nazwa skrócona wizualnie, pełna nazwa i ścieżka w tooltipie
     long_tile = next(t for t in bar._preset_tiles if t.preset_name == long_name)
     assert long_name in long_tile.load_btn.toolTip()
+    assert str(pdir / f"{long_name}.json") in long_tile.load_btn.toolTip()
     assert long_tile.load_btn.text() != long_name
 
     # Przełączanie motywów Jasny / Ciemny
@@ -461,11 +556,11 @@ def test_many_presets_horizontal_scroll_and_elided_tooltip_and_themes(app, isola
     bar.close()
 
 
-@pytest.mark.parametrize(("lang", "cam_hdr", "act_hdr"), [
-    ("pl", "Dane kamery", "Dane aktywności"),
-    ("en", "Camera data", "Activity data"),
+@pytest.mark.parametrize(("lang", "cam_hdr", "act_hdr", "save_lbl"), [
+    ("pl", "Dane kamery", "Dane aktywności", "Zapisz profil..."),
+    ("en", "Camera data", "Activity data", "Save profile..."),
 ])
-def test_pl_and_en_ui_labels(lang, cam_hdr, act_hdr, tmp_path):
+def test_pl_and_en_ui_labels(lang, cam_hdr, act_hdr, save_lbl, tmp_path):
     code = """
 import sys
 from PySide6.QtWidgets import QApplication
@@ -474,7 +569,7 @@ from src.gui.qt.i18n import install_language
 from src.gui.qt.widgets.data_stream_bar import DataStreamBar
 from src.gui.qt.models import DataStream
 
-lang, cam_hdr, act_hdr = sys.argv[1:]
+lang, cam_hdr, act_hdr, save_lbl = sys.argv[1:]
 update_app_preferences({"ui_language": lang})
 app = QApplication([])
 install_language(app)
@@ -485,6 +580,7 @@ bar.on_streams_ready([
 ])
 assert bar.camera_header.text() == cam_hdr, bar.camera_header.text()
 assert bar.activity_header.text() == act_hdr, bar.activity_header.text()
+assert bar.save_profile_btn.text() == save_lbl, bar.save_profile_btn.text()
 """
     env = dict(
         os.environ,
@@ -494,7 +590,7 @@ assert bar.activity_header.text() == act_hdr, bar.activity_header.text()
         LOCALAPPDATA=str(tmp_path / "localappdata"),
     )
     res = subprocess.run(
-        [sys.executable, "-c", code, lang, cam_hdr, act_hdr],
+        [sys.executable, "-c", code, lang, cam_hdr, act_hdr, save_lbl],
         capture_output=True, text=True, encoding="utf-8", env=env, timeout=30,
     )
     assert res.returncode == 0, res.stdout + res.stderr

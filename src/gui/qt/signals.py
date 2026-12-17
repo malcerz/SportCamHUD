@@ -32,8 +32,9 @@ class AppSignals(QObject):
     # Zakładka Projekt: reset układu (usuń wszystkie wskaźniki)
     sig_reset_layout = Signal()
 
-    # Zakładka Projekt: zapisz / wczytaj / usuń preset układu
+    # Zakładka Projekt: zapisz / dodaj / wczytaj / usuń profil układu
     sig_save_preset = Signal()
+    sig_add_profile = Signal()
     sig_load_preset = Signal()
     sig_preset_load_requested = Signal(str)
     sig_preset_delete_requested = Signal(str)

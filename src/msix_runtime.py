@@ -408,6 +408,30 @@ def migrate_github_user_data_to_store(
                                         cleaned["startup_preset"] = str(bundled_p)
                         except Exception:
                             pass
+                    hp = cleaned.get("hud_profiles")
+                    if isinstance(hp, list):
+                        migrated_profiles: list[str] = []
+                        for item in hp:
+                            item_str = str(item or "").strip()
+                            if not item_str:
+                                continue
+                            try:
+                                item_path = Path(item_str)
+                                if any(
+                                    item_path.is_relative_to(d)
+                                    for d in (gh_local / "presets", gh_install / "presets")
+                                ):
+                                    migrated_p = st_presets / item_path.name
+                                    if migrated_p.is_file():
+                                        item_str = str(migrated_p)
+                                    else:
+                                        bundled_p = bundled_presets / item_path.name
+                                        if bundled_p.is_file():
+                                            item_str = str(bundled_p)
+                            except Exception:
+                                pass
+                            migrated_profiles.append(item_str)
+                        cleaned["hud_profiles"] = migrated_profiles
                     # Keep Store map cache isolated from GitHub's default ~/.sc_h_map_tiles / ~/.telem_map_tiles
                     mt = str(cleaned.get("map_tile_cache_dir") or "").strip()
                     if mt:

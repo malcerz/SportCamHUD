@@ -28,6 +28,124 @@ except Exception:
     _STATIC_CACHE = None  # type: ignore[assignment]
 
 
+HUD_PROFILES_PREF_KEY = "hud_profiles"
+
+
+def _normalize_profile_key(path: str | Path) -> str:
+    """Return a canonical case-folded key for profile path deduplication."""
+    raw = str(path or "").strip()
+    if not raw:
+        return ""
+    try:
+        resolved = Path(raw).resolve(strict=False)
+        return os.path.normcase(os.path.normpath(str(resolved)))
+    except OSError:
+        return os.path.normcase(os.path.abspath(raw))
+
+
+def validate_profile_file(path: str | Path) -> tuple[bool, str]:
+    """Verify that ``path`` is an existing, readable HUD profile JSON file."""
+    target = Path(path)
+    if not target.is_file():
+        return False, tr("Plik profilu nie istnieje lub został przeniesiony.")
+    try:
+        raw_text = target.read_text(encoding="utf-8-sig")
+        loaded = json.loads(raw_text)
+    except Exception as e:
+        return False, tr("Niepoprawny plik JSON profilu: {0}", f"{e}")
+    if not isinstance(loaded, dict) or not isinstance(loaded.get("indicators"), dict):
+        return False, tr("Nieprawidłowy format pliku profilu HUD (brak sekcji wskaźników).")
+    return True, ""
+
+
+def _read_profile_paths_from_prefs(presets_dir: Path | None = None) -> list[str]:
+    """Load persisted HUD profile paths, seeding once from legacy presets dir."""
+    from src.export_paths import load_app_preferences, update_app_preferences
+
+    prefs = load_app_preferences()
+    if HUD_PROFILES_PREF_KEY in prefs and isinstance(prefs.get(HUD_PROFILES_PREF_KEY), list):
+        raw_list = prefs[HUD_PROFILES_PREF_KEY]
+        result: list[str] = []
+        seen: set[str] = set()
+        for item in raw_list:
+            if not isinstance(item, (str, Path)):
+                continue
+            p_str = str(item).strip()
+            if not p_str:
+                continue
+            key = _normalize_profile_key(p_str)
+            if key and key not in seen:
+                seen.add(key)
+                result.append(p_str)
+        return result
+
+    seeded: list[str] = [item_path for _, item_path in list_user_presets(presets_dir)]
+    try:
+        update_app_preferences({HUD_PROFILES_PREF_KEY: seeded})
+    except OSError:
+        pass
+    return seeded
+
+
+def _write_profile_paths_to_prefs(paths: list[str]) -> None:
+    """Persist ordered HUD profile paths via app_preferences.json."""
+    from src.export_paths import update_app_preferences
+
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for item_path in paths:
+        p_str = str(item_path or "").strip()
+        if not p_str:
+            continue
+        key = _normalize_profile_key(p_str)
+        if key and key not in seen:
+            seen.add(key)
+            deduped.append(p_str)
+    update_app_preferences({HUD_PROFILES_PREF_KEY: deduped})
+
+
+def load_saved_profile_entries(presets_dir: Path | None = None) -> list[tuple[str, str]]:
+    """Return ordered (display_name, path) pairs for the HUD profile tile bar."""
+    return [(Path(p_item).stem, p_item) for p_item in _read_profile_paths_from_prefs(presets_dir)]
+
+
+def add_saved_profile(
+    path: str | Path,
+    presets_dir: Path | None = None,
+) -> tuple[bool, str, list[tuple[str, str]]]:
+    """Validate and append a profile file path to the persisted HUD profile list."""
+    p_str = str(Path(path))
+    ok, err = validate_profile_file(p_str)
+    existing = _read_profile_paths_from_prefs(presets_dir)
+    if not ok:
+        return False, err, [(Path(p_item).stem, p_item) for p_item in existing]
+
+    key = _normalize_profile_key(p_str)
+    existing_keys = {_normalize_profile_key(p_item) for p_item in existing}
+    if key in existing_keys:
+        return False, tr("Profil „{0}” znajduje się już na liście.", Path(p_str).stem), [
+            (Path(p_item).stem, p_item) for p_item in existing
+        ]
+
+    updated = [*existing, p_str]
+    _write_profile_paths_to_prefs(updated)
+    return True, "", [(Path(p_item).stem, p_item) for p_item in updated]
+
+
+def remove_saved_profile(
+    path: str | Path,
+    presets_dir: Path | None = None,
+) -> tuple[bool, list[tuple[str, str]]]:
+    """Remove a profile entry from the persisted list without deleting the file."""
+    target_key = _normalize_profile_key(path)
+    existing = _read_profile_paths_from_prefs(presets_dir)
+    kept = [p_item for p_item in existing if _normalize_profile_key(p_item) != target_key]
+    removed = len(kept) != len(existing)
+    if removed:
+        _write_profile_paths_to_prefs(kept)
+    return removed, [(Path(p_item).stem, p_item) for p_item in kept]
+
+
 def resolve_user_presets_dir() -> Path:
     """Return the writable user presets directory (honoring harness CONFIG_DIR isolation)."""
     from src.sc_h_env import sc_h_env
@@ -65,8 +183,8 @@ class PresetMixin:
         return resolve_user_presets_dir()
 
     def list_presets(self) -> list[tuple[str, str]]:
-        """Zwraca posortowaną listę dostępnych presetów (nazwa, ścieżka)."""
-        return list_user_presets(self.get_presets_dir())
+        """Zwraca uporządkowaną listę profili HUD (nazwa, ścieżka) dla paska kafelków."""
+        return load_saved_profile_entries(self.get_presets_dir())
 
     def _emit_presets_changed(self) -> None:
         sigs = getattr(self, "signals", None)
@@ -123,23 +241,74 @@ class PresetMixin:
             with open(target, "w", encoding="utf-8") as f:
                 json.dump(layout_copy, f, indent=2, ensure_ascii=False)
             self._layout_dirty = False
-            print(f"[Preset] Zapisano preset użytkownika do {target}", flush=True)
-            self._emit_presets_changed()
+            print(f"[Preset] Zapisano profil HUD do {target}", flush=True)
             from src.export_paths import startup_preset_conflict
             warning = startup_preset_conflict(getattr(self, "_startup_preset_path", ""), str(target))
             if warning:
                 print(f"[Preset] WARNING startup preset conflict: {getattr(self, '_startup_preset_path', '')}", flush=True)
-                QMessageBox.warning(None, tr("Zapisz preset"), tr_text(warning))
+                QMessageBox.warning(None, tr("Zapisz profil"), tr_text(warning))
         except Exception as e:
             self.signals.sig_error.emit(tr('Błąd zapisu presetu: {0}', f'{e}'))
+
+    def _on_add_profile(self) -> None:
+        """Dodaje istniejący plik profilu HUD do listy kafelków bez zmiany aktualnego układu."""
+        initial_dir = ""
+        try:
+            from src.runtime_paths import get_app_root
+            pdir = self.get_presets_dir()
+            if pdir.is_dir():
+                initial_dir = str(pdir)
+            else:
+                bundled_p = get_app_root() / "presets"
+                if bundled_p.is_dir():
+                    initial_dir = str(bundled_p)
+        except Exception:
+            pass
+        path, _ = QFileDialog.getOpenFileName(
+            None,
+            tr("Dodaj profil HUD"),
+            initial_dir,
+            tr("JSON (*.json);;Wszystkie (*.*)"),
+        )
+        if not path:
+            return
+        ok, err = validate_profile_file(path)
+        if not ok:
+            self.signals.sig_error.emit(tr("Błąd wczytania presetu: {0}", err))
+            return
+        added, reason, entries = add_saved_profile(path, self.get_presets_dir())
+        if added:
+            print(f"[Preset] Dodano profil HUD do listy: {path}", flush=True)
+            sigs = getattr(self, "signals", None)
+            if sigs is not None and hasattr(sigs, "sig_presets_changed"):
+                sigs.sig_presets_changed.emit(entries)
+        elif reason:
+            print(f"[Preset] Pominięto dodanie profilu HUD: {reason}", flush=True)
 
     def _load_preset_from_path(self, path: str | Path) -> bool:
         """Wczytuje układ ze wskazanego pliku JSON bez ponownego otwierania wideo czy telemetrii."""
         try:
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, "r", encoding="utf-8-sig") as f:
                 loaded = json.load(f)
-            if not isinstance(loaded, dict):
+            if not isinstance(loaded, dict) or not isinstance(loaded.get("indicators"), dict):
                 raise ValueError(tr("Nieprawidłowy format pliku"))
+            old_map_cfg = (self.layout.get("indicators", {}) if isinstance(self.layout, dict) else {}).get("map", {})
+            new_map_cfg = loaded.get("indicators", {}).get("map", {})
+            old_map_sig = (
+                bool(old_map_cfg.get("enabled", False)) if isinstance(old_map_cfg, dict) else False,
+                str(old_map_cfg.get("provider", "")) if isinstance(old_map_cfg, dict) else "",
+                str(old_map_cfg.get("style", "")) if isinstance(old_map_cfg, dict) else "",
+                old_map_cfg.get("zoom") if isinstance(old_map_cfg, dict) else None,
+                old_map_cfg.get("map_zoom") if isinstance(old_map_cfg, dict) else None,
+            )
+            new_map_sig = (
+                bool(new_map_cfg.get("enabled", False)) if isinstance(new_map_cfg, dict) else False,
+                str(new_map_cfg.get("provider", "")) if isinstance(new_map_cfg, dict) else "",
+                str(new_map_cfg.get("style", "")) if isinstance(new_map_cfg, dict) else "",
+                new_map_cfg.get("zoom") if isinstance(new_map_cfg, dict) else None,
+                new_map_cfg.get("map_zoom") if isinstance(new_map_cfg, dict) else None,
+            )
+            map_changed = old_map_sig != new_map_sig
             self._clear_caches()
             normalize_indicator_decimal_defaults(loaded)
             from src.indicators.gauge import migrate_layout_compass_geometry
@@ -172,14 +341,15 @@ class PresetMixin:
                 log_indicator_availability(avail)
                 streams = self._discover_data_streams()
                 self.signals.sig_data_streams_ready.emit(streams)
-            if hasattr(self, "_map_preload_provider_switch"):
-                from src.gui.qt._mixins.project_mixin import _map_provider_from_layout
-                self._map_preload_provider_switch(_map_provider_from_layout(self.layout))
-            if hasattr(self, "_trigger_map_background_prefetch"):
-                try:
-                    self._trigger_map_background_prefetch(reason="load_preset")
-                except Exception:
-                    pass
+            if map_changed:
+                if hasattr(self, "_map_preload_provider_switch"):
+                    from src.gui.qt._mixins.project_mixin import _map_provider_from_layout
+                    self._map_preload_provider_switch(_map_provider_from_layout(self.layout))
+                if hasattr(self, "_trigger_map_background_prefetch"):
+                    try:
+                        self._trigger_map_background_prefetch(reason="load_preset")
+                    except Exception:
+                        pass
             render_tab = getattr(getattr(self, "ui", None), "render_tab", None) or getattr(getattr(self, "ui", None), "_render_tab", None) or getattr(self, "render_tab", None) or getattr(self, "_render_tab", None)
             if render_tab is not None and hasattr(render_tab, "apply_export_settings"):
                 render_tab.apply_export_settings(self.layout.get("export_settings", {}))
@@ -201,15 +371,33 @@ class PresetMixin:
             return False
 
     def _on_preset_load_requested(self, path_str: str) -> None:
-        """Pytanie o potwierdzenie i wczytanie presetu z paska presetów."""
+        """Pytanie o potwierdzenie i wczytanie profilu HUD z paska profili."""
         target = Path(path_str)
         if not target.is_file():
-            self._emit_presets_changed()
+            ans = QMessageBox.question(
+                None,
+                tr("Brakujący plik profilu"),
+                tr(
+                    "Plik profilu nie istnieje lub został przeniesiony:\n{0}\n\nCzy usunąć ten wpis z listy profili?",
+                    str(target),
+                ),
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.Yes,
+            )
+            if ans == QMessageBox.Yes:
+                _, entries = remove_saved_profile(target, self.get_presets_dir())
+                sigs = getattr(self, "signals", None)
+                if sigs is not None and hasattr(sigs, "sig_presets_changed"):
+                    sigs.sig_presets_changed.emit(entries)
+            return
+        ok, err = validate_profile_file(target)
+        if not ok:
+            self.signals.sig_error.emit(tr("Błąd wczytania presetu: {0}", err))
             return
         ans = QMessageBox.question(
             None,
-            tr("Wczytaj preset"),
-            tr("Czy wczytać preset „{0}”?", target.stem),
+            tr("Wczytaj profil HUD"),
+            tr("Czy wczytać profil „{0}” i zastąpić aktualny układ HUD?", target.stem),
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
@@ -218,36 +406,13 @@ class PresetMixin:
         self._load_preset_from_path(target)
 
     def _on_preset_delete_requested(self, path_str: str) -> None:
-        """Pytanie o potwierdzenie i usunięcie wyłącznie wskazanego presetu z katalogu presetów."""
-        pdir = self.get_presets_dir().resolve()
-        try:
-            target = Path(path_str).resolve()
-        except OSError:
-            return
-        if (
-            target.parent != pdir
-            or target.suffix.lower() != ".json"
-            or target.name.lower() in ("def_layout.json", "active_layout.json")
-            or not target.is_file()
-        ):
-            print(f"[Preset] Odmowa usunięcia pliku spoza katalogu presetów: {path_str}", flush=True)
-            return
-        ans = QMessageBox.question(
-            None,
-            tr("Usuń preset"),
-            tr("Czy usunąć preset „{0}”?", target.stem),
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        )
-        if ans != QMessageBox.Yes:
-            return
-        try:
-            target.unlink()
-            print(f"[Preset] Usunięto preset: {target}", flush=True)
-        except Exception as e:
-            self.signals.sig_error.emit(tr("Błąd usuwania presetu: {0}", f"{e}"))
-            return
-        self._emit_presets_changed()
+        """Usuwa wyłącznie wpis z listy profili bez usuwania pliku z dysku."""
+        removed, entries = remove_saved_profile(path_str, self.get_presets_dir())
+        if removed:
+            print(f"[Preset] Usunięto profil z listy (plik zachowany): {path_str}", flush=True)
+            sigs = getattr(self, "signals", None)
+            if sigs is not None and hasattr(sigs, "sig_presets_changed"):
+                sigs.sig_presets_changed.emit(entries)
 
     def _on_load_preset(self) -> None:
         """Wczytuje układ z pliku JSON (Import / Open File Dialog) i odświeża podgląd."""

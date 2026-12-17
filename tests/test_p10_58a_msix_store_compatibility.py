@@ -116,6 +116,10 @@ def test_github_to_store_migration_is_non_destructive_and_idempotent(tmp_path, m
     gh_prefs = {
         "ui_language": "Polski",
         "startup_preset": str(gh_install / "presets" / "my_custom.json"),
+        "hud_profiles": [
+            str(gh_install / "presets" / "my_custom.json"),
+            str(tmp_path / "external" / "road_profile.json"),
+        ],
         "map_tile_cache_dir": str((Path.home() / ".telem_map_tiles").resolve()),
         "auto_update_enabled": True,
         "auto_update_last_status": "update_available",
@@ -152,6 +156,10 @@ def test_github_to_store_migration_is_non_destructive_and_idempotent(tmp_path, m
     assert "auto_update_enabled" not in migrated_prefs
     assert "map_tile_cache_dir" not in migrated_prefs
     assert migrated_prefs["startup_preset"] == str(st_local / "presets" / "my_custom.json")
+    assert migrated_prefs["hud_profiles"] == [
+        str(st_local / "presets" / "my_custom.json"),
+        str(tmp_path / "external" / "road_profile.json"),
+    ]
 
     # Source GitHub files untouched
     assert json.loads((gh_roaming / "app_preferences.json").read_text(encoding="utf-8"))["auto_update_enabled"] is True
