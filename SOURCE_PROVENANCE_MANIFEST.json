@@ -139,7 +139,7 @@
         "tag": "sc-h-d3d11-generic-p10-59l10b-8cd36776",
         "asset": "sc-h-d3d11-generic-win-x64.zip",
         "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/sc-h-d3d11-generic-p10-59l10b-8cd36776/sc-h-d3d11-generic-win-x64.zip",
-        "status": "STAGED_UNPUBLISHED"
+        "status": "PUBLISHED"
       },
       "corresponding_source_status": "COMPLETE_IN_REPO"
     },

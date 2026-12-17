@@ -1,5 +1,10 @@
 # SportCamHUD
 
+## 1.19.1
+
+Skalowanie 4K → 480p działa szybciej na testowanych układach AMD gfx90c, Quadro P400 i Intel UHD 730. Wyniki zależą od GPU i materiału. Zoptymalizowaliśmy także standardowy filtr Lanczos i poprawiliśmy migrację danych w ramach przygotowań do obsługi MSIX. W trybie Generic materiał HLG pozostaje HLG.
+
+
 ## [⬇ Download — najnowsze wydanie (GitHub Releases)](https://github.com/malcerz/SportCamHUD/releases/latest)
 
 [English](README.md) | **Polski**

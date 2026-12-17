@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.19.1
+
+Skalowanie 4K → 480p działa szybciej na testowanych układach AMD gfx90c, Quadro P400 i Intel UHD 730. Wyniki zależą od GPU i materiału. Zoptymalizowaliśmy także standardowy filtr Lanczos i poprawiliśmy migrację danych w ramach przygotowań do obsługi MSIX. W trybie Generic materiał HLG pozostaje HLG.
+
+4K → 480p scaling is faster on the tested AMD gfx90c, Quadro P400 and Intel UHD 730. Gains vary by GPU and footage. This release also optimizes standard Lanczos and improves data migration in preparation for MSIX support. Generic preserves HLG input as HLG.
+
+
 ## 1.19.0 (2026-12-13)
 
 ### Polski

@@ -176,7 +176,7 @@
       "vendor": "generic",
       "origin": "src/native/generic/d3d11_generic (this repository, commit 8ddd9251c45e62638e585a977096b885bbb52648, tools/build_generic_d3d11.py)",
       "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/sc-h-d3d11-generic-p10-59l10b-8cd36776/sc-h-d3d11-generic-win-x64.zip",
-      "release_status": "staged_unpublished",
+      "release_status": "published",
       "supersedes_download_url": "https://github.com/malcerz/SportCamHUD/releases/download/sc-h-d3d11-generic-p10-59e2-8bb2a2a8/sc-h-d3d11-generic-win-x64.zip"
     },
     {

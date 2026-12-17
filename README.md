@@ -1,5 +1,10 @@
 # SportCamHUD
 
+## 1.19.1
+
+4K → 480p scaling is faster on the tested AMD gfx90c, Quadro P400 and Intel UHD 730. Gains vary by GPU and footage. This release also optimizes standard Lanczos and improves data migration in preparation for MSIX support. Generic preserves HLG input as HLG.
+
+
 [⬇ Download the latest release](https://github.com/malcerz/SportCamHUD/releases/latest) · **English** | [Polski](README_PL.md)
 
 **Windows 11 x64 · Hardware video encoding · GoPro / DJI / Garmin · FIT / GPX**
