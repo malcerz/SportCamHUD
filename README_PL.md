@@ -1,5 +1,10 @@
 # SportCamHUD
 
+## 1.19.2
+
+Zaktualizowano pasek profili HUD: oddzielono **Zapisz profil...** od dodawania kafelków (**+**), dodano trwałą listę i kolejność profili (hud_profiles) między uruchomieniami, usuwanie kafelków z listy (−) bez usuwania plików z dysku, pomijanie zbędnego prefetchu mapy oraz bezpieczną migrację profili do MSIX.
+
+
 ## 1.19.1
 
 Skalowanie 4K → 480p działa szybciej na testowanych układach AMD gfx90c, Quadro P400 i Intel UHD 730. Wyniki zależą od GPU i materiału. Zoptymalizowaliśmy także standardowy filtr Lanczos i poprawiliśmy migrację danych w ramach przygotowań do obsługi MSIX. W trybie Generic materiał HLG pozostaje HLG.

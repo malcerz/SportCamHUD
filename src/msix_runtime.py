@@ -216,6 +216,16 @@ def _atomic_write_json(dst: Path, data: Any) -> None:
         tmp.unlink(missing_ok=True)
 
 
+def _atomic_replace_json(dst: Path, data: Any) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f".{dst.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        os.replace(tmp, dst)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def ensure_user_layout(bundled_app_root: Path | None = None, *, packaged: bool | None = None) -> Path:
     """Ensure active user def_layout.json exists in writable per-user config dir."""
     from src.runtime_paths import get_app_root
@@ -273,58 +283,126 @@ def migrate_github_user_data_to_store(
     st_presets = st_local / "presets"
     st_session = st_local / "session"
     marker = st_local / ".migrated_from_github_v2.json"
+    profiles_marker = st_local / ".migrated_hud_profiles_v1.json"
+    bundled_presets = app_root / "presets"
+    gh_prefs = gh_roaming / "app_preferences.json"
+    st_prefs = st_roaming / "app_preferences.json"
+
+    roots = (gh_local, gh_install, gh_roaming)
+    extensions = {".ttf", ".otf", ".ttc", ".png", ".jpg", ".jpeg", ".svg", ".webp", ".bmp", ".ico"}
+
+    def relocate(value):
+        if isinstance(value, dict):
+            return {k: relocate(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [relocate(v) for v in value]
+        if isinstance(value, str) and Path(value).suffix.lower() in extensions:
+            path = Path(value)
+            for root in roots:
+                candidate = (root / path).resolve()
+                if candidate.is_relative_to(root.resolve()) and candidate.is_file():
+                    destination = st_local / candidate.relative_to(root.resolve())
+                    _copy_if_missing(candidate, destination)
+                    return str(destination)
+            if not path.is_absolute() and ".." not in path.parts:
+                for folder in ("fonts", "wzor"):
+                    dest = st_local / folder / path
+                    if dest.is_file():
+                        return str(dest)
+        return value
+
+    def copy_document(source, dest):
+        if dest.exists() or not source.is_file():
+            return False
+        try:
+            data = json.loads(source.read_text(encoding="utf-8-sig"))
+        except ValueError:
+            return _copy_if_missing(source, dest)
+        updated = relocate(data)
+        if updated == data:
+            return _copy_if_missing(source, dest)
+        _atomic_write_json(dest, updated)
+        return True
+
+    def migrate_hud_profiles_list(raw_profiles: list[Any]) -> list[str]:
+        migrated_profiles: list[str] = []
+        preset_dirs = tuple(d.resolve(strict=False) for d in (gh_local / "presets", gh_install / "presets"))
+        for item in raw_profiles:
+            item_str = str(item or "").strip()
+            if not item_str:
+                continue
+            try:
+                item_path = Path(item_str)
+                item_resolved = item_path.resolve(strict=False)
+                if any(item_resolved.is_relative_to(d) for d in preset_dirs):
+                    migrated_p = st_presets / item_path.name
+                    bundled_p = bundled_presets / item_path.name
+                    if migrated_p.is_file():
+                        item_str = str(migrated_p)
+                    elif bundled_p.is_file() and (
+                        not item_path.is_file() or _sha256_bytes(item_path) == _sha256_bytes(bundled_p)
+                    ):
+                        item_str = str(bundled_p)
+                    elif item_path.is_file():
+                        copy_document(item_path, migrated_p)
+                        if migrated_p.is_file():
+                            item_str = str(migrated_p)
+            except Exception:
+                pass
+            migrated_profiles.append(item_str)
+        return relocate(migrated_profiles)
 
     root_key = str(st_local.resolve())
     with _MIGRATION_LOCK:
         if not force and root_key in _MIGRATION_DONE_FOR_ROOT:
             return {"skipped": "already_checked_in_process"}
         if marker.is_file():
+            # Incremental 1.19.2 migration: if v2 already ran earlier without hud_profiles,
+            # copy only missing hud_profiles without overwriting any existing Store preferences.
+            if not profiles_marker.is_file() and gh_prefs.is_file():
+                try:
+                    st_data: dict[str, Any] = {}
+                    if st_prefs.is_file():
+                        loaded_st = json.loads(st_prefs.read_text(encoding="utf-8-sig"))
+                        if isinstance(loaded_st, dict):
+                            st_data = loaded_st
+                    if "hud_profiles" not in st_data:
+                        gh_data = json.loads(gh_prefs.read_text(encoding="utf-8-sig"))
+                        if isinstance(gh_data, dict) and isinstance(gh_data.get("hud_profiles"), list):
+                            migrated_hp = migrate_hud_profiles_list(gh_data["hud_profiles"])
+                            merged = dict(st_data)
+                            merged["hud_profiles"] = migrated_hp
+                            _atomic_replace_json(st_prefs, merged)
+                            try:
+                                _atomic_replace_json(
+                                    profiles_marker,
+                                    {
+                                        "migrated_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                        "package_full_name": get_current_package_full_name(),
+                                        "count": len(migrated_hp),
+                                    },
+                                )
+                            except OSError:
+                                pass
+                            _MIGRATION_DONE_FOR_ROOT.add(root_key)
+                            return {
+                                "migrated_incremental": ["hud_profiles"],
+                                "marker": str(marker),
+                                "profiles_marker": str(profiles_marker),
+                            }
+                except (ValueError, OSError):
+                    pass
             _MIGRATION_DONE_FOR_ROOT.add(root_key)
             return {"skipped": "marker_exists", "marker": str(marker)}
 
         copied: list[str] = []
         presets_copied: list[str] = []
 
-        roots = (gh_local, gh_install, gh_roaming)
-        extensions = {".ttf", ".otf", ".ttc", ".png", ".jpg", ".jpeg", ".svg", ".webp", ".bmp", ".ico"}
         for root in roots:
             for folder in ("fonts", "wzor"):
                 for asset in (root / folder).rglob("*"):
                     if asset.suffix.lower() in extensions and asset.resolve().is_relative_to(root.resolve()):
                         _copy_if_missing(asset, st_local / asset.relative_to(root))
-
-        def relocate(value):
-            if isinstance(value, dict):
-                return {k: relocate(v) for k, v in value.items()}
-            if isinstance(value, list):
-                return [relocate(v) for v in value]
-            if isinstance(value, str) and Path(value).suffix.lower() in extensions:
-                path = Path(value)
-                for root in roots:
-                    candidate = (root / path).resolve()
-                    if candidate.is_relative_to(root.resolve()) and candidate.is_file():
-                        destination = st_local / candidate.relative_to(root.resolve())
-                        _copy_if_missing(candidate, destination)
-                        return str(destination)
-                if not path.is_absolute() and ".." not in path.parts:
-                    for folder in ("fonts", "wzor"):
-                        dest = st_local / folder / path
-                        if dest.is_file():
-                            return str(dest)
-            return value
-
-        def copy_document(source, dest):
-            if dest.exists() or not source.is_file():
-                return False
-            try:
-                data = json.loads(source.read_text(encoding="utf-8-sig"))
-            except ValueError:
-                return _copy_if_missing(source, dest)
-            updated = relocate(data)
-            if updated == data:
-                return _copy_if_missing(source, dest)
-            _atomic_write_json(dest, updated)
-            return True
 
         # Use a consistent snapshot, never copy a live SQLite database directly.
         cache = get_default_map_tile_cache_dir(packaged=False) / "tilecache.sqlite"
@@ -346,7 +424,6 @@ def migrate_github_user_data_to_store(
                     pass  # Optional, incompatible or unavailable cache.
 
         # 1. Copy user-added or modified presets from unpackaged user presets/ and legacy install presets/
-        bundled_presets = app_root / "presets"
         for src_presets_dir in (gh_local / "presets", gh_install / "presets"):
             if src_presets_dir.is_dir():
                 for src_preset in sorted(src_presets_dir.glob("*.json")):
@@ -379,8 +456,6 @@ def migrate_github_user_data_to_store(
                     copied.append("def_layout.json (bundled)")
 
         # 3. app_preferences.json (strip GitHub-specific update state & rewrite internal preset/tile paths)
-        gh_prefs = gh_roaming / "app_preferences.json"
-        st_prefs = st_roaming / "app_preferences.json"
         if gh_prefs.is_file() and not st_prefs.exists():
             try:
                 prefs = json.loads(gh_prefs.read_text(encoding="utf-8-sig"))
@@ -410,28 +485,7 @@ def migrate_github_user_data_to_store(
                             pass
                     hp = cleaned.get("hud_profiles")
                     if isinstance(hp, list):
-                        migrated_profiles: list[str] = []
-                        for item in hp:
-                            item_str = str(item or "").strip()
-                            if not item_str:
-                                continue
-                            try:
-                                item_path = Path(item_str)
-                                if any(
-                                    item_path.is_relative_to(d)
-                                    for d in (gh_local / "presets", gh_install / "presets")
-                                ):
-                                    migrated_p = st_presets / item_path.name
-                                    if migrated_p.is_file():
-                                        item_str = str(migrated_p)
-                                    else:
-                                        bundled_p = bundled_presets / item_path.name
-                                        if bundled_p.is_file():
-                                            item_str = str(bundled_p)
-                            except Exception:
-                                pass
-                            migrated_profiles.append(item_str)
-                        cleaned["hud_profiles"] = migrated_profiles
+                        cleaned["hud_profiles"] = migrate_hud_profiles_list(hp)
                     # Keep Store map cache isolated from GitHub's default ~/.sc_h_map_tiles / ~/.telem_map_tiles
                     mt = str(cleaned.get("map_tile_cache_dir") or "").strip()
                     if mt:

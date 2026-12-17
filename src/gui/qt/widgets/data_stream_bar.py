@@ -553,6 +553,8 @@ class DataStreamBar(QWidget):
         """Odśwież przyciski na pasku presetów na podstawie listy (nazwa, ścieżka)."""
         for tile in self._preset_tiles:
             self.preset_row_layout.removeWidget(tile)
+            tile.hide()
+            tile.setParent(None)
             tile.deleteLater()
         self._preset_tiles.clear()
 

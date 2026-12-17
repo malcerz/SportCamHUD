@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.19.2 (2026-12-17)
+
+### Polski
+
+- **Nowy pasek profili HUD:** oddzielono zapisywanie profilu (**Zapisz profil...**) od dodawania profili do paska (**`+`** z wyborem dowolnego pliku `.json` bez limitu liczby kafelków).
+- **Trwała lista i kolejność profili (`hud_profiles`):** zapamiętywanie dodanych ścieżek i kolejności między uruchomieniami, usuwanie kafelka (`−`) wyłącznie z listy bez usuwania pliku z dysku, obsługa brakujących lub uszkodzonych plików bez awarii oraz jednorazowe przeniesienie starszych presetów z katalogu `presets/`.
+- **Wydajniejsze wczytywanie profilu:** pomijanie zbędnego ponownego prefetchu mapy przy zmianie profilu o identycznych ustawieniach mapy.
+- **Migracja MSIX:** bezpieczne przenoszenie listy `hud_profiles` do kontenera Microsoft Store (również po wcześniejszej migracji v2), bez nadpisywania istniejących preferencji Store.
+
+### English
+
+- **Updated HUD profile bar:** separated saving the current layout (**Save profile...**) from pinning profile tiles (**`+`** to add any `.json` file with no tile count limit).
+- **Persistent profile list and order (`hud_profiles`):** preserves pinned profile paths and tile ordering across restarts, removes tiles (`−`) from the list without deleting files from disk, handles missing or corrupted files gracefully, and seeds legacy presets once from `presets/`.
+- **Faster profile switching:** skips redundant map prefetch when the new profile keeps identical map settings.
+- **MSIX migration:** safely migrates `hud_profiles` into the Microsoft Store container (including incremental migration after an earlier v2 migration) without overwriting existing Store preferences.
+
+
 ## 1.19.1
 
 Skalowanie 4K → 480p działa szybciej na testowanych układach AMD gfx90c, Quadro P400 i Intel UHD 730. Wyniki zależą od GPU i materiału. Zoptymalizowaliśmy także standardowy filtr Lanczos i poprawiliśmy migrację danych w ramach przygotowań do obsługi MSIX. W trybie Generic materiał HLG pozostaje HLG.

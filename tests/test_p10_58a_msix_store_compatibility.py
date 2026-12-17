@@ -179,6 +179,96 @@ def test_github_to_store_migration_is_non_destructive_and_idempotent(tmp_path, m
     assert (st_local / "config" / "def_layout.json").read_text(encoding="utf-8") == '{"store_edited": true}\n'
 
 
+def test_msix_incremental_hud_profiles_migration_after_v2_marker_preserves_store_prefs(tmp_path, monkeypatch):
+    from src import msix_runtime
+
+    app_root = tmp_path / "pkg"
+    (app_root / "presets").mkdir(parents=True)
+    (app_root / "def_layout.json").write_text('{"bundled": true}\n', encoding="utf-8")
+
+    gh_roaming = tmp_path / "gh_roaming" / "SportCamHUD"
+    gh_local = tmp_path / "gh_local" / "SportCamHUD"
+    gh_install = tmp_path / "gh_install"
+    gh_roaming.mkdir(parents=True)
+    (gh_local / "presets").mkdir(parents=True)
+    (gh_install / "presets").mkdir(parents=True)
+
+    st_roaming = tmp_path / "st_roaming" / "SportCamHUD" / "Store"
+    st_local = tmp_path / "st_local" / "SportCamHUD" / "Store"
+    st_roaming.mkdir(parents=True)
+    st_local.mkdir(parents=True)
+
+    # Simulate an existing 1.19.1 MSIX install where v2 marker and Store prefs already exist,
+    # without any hud_profiles key yet.
+    (st_local / ".migrated_from_github_v2.json").write_text(
+        json.dumps({"migrated_utc": "2026-12-16T20:00:00+00:00", "copied": ["app_preferences.json"]}),
+        encoding="utf-8",
+    )
+    store_prefs_initial = {
+        "ui_language": "English",
+        "ui_theme": "Ciemny",
+        "default_export_dir": "E:/StoreExports",
+        "startup_preset": str(st_local / "presets" / "store_only.json"),
+    }
+    (st_roaming / "app_preferences.json").write_text(json.dumps(store_prefs_initial), encoding="utf-8")
+
+    # GitHub side now has hud_profiles (one in gh_local/presets, one external).
+    custom_gh_preset = gh_local / "presets" / "gh_route.json"
+    custom_gh_preset.write_text('{"indicators": {"speed_text": {"enabled": true}}}\n', encoding="utf-8")
+    ext_preset = tmp_path / "external" / "gravel.json"
+    ext_preset.parent.mkdir(parents=True)
+    ext_preset.write_text('{"indicators": {"fit_power_text": {"enabled": true}}}\n', encoding="utf-8")
+
+    gh_prefs = {
+        "ui_language": "Polski",
+        "ui_theme": "Jasny",
+        "default_export_dir": "D:/GitHubExports",
+        "hud_profiles": [str(custom_gh_preset), str(ext_preset)],
+    }
+    (gh_roaming / "app_preferences.json").write_text(json.dumps(gh_prefs), encoding="utf-8")
+
+    monkeypatch.setattr(msix_runtime, "get_current_package_full_name", lambda: "Pkg_1.19.2_x64__abc")
+    res = msix_runtime.migrate_github_user_data_to_store(
+        bundled_app_root=app_root,
+        github_roaming_dir=gh_roaming,
+        github_local_dir=gh_local,
+        github_install_dir=gh_install,
+        store_roaming_dir=st_roaming,
+        store_local_dir=st_local,
+        force=True,
+    )
+    assert res.get("migrated_incremental") == ["hud_profiles"]
+    assert (st_local / "presets" / "gh_route.json").is_file()
+
+    merged_store_prefs = json.loads((st_roaming / "app_preferences.json").read_text(encoding="utf-8"))
+    # Existing Store preferences MUST NOT be overwritten
+    assert merged_store_prefs["ui_language"] == "English"
+    assert merged_store_prefs["ui_theme"] == "Ciemny"
+    assert merged_store_prefs["default_export_dir"] == "E:/StoreExports"
+    assert merged_store_prefs["startup_preset"] == str(st_local / "presets" / "store_only.json")
+    assert merged_store_prefs["hud_profiles"] == [
+        str(st_local / "presets" / "gh_route.json"),
+        str(ext_preset),
+    ]
+
+    # If user subsequently clears hud_profiles in Store, re-running migration must NOT re-add them
+    merged_store_prefs["hud_profiles"] = []
+    (st_roaming / "app_preferences.json").write_text(json.dumps(merged_store_prefs), encoding="utf-8")
+    res2 = msix_runtime.migrate_github_user_data_to_store(
+        bundled_app_root=app_root,
+        github_roaming_dir=gh_roaming,
+        github_local_dir=gh_local,
+        github_install_dir=gh_install,
+        store_roaming_dir=st_roaming,
+        store_local_dir=st_local,
+        force=True,
+    )
+    assert res2.get("skipped") == "marker_exists"
+    after_prefs = json.loads((st_roaming / "app_preferences.json").read_text(encoding="utf-8"))
+    assert after_prefs["hud_profiles"] == []
+
+
+
 def test_store_channel_disables_github_autoupdate_and_settings_ui(tmp_path, monkeypatch):
     from PySide6.QtWidgets import QApplication
     from src import auto_update

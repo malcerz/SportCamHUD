@@ -1,5 +1,10 @@
 # SportCamHUD
 
+## 1.19.2
+
+Updated the HUD profile bar with separate **Save profile...** and **`+`** add-profile actions, persistent profile ordering across restarts (`hud_profiles`), non-destructive tile removal (`−`), faster profile switching when map settings are unchanged, and incremental MSIX profile migration.
+
+
 ## 1.19.1
 
 4K → 480p scaling is faster on the tested AMD gfx90c, Quadro P400 and Intel UHD 730. Gains vary by GPU and footage. This release also optimizes standard Lanczos and improves data migration in preparation for MSIX support. Generic preserves HLG input as HLG.
