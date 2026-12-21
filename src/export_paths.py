@@ -308,12 +308,17 @@ def save_map_tile_cache_max_gb(val: float) -> None:
     update_app_preferences({"map_tile_cache_max_gb": max(0.5, float(val))})
 
 
-def load_map_online_tiles_enabled() -> bool:
-    """Return whether online map tile downloads are allowed (default True)."""
+def load_map_online_tiles_choice() -> bool | None:
+    """Return explicit saved choice for online map tile downloads, or None if unset."""
     value = load_app_preferences().get("map_online_tiles_enabled")
     if isinstance(value, bool):
         return value
-    return True
+    return None
+
+
+def load_map_online_tiles_enabled() -> bool:
+    """Return whether online map tile downloads are allowed (False until explicitly allowed)."""
+    return load_map_online_tiles_choice() is True
 
 
 def save_map_online_tiles_enabled(enabled: bool) -> None:

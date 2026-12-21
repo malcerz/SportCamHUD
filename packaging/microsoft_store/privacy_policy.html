@@ -235,12 +235,13 @@
         </table>
       </div>
 
-      <h3>4. Cache map i zgodność z warunkami dostawców</h3>
+      <h3>4. Zgoda przy pierwszym użyciu, cache map i zgodność z warunkami dostawców</h3>
+      <p>Brak zapisanej preferencji nigdy nie jest traktowany jako zgoda na połączenie z dostawcą map. Przed pierwszym rzeczywistym połączeniem z dostawcą map dla układu HUD z mapą aplikacja pyta jednorazowo o wybór między <em>„Zezwól na pobieranie map”</em> a <em>„Korzystaj tylko z lokalnego cache”</em>; zakończenie, zatrzymanie ani błąd eksportu nie zmieniają tego wyboru.</p>
       <p>Kafelki zapisywane są lokalnie w <code>tilecache.sqlite</code> (domyślny limit 5 GB, konfigurowalny w Ustawieniach). Masowe pobieranie całych tras (prefetch) jest wyłączone dla OSM, CARTO i Esri (dozwolone wyłącznie dla własnego serwera kafelków):</p>
       <ul>
         <li><strong>OpenStreetMap:</strong> cache respektuje nagłówki HTTP (fallback 7 dni); atrybucja: <code>© OpenStreetMap contributors</code>.</li>
         <li><strong>CARTO:</strong> cache respektuje nagłówki HTTP i limit maksymalnie <strong>30 dni</strong>; atrybucja: <code>© OpenStreetMap contributors, © CARTO</code>.</li>
-        <li><strong>Esri World Imagery:</strong> wymaga własnego klucza API użytkownika; respektuje dyrektywę <code>no-cache</code> i brak świeżości; kafelki z dodatnim <code>expires_at</code> pozostają używalne lokalnie do 30 dni (powiązane z hashem klucza) do czasu wyczyszczenia cache. Monetyzacja wideo wymaga odpowiedniej licencji Esri.</li>
+        <li><strong>Esri World Imagery:</strong> wymaga własnego klucza API użytkownika; respektuje <code>no-store</code>, <code>no-cache</code> i czas świeżości HTTP; w trybie wyłączonego pobierania online (tylko z cache) wykorzystywane są wyłącznie kafelki mieszczące się w aktualnej świeżości HTTP (bez 30-dniowego archiwum offline). Monetyzacja wideo wymaga odpowiedniej licencji Esri.</li>
       </ul>
 
       <h3>5. Przechowywanie i usuwanie danych</h3>
@@ -334,12 +335,13 @@
         </table>
       </div>
 
-      <h3>4. Map Tile Caching &amp; Provider Terms</h3>
+      <h3>4. First-Use Consent, Map Tile Caching &amp; Provider Terms</h3>
+      <p>Absence of a saved preference is never treated as consent. Before the first outbound request for an active HUD map layout, the app presents a one-time choice between <em>"Allow map downloads"</em> and <em>"Use local cache only"</em>; export completion, cancellation, or failure never overwrites this choice.</p>
       <p>Tiles are stored locally in <code>tilecache.sqlite</code> (default 5 GB cap, configurable in Settings). Bulk route prefetching is disabled for OSM, CARTO, and Esri (allowed only for custom self-hosted servers):</p>
       <ul>
         <li><strong>OpenStreetMap:</strong> honors HTTP cache headers (7-day fallback); attribution: <code>© OpenStreetMap contributors</code>.</li>
         <li><strong>CARTO:</strong> honors HTTP cache headers and a <strong>30-day maximum</strong> cap; attribution: <code>© OpenStreetMap contributors, © CARTO</code>.</li>
-        <li><strong>Esri World Imagery:</strong> requires your own API key; honors <code>no-cache</code> and non-fresh responses; positive <code>expires_at</code> tiles stay usable in the key-scoped local cache for up to 30 days until cleared. Monetized video export requires an appropriate Esri license.</li>
+        <li><strong>Esri World Imagery:</strong> requires your own API key; honors <code>no-store</code>, <code>no-cache</code>, and HTTP freshness headers; in cache-only mode only HTTP-fresh Esri tiles are reused (no 30-day offline archive). Monetized video export requires an appropriate Esri license.</li>
       </ul>
 
       <h3>5. Credentials, Storage &amp; Deletion</h3>

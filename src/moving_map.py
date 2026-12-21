@@ -431,17 +431,58 @@ def get_map_tile_stats() -> dict[str, int | float]:
 
 
 _map_network_allowed: bool = True
+_export_map_network_lock_depth: int = 0
+_worker_map_network_locked: bool = False
 _map_network_lock = threading.Lock()
 
 
 def set_map_network_allowed(allowed: bool) -> None:
+    """Set the user/session map-network permission without clearing any active export lock."""
     global _map_network_allowed
     with _map_network_lock:
         _map_network_allowed = bool(allowed)
 
 
-def is_map_network_allowed() -> bool:
+def is_user_map_network_allowed() -> bool:
+    """Return the user/session map-network permission independent of temporary export locks."""
     with _map_network_lock:
+        return _map_network_allowed
+
+
+def sync_map_network_from_preferences() -> bool:
+    """Load persisted user choice (unset -> False) into session permission without touching export locks."""
+    from src.export_paths import load_map_online_tiles_enabled
+    enabled = bool(load_map_online_tiles_enabled())
+    set_map_network_allowed(enabled)
+    return enabled
+
+
+def begin_export_map_network_lock() -> None:
+    """Temporarily block map network access during an export without altering user preference."""
+    global _export_map_network_lock_depth
+    with _map_network_lock:
+        _export_map_network_lock_depth += 1
+
+
+def end_export_map_network_lock() -> None:
+    """Release one temporary export network lock without altering user preference."""
+    global _export_map_network_lock_depth
+    with _map_network_lock:
+        _export_map_network_lock_depth = max(0, _export_map_network_lock_depth - 1)
+
+
+def lock_worker_map_network() -> None:
+    """Permanently disable map network access for an export child/worker process."""
+    global _worker_map_network_locked
+    with _map_network_lock:
+        _worker_map_network_locked = True
+
+
+def is_map_network_allowed() -> bool:
+    """Effective permission: user must allow online maps AND no export lock may be active."""
+    with _map_network_lock:
+        if _worker_map_network_locked or _export_map_network_lock_depth > 0:
+            return False
         return _map_network_allowed
 
 
@@ -617,18 +658,25 @@ class TileCache:
     def _is_usable(style: str, cached_at: float | None, expires_at: float | None) -> bool:
         """Can a stored tile be drawn (Preview/export) without the network?
 
-        CARTO/OSM/custom: same as "not expired" (unchanged policy).  Esri
-        World Imagery answers with a short HTTP max-age (minutes to hours);
-        that only asks for revalidation.  The stored, key-bound tile stays
-        usable up to the provider's ``cache_max_age`` (30 days), so the disk
-        cache survives between runs like CARTO/OSM (P10.53B).
+        - Standard providers (CARTO/OSM/custom): usable when not expired
+          (honors HTTP ``Cache-Control``/``Expires`` and provider max age).
+        - Providers with ``allows_offline_cache=False`` (Esri World Imagery):
+          * When explicit cache-only/offline mode is active (``not is_map_network_allowed()``),
+            only HTTP-fresh tiles (``not _is_expired``) are reused, honoring
+            ``allows_http_cache=True`` without turning short-lived tiles into a
+            30-day offline archive.
+          * When online (revalidation permitted), a tile whose HTTP max-age
+            expired may still serve as ``stale-if-error`` up to ``cache_max_age``
+            (30 days) if ``expires_at > cached_at`` (P10.53B).
         """
+        caps = MapProviderRegistry.get_capabilities(style)
+        if not caps.allows_offline_cache and not is_map_network_allowed():
+            return not TileCache._is_expired(style, cached_at, expires_at)
         if MapProviderRegistry.resolve_provider_id(style) != "satellite":
             return not TileCache._is_expired(style, cached_at, expires_at)
         if expires_at is not None and cached_at is not None and float(expires_at) <= float(cached_at):
             # no-cache / no freshness lifetime: never used without revalidation.
             return not TileCache._is_expired(style, cached_at, expires_at)
-        caps = MapProviderRegistry.get_capabilities(style)
         if caps.cache_max_age is None or cached_at is None:
             return True
         return (time.time() - float(cached_at)) <= float(caps.cache_max_age) * 86400.0
@@ -1124,6 +1172,8 @@ class RouteTilePrefetcher:
                 return cached
 
         # Direct download fallback if event timed out or thread not running
+        if not is_map_network_allowed():
+            return None
         d = _download_tile_raw(z, x, y, self._style)
         if d:
             self._cache.put(z, x, y, self._style, d)
@@ -1157,7 +1207,7 @@ class RouteTilePrefetcher:
                     continue
 
             z, x, y = target_tile
-            if self._cache.has(z, x, y, self._style):
+            if self._cache.has(z, x, y, self._style) or not is_map_network_allowed():
                 with self._lock:
                     ev = self._priority_events.pop((z, x, y), None)
                     if ev:

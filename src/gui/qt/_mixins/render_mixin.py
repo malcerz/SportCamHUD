@@ -1752,7 +1752,7 @@ class RenderMixin:
                         "work_total": prep_tot,
                     }
                 )
-                if mgr.wait(timeout=0.25):
+                if mgr.wait(timeout=0.25) and mgr.snapshot().get("state") == "ready":
                     break
 
             if self.render_cancel_event.is_set():
@@ -2550,7 +2550,9 @@ class RenderMixin:
                 )
             return stats
         else:
-            stream_frames = stream_overlay_to_ffmpeg(**stream_kwargs)
+            from src.project_preparation import export_phase as _export_phase
+            with _export_phase(str(encoder)):
+                stream_frames = stream_overlay_to_ffmpeg(**stream_kwargs)
 
         if amd_hud_records is not None:
             from src.export_hud_report import log_hud_summary

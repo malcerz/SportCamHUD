@@ -218,6 +218,9 @@ class AppSignals(QObject):
     sig_map_progress = Signal(int, int)
     # Lightweight status text (e.g. "Mapa: przygotowywanie 123/493", "Mapa: gotowa", "")
     sig_map_status = Signal(str)
+    # First-use online map consent & persistent online/offline toggle sync
+    sig_map_consent_requested = Signal(str)
+    sig_map_online_tiles_changed = Signal(bool)
 
     # ── Export Queue ─────────────────────────────────────────────────────
 

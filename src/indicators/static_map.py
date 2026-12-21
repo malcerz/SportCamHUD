@@ -91,10 +91,13 @@ def _render_static_map_indicator(
             ci = _static_target_index(gps_track, target_dt, current_position)
             _lat, _lon = gps_track[ci][1], gps_track[ci][2]
             from src.map_renderer import viewport_tiles_for, download_tile
+            from src.moving_map import is_map_network_allowed
             from src.gui.map_viewport_prefetch import preview_viewport_prefetch
             detail_plan = viewport_tiles_for(_lat, _lon, zoom, map_w, map_h)
-            if any(not _tile_cached(z, x, y, map_style) for z, x, y in detail_plan):
+            if is_map_network_allowed() and any(not _tile_cached(z, x, y, map_style) for z, x, y in detail_plan):
                 def fill_viewport():
+                    if not is_map_network_allowed():
+                        return
                     for z, x, y in detail_plan:
                         download_tile(z, x, y, map_style, download=True, opener=preview_viewport_prefetch.opener)
                 preview_viewport_prefetch.schedule(("static", map_style, tuple(detail_plan)), fill_viewport)
@@ -131,7 +134,8 @@ def _render_static_map_indicator(
             zooms_to_cache.sort(key=lambda z: abs(z - zoom))
             
             from src.map_providers import MapProviderRegistry
-            if MapProviderRegistry.can_prefetch(map_style):
+            from src.moving_map import is_map_network_allowed
+            if MapProviderRegistry.can_prefetch(map_style) and is_map_network_allowed():
                 threading.Thread(target=precache_map_tiles, args=(gps_track, zoom, map_style, 2, zooms_to_cache), daemon=True).start()
             _is_first = True
         else:

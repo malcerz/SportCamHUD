@@ -39,6 +39,7 @@ class SettingsTab(QWidget):
         self.sig_esri_status.connect(self._update_esri_status)
         self.sig_garmin_status.connect(self._update_garmin_status)
         self.sig_strava_status.connect(self._update_strava_status)
+        self.signals.sig_map_online_tiles_changed.connect(self._sync_map_online_tiles_checkbox)
         self._build_ui()
         self._load_integration_settings()
         self._load_map_cache_settings()
@@ -986,6 +987,15 @@ class SettingsTab(QWidget):
             pass
         self._refresh_map_cache_stats()
 
+    def _sync_map_online_tiles_checkbox(self, enabled: bool) -> None:
+        """Keep the online map tiles checkbox aligned with persisted consent changes."""
+        chk = getattr(self, "chk_map_online_tiles", None)
+        if chk is None:
+            return
+        blocker = QSignalBlocker(chk)
+        chk.setChecked(bool(enabled))
+        del blocker
+
     def _on_map_online_tiles_toggled(self, checked: bool) -> None:
         """Persist and apply the user's online map tile network preference."""
         try:
@@ -993,6 +1003,7 @@ class SettingsTab(QWidget):
             from src.moving_map import set_map_network_allowed
             save_map_online_tiles_enabled(bool(checked))
             set_map_network_allowed(bool(checked))
+            self.signals.sig_map_online_tiles_changed.emit(bool(checked))
         except Exception:
             pass
 

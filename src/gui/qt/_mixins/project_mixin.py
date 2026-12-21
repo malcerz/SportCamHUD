@@ -1262,6 +1262,26 @@ class ProjectMixin:
 
         self._render_preview()
 
+    def _on_map_online_tiles_changed(self, allowed: bool) -> None:
+        """Apply user online/offline map preference change without touching saved keys or cache."""
+        from src.moving_map import set_map_network_allowed
+        from src.project_preparation import ProjectMapPreparation
+
+        set_map_network_allowed(bool(allowed))
+        mgr = ProjectMapPreparation.instance()
+        mgr.cancel()
+        if hasattr(self, "_project_map_pending_signature"):
+            self._project_map_pending_signature = None
+        if not allowed:
+            try:
+                from src.gui.map_viewport_prefetch import preview_viewport_prefetch
+                preview_viewport_prefetch.cancel()
+            except Exception:
+                pass
+        if self._project_map_enabled():
+            self._schedule_project_map_preparation(reason="online_tiles_changed")
+        self._render_preview()
+
 
 
     def _hud_prep_begin(self, generation: int, stages: tuple = ()) -> Any:
@@ -1651,7 +1671,11 @@ class ProjectMixin:
 
         import copy
 
-        from src.project_preparation import ProjectMapPreparation, map_requirements, map_signature
+        from src.project_preparation import ProjectMapPreparation, contract as _prep_contract, map_requirements, map_signature
+
+        render_worker = getattr(self, "render_worker_thread", None)
+        if _prep_contract.export_active or (render_worker is not None and render_worker.is_alive()):
+            return
 
         mgr = ProjectMapPreparation.instance()
 
@@ -1668,6 +1692,27 @@ class ProjectMixin:
                 prep.finish("map")
 
             return
+
+        from src.export_paths import load_map_online_tiles_choice
+        from src.gui.qt.map_consent import (
+            ensure_map_network_consent_for_layout,
+            layout_needs_online_map_connection,
+        )
+        if load_map_online_tiles_choice() is None and layout_needs_online_map_connection(self.layout, gps_track):
+            app = None
+            try:
+                from PySide6.QtCore import QThread
+                from PySide6.QtWidgets import QApplication
+                app = QApplication.instance()
+                on_gui = app is not None and QThread.currentThread() == app.thread()
+            except Exception:
+                on_gui = False
+            if on_gui:
+                ensure_map_network_consent_for_layout(None, self.layout, gps_track)
+            else:
+                from src.moving_map import set_map_network_allowed
+                set_map_network_allowed(False)
+                self.signals.sig_map_consent_requested.emit(reason or "map_prepare")
 
         consumers = self._project_map_consumers()
 
@@ -2473,7 +2518,7 @@ class ProjectMixin:
 
         if self._project_map_enabled():
 
-            from src.project_preparation import ProjectMapPreparation
+            from src.project_preparation import ProjectMapPreparation, contract as _prep_contract
 
             mgr = ProjectMapPreparation.instance()
 
@@ -2481,7 +2526,10 @@ class ProjectMixin:
 
             current_sig = self._project_map_signature()
 
-            if state["state"] != "preparing" and mgr.signature != current_sig:
+            render_worker = getattr(self, "render_worker_thread", None)
+            export_busy = bool(_prep_contract.export_active or (render_worker is not None and render_worker.is_alive()))
+
+            if not export_busy and state["state"] != "preparing" and mgr.signature != current_sig:
 
                 # Inputs changed after the last preparation: prepare again
 
@@ -3935,6 +3983,13 @@ class ProjectMixin:
         if not gps_track or len(gps_track) < 2:
 
             return
+
+        from src.export_paths import load_map_online_tiles_choice
+        from src.gui.qt.map_consent import layout_needs_online_map_connection
+        if load_map_online_tiles_choice() is None and layout_needs_online_map_connection(getattr(self, "layout", None), gps_track):
+            from src.moving_map import set_map_network_allowed
+            set_map_network_allowed(False)
+            self.signals.sig_map_consent_requested.emit("map_preload")
 
         generation = ctx.generation_id + 1
 

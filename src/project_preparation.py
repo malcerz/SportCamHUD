@@ -161,30 +161,28 @@ def is_accepted_missing(style: str, tile) -> bool:
 
 
 class export_phase:
-    """``with export_phase("intel"):`` - map network off + contract active."""
+    """``with export_phase("intel"):`` - temporary map network lock + contract active."""
 
     def __init__(self, label: str) -> None:
         self.label = label
-        self._previous_network = True
 
     def __enter__(self) -> "export_phase":
-        from src.moving_map import is_map_network_allowed, set_map_network_allowed
-        self._previous_network = is_map_network_allowed()
-        set_map_network_allowed(False)
+        from src.moving_map import begin_export_map_network_lock
+        begin_export_map_network_lock()
         contract.begin_export(self.label)
         return self
 
     def __exit__(self, *exc: Any) -> None:
-        from src.moving_map import set_map_network_allowed
+        from src.moving_map import end_export_map_network_lock
         contract.end_export()
-        set_map_network_allowed(self._previous_network)
+        end_export_map_network_lock()
 
 
 def enter_worker_export_phase(label: str) -> None:
     """Export worker/child process: network off for the process lifetime."""
-    from src.moving_map import set_map_network_allowed
+    from src.moving_map import lock_worker_map_network
     from src.sc_h_env import sc_h_env
-    set_map_network_allowed(False)
+    lock_worker_map_network()
     contract.begin_export(label)
     if sc_h_env("HARNESS_OFFLINE") == "1":
         install_offline_guard(label)
@@ -681,9 +679,18 @@ class ProjectMapPreparation:
     def _prepare_esri(self, req, current, progress, base) -> tuple[bool, str, int]:
         from src.integrations.credential_store import get_map_api_key
         from src.integrations.esri import esri_client, _is_credential_error
+        from src.moving_map import is_map_network_allowed
         key = get_map_api_key("esri")
         if not key:
             return False, "Mapa Esri: brak klucza API (Ustawienia → Integracje → Esri)", 0
+
+        if not is_map_network_allowed():
+            have = esri_client.has_tiles(req.tiles)
+            progress(base + len(have))
+            if len(have) == len(req.tiles):
+                return True, "", 0
+            absent = len(req.tiles) - len(have)
+            return False, f"Mapa Esri: tryb tylko z lokalnego cache — brak {absent}/{len(req.tiles)} kafelków", 0
 
         # Fast pre-validation: never attempt downloading tiles if provider authorization fails!
         try:
@@ -782,8 +789,15 @@ class ProjectMapPreparation:
         return True, "", fetched
 
     def _prepare_tilecache(self, req, current, progress, base) -> tuple[bool, str, int]:
-        from src.moving_map import _download_tile_raw, get_shared_tile_cache
+        from src.moving_map import _download_tile_raw, get_shared_tile_cache, is_map_network_allowed
         cache = get_shared_tile_cache()
+        if not is_map_network_allowed():
+            have = set(cache.has_many(req.tiles, req.style))
+            progress(base + len(have))
+            absent = len(req.tiles) - len(have)
+            if absent == 0:
+                return True, "", 0
+            return False, f"Mapa '{req.style}': tryb tylko z lokalnego cache — brak {absent}/{len(req.tiles)} kafelków", 0
         fetched = 0
         for _round in range(2):
             have = set(cache.has_many(req.tiles, req.style))

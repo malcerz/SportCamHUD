@@ -75,6 +75,11 @@ class MainWindow(QMainWindow):
         self.resize(1600, 1000)
 
         self.signals = get_signals()
+        try:
+            from src.moving_map import sync_map_network_from_preferences
+            sync_map_network_from_preferences()
+        except Exception:
+            pass
         self._render_state_active = False
         self._render_generation_id = 0
         self._project_ready = False
@@ -429,6 +434,7 @@ class MainWindow(QMainWindow):
         s.sig_error.connect(self._on_error)
         s.sig_video_info_ready.connect(self._on_video_info)
         s.sig_map_status.connect(self._on_map_status)
+        s.sig_map_consent_requested.connect(self._on_map_consent_requested, Qt.QueuedConnection)
         s.sig_hud_preparation.connect(self._on_hud_preparation)
         s.sig_telemetry_validation_request.connect(self._on_telemetry_validation_request)
         s.sig_remote_activity_selection_request.connect(self._on_remote_activity_selection_request)
@@ -450,6 +456,23 @@ class MainWindow(QMainWindow):
         block_ms = (time.perf_counter() - t0) * 1000.0
         self._last_map_status_block_ms = block_ms
         self._refresh_buy_coffee_label()
+
+    def _on_map_consent_requested(self, reason: str = "") -> None:
+        """Ask once on the GUI thread before the first outbound map tile request."""
+        ctrl = getattr(self, "controller", None)
+        layout = getattr(ctrl, "layout", None) if ctrl is not None else None
+        gps_track = (
+            ctrl._project_map_gps_track()
+            if ctrl is not None and hasattr(ctrl, "_project_map_gps_track")
+            else None
+        )
+        from src.export_paths import load_map_online_tiles_choice
+        if load_map_online_tiles_choice() is not None:
+            return
+        from src.gui.qt.map_consent import ensure_map_network_consent_for_layout
+        allowed = ensure_map_network_consent_for_layout(self, layout, gps_track)
+        if allowed and ctrl is not None and hasattr(ctrl, "_on_map_online_tiles_changed"):
+            ctrl._on_map_online_tiles_changed(True)
 
     def _on_progress(self, percent: int, text: str) -> None:
         # During export the generation-tagged render state is canonical.
@@ -799,9 +822,8 @@ class MainWindow(QMainWindow):
         super().showEvent(event)
         self._refresh_buy_coffee_label()
         try:
-            from src.export_paths import load_map_online_tiles_enabled
-            from src.moving_map import set_map_network_allowed
-            set_map_network_allowed(load_map_online_tiles_enabled())
+            from src.moving_map import sync_map_network_from_preferences
+            sync_map_network_from_preferences()
         except Exception:
             pass
 

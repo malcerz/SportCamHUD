@@ -751,7 +751,7 @@ def _render_moving_map_indicator(
                 renderer._track_outline_w = track_outline_w
                 renderer._track_outline_color = track_outline_color
 
-            from src.moving_map import track_up_working_size, TileCache
+            from src.moving_map import track_up_working_size, TileCache, is_map_network_allowed
             prefetch_size = (
                 track_up_working_size(working_size)
                 if str(cfg.get("map_orientation", "north_up")).strip().lower() == "track_up"
@@ -763,7 +763,7 @@ def _render_moving_map_indicator(
 
             # Non-blocking background precache for missing tiles
             from src.gui.map_viewport_prefetch import preview_viewport_prefetch
-            if coverage < 1.0:
+            if coverage < 1.0 and is_map_network_allowed():
                 def _detail_fill():
                     try:
                         renderer.viewport_precache(

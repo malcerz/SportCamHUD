@@ -114,6 +114,11 @@ class AppController(
         super().__init__()
         self.signals = get_signals()
         try:
+            from src.moving_map import sync_map_network_from_preferences
+            sync_map_network_from_preferences()
+        except Exception:
+            pass
+        try:
             from src.runtime_paths import get_app_root
             self.base_dir = get_app_root()
         except Exception:
@@ -481,6 +486,7 @@ class AppController(
         s.sig_save_global_settings.connect(self._on_save_global_settings)
         s.sig_map_ready.connect(self._hud_prep_request_frame, Qt.QueuedConnection)
         s.sig_map_credentials_changed.connect(self._on_map_credentials_changed)
+        s.sig_map_online_tiles_changed.connect(self._on_map_online_tiles_changed)
         s.sig_compass_prepared.connect(self._on_compass_prepared)
         s.sig_hud_model_ready.connect(self._on_hud_model_ready, Qt.QueuedConnection)
         s.sig_hud_data_prepared.connect(self._on_hud_data_prepared, Qt.QueuedConnection)

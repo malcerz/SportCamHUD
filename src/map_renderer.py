@@ -128,10 +128,16 @@ def download_tile(z: int, x: int, y: int, style: str = DEFAULT_MAP_STYLE, downlo
             return download_tile_shared(z, x, y, style, opener=opener)
         return get_shared_tile_cache().get(z, x, y, style)
 
+    caps = MapProviderRegistry.get_capabilities(style)
     cp = _cache_path(z, x, y, style)
     if cp.exists():
         try:
-            return Image.open(cp).convert("RGBA")
+            age_s = time.time() - cp.stat().st_mtime
+            max_age_days = caps.cache_max_age
+            if not caps.allows_offline_cache:
+                max_age_days = 0
+            if max_age_days is None or age_s <= float(max_age_days) * 86400.0:
+                return Image.open(cp).convert("RGBA")
         except Exception:
             pass  # corrupted — re-download
 
@@ -140,8 +146,15 @@ def download_tile(z: int, x: int, y: int, style: str = DEFAULT_MAP_STYLE, downlo
     if shared is not None:
         return shared
 
-    if not download:
+    from src.moving_map import is_map_network_allowed
+    if not download or not is_map_network_allowed():
         return None  # tylko cache, bez sieci
+
+    from src.project_preparation import contract, ExportNetworkForbidden
+    try:
+        contract.guard_network(f"static_tiles:{style}")
+    except ExportNetworkForbidden:
+        return None
 
     global _last_request_time
     elapsed = time.time() - _last_request_time

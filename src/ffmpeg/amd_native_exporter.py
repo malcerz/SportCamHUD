@@ -4784,7 +4784,8 @@ def export_amd_native_d3d11(
     # prepared with the project (src/project_preparation.py).  Verify them
     # network-free; the export never downloads or prefetches imagery.
     from src.moving_map import (
-        set_map_network_allowed, reset_map_tile_stats, get_map_tile_stats,
+        begin_export_map_network_lock, end_export_map_network_lock,
+        reset_map_tile_stats, get_map_tile_stats,
         stop_active_route_prefetcher, get_active_route_prefetcher,
     )
 
@@ -4809,7 +4810,7 @@ def export_amd_native_d3d11(
         progress_tracker.hud_work(2, 8, "map disabled")
 
     reset_map_tile_stats()
-    set_map_network_allowed(False)
+    begin_export_map_network_lock()
 
     telemetry_cache = None
     t_precompute_begin = time.perf_counter()
@@ -7627,7 +7628,7 @@ def export_amd_native_d3d11(
         raise
     finally:
         _cleanup_stop_event_relay()
-        set_map_network_allowed(True)
+        end_export_map_network_lock()
         try:
             stop_active_route_prefetcher()
         except Exception:

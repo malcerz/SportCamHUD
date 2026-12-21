@@ -43,14 +43,15 @@ Z aplikacji SportCamHUD można w pełni korzystać bez usług sieciowych:
 - Integracje Garmin Connect i Strava wymagają jawnej konfiguracji użytkownika.
 
 ### 5. Informowanie użytkownika i zgody
-- W sekcji **Ustawienia → Cache map** wyświetlana jest jawna informacja o danych przekazywanych dostawcom map (IP, `User-Agent`, współrzędne `z/x/y`, ewentualny klucz API) oraz przełącznik trybu online/offline.
+- Przy pierwszym użyciu układu HUD z mapą wymagającą połączenia sieciowego (zanim zostanie wysłane pierwsze zapytanie o kafelek) aplikacja wyświetla jednorazowy komunikat informujący o przekazywaniu adresu IP i współrzędnych kafelków z dwoma wyborami: **„Zezwól na pobieranie map”** oraz **„Korzystaj tylko z lokalnego cache”**. Brak zapisanej preferencji nie jest traktowany jako zgoda; w razie braku mapy w układzie dialog nie jest wyświetlany.
+- W sekcji **Ustawienia → Cache map** dostępny jest trwały przełącznik **„Zezwalaj na pobieranie kafelków map z internetu”** oraz informacja o danych przekazywanych dostawcom map (IP, `User-Agent`, współrzędne `z/x/y`, ewentualny klucz API). Wybór użytkownika nie jest nadpisywany przez zakończenie, zatrzymanie ani błąd eksportu.
 - W sekcji **Ustawienia → Integracje / Dane aktywności** wyświetlana jest informacja, że połączenia z Garmin Connect i Strava są nawiązywane wyłącznie po jawnej konfiguracji i logowaniu oraz że poświadczenia przechowywane są w Menedżerze poświadczeń systemu Windows.
 
 ### 6. Przechowywanie kafelków map (cache) i zgodność z warunkami dostawców
 Kafelki map zapisywane są w lokalnej bazie `tilecache.sqlite` (domyślny limit rozmiaru: 5 GB, konfigurowalny w Ustawieniach), bez masowego pobierania całych tras (`RouteTilePrefetcher` jest zablokowany dla OSM, CARTO i Esri — dozwolony wyłącznie dla własnego serwera `custom`):
 - **OpenStreetMap (OSMF):** cache respektuje nagłówki HTTP (domyślny fallback 7 dni); wymagana atrybucja `© OpenStreetMap contributors`.
 - **CARTO Basemaps:** cache respektuje nagłówki HTTP oraz twardy limit maksymalnie **30 dni**; wymagana atrybucja `© OpenStreetMap contributors, © CARTO`.
-- **Esri World Imagery:** wymaga własnego klucza API użytkownika. Cache respektuje dyrektywy `no-cache` oraz brak czasu świeżości; dla odpowiedzi z dodatnim `expires_at` aplikacja przechowuje powiązany z hashem klucza kafelek maksymalnie do 30 dni (zgodnie z polityką użytkowania P10.53B) — użytkownik może w każdej chwili usunąć kafelki przyciskiem *Wyczyść cache*. Komercyjne użycie i monetyzacja wideo wymagają odpowiedniej licencji Esri.
+- **Esri World Imagery:** wymaga własnego klucza API użytkownika. Cache respektuje dyrektywy `no-store`, `no-cache` oraz czas świeżości HTTP (`Cache-Control` / `Expires`). Po wyłączeniu pobierania map online (tryb wyłącznie z cache) dla Esri (`allows_offline_cache = False`) wykorzystywane są wyłącznie kafelki mieszczące się jeszcze w czasie świeżości HTTP — wygasłe kafelki Esri nie są traktowane jako 30-dniowe archiwum offline. Komercyjne użycie i monetyzacja wideo wymagają odpowiedniej licencji Esri.
 - Każdy użytkownik odpowiada za przestrzeganie warunków wybranego dostawcy map i umieszczanie wymaganej atrybucji w publikowanych materiałach wideo.
 
 ### 7. Klucze API, ustawienia, pamięć podręczna i usuwanie danych
@@ -107,14 +108,15 @@ You can use SportCamHUD completely without network services:
 - Garmin Connect and Strava require explicit user setup.
 
 ### 5. User Disclosure & Controls
-- **Settings → Map cache** clearly discloses the data sent to map providers (IP, `User-Agent`, `z/x/y`, optional API key) and provides the online/offline tile toggle.
+- Before the first outbound tile request for an active HUD map layout, the app presents a one-time consent prompt disclosing IP address and tile coordinate transmission with two choices: **"Allow map downloads"** and **"Use local cache only"**. Lack of a saved preference is never treated as consent, and no prompt is shown when the HUD layout has no active online map.
+- **Settings → Map cache** provides the persistent **"Allow downloading map tiles from the internet"** switch and discloses the data sent to map providers (IP, `User-Agent`, `z/x/y`, optional API key). Export completion, cancellation (`STOP`), or export errors never overwrite the user's choice.
 - **Settings → Integrations / Activity data** states that Garmin Connect and Strava connect only after explicit user setup and sign-in, with credentials stored in Windows Credential Manager.
 
 ### 6. Map Tile Caching & Provider Terms
 Tiles are stored locally in `tilecache.sqlite` (default 5 GB cap, configurable in Settings). Bulk route prefetching is disabled for OSM, CARTO, and Esri (allowed only for user-operated `custom` servers):
 - **OpenStreetMap (OSMF):** respects HTTP cache headers (7-day fallback); requires attribution `© OpenStreetMap contributors`.
 - **CARTO Basemaps:** respects HTTP cache headers and a **30-day maximum** retention cap; requires attribution `© OpenStreetMap contributors, © CARTO`.
-- **Esri World Imagery:** requires your own Esri API key. Honors `no-cache` and non-fresh responses; responses with positive `expires_at` remain usable from the key-scoped local cache for up to 30 days (per P10.53B behavior) and can be deleted anytime via *Clear cache*. Commercial/monetized video export requires an appropriate Esri license.
+- **Esri World Imagery:** requires your own Esri API key. Honors `no-store`, `no-cache`, and HTTP freshness headers (`Cache-Control` / `Expires`). When online map downloads are disabled (cache-only mode), Esri (`allows_offline_cache = False`) reuses only tiles that are still within HTTP freshness rather than serving expired tiles as a 30-day offline archive. Commercial/monetized video export requires an appropriate Esri license.
 - You are responsible for complying with the selected map provider's terms and including required attribution in published videos.
 
 ### 7. Credentials, Local Storage & Data Deletion

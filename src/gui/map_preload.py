@@ -137,25 +137,27 @@ class MapPreloadWorker:
             self.context.set_ready(overview, generation=g)
             self._finish(True, "ready")
 
-            # Level 2: background precache of full route detail tiles (zooms 14..16)
+            # Level 2: background precache of full route detail tiles (only when allowed by policy & user)
             try:
-                from src.moving_map import _lat_lon_to_tile, get_shared_tile_cache
-                detail_zooms = sorted({geom["overview_zoom"], 14, 15, 16})
-                detail_needed: set[tuple[int, int, int]] = set()
-                for dz in detail_zooms:
-                    for _, lat, lon in self.gps_track:
-                        tx, ty, _, _ = _lat_lon_to_tile(lat, lon, dz)
-                        for dx in range(-3, 4):
-                            for dy in range(-3, 4):
-                                if len(detail_needed) < DEFAULT_DETAIL_MAX_TILES:
-                                    detail_needed.add((dz, tx + dx, ty + dy))
+                from src.map_providers import MapProviderRegistry
+                from src.moving_map import _lat_lon_to_tile, get_shared_tile_cache, is_map_network_allowed
+                if is_map_network_allowed() and MapProviderRegistry.can_prefetch(self.provider):
+                    detail_zooms = sorted({geom["overview_zoom"], 14, 15, 16})
+                    detail_needed: set[tuple[int, int, int]] = set()
+                    for dz in detail_zooms:
+                        for _, lat, lon in self.gps_track:
+                            tx, ty, _, _ = _lat_lon_to_tile(lat, lon, dz)
+                            for dx in range(-3, 4):
+                                for dy in range(-3, 4):
+                                    if len(detail_needed) < DEFAULT_DETAIL_MAX_TILES:
+                                        detail_needed.add((dz, tx + dx, ty + dy))
 
-                cache = get_shared_tile_cache()
-                for dz, dx, dy in sorted(detail_needed):
-                    if self._cancel.is_set():
-                        return
-                    if not cache.has(dz, dx, dy, self.provider):
-                        download_tile_shared(dz, dx, dy, self.provider)
+                    cache = get_shared_tile_cache()
+                    for dz, dx, dy in sorted(detail_needed):
+                        if self._cancel.is_set() or not is_map_network_allowed():
+                            return
+                        if not cache.has(dz, dx, dy, self.provider):
+                            download_tile_shared(dz, dx, dy, self.provider)
             except Exception:
                 pass
         except Exception as exc:  # pragma: no cover - defensive

@@ -280,6 +280,10 @@ class EsriClient:
             contract.guard_network("esri")
         except ExportNetworkForbidden as exc:
             raise EsriError(str(exc)) from None
+        # Respect user's map online/offline preference as well.
+        from src.moving_map import is_map_network_allowed
+        if not is_map_network_allowed():
+            raise EsriError("Pobieranie kafelków map z internetu jest wyłączone (tryb tylko z lokalnego cache)")
 
         from src.integrations.credential_store import clean_map_api_key
         key = clean_map_api_key(key)
@@ -435,6 +439,19 @@ class EsriClient:
                     except Exception:
                         pass
 
+            from src.moving_map import is_map_network_allowed
+            if not is_map_network_allowed():
+                if not force and meta and meta.get("data") and cache._is_usable("satellite", meta.get("cached_at"), meta.get("expires_at")):
+                    data = meta["data"]
+                    self._store((int(z), int(x), int(y)), data)
+                    return data
+                from src.project_preparation import contract, ExportNetworkForbidden
+                try:
+                    contract.guard_network("esri")
+                except ExportNetworkForbidden as exc:
+                    raise EsriError(str(exc)) from None
+                raise EsriError("Pobieranie kafelków map z internetu jest wyłączone (tryb tylko z lokalnego cache)")
+
             try:
                 if opener is not None:
                     self._validate(key, opener=opener)
@@ -534,6 +551,10 @@ class EsriClient:
         key = get_map_api_key("esri")
         if not key:
             return 0
+        from src.moving_map import is_map_network_allowed
+        if not is_map_network_allowed():
+            usable_keys = self._disk_usable_keys(keys)
+            return len(usable_keys)
         with self._lock:
             stats["lock_wait_ms"] = (time.perf_counter() - t_begin) * 1000.0
             if time.monotonic() < self._retry_at:
@@ -773,6 +794,9 @@ class EsriClient:
             return rgba.copy()
 
     def test_connection(self):
+        from src.moving_map import is_map_network_allowed
+        if not is_map_network_allowed():
+            return False, "Pobieranie map z internetu jest wyłączone (Ustawienia → Cache map)"
         try:
             self.tile(0, 0, 0, force=True)
             return True, "Połączono"
