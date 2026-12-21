@@ -41,7 +41,7 @@ except ImportError:
 from src.sc_h_env import sc_h_env
 
 TILE_SIZE = 256
-USER_AGENT = os.environ.get("SPORTCAMHUD_USER_AGENT") or sc_h_env("USER_AGENT") or "SportCamHUD/1.0 (+https://github.com/SportCamHUD; video-telemetry-overlay)"
+USER_AGENT = os.environ.get("SPORTCAMHUD_USER_AGENT") or sc_h_env("USER_AGENT") or "SportCamHUD/1.0 (+https://github.com/malcerz/SportCamHUD; video-telemetry-overlay)"
 REQUEST_DELAY = 0.15          # fair-use delay between tile requests
 DEFAULT_ZOOM = 15
 DEFAULT_STYLE = "light_all"

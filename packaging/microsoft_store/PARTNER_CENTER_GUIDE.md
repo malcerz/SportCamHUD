@@ -1,66 +1,93 @@
-# SportCamHUD — Partner Center MSIX Publishing & Maintenance Guide
+# SportCamHUD — Partner Center MSIX Publishing & Release Guide (`1.19.2`)
+
+> **APP_VERSION:** `1.19.2`  
+> **MSIX Store Version:** `1.19.2.0` (keep 4th segment `.0` for Microsoft Store)  
+> **Verified Generic DLL SHA-256:** `8cd36776631e14029041bba08d938fcb98b5cb5d97ce0aebab33e5d8c2809053`  
+> **MSIX Pruning Config:** P10.60E (`prune_msix_stage()` in `tools/build_msix_release.py`, ~321.48 MiB `.msix`, 3,051 files, 60 license files retained)  
+> **Status:** **READY FOR OWNER INPUT** — do **not** upload `LocalDev` packages or submit to Partner Center yet.
 
 ---
 
-## 1. Missing Partner Center Data (Do uzupełnienia przed wydaniem produkcyjnym)
+## 1. One Complete Instruction for the Owner — Where to Find Partner Center Identity
 
-Do lokalnych testów pakiet używa wyłącznie tymczasowej tożsamości deweloperskiej (`SportCamHUD.LocalDev` / `CN=SportCamHUD-LocalDev-Test`). Przed zbudowaniem produkcyjnego pakietu `.msix` do wysłania w Microsoft Partner Center należy uzyskać z portalu Partner Center (**Product Identity**):
+Do **not** use `SportCamHUD.LocalDev` or `CN=SportCamHUD-LocalDev-Test` for the public Store package.
 
-1. **Package/Identity/Name** (np. `12345Publisher.SportCamHUD`)
-2. **Package/Identity/Publisher** (dokładne DN wydawcy z Partner Center, np. `CN=XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX`)
-3. **Package/Properties/PublisherDisplayName** (zweryfikowana nazwa wyświetlana wydawcy z Partner Center)
-4. **Zarezerwowana nazwa aplikacji w Microsoft Store** (`SportCamHUD` lub inna dostępna nazwa)
-5. **Publiczny adres URL polityki prywatności** (hostowany plik na bazie `PRIVACY_POLICY_PL_EN.md`)
-6. **Kategoria wiekowa (Age rating)** oraz **kategoria w Store** (np. *Photo & video* / *Multimedia design*)
-7. **Kontaktowy adres e-mail pomocy technicznej / strona WWW**
+Sign in to **[Microsoft Partner Center](https://partner.microsoft.com/dashboard)** and navigate to:
 
----
+> **Apps and games** → **SportCamHUD** (create/reserve the app name first if not created yet) → **Product management** → **Product identity**
 
-## 2. Uzasadnienie wymagania `runFullTrust` dla certyfikacji Microsoft Store
+Copy these exact values verbatim and provide them for the final Store build:
 
-Podczas zgłaszania aplikacji w Partner Center (**Submission → Properties / Notes for certification**) wklej poniższe uzasadnienie (po angielsku, dla zespołu certyfikacji Microsoft):
+1. **`Package/Identity/Name`** → passed as `--identity-name` (format e.g. `PublisherPrefix.SportCamHUD`)
+2. **`Package/Identity/Publisher`** → passed as `--publisher` (exact DN string: `CN=XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX`)
+3. **`Package/Properties/PublisherDisplayName`** → passed as `--publisher-display-name` (verified publisher display name)
+4. **`Package Family Name (PFN)`** & **`Store ID`** (for Store listing reference & post-publish deep links)
 
-> **Justification for `runFullTrust` restricted capability:**
-> SportCamHUD is a desktop Win32 hardware-accelerated video telemetry overlay and transcoding application built with Python, PySide6 (Qt 6), Direct3D 11, and vendor GPU encoding pipelines (NVIDIA NVENC/CUDA, AMD AMF, Intel oneVPL/QSV).
->
-> `runFullTrust` is required for the following core features:
-> 1. Direct access to GPU hardware acceleration APIs (Direct3D 11, DXGI adapter enumeration, NVENC, AMF, Intel oneVPL, OpenCL) and vendor-isolated native C++ DLLs.
-> 2. Spawning and managing local child processes (`ffmpeg.exe`, `ffprobe.exe`, and multiprocessing HUD worker processes) for 4K/10-bit HDR video decoding, HUD frame rendering, and live audio/video muxing.
-> 3. Reading large multi-gigabyte video and telemetry files (`.mp4`, `.mov`, `.fit`, `.gpx`) and writing exported 4K MP4 videos to user-selected local drives, removable SD/USB action-camera media, Garmin devices, and network shares via native Windows file dialogs.
-> 4. Storing optional user-supplied third-party API credentials (Esri, Strava, Garmin Connect) securely in Windows Credential Manager (`advapi32.dll` CredReadW/CredWriteW) and reading hardware GPU/CPU power sensors.
->
-> The application never modifies its read-only MSIX installation folder, stores all writable configuration/cache/logs inside the user's AppData/LocalCache container, and never requests administrator elevation (`asInvoker`).
+In addition, before submitting the package in Partner Center (**Submission → Properties / Store listings / Age ratings / Pricing and availability**), prepare:
+
+- **Public HTTPS Privacy Policy URL** — upload `packaging/microsoft_store/privacy_policy.html` after replacing `[TO BE FILLED BY OWNER]` with your publisher name and support email (do **not** publish before approval).
+- **Support Email / Website** and **IARC Age Rating questionnaire**.
+- **License Terms Declaration:** custom **GPL-3.0-or-later** license terms (`LICENSE`) rather than conflicting Standard Application License Terms (SLT), plus **Corresponding Source** public URLs (`https://github.com/malcerz/SportCamHUD/releases`).
+- **Markets & Codec Patent Review:** confirm distribution markets regarding H.264/HEVC/AAC codecs in bundled FFmpeg/`libmpv-2.dll`.
+- **Donation Link Decision:** confirm whether the optional click-only *"Buy me a coffee"* link (`buycoffee.to/malcerz`) remains disclosed in certification notes or is hidden in the Store build (Store Policy 10.8).
 
 ---
 
-## 3. Budowa finalnego pakietu MSIX pod Partner Center
+## 2. Final Store MSIX Build Command (`1.19.2.0`)
 
-Gdy masz już dokładne dane z Partner Center, zbuduj czysty pakiet z wybranego commita (np. `HEAD`) poleceniem:
+After receiving the exact Partner Center identity values, run from the clean P10.60F commit (do **not** rebuild accepted DLL/PYD, FFmpeg, `libmpv`, Python, or OpenCV):
 
 ```powershell
+# 1. Verify runtime manifests match pinned hashes (including Generic DLL 8cd36776...)
+py -3.14 -B tools\provision_runtime.py --check --vendors common,amd,intel,nvidia,generic,generic_pascal,app
+
+# 2. Build unsigned Store MSIX (Microsoft Store signs it during certification)
 py -3.14 -B tools\build_msix_release.py `
-  --commit HEAD `
+  --commit <P10_60F_COMMIT_SHA> `
   --identity-name "<PartnerCenterIdentityName>" `
   --publisher "<PartnerCenterPublisherCN>" `
   --publisher-display-name "<PartnerCenterPublisherDisplayName>" `
-  --version 1.17.5.0 `
-  --out-dir dist\msix-store-1.17.5.0
+  --version 1.19.2.0 `
+  --out-dir C:\_DEV\SportCamHUD-1.19.2-RC\Store-Final-1.19.2.0
 ```
 
-Uwagi:
-- Do wgrania do Microsoft Partner Center pakiet **nie musi być podpisany lokalnym certyfikatem** — Microsoft Store podpisuje pakiet automatycznie podczas certyfikacji i publikacji.
-- Jeśli chcesz przetestować instalację finalnego pakietu lokalnie przed wysłaniem, możesz przekazać `--pfx <plik.pfx> --pfx-password <hasło>` lub `--cert-thumbprint <SHA1>`.
-- Upewnij się przed budową, że runtime jest zgodny z manifestem:
+Notes:
+- Do **not** pass `--self-signed-dev` for the Store upload package (Microsoft Store signs the package after certification).
+- `build_msix_release.py` preserves the P10.60E `prune_msix_stage()` configuration, embeds the native Win32 x64 launcher with `PerMonitorV2` manifest (`mt.exe`-validated), retains all 60 license files + `SOURCE_PROVENANCE_MANIFEST.json`, and keeps Store AutoUpdate disabled (`is_store_managed_updates() == True`).
+- For certification submission fields, paste sections from [`CERTIFICATION_NOTES_EN.md`](CERTIFICATION_NOTES_EN.md) (`TEST92` = `INCONCLUSIVE_ANALYZER_WARNING`, `TEST88` classification, child process justification, `runFullTrust` justification, network scope, and certifier test steps).
+
+---
+
+## 3. Corresponding Source Materials (GPL-3.0-or-later)
+
+- **Generic D3D11 native DLL (`8cd36776...`):** already published at [`sc-h-d3d11-generic-p10-59l10b-8cd36776`](https://github.com/malcerz/SportCamHUD/releases/tag/sc-h-d3d11-generic-p10-59l10b-8cd36776) with its corresponding source archive (`sc-h-d3d11-generic-p10-59l10b-8cd36776-corresponding-source.zip`).
+- **FFmpeg GPLv3+ & `libmpv-2.dll` GPLv3+:** pinned source locks (`tools/ffmpeg_gpl_candidate_sources.lock.json`, `tools/libmpv_gpl_sources.lock.json`) and archives under `C:\_DEV\SportCamHUD-1.19.2-RC\CorrespondingSource\`.
+- **SportCamHUD app source archive for the final `1.19.2` commit:** regenerate from the **exact** final release commit (P10.60F, **not** `57f3de2`) before publishing `1.19.2` or submitting to the Store:
   ```powershell
-  py -3.14 -B tools\provision_runtime.py --check --vendors common,amd,intel,nvidia,generic,generic_pascal,app
+  py -3.14 -B tools\create_corresponding_source_archives.py --out-dir dist\corresponding-source-1.19.2
   ```
 
 ---
 
-## 4. Aktualizacja kolejnych wersji w Microsoft Store
+## 4. Public EXE / Portable Release Status (`P10.60D3` / `1.19.2`)
 
-1. Zwiększ wersję aplikacji w repozytorium (`src/version.py`, `pyproject.toml`, `tools/build_sfx_exe.py`, `README.md`, `README_PL.md`), np. `1.17.6`.
-2. Zadbaj, aby czteroczłonowa wersja MSIX (`--version 1.17.6.0`, lub wyższa w polu Build/Revision) była **ściśle wyższa** od wersji opublikowanej w Store (`Major.Minor.Build.Revision`, przy czym Store zazwyczaj zastrzega ostatni człon `Revision` lub wymaga rosnących numerów).
-3. Zaktualizuj listę zmian w `STORE_LISTING_PL_EN.md`.
-4. Zbuduj nowy plik `.msix` tymi samymi wartościami `--identity-name`, `--publisher` i `--publisher-display-name` z Partner Center.
-5. Wyślij nowy `.msix` w nowej submisji w Partner Center — Store przeprowadzi automatyczną aktualizację po stronie użytkowników, zachowując ich ustawienia, układ HUD, presety, kolejkę i cache w kontenerze `Packages\<PackageFamilyName>\LocalCache`.
+- **Current GitHub status (verified via `git ls-remote origin`):**
+  - `origin/main` is at `6d023d250d3f17cc6d5afc00f8c219300533d4c6` (`1.19.1`).
+  - Public tags on `origin`: `portable-1.19.0-cb3b6fc...`, `portable-1.19.1-6d023d2...`.
+  - **No `1.19.2` release or tag has been published yet (`P10.60D3` NOT published).**
+- **Existing RC artifacts warning:**
+  - `C:\_DEV\SportCamHUD-1.19.2-RC\SportCamHUD-1.19.2-win64.exe` and `.zip` were built from older commit **`57f3de2`** (P10.60D2) — do **not** label or publish them as builds of `616eda8` (P10.60E) or the newer P10.60F commit!
+- **Updated Release Plan for `1.19.2` (do NOT execute without owner approval):**
+  1. Owner reviews and approves pushing `main` (including P10.60D1 `4f7d396`, P10.60D2 `57f3de2`, P10.60E `9bbb730` + `616eda8`, and P10.60F commit).
+  2. Rebuild clean Portable ZIP + SFX EXE `1.19.2` from the exact P10.60F release commit using `tools/build_portable_release.py` and `tools/build_sfx_exe.py` (with verified unchanged runtime DLL/PYD hashes).
+  3. Regenerate `SportCamHUD-1.19.2-<commit>-source.zip` and `SHA256SUMS.txt` for that exact commit (keep `runtime-p10-59l3`, `runtime-p10-59l4`, and `sc-h-d3d11-generic-p10-59l10b-8cd36776` linked).
+  4. Smoke-test the rebuilt EXE/ZIP (version `1.19.2`, live mux export, map online/offline toggle, clean shutdown).
+  5. Create new public tag `portable-1.19.2-<commit>` (never modifying existing `1.19.0`/`1.19.1` tags) and publish GitHub Release `1.19.2` with matching EXE, ZIP, SHA256SUMS, and Corresponding Source archives.
+  6. Publish reviewed `privacy_policy.html` to a permanent HTTPS URL.
+  7. Build final Store MSIX `1.19.2.0` from the **same** P10.60F commit using real Partner Center identity, attach `CERTIFICATION_NOTES_EN.md` and privacy URL, and submit to Microsoft Partner Center.
+
+---
+
+## 5. Subsequent Store Updates
+
+For future releases (`1.19.3`, etc.): bump `APP_VERSION`, use strictly increasing 4-part MSIX versions ending in `.0`, keep identical Partner Center `Identity/Name`, `Publisher`, and `PublisherDisplayName`, update `STORE_LISTING_PL_EN.md` and `privacy_policy.html` if needed, and regenerate Corresponding Source archives for the exact commit.

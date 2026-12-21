@@ -312,6 +312,17 @@ class SettingsTab(QWidget):
 
         self.cmb_auto_source.currentIndexChanged.connect(self._on_auto_source_changed)
 
+        integ_privacy = QLabel(
+            tr(
+                "Połączenia z Garmin Connect i Strava są nawiązywane wyłącznie po Twojej jawnej konfiguracji "
+                "i logowaniu. Tokeny sesji oraz klucze API są przechowywane lokalnie w Menedżerze poświadczeń "
+                "systemu Windows (nie w plikach układów ani logach)."
+            )
+        )
+        integ_privacy.setStyleSheet("color: #888888; font-size: 11px; font-weight: normal;")
+        integ_privacy.setWordWrap(True)
+        integ_form.addRow(integ_privacy)
+
         vbox.addWidget(integ_group)
 
         self.esri_group = QGroupBox(tr("Integracje → Esri World Imagery"))
@@ -901,7 +912,19 @@ class SettingsTab(QWidget):
         row_stats.addStretch()
         cache_form.addRow(tr("Aktualny rozmiar:"), row_stats)
 
-        # 4. Przycisk „Wyczyść cache”
+        # 4. Zezwolenie na pobieranie kafelków z internetu (tryb online / offline)
+        self.chk_map_online_tiles = QCheckBox(tr("Zezwalaj na pobieranie kafelków map z internetu"))
+        self.chk_map_online_tiles.setChecked(True)
+        self.chk_map_online_tiles.setToolTip(
+            tr(
+                "Gdy wyłączone, aplikacja korzysta wyłącznie z lokalnego cache kafelków i nie wysyła "
+                "zapytań sieciowych do dostawców map (OSM, CARTO, Esri)."
+            )
+        )
+        self.chk_map_online_tiles.toggled.connect(self._on_map_online_tiles_toggled)
+        cache_form.addRow(self.chk_map_online_tiles)
+
+        # 5. Przycisk „Wyczyść cache”
         row_actions = QHBoxLayout()
         self.btn_clear_map_cache = QPushButton(tr("Wyczyść cache"))
         self.btn_clear_map_cache.setMinimumHeight(28)
@@ -915,11 +938,15 @@ class SettingsTab(QWidget):
         row_actions.addStretch()
         cache_form.addRow("", row_actions)
 
-        # Informacja licencyjna
+        # Informacja licencyjna i prywatności
         info = QLabel(
-            tr("Esri World Imagery korzysta z trwałego cache SQLite zgodnie z nagłówkami HTTP. "
-            "CARTO i OpenStreetMap również korzystają z cache dyskowego. Aktualny rozmiar "
-            "i liczba kafelków obejmują Esri. Wyczyść cache usuwa także kafelki Esri.")
+            tr(
+                "Przy włączonej mapie i pobieraniu online aplikacja przesyła do dostawcy "
+                "(OpenStreetMap, CARTO, Esri World Imagery lub własny serwer) adres IP, User-Agent, "
+                "współrzędne kafelków (z/x/y) oraz ewentualny klucz API. Domyślny styl Esri bez zapisanego "
+                "klucza nie wysyła żądań. Wyłączenie opcji powyżej przełącza mapy w tryb wyłącznie z cache. "
+                "Wyczyść cache usuwa także kafelki Esri."
+            )
         )
         info.setStyleSheet("color: #888888; font-size: 11px; font-weight: normal;")
         info.setWordWrap(True)
@@ -942,14 +969,32 @@ class SettingsTab(QWidget):
     def _load_map_cache_settings(self) -> None:
         """Załaduj ustawienia cache map z preferencji."""
         try:
-            from src.export_paths import load_map_tile_cache_dir, load_map_tile_cache_max_gb
+            from src.export_paths import (
+                load_map_online_tiles_enabled,
+                load_map_tile_cache_dir,
+                load_map_tile_cache_max_gb,
+            )
             c_dir = load_map_tile_cache_dir()
             self.edit_map_cache_dir.setText(str(c_dir))
             max_gb = int(load_map_tile_cache_max_gb())
             self.spin_map_cache_max_gb.setValue(max_gb)
+            online_enabled = bool(load_map_online_tiles_enabled())
+            blocker = QSignalBlocker(self.chk_map_online_tiles)
+            self.chk_map_online_tiles.setChecked(online_enabled)
+            del blocker
         except Exception:
             pass
         self._refresh_map_cache_stats()
+
+    def _on_map_online_tiles_toggled(self, checked: bool) -> None:
+        """Persist and apply the user's online map tile network preference."""
+        try:
+            from src.export_paths import save_map_online_tiles_enabled
+            from src.moving_map import set_map_network_allowed
+            save_map_online_tiles_enabled(bool(checked))
+            set_map_network_allowed(bool(checked))
+        except Exception:
+            pass
 
     def _refresh_map_cache_stats(self) -> None:
         """Odśwież wyświetlanie rozmiaru i liczby kafelków w GUI."""

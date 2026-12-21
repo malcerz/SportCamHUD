@@ -33,7 +33,7 @@ from src.sc_h_env import sc_h_env
 
 TILE_URL = MAP_STYLES[DEFAULT_MAP_STYLE]
 TILE_SIZE = 256
-USER_AGENT = os.environ.get("SPORTCAMHUD_USER_AGENT") or sc_h_env("USER_AGENT") or "SportCamHUD/1.0 (+https://github.com/SportCamHUD; video-telemetry-overlay)"
+USER_AGENT = os.environ.get("SPORTCAMHUD_USER_AGENT") or sc_h_env("USER_AGENT") or "SportCamHUD/1.0 (+https://github.com/malcerz/SportCamHUD; video-telemetry-overlay)"
 REQUEST_DELAY = 0.15  # seconds between tile requests (fair use)
 CACHE_DIR: Optional[Path] = None
 _MAX_TILES_PER_RENDER = 20  # prevent runaway downloads

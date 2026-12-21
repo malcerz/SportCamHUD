@@ -1727,5 +1727,9 @@
   "−0,1 s": "−0.1 s",
   "⏸ Pauza": "⏸ Pause",
   "⏹ STOP": "⏹ Stop",
-  "✂ Wytnij": "✂ Cut"
+  "✂ Wytnij": "✂ Cut",
+  "Połączenia z Garmin Connect i Strava są nawiązywane wyłącznie po Twojej jawnej konfiguracji i logowaniu. Tokeny sesji oraz klucze API są przechowywane lokalnie w Menedżerze poświadczeń systemu Windows (nie w plikach układów ani logach).": "Connections to Garmin Connect and Strava occur only after your explicit setup and sign-in. Session tokens and API keys are stored locally in Windows Credential Manager (never in layout files or logs).",
+  "Zezwalaj na pobieranie kafelków map z internetu": "Allow downloading map tiles from the internet",
+  "Gdy wyłączone, aplikacja korzysta wyłącznie z lokalnego cache kafelków i nie wysyła zapytań sieciowych do dostawców map (OSM, CARTO, Esri).": "When disabled, the app uses only the local tile cache and sends no network requests to map providers (OSM, CARTO, Esri).",
+  "Przy włączonej mapie i pobieraniu online aplikacja przesyła do dostawcy (OpenStreetMap, CARTO, Esri World Imagery lub własny serwer) adres IP, User-Agent, współrzędne kafelków (z/x/y) oraz ewentualny klucz API. Domyślny styl Esri bez zapisanego klucza nie wysyła żądań. Wyłączenie opcji powyżej przełącza mapy w tryb wyłącznie z cache. Wyczyść cache usuwa także kafelki Esri.": "When the map and online downloads are enabled, the app sends your IP address, User-Agent, tile coordinates (z/x/y), and any configured API key to the provider (OpenStreetMap, CARTO, Esri World Imagery, or your custom server). The default Esri style sends no requests without a saved key. Turning off the option above switches maps to cache-only mode. Clear cache also removes Esri tiles."
 }

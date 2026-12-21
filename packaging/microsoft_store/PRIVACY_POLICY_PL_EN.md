@@ -1,83 +1,133 @@
-# SportCamHUD — Privacy Policy / Polityka Prywatności (Draft for Microsoft Store)
+# SportCamHUD — Privacy Policy / Polityka Prywatności (`1.19.2`)
 
-*Effective date / Data obowiązywania: 2026-12-04*
-
----
-
-## English Version
-
-### 1. Overview
-**SportCamHUD** is a local desktop video telemetry overlay and export application. Your video recordings, telemetry files, layouts, and rendered outputs are processed locally on your Windows PC. SportCamHUD does **not** operate its own telemetry collection server, does **not** include third-party advertising SDKs, and does **not** sell or share your personal data.
-
-### 2. Local File & Telemetry Processing
-- **Video & Activity Files:** `.mp4`, `.mov`, `.m4v`, `.fit`, `.gpx`, and embedded GoPro GPMF / DJI telemetry streams (including GPS coordinates, timestamps, speed, elevation, heart rate, cadence, power, temperature, and IMU sensor data) are read from locations you explicitly select (local drives, USB/SD card readers, Garmin devices, or network shares) and processed locally.
-- **Exported Videos:** Rendered video files are saved exclusively to the destination folder you select or next to the source video.
-- **No Cloud Upload by Default:** SportCamHUD never uploads your videos or activity files unless you explicitly trigger an optional integration.
-
-### 3. Network Connections & Third-Party Map Providers
-Network requests occur only when you enable or use online features:
-- **Map Tile Providers:** When a track map indicator is enabled or previewed, SportCamHUD downloads map tiles over HTTPS for the visible route region from:
-  - **OpenStreetMap (`tile.openstreetmap.org`)** — subject to the [OSMF Tile Usage Policy](https://operations.osmfoundation.org/policies/tiles/) and Privacy Policy. No bulk route pre-scraping is performed.
-  - **CARTO (`basemaps.cartocdn.com`)** — requires your own CARTO API key; subject to [CARTO Basemap Terms](https://carto.com/legal/basemap-terms/).
-  - **Esri World Imagery (`arcgis.com`)** — requires your own Esri API key; subject to Esri Terms of Use.
-  Each tile request transmits only the tile coordinates (`z/x/y`) derived from your GPS track region, your `User-Agent`, and (for CARTO/Esri) your API key.
-- **Optional Activity Integrations:**
-  - **Garmin Connect:** Active only if you choose **Garmin Connect** in Settings and sign in explicitly via the authentication dialog. Used solely to search and download matching `.fit`/`.gpx` activities for your loaded video.
-  - **Strava:** Active only if you enter your own Strava Client ID/Secret and authorize via OAuth in Settings. Used solely to download matching `.gpx`/streams for your video.
-  - **YouTube Upload:** Disabled in the UI (`ENABLE_YOUTUBE_UPLOAD_UI = False`).
-- **Update Checks:**
-  - **Microsoft Store Edition (MSIX):** All application updates are handled exclusively by the Microsoft Store; GitHub update checks are disabled.
-  - **GitHub Edition (EXE/Portable ZIP):** Checks `https://api.github.com/repos/malcerz/SportCamHUD/releases/latest` at most once per 24 hours (or manually) when enabled in Settings.
-- **Optional Support Link:** Clicking the optional *"Buy me a coffee"* link opens `https://buycoffee.to/malcerz` in your default web browser only on explicit click.
-
-### 4. API Keys & Credentials Storage
-- Your Esri API key, Strava Client Secret/tokens, and Garmin Connect session tokens are stored locally in **Windows Credential Manager** (protected by Windows per-user DPAPI/credential vault), never in plain-text layout files or export logs. Secrets are automatically redacted in diagnostic logs.
-
-### 5. Local Caches, Settings & Logs
-- **User Settings & State:** Preferences (`app_preferences.json`), active layout (`def_layout.json`), user presets, export queue (`export_queue.json`), and per-material time sync offsets (`telemetry_sync.json`) are stored locally in your user profile (isolated inside the Store package container for the MSIX edition).
-- **Caches:** Processed telemetry cache (`cache/`), optional remote activity cache (`remote_telemetry/`), and bounded SQLite map tile cache (`tilecache.sqlite`, respecting provider HTTP cache headers and CARTO's 30-day maximum) are stored locally.
-- **Diagnostic Logs:** Export logs next to output MP4s are **off by default** and enabled only if you turn on *"Save export logs"* in Settings.
-
-### 6. Data Retention & Deletion
-You are in full control of all locally stored data:
-- **Telemetry Cache:** Click **Settings → Clear cache** to remove generated media telemetry caches.
-- **Map Tile Cache:** Click **Settings → Map cache → Clear cache** to delete cached map tiles (including Esri tiles).
-- **Credentials & Integrations:** Click **Delete key** (Esri) or **Disconnect** (Garmin/Strava) in Settings, or remove entries directly in **Windows Credential Manager**.
-- **Complete Removal:** Uninstalling the Microsoft Store MSIX package removes the entire isolated application container (`Packages\<PackageFamilyName>`), including all Store-scoped preferences, layouts, caches, and logs.
-
-### 7. Contact
-For privacy questions or support, contact the publisher via the repository/support contact listed on the Microsoft Store product page.
+*Effective date / Data obowiązywania: 2026-12-21*  
+*Status: Ready for owner review and HTTPS publication — **not published yet**.*  
+*Publisher / Controller fields marked `[TO BE FILLED BY OWNER]` must be completed before publishing on the SportCamHUD website and submitting to Microsoft Partner Center.*
 
 ---
 
 ## Wersja Polska (`pl-PL`)
 
 ### 1. Informacje ogólne
-**SportCamHUD** jest lokalną aplikacją desktopową do nakładania telemetrii HUD i eksportu wideo. Wszystkie nagrania wideo, pliki telemetryczne, układy wskaźników oraz eksportowane filmy są przetwarzane lokalnie na komputerze użytkownika z systemem Windows. Aplikacja **nie** prowadzi własnego serwera zbierającego telemetrię użytkowników, **nie** zawiera zewnętrznych modułów reklamowych i **nie** sprzedaje ani nie udostępnia danych osobowych.
+**SportCamHUD** jest lokalną aplikacją desktopową dla systemu Windows do nakładania telemetrii HUD na nagrania wideo z kamer sportowych i ich eksportu. Nagrania wideo, dźwięk, pliki aktywności (`.fit`, `.gpx`, osadzone strumienie GoPro GPMF i DJI), układy HUD oraz wyeksportowane filmy są przetwarzane **lokalnie na komputerze użytkownika**.
+
+SportCamHUD:
+- **nie** prowadzi własnego serwera zbierającego dane lub telemetrię użytkowników,
+- **nie** zawiera reklamowych ani analitycznych bibliotek SDK,
+- **nie** przesyła nagrań wideo do chmury (wysyłanie na YouTube jest wyłączone w interfejsie: `ENABLE_YOUTUBE_UPLOAD_UI = False`),
+- **nie** sprzedaje ani nie udostępnia danych osobowych podmiotom trzecim.
 
 ### 2. Przetwarzanie plików lokalnych i telemetrii
-- **Pliki wideo i aktywności:** Pliki `.mp4`, `.mov`, `.m4v`, `.fit`, `.gpx` oraz osadzone strumienie GoPro GPMF / DJI (w tym współrzędne GPS, znaczniki czasu, prędkość, wysokość, tętno, kadencja, moc, temperatura oraz dane IMU) są odczytywane wyłącznie z lokalizacji wybranych przez użytkownika (dyski lokalne, nośniki USB/SD, urządzenia Garmin, zasoby sieciowe) i przetwarzane lokalnie.
-- **Eksportowane filmy:** Gotowe pliki MP4 są zapisywane wyłącznie w wybranym przez użytkownika folderze docelowym lub obok pliku źródłowego.
+- Aplikacja odczytuje wyłącznie pliki wybrane przez użytkownika (dyski lokalne, karty SD/USB, udziały sieciowe): `.mp4`, `.mov`, `.m4v`, `.fit`, `.gpx` oraz strumienie GoPro GPMF / DJI (współrzędne GPS, znaczniki czasu, prędkość, wysokość, tętno, kadencja, moc, temperatura, dane IMU).
+- Wybrane wskaźniki oraz mapa trasy mogą utrwalić te dane w obrazie eksportowanego pliku MP4. Sprawdź plik wynikowy przed jego udostępnieniem.
+- Eksportowane pliki wideo są zapisywane wyłącznie w katalogu wskazanym przez użytkownika (lub obok pliku źródłowego). Dźwięk jest dołączany bezpośrednio z oryginalnego MP4 w trybie **LIVE MUX** (bez pośrednich plików audio).
 
-### 3. Połączenia sieciowe i dostawcy map
-Połączenia sieciowe są nawiązywane wyłącznie wtedy, gdy użytkownik korzysta z odpowiednich funkcji:
-- **Dostawcy kafelków map:** Gdy wskaźnik mapy jest włączony, aplikacja pobiera przez HTTPS kafelki map dla widocznego obszaru trasy z:
-  - **OpenStreetMap (`tile.openstreetmap.org`)** — zgodnie z polityką korzystania z kafelków OSMF (bez masowego pobierania tras).
-  - **CARTO (`basemaps.cartocdn.com`)** — wymaga własnego klucza API użytkownika (maksymalny czas cache: 30 dni).
-  - **Esri World Imagery (`arcgis.com`)** — wymaga własnego klucza API użytkownika; cache respektuje nagłówki HTTP.
-  Żądanie kafelka przekazuje wyłącznie współrzędne kafelka (`z/x/y`), nagłówek `User-Agent` oraz (dla CARTO/Esri) klucz API użytkownika.
-- **Opcjonalne integracje (Garmin Connect, Strava):** Aktywne wyłącznie po wyraźnym włączeniu i zalogowaniu przez użytkownika w zakładce Ustawienia; służą wyłącznie do pobrania pasujących plików aktywności dla wczytanego filmu. Wysyłanie na YouTube jest wyłączone w interfejsie.
-- **Aktualizacje:** Wersja z **Microsoft Store (MSIX)** jest aktualizowana wyłącznie przez Microsoft Store (sprawdzanie wydań na GitHubie jest wyłączone). Wersja GitHub sprawdza `api.github.com` maksymalnie raz na 24 godziny lub na żądanie użytkownika.
-- **Opcjonalny link wsparcia:** Kliknięcie linku *„Postaw mi kawę”* otwiera stronę `https://buycoffee.to/malcerz` w domyślnej przeglądarce wyłącznie po kliknięciu przez użytkownika.
+### 3. Połączenia sieciowe i zewnętrzni dostawcy usług
 
-### 4. Przechowywanie kluczy API i danych logowania
-- Klucz API Esri, dane klienta Strava oraz tokeny sesji Garmin Connect są przechowywane lokalnie w **Menedżerze poświadczeń systemu Windows (Windows Credential Manager)**. Wrażliwe tokeny są automatycznie maskowane w logach.
+| Usługa | Kiedy następuje pierwsze połączenie | Jakie dane są przesyłane | Jak uniknąć / tryb offline |
+|---|---|---|---|
+| **OpenStreetMap** (`tile.openstreetmap.org`) | Po włączeniu stylu `osm` na mapie trasy (`track_map`), wczytaniu pliku z GPS i przy włączonej opcji pobierania kafelków online | Adres IP, nagłówek `User-Agent`, współrzędne kafelków (`z/x/y`) wskazujące obszar trasy | Wyłącz **Ustawienia → Cache map → Zezwalaj na pobieranie kafelków map z internetu** lub użyj układu bez mapy |
+| **CARTO Basemaps** (`basemaps.cartocdn.com`) | Tylko po zapisaniu własnego klucza API CARTO, wyborze stylu CARTO, wczytaniu GPS i włączonym pobieraniu online | Adres IP, `User-Agent`, `z/x/y`, własny klucz API użytkownika | Ten sam przełącznik lub usunięcie klucza API |
+| **Esri World Imagery** (`ibasemaps-api.arcgis.com` / `basemapstyles-api.arcgis.com`) | Domyślny układ `satellite` **nie wysyła żadnych żądań** bez zapisanego własnego klucza API Esri (`premium:user:basemaps`). Po zapisaniu klucza — jak wyżej | Adres IP, `User-Agent`, `z/x/y`, własny klucz API użytkownika | Brak klucza = brak połączeń; można też wyłączyć pobieranie online lub usunąć klucz |
+| **Własny serwer kafelków (Custom)** | Tylko po ręcznym skonfigurowaniu własnego URL przez użytkownika | Adres IP, `User-Agent`, `z/x/y` | Ten sam przełącznik lub wyczyszczenie URL |
+| **Garmin Connect** (`sso.garmin.com`, `diauth.garmin.com`, `connectapi.garmin.com`) | Wyłącznie po jawnym kliknięciu *Ustawienia → Integracje → Połącz z Garmin Connect* i zalogowaniu | Jednorazowy ticket SSO / tokeny OAuth2 (hasło nie jest zapisywane), zapytania o aktywności dopasowane do nagrania | Nie łączyć konta / kliknąć *Rozłącz* |
+| **Strava** (`www.strava.com/oauth/*`, `/api/v3`) | Wyłącznie po wpisaniu własnego Client ID/Secret i zakończeniu autoryzacji OAuth w przeglądarce | Kod autoryzacyjny / tokeny OAuth2, zapytania o aktywności i strumienie | Nie konfigurować / usunąć dane klienta |
+| **GitHub Releases API** (`api.github.com`) | **Microsoft Store (MSIX): całkowicie wyłączone.** W edycji GitHub EXE/ZIP: maks. raz na 24 h lub ręcznie | Standardowe żądanie HTTPS GET o najnowszą wersję (bez danych osobowych i nagrań) | W Store zarządzane przez Microsoft Store; w EXE można wyłączyć w *Ustawieniach* |
+| **Buy Me a Coffee** (`buycoffee.to/malcerz`) | Wyłącznie po jawnym kliknięciu linku *„Postaw mi kawę”* (otwiera domyślną przeglądarkę) | Standardowe żądanie przeglądarki | Nie klikać linku |
 
-### 5. Cache lokalny, ustawienia i logi
-- Ustawienia (`app_preferences.json`), aktywny układ (`def_layout.json`), własne presety, kolejka eksportu, synchronizacja telemetrii, cache telemetrii, cache map (`tilecache.sqlite`) oraz opcjonalne logi są przechowywane lokalnie w profilu użytkownika (w wersji MSIX w izolowanym kontenerze pakietu Store). Zapis logów eksportu obok plików wideo jest domyślnie wyłączony.
+### 4. Praca bez dostępu do internetu (tryb offline)
+Z aplikacji SportCamHUD można w pełni korzystać bez usług sieciowych:
+- Import wideo, odczytywanie telemetrii (`.fit`, `.gpx`, GPMF, DJI), edycja układu HUD, podgląd i eksport wideo działają całkowicie lokalnie.
+- Domyślny układ wydawniczy nie wysyła żądań do Esri bez zapisanego klucza API.
+- Przełącznik **Ustawienia → Cache map → Zezwalaj na pobieranie kafelków map z internetu** pozwala trwale wyłączyć pobieranie kafelków online i korzystać wyłącznie z lokalnego cache SQLite.
+- Integracje Garmin Connect i Strava wymagają jawnej konfiguracji użytkownika.
 
-### 6. Usuwanie danych
-- **Cache telemetrii:** *Ustawienia → Czyść cache*.
-- **Cache map:** *Ustawienia → Cache map → Wyczyść cache*.
-- **Klucze API i sesje:** *Usuń klucz* / *Rozłącz* w Ustawieniach lub w Menedżerze poświadczeń Windows.
-- **Pełne usunięcie:** Odinstalowanie pakietu MSIX Microsoft Store automatycznie usuwa cały izolowany kontener danych aplikacji z urządzenia.
+### 5. Informowanie użytkownika i zgody
+- W sekcji **Ustawienia → Cache map** wyświetlana jest jawna informacja o danych przekazywanych dostawcom map (IP, `User-Agent`, współrzędne `z/x/y`, ewentualny klucz API) oraz przełącznik trybu online/offline.
+- W sekcji **Ustawienia → Integracje / Dane aktywności** wyświetlana jest informacja, że połączenia z Garmin Connect i Strava są nawiązywane wyłącznie po jawnej konfiguracji i logowaniu oraz że poświadczenia przechowywane są w Menedżerze poświadczeń systemu Windows.
+
+### 6. Przechowywanie kafelków map (cache) i zgodność z warunkami dostawców
+Kafelki map zapisywane są w lokalnej bazie `tilecache.sqlite` (domyślny limit rozmiaru: 5 GB, konfigurowalny w Ustawieniach), bez masowego pobierania całych tras (`RouteTilePrefetcher` jest zablokowany dla OSM, CARTO i Esri — dozwolony wyłącznie dla własnego serwera `custom`):
+- **OpenStreetMap (OSMF):** cache respektuje nagłówki HTTP (domyślny fallback 7 dni); wymagana atrybucja `© OpenStreetMap contributors`.
+- **CARTO Basemaps:** cache respektuje nagłówki HTTP oraz twardy limit maksymalnie **30 dni**; wymagana atrybucja `© OpenStreetMap contributors, © CARTO`.
+- **Esri World Imagery:** wymaga własnego klucza API użytkownika. Cache respektuje dyrektywy `no-cache` oraz brak czasu świeżości; dla odpowiedzi z dodatnim `expires_at` aplikacja przechowuje powiązany z hashem klucza kafelek maksymalnie do 30 dni (zgodnie z polityką użytkowania P10.53B) — użytkownik może w każdej chwili usunąć kafelki przyciskiem *Wyczyść cache*. Komercyjne użycie i monetyzacja wideo wymagają odpowiedniej licencji Esri.
+- Każdy użytkownik odpowiada za przestrzeganie warunków wybranego dostawcy map i umieszczanie wymaganej atrybucji w publikowanych materiałach wideo.
+
+### 7. Klucze API, ustawienia, pamięć podręczna i usuwanie danych
+- **Klucze i tokeny:** Klucz API Esri, dane klienta Strava i tokeny sesji Garmin Connect przechowywane są lokalnie w **Menedżerze poświadczeń systemu Windows** (DPAPI) i automatycznie maskowane w logach.
+- **Ustawienia i cache edycji Store (MSIX):** Przechowywane w izolowanym katalogu użytkownika edycji Store (`%APPDATA%\SportCamHUD\Store`, `%LOCALAPPDATA%\SportCamHUD\Store`), nigdy w `WindowsApps`. Zapis logów eksportu obok plików wideo jest domyślnie wyłączony.
+- **Jednorazowa migracja (Store):** Przy pierwszym uruchomieniu edycji Store aplikacja może nieinwazyjnie skopiować ustawienia, presety, kolejkę, fonty, grafiki i spójną migawkę cache map z wcześniejszej instalacji EXE (bez usuwania danych źródłowych).
+- **Usuwanie danych:**
+  - *Cache telemetrii:* **Ustawienia → Wydajność → Czyść cache**.
+  - *Cache map (OSM, CARTO, Esri):* **Ustawienia → Cache map → Wyczyść cache**.
+  - *Poświadczenia:* przycisk *Usuń klucz* / *Rozłącz* w Ustawieniach lub bezpośrednio w Menedżerze poświadczeń Windows.
+  - *Odinstalowanie MSIX:* usuwa pakiet i powiązany kontener aplikacji (przed odinstalowaniem wykonaj kopię własnych presetów i projektów).
+
+### 8. Wydawca i kontakt w sprawach prywatności
+- **Wydawca / Administrator danych:** `[TO BE FILLED BY OWNER — nazwa/imię i nazwisko wydawcy z Partner Center]`
+- **E-mail wsparcia / prywatności:** `[TO BE FILLED BY OWNER — adres e-mail z Partner Center]`
+- **Repozytorium i kod źródłowy (GPL-3.0-or-later):** https://github.com/malcerz/SportCamHUD (nie umieszczaj prywatnych danych ani tras w publicznych zgłoszeniach).
+
+---
+
+## English Version (`en-US`)
+
+### 1. Overview
+**SportCamHUD** is a local Windows desktop application for overlaying telemetry HUD graphics onto action-camera video and exporting rendered MP4 files. Videos, audio, activity files (`.fit`, `.gpx`, embedded GoPro GPMF and DJI streams), HUD layouts, and exported outputs are processed **locally on your computer**.
+
+SportCamHUD:
+- does **not** operate its own telemetry or analytics collection server,
+- does **not** include advertising or tracking SDKs,
+- does **not** upload videos to the cloud (YouTube upload is disabled in the UI: `ENABLE_YOUTUBE_UPLOAD_UI = False`),
+- does **not** sell or share personal data with third parties.
+
+### 2. Local File & Telemetry Processing
+- The app reads only files explicitly selected by you (local drives, SD/USB cards, network shares): `.mp4`, `.mov`, `.m4v`, `.fit`, `.gpx`, and embedded GoPro GPMF / DJI streams (GPS coordinates, timestamps, speed, elevation, heart rate, cadence, power, temperature, IMU sensors).
+- Selected HUD indicators and the track map can burn these values into exported MP4 frames. Review outputs before sharing.
+- Exported MP4 files are written solely to the directory you select (or next to the source video). Audio is muxed directly from the original MP4 using **LIVE MUX** (no intermediate audio files).
+
+### 3. Network Connections & Third-Party Services
+
+| Service | When First Connected | Data Transmitted | Opt-out / Offline |
+|---|---|---|---|
+| **OpenStreetMap** (`tile.openstreetmap.org`) | When a layout enables `track_map` with style `osm`, GPS data is loaded, and online map tiles are allowed | IP address, `User-Agent`, tile coordinates (`z/x/y`) revealing the route area | Uncheck **Settings → Map cache → Allow downloading map tiles from the internet** or use a map-free layout |
+| **CARTO Basemaps** (`basemaps.cartocdn.com`) | Only with your own CARTO API key, a CARTO style, GPS data, and online map tiles allowed | IP address, `User-Agent`, `z/x/y`, your API key | Same toggle or remove API key |
+| **Esri World Imagery** (`ibasemaps-api.arcgis.com` / `basemapstyles-api.arcgis.com`) | The default `satellite` layout sends **no requests** without your saved Esri API key (`premium:user:basemaps`). With a saved key — same as above | IP address, `User-Agent`, `z/x/y`, your API key | No key = no requests; toggle off online tiles or delete key |
+| **Custom tile server** | Only when you configure a custom URL | IP address, `User-Agent`, `z/x/y` | Same toggle or clear URL |
+| **Garmin Connect** (`sso.garmin.com`, `diauth.garmin.com`, `connectapi.garmin.com`) | Only when you explicitly click *Settings → Integrations → Connect to Garmin Connect* and sign in | One-time SSO ticket / OAuth2 tokens (password is not saved), activity queries matching loaded footage | Do not connect / click *Disconnect* |
+| **Strava** (`www.strava.com/oauth/*`, `/api/v3`) | Only when you enter your own Client ID/Secret and complete OAuth in your browser | OAuth2 authorization code / tokens, activity & stream queries | Do not configure / clear credentials |
+| **GitHub Releases API** (`api.github.com`) | **Microsoft Store (MSIX): completely disabled.** GitHub EXE/ZIP edition: at most once per 24 h or manually | Standard HTTPS GET for latest release version (no personal data or media) | Store edition managed by Microsoft Store; disable in *Settings* for EXE |
+| **Buy Me a Coffee** (`buycoffee.to/malcerz`) | Only on explicit click of the support link (opens default browser) | Standard browser request | Do not click |
+
+### 4. Offline Usage
+You can use SportCamHUD completely without network services:
+- Video import, telemetry parsing (`.fit`, `.gpx`, GPMF, DJI), HUD layout editing, preview, and video export work locally.
+- The default shipping layout makes zero requests to Esri without a saved API key.
+- Unchecking **Settings → Map cache → Allow downloading map tiles from the internet** disables online tile requests persistently and serves only locally cached tiles.
+- Garmin Connect and Strava require explicit user setup.
+
+### 5. User Disclosure & Controls
+- **Settings → Map cache** clearly discloses the data sent to map providers (IP, `User-Agent`, `z/x/y`, optional API key) and provides the online/offline tile toggle.
+- **Settings → Integrations / Activity data** states that Garmin Connect and Strava connect only after explicit user setup and sign-in, with credentials stored in Windows Credential Manager.
+
+### 6. Map Tile Caching & Provider Terms
+Tiles are stored locally in `tilecache.sqlite` (default 5 GB cap, configurable in Settings). Bulk route prefetching is disabled for OSM, CARTO, and Esri (allowed only for user-operated `custom` servers):
+- **OpenStreetMap (OSMF):** respects HTTP cache headers (7-day fallback); requires attribution `© OpenStreetMap contributors`.
+- **CARTO Basemaps:** respects HTTP cache headers and a **30-day maximum** retention cap; requires attribution `© OpenStreetMap contributors, © CARTO`.
+- **Esri World Imagery:** requires your own Esri API key. Honors `no-cache` and non-fresh responses; responses with positive `expires_at` remain usable from the key-scoped local cache for up to 30 days (per P10.53B behavior) and can be deleted anytime via *Clear cache*. Commercial/monetized video export requires an appropriate Esri license.
+- You are responsible for complying with the selected map provider's terms and including required attribution in published videos.
+
+### 7. Credentials, Local Storage & Data Deletion
+- **Credentials:** Esri API key, Strava client credentials, and Garmin Connect session tokens are stored locally in **Windows Credential Manager** (DPAPI) and redacted from logs.
+- **Store Edition (MSIX) Data:** Stored in isolated user folders (`%APPDATA%\SportCamHUD\Store`, `%LOCALAPPDATA%\SportCamHUD\Store`), never inside `WindowsApps`. Export logs next to output MP4s are off by default.
+- **One-Time Migration (Store):** On first launch of the Store edition, settings, presets, queue, custom fonts/graphics, and a consistent map-cache snapshot may be copied non-destructively from an earlier EXE install (source files are not removed).
+- **Deletion:**
+  - *Telemetry cache:* **Settings → Performance → Clear cache**.
+  - *Map cache (OSM, CARTO, Esri):* **Settings → Map cache → Clear cache**.
+  - *Credentials:* *Delete key* / *Disconnect* in Settings or in Windows Credential Manager.
+  - *Uninstalling MSIX:* removes the package and its isolated container (back up custom presets and projects beforehand).
+
+### 8. Publisher & Privacy Contact
+- **Publisher / Controller:** `[TO BE FILLED BY OWNER — legal/publisher name from Partner Center]`
+- **Privacy & Support Email:** `[TO BE FILLED BY OWNER — support email from Partner Center]`
+- **Repository & Corresponding Source (GPL-3.0-or-later):** https://github.com/malcerz/SportCamHUD (do not post private data or routes in public issues).

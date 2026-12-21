@@ -799,8 +799,9 @@ class MainWindow(QMainWindow):
         super().showEvent(event)
         self._refresh_buy_coffee_label()
         try:
+            from src.export_paths import load_map_online_tiles_enabled
             from src.moving_map import set_map_network_allowed
-            set_map_network_allowed(True)
+            set_map_network_allowed(load_map_online_tiles_enabled())
         except Exception:
             pass
 
