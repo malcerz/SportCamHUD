@@ -266,17 +266,20 @@ def compile_msix_launcher(target: Path, *, work_dir: Path | None = None, version
     )
     rc_path.write_text(rc_content, encoding="utf-8", newline="\n")
 
-    build_cmd = (
-        f'call "{vcvars}" >nul && '
-        f'rc.exe /nologo /l 0x0409 /fo "{res_path}" "{rc_path}" && '
-        f'cl.exe /nologo /O2 /MT /W3 /DUNICODE /D_UNICODE /c "{MSIX_LAUNCHER_C}" /Fo"{obj_path}" && '
+    cmd_path = wdir / "build_launcher.cmd"
+    cmd_content = (
+        f'@echo off\r\n'
+        f'call "{vcvars}" >nul || exit /b %errorlevel%\r\n'
+        f'rc.exe /nologo /l 0x0409 /fo "{res_path}" "{rc_path}" || exit /b %errorlevel%\r\n'
+        f'cl.exe /nologo /O2 /MT /W3 /DUNICODE /D_UNICODE /c "{MSIX_LAUNCHER_C}" /Fo"{obj_path}" || exit /b %errorlevel%\r\n'
         f'link.exe /nologo /SUBSYSTEM:WINDOWS /MACHINE:X64 /RELEASE '
         f'/DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT '
         f'/MANIFEST:EMBED /MANIFESTUAC:NO /MANIFESTINPUT:"{manifest_path}" '
         f'/OUT:"{out_exe}" "{obj_path}" "{res_path}" '
-        f'kernel32.lib user32.lib shell32.lib'
+        f'kernel32.lib user32.lib shell32.lib || exit /b %errorlevel%\r\n'
     )
-    res = subprocess.run(["cmd.exe", "/d", "/s", "/c", build_cmd], capture_output=True, text=True, timeout=180)
+    cmd_path.write_text(cmd_content, encoding="utf-8")
+    res = subprocess.run(["cmd.exe", "/d", "/c", str(cmd_path)], capture_output=True, text=True, timeout=180)
     if res.returncode != 0:
         raise RuntimeError(f"Native MSIX launcher build failed ({res.returncode}):\n{res.stdout}\n{res.stderr}")
     check = verify_launcher_pe_and_manifest(out_exe, wdir)
