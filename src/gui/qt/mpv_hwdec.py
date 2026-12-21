@@ -22,21 +22,6 @@ from typing import Any
 
 # ── GPU adapter detection (Windows) ───────────────────────────────────────
 
-def _run_powershell(script: str) -> str:
-    """Run a short PowerShell command and return stdout, stripped."""
-    try:
-        r = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", script],
-            capture_output=True, text=True, timeout=10,
-            **(dict(startupinfo=_nt_startupinfo()) if os.name == "nt" else {}),
-        )
-        if r.returncode == 0:
-            return r.stdout.strip()
-    except Exception:
-        pass
-    return ""
-
-
 def _nt_startupinfo() -> Any:
     """Return STARTUPINFO that hides the console window on Windows."""
     si = subprocess.STARTUPINFO()
@@ -44,9 +29,27 @@ def _nt_startupinfo() -> Any:
     return si
 
 
+def _vendor_from_pci_id(vendor_id: int, name: str) -> str:
+    if vendor_id == 0x10DE:
+        return "nv"
+    if vendor_id == 0x1002:
+        return "amd"
+    if vendor_id == 0x8086:
+        return "intel"
+    name_lower = name.lower()
+    if "nvidia" in name_lower:
+        return "nv"
+    if "amd" in name_lower or "radeon" in name_lower:
+        return "amd"
+    if "intel" in name_lower:
+        return "intel"
+    return "unknown"
+
+
 def detect_gpu_adapters() -> list[dict[str, str]]:
     """Return a list of detected GPU adapters with ``vendor`` and ``name`` keys.
 
+    Uses DXGI directly (in-process, no subprocess/PowerShell/WMI overhead).
     Vendor is one of ``'nv'`` (NVIDIA), ``'amd'`` (AMD), ``'intel'`` (Intel),
     or ``'unknown'``.  The **name** corresponds to the D3D11 adapter description
     substring that mpv's ``--d3d11-adapter`` matches.
@@ -56,28 +59,19 @@ def detect_gpu_adapters() -> list[dict[str, str]]:
     if os.name != "nt":
         return []
 
-    out = _run_powershell(
-        r"Get-CimInstance Win32_VideoController | "
-        r"Select-Object -ExpandProperty Name"
-    )
-    if not out:
-        return []
+    try:
+        from src.gui.qt.hardware_info import _enumerate_dxgi_physical_gpus
+        dxgi_gpus = _enumerate_dxgi_physical_gpus()
+    except Exception:
+        dxgi_gpus = []
 
     adapters: list[dict[str, str]] = []
-    for line in out.splitlines():
-        name = line.strip()
+    for gpu in dxgi_gpus:
+        name = str(gpu.get("name") or "").strip()
         if not name:
             continue
-        name_lower = name.lower()
-        if "nvidia" in name_lower:
-            vendor = "nv"
-        elif "amd" in name_lower or "radeon" in name_lower:
-            vendor = "amd"
-        elif "intel" in name_lower:
-            vendor = "intel"
-        else:
-            vendor = "unknown"
-        adapters.append({"vendor": vendor, "name": name})
+        vendor_id = int(gpu.get("vendor_id") or 0)
+        adapters.append({"vendor": _vendor_from_pci_id(vendor_id, name), "name": name})
     return adapters
 
 

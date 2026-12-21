@@ -35,12 +35,33 @@ import build_portable_release as portable  # noqa: E402
 from runtime_dist_check import verify_licenses  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
+MSIX_LAUNCHER_C = REPO / "tools" / "msix_launcher" / "SportCamHUDMsixLauncher.c"
 MSIX_LAUNCHER_CS = REPO / "tools" / "msix_launcher" / "SportCamHUDMsixLauncher.cs"
 MANIFEST_WIN32 = REPO / "tools" / "sfx_launcher" / "SportCamHUD.exe.manifest"
 APP_ICON = REPO / "assets" / "SportCam.ico"
 APPX_TEMPLATE = REPO / "packaging" / "microsoft_store" / "AppxManifest.template.xml"
 STORE_ASSETS_DIR = REPO / "packaging" / "microsoft_store" / "Assets"
 CSC = Path(r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
+GENERIC_DLL_REL = "runtime/generic/bin/sc_h_d3d11_generic.dll"
+GENERIC_DLL_EXPECTED_SHA256 = "8cd36776631e14029041bba08d938fcb98b5cb5d97ce0aebab33e5d8c2809053"
+
+# PySide6 modules and plugin directories actually used at runtime (including transitive deps of QtWebEngineWidgets).
+MSIX_KEEP_PYSIDE_PYDS = {
+    "QtCore.pyd", "QtGui.pyd", "QtWidgets.pyd", "QtNetwork.pyd", "QtSvg.pyd",
+    "QtOpenGL.pyd", "QtOpenGLWidgets.pyd", "QtMultimedia.pyd", "QtMultimediaWidgets.pyd",
+    "QtWebEngineCore.pyd", "QtWebEngineWidgets.pyd", "QtWebChannel.pyd",
+    "QtPrintSupport.pyd", "QtPositioning.pyd",
+}
+MSIX_KEEP_PYSIDE_PLUGIN_DIRS = {
+    "platforms", "styles", "imageformats", "iconengines",
+    "networkinformation", "tls", "multimedia", "generic",
+}
+MSIX_KEEP_PYSIDE_EXES = {"QtWebEngineProcess.exe"}
+MSIX_KEEP_WEBENGINE_LOCALES = {"en-US.pak", "pl.pak"}
+MSIX_PRUNE_TRANSLATION_PREFIXES = (
+    "designer_", "linguist_", "assistant_", "qtdeclarative_",
+    "qtconnectivity_", "qtlocation_", "qtserialport_", "qtwebsockets_",
+)
 
 DEFAULT_DEV_IDENTITY_NAME = "SportCamHUD.LocalDev"
 DEFAULT_DEV_PUBLISHER = "CN=SportCamHUD-LocalDev-Test"
@@ -113,27 +134,153 @@ def copy_license_trees(target: Path) -> list[str]:
     return copied
 
 
-def compile_msix_launcher(target: Path) -> Path:
-    if not CSC.is_file():
-        raise RuntimeError(f".NET Framework csc.exe not found: {CSC}")
+def find_vcvars64() -> Path:
+    vswhere = Path(r"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe")
+    if vswhere.is_file():
+        res = subprocess.run(
+            [str(vswhere), "-latest", "-products", "*", "-property", "installationPath"],
+            capture_output=True, text=True, timeout=30,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            cand = Path(res.stdout.strip().splitlines()[0]) / "VC" / "Auxiliary" / "Build" / "vcvars64.bat"
+            if cand.is_file():
+                return cand
+    for cand in (
+        Path(r"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"),
+        Path(r"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"),
+        Path(r"C:\Program Files\Microsoft Visual Studio\2022\Professional\VC\Auxiliary\Build\vcvars64.bat"),
+        Path(r"C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"),
+    ):
+        if cand.is_file():
+            return cand
+    raise RuntimeError("MSVC vcvars64.bat not found (required for native MSIX launcher)")
+
+
+def render_launcher_manifest(work_dir: Path, version_4part: str) -> Path:
+    raw = MANIFEST_WIN32.read_text(encoding="utf-8")
+    rendered = re.sub(
+        r'(<assemblyIdentity\s+version=")([^"]+)(")',
+        rf"\g<1>{version_4part}\g<3>",
+        raw,
+        count=1,
+    )
+    for required in (
+        ">true/pm</dpiAware>",
+        ">PerMonitorV2, PerMonitor</dpiAwareness>",
+        'level="asInvoker"',
+    ):
+        if required not in rendered:
+            raise RuntimeError(f"Rendered launcher manifest missing required entry: {required}")
+    out = work_dir / "SportCamHUD.exe.manifest"
+    out.write_text(rendered, encoding="utf-8", newline="\n")
+    return out
+
+
+def verify_launcher_pe_and_manifest(exe_path: Path, work_dir: Path) -> dict[str, Any]:
+    import pefile
+    pe = pefile.PE(str(exe_path), fast_load=False)
+    subsystem = int(pe.OPTIONAL_HEADER.Subsystem)
+    clr_dir = pe.OPTIONAL_HEADER.DATA_DIRECTORY[14]
+    clr_rva, clr_size = int(clr_dir.VirtualAddress), int(clr_dir.Size)
+    checksum = int(pe.OPTIONAL_HEADER.CheckSum)
+    dll_chars = int(pe.OPTIONAL_HEADER.DllCharacteristics)
+    pe.close()
+    if subsystem != 2:
+        raise RuntimeError(f"SportCamHUD.exe PE Subsystem={subsystem} != 2 (WINDOWS_GUI)")
+    if clr_rva != 0 or clr_size != 0:
+        raise RuntimeError(f"Expected native PE launcher (CLR dir=0), got ({clr_rva}, {clr_size})")
+    if checksum == 0:
+        raise RuntimeError("SportCamHUD.exe PE CheckSum is 0 (expected /RELEASE checksum)")
+
+    mt = find_sdk_tool("mt.exe")
+    extracted = work_dir / "extracted_launcher.manifest"
+    r1 = subprocess.run([str(mt), f"-inputresource:{exe_path};#1", f"-out:{extracted}"], capture_output=True, text=True, timeout=60)
+    if r1.returncode != 0 or not extracted.is_file():
+        raise RuntimeError(f"mt.exe failed to extract manifest from {exe_path}:\n{r1.stdout}\n{r1.stderr}")
+    r2 = subprocess.run([str(mt), "-manifest", str(extracted), "-validate_manifest"], capture_output=True, text=True, timeout=60)
+    if r2.returncode != 0:
+        raise RuntimeError(f"mt.exe manifest validation failed:\n{r2.stdout}\n{r2.stderr}")
+    xml_text = extracted.read_text(encoding="utf-8", errors="replace")
+    for token in ("true/pm", "PerMonitorV2", "PerMonitor", "asInvoker"):
+        if token not in xml_text:
+            raise RuntimeError(f"Extracted PE manifest missing '{token}'")
+    return {
+        "native_pe": True,
+        "subsystem": subsystem,
+        "checksum": hex(checksum),
+        "dll_characteristics": hex(dll_chars),
+        "manifest_validated": True,
+        "manifest_size": extracted.stat().st_size,
+    }
+
+
+def compile_msix_launcher(target: Path, *, work_dir: Path | None = None, version_4part: str = "1.0.0.0") -> tuple[Path, dict[str, Any]]:
+    if not MSIX_LAUNCHER_C.is_file():
+        raise RuntimeError(f"Missing native MSIX launcher source: {MSIX_LAUNCHER_C}")
+    vcvars = find_vcvars64()
+    wdir = work_dir or (target.parent / "work")
+    wdir.mkdir(parents=True, exist_ok=True)
     out_exe = target / "SportCamHUD.exe"
-    cmd = [
-        str(CSC),
-        "/nologo",
-        "/target:winexe",
-        "/platform:x64",
-        "/optimize+",
-        "/codepage:65001",
-        f"/win32icon:{APP_ICON}",
-        f"/win32manifest:{MANIFEST_WIN32}",
-        "/r:System.Windows.Forms.dll",
-        f"/out:{out_exe}",
-        str(MSIX_LAUNCHER_CS),
-    ]
-    res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+
+    vparts = [int(x) for x in version_4part.split(".")[:4]]
+    while len(vparts) < 4:
+        vparts.append(0)
+    vcomma = ",".join(str(x) for x in vparts)
+
+    manifest_path = render_launcher_manifest(wdir, version_4part)
+    rc_path = wdir / "SportCamHUDMsixLauncher.rc"
+    res_path = wdir / "SportCamHUDMsixLauncher.res"
+    obj_path = wdir / "SportCamHUDMsixLauncher.obj"
+    icon_escaped = str(APP_ICON).replace("\\", "\\\\")
+
+    rc_content = (
+        f'#include <winver.h>\n'
+        f'1 ICON "{icon_escaped}"\n'
+        f'VS_VERSION_INFO VERSIONINFO\n'
+        f' FILEVERSION {vcomma}\n'
+        f' PRODUCTVERSION {vcomma}\n'
+        f' FILEFLAGSMASK 0x3fL\n'
+        f' FILEFLAGS 0x0L\n'
+        f' FILEOS VOS__WINDOWS32\n'
+        f' FILETYPE VFT_APP\n'
+        f' FILESUBTYPE 0x0L\n'
+        f'BEGIN\n'
+        f'    BLOCK "StringFileInfo"\n'
+        f'    BEGIN\n'
+        f'        BLOCK "040904b0"\n'
+        f'        BEGIN\n'
+        f'            VALUE "CompanyName", "SportCamHUD"\n'
+        f'            VALUE "FileDescription", "SportCamHUD"\n'
+        f'            VALUE "FileVersion", "{version_4part}"\n'
+        f'            VALUE "InternalName", "SportCamHUD.exe"\n'
+        f'            VALUE "OriginalFilename", "SportCamHUD.exe"\n'
+        f'            VALUE "ProductName", "SportCamHUD"\n'
+        f'            VALUE "ProductVersion", "{version_4part}"\n'
+        f'        END\n'
+        f'    END\n'
+        f'    BLOCK "VarFileInfo"\n'
+        f'    BEGIN\n'
+        f'        VALUE "Translation", 0x409, 1200\n'
+        f'    END\n'
+        f'END\n'
+    )
+    rc_path.write_text(rc_content, encoding="utf-8", newline="\n")
+
+    build_cmd = (
+        f'call "{vcvars}" >nul && '
+        f'rc.exe /nologo /l 0x0409 /fo "{res_path}" "{rc_path}" && '
+        f'cl.exe /nologo /O2 /MT /W3 /DUNICODE /D_UNICODE /c "{MSIX_LAUNCHER_C}" /Fo"{obj_path}" && '
+        f'link.exe /nologo /SUBSYSTEM:WINDOWS /MACHINE:X64 /RELEASE '
+        f'/DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT '
+        f'/MANIFEST:EMBED /MANIFESTUAC:NO /MANIFESTINPUT:"{manifest_path}" '
+        f'/OUT:"{out_exe}" "{obj_path}" "{res_path}" '
+        f'kernel32.lib user32.lib shell32.lib'
+    )
+    res = subprocess.run(["cmd.exe", "/d", "/s", "/c", build_cmd], capture_output=True, text=True, timeout=180)
     if res.returncode != 0:
-        raise RuntimeError(f"csc failed ({res.returncode}):\n{res.stdout}\n{res.stderr}")
-    return out_exe
+        raise RuntimeError(f"Native MSIX launcher build failed ({res.returncode}):\n{res.stdout}\n{res.stderr}")
+    check = verify_launcher_pe_and_manifest(out_exe, wdir)
+    return out_exe, check
 
 
 def copy_store_assets(target: Path) -> list[str]:
@@ -205,6 +352,177 @@ def generate_pri(target: Path, work_dir: Path) -> Path | None:
     return pri_out
 
 
+def prune_msix_stage(stage: Path) -> dict[str, Any]:
+    """Remove verified unused dev tools, debug resources, and unreferenced Qt modules from MSIX stage only.
+
+    Leaves ``tools/build_portable_release.py`` and all public EXE / portable builds untouched.
+    Never removes license files, ``dist-info``, or Corresponding Source documentation.
+    """
+    import pefile
+
+    removed_entries: list[dict[str, Any]] = []
+    by_category: dict[str, dict[str, int]] = {}
+
+    def _drop_path(path: Path, category: str, reason: str) -> None:
+        if not path.exists():
+            return
+        files = [path] if path.is_file() else sorted(p for p in path.rglob("*") if p.is_file())
+        for f in files:
+            sz = f.stat().st_size
+            rel = f.relative_to(stage).as_posix()
+            removed_entries.append({"path": rel, "size": sz, "category": category, "reason": reason})
+            stat = by_category.setdefault(category, {"files": 0, "bytes": 0})
+            stat["files"] += 1
+            stat["bytes"] += sz
+        if path.is_file():
+            path.unlink()
+        else:
+            shutil.rmtree(path)
+
+    py_root = stage / "python"
+    site = py_root / "Lib" / "site-packages"
+    pyside = site / "PySide6"
+    shiboken = site / "shiboken6"
+
+    # 1. Unused Python CLI scripts and venv templates
+    _drop_path(py_root / "Scripts", "python_scripts", "Unused CLI wrappers (pyside6-*, f2py, numpy-config, etc.)")
+    _drop_path(py_root / "Lib" / "venv", "python_venv", "Unused venv templates, launchers, Activate.ps1")
+
+    # 2. Unused Tcl/Tk runtime (tkinter is already excluded)
+    for name in ("_tkinter.pyd", "tcl90.dll", "tcl9tk90.dll"):
+        _drop_path(py_root / "DLLs" / name, "tcltk", "tkinter is excluded and unused by SportCamHUD")
+
+    # 3. Unused numpy/f2py codegen
+    _drop_path(site / "numpy" / "f2py", "numpy_f2py", "Unused Fortran-to-Python code generator")
+
+    # 4. PySide6 dev tools, headers, metatypes, typesystems, glue, docs, CMake/lib/pyi
+    for sub, reason in (
+        ("scripts", "PySide6 deploy/project/build helper scripts"),
+        ("metatypes", "Qt build-time metatype JSON files"),
+        ("include", "Qt/PySide6 C++ headers"),
+        ("typesystems", "shiboken6 build-time typesystems"),
+        ("glue", "shiboken6 build-time glue code"),
+        ("doc", "PySide6 developer documentation"),
+        ("lib", "PySide6 static/import libraries"),
+    ):
+        _drop_path(pyside / sub, "pyside_dev", reason)
+
+    if pyside.is_dir():
+        for exe in sorted(pyside.glob("*.exe")):
+            if exe.name not in MSIX_KEEP_PYSIDE_EXES:
+                _drop_path(exe, "pyside_dev_exes", "Unused Qt developer executable")
+        for pat in ("*.pyi", "*.lib"):
+            for f in sorted(pyside.glob(pat)):
+                _drop_path(f, "pyside_dev", f"Unused {pat} developer file")
+
+    # 5. shiboken6 build-time/dev files (keep runtime DLLs/PYDs/PY)
+    if shiboken.is_dir():
+        for sub in ("include", "doc", "lib"):
+            _drop_path(shiboken / sub, "shiboken_dev", "Unused shiboken6 developer files")
+        for f in sorted(shiboken.rglob("*")):
+            if f.is_file() and (f.suffix.lower() in (".cmake", ".pyi", ".lib")):
+                _drop_path(f, "shiboken_dev", "Unused shiboken6 CMake/typing/import lib")
+
+    # 6. QtWebEngine debug resources (only needed for Debug Qt builds)
+    res_dir = pyside / "resources"
+    if res_dir.is_dir():
+        for f in sorted(res_dir.iterdir()):
+            if f.is_file() and (".debug." in f.name.lower()):
+                _drop_path(f, "webengine_debug", "Debug-only QtWebEngine resource package")
+
+    # 7. Unused QML directory (app uses QWidgets + QWebEngineWidgets, not QML)
+    _drop_path(pyside / "qml", "qt_qml", "Unused QML runtime modules (QWebEngineWidgets uses QWidgets)")
+
+    # 8. Unused PySide6 plugin subdirs and qpdf imageformat plugin
+    plugins_dir = pyside / "plugins"
+    if plugins_dir.is_dir():
+        for sub in sorted(plugins_dir.iterdir()):
+            if sub.is_dir() and sub.name not in MSIX_KEEP_PYSIDE_PLUGIN_DIRS:
+                _drop_path(sub, "qt_plugins_unused", f"Unused Qt plugin group: {sub.name}")
+        _drop_path(plugins_dir / "imageformats" / "qpdf.dll", "qt_plugins_unused", "Unused QtPdf image format plugin")
+
+    # 9. Unused PySide6 .pyd bindings
+    if pyside.is_dir():
+        for pyd in sorted(pyside.glob("*.pyd")):
+            if pyd.name not in MSIX_KEEP_PYSIDE_PYDS:
+                _drop_path(pyd, "qt_pyds_unused", f"Unused PySide6 binding: {pyd.name}")
+
+    # 10. Unused PySide6 root DLLs via exact transitive PE import closure
+    if pyside.is_dir():
+        dll_map = {p.name.lower(): p for p in pyside.glob("*.dll")}
+        roots: list[Path] = [pyside / name for name in MSIX_KEEP_PYSIDE_PYDS if (pyside / name).is_file()]
+        for exe_name in MSIX_KEEP_PYSIDE_EXES:
+            ep = pyside / exe_name
+            if ep.is_file():
+                roots.append(ep)
+        if plugins_dir.is_dir():
+            for p in plugins_dir.rglob("*.dll"):
+                if p.is_file():
+                    roots.append(p)
+
+        def _pe_imports(path: Path) -> list[str]:
+            try:
+                pe = pefile.PE(str(path), fast_load=True)
+                pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]])
+                res = [e.dll.decode("ascii", "ignore").lower() for e in getattr(pe, "DIRECTORY_ENTRY_IMPORT", [])]
+                pe.close()
+                return res
+            except Exception:
+                return []
+
+        seen_dlls: set[Path] = set()
+        queue = list(roots)
+        visited: set[Path] = set()
+        while queue:
+            cur = queue.pop()
+            if cur in visited:
+                continue
+            visited.add(cur)
+            for imp in _pe_imports(cur):
+                target_dll = dll_map.get(imp)
+                if target_dll is not None and target_dll not in seen_dlls:
+                    seen_dlls.add(target_dll)
+                    queue.append(target_dll)
+
+        for dll_path in sorted(dll_map.values()):
+            if dll_path not in seen_dlls:
+                _drop_path(dll_path, "qt_dlls_unused", f"Not in transitive PE import closure: {dll_path.name}")
+
+    # 11. Dev-tool translations and non-en/pl QtWebEngine locales
+    trans_dir = pyside / "translations"
+    if trans_dir.is_dir():
+        for f in sorted(trans_dir.glob("*.qm")):
+            if f.name.startswith(MSIX_PRUNE_TRANSLATION_PREFIXES):
+                _drop_path(f, "qt_translations_unused", f"Unused Qt tool/module translation: {f.name}")
+        locales_dir = trans_dir / "qtwebengine_locales"
+        if locales_dir.is_dir():
+            for f in sorted(locales_dir.glob("*.pak")):
+                if f.name not in MSIX_KEEP_WEBENGINE_LOCALES:
+                    _drop_path(f, "qtwebengine_locales_unused", f"Non-en/pl WebEngine locale: {f.name}")
+
+    # 12. Clean up empty dirs left under python/
+    if py_root.is_dir():
+        for d in sorted((p for p in py_root.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
+            try:
+                if not any(d.iterdir()):
+                    d.rmdir()
+            except OSError:
+                pass
+
+    total_files = len(removed_entries)
+    total_bytes = sum(e["size"] for e in removed_entries)
+    return {
+        "files_removed": total_files,
+        "bytes_removed": total_bytes,
+        "mib_removed": round(total_bytes / (1024 * 1024), 2),
+        "by_category": {
+            k: {"files": v["files"], "bytes": v["bytes"], "mib": round(v["bytes"] / (1024 * 1024), 2)}
+            for k, v in sorted(by_category.items(), key=lambda kv: -kv[1]["bytes"])
+        },
+        "removed_entries": removed_entries,
+    }
+
+
 def verify_msix_stage_clean(target: Path) -> None:
     pycache = [p.relative_to(target).as_posix() for p in target.rglob("*") if "__pycache__" in p.parts or p.suffix == ".pyc"]
     if pycache:
@@ -213,11 +531,18 @@ def verify_msix_stage_clean(target: Path) -> None:
         fp = target / forbidden
         if fp.exists():
             fp.unlink()
+    generic_dll = target / GENERIC_DLL_REL
+    if generic_dll.is_file():
+        actual_sha = sha256_file(generic_dll)
+        if actual_sha != GENERIC_DLL_EXPECTED_SHA256:
+            raise RuntimeError(f"Generic DLL SHA-256 mismatch: {actual_sha} != {GENERIC_DLL_EXPECTED_SHA256}")
     try:
         import pefile
         pe = pefile.PE(str(target / "SportCamHUD.exe"), fast_load=True)
-        if pe.OPTIONAL_HEADER.Subsystem != 2:
-            raise RuntimeError(f"SportCamHUD.exe PE Subsystem={pe.OPTIONAL_HEADER.Subsystem} != 2 (WINDOWS_GUI)")
+        subsystem = pe.OPTIONAL_HEADER.Subsystem
+        pe.close()
+        if subsystem != 2:
+            raise RuntimeError(f"SportCamHUD.exe PE Subsystem={subsystem} != 2 (WINDOWS_GUI)")
     except ImportError:
         pass
 
@@ -284,8 +609,16 @@ def build_msix(
     app_version = stage_info["app_version"]
     version_4part = version_override or to_four_part_version(app_version)
 
+    pruning_info = prune_msix_stage(stage) if with_python else {"files_removed": 0, "bytes_removed": 0, "mib_removed": 0.0, "by_category": {}, "removed_entries": []}
+    if with_python:
+        if not (stage / "python/Lib/site-packages/PySide6/translations/qtbase_pl.qm").is_file():
+            raise RuntimeError("Bundled PySide6 lost qtbase_pl.qm after MSIX pruning")
+        post_prune_scan = portable.verify_bundled_imports(stage)
+    else:
+        post_prune_scan = None
+
     licenses_copied = copy_license_trees(stage)
-    launcher_exe = compile_msix_launcher(stage)
+    launcher_exe, launcher_check = compile_msix_launcher(stage, work_dir=work, version_4part=version_4part)
     assets_copied = copy_store_assets(stage)
     render_appx_manifest(
         stage,
@@ -312,7 +645,17 @@ def build_msix(
     manifest.update(files=files, file_count=len(files) + 1,
                     total_bytes=sum(f["size"] for f in files))
     manifest["key_sha256"].pop("Start_SportCamHUD.cmd", None)
+    manifest["msix_pruning"] = {
+        "files_removed": pruning_info["files_removed"],
+        "bytes_removed": pruning_info["bytes_removed"],
+        "mib_removed": pruning_info["mib_removed"],
+        "by_category": pruning_info["by_category"],
+    }
     inventory.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+    (out_dir / "msix_excluded_files.json").write_text(
+        json.dumps(pruning_info, indent=2), encoding="utf-8"
+    )
 
     msix_name = f"SportCamHUD-{version_4part}-x64.msix"
     msix_path = out_dir / msix_name
@@ -354,6 +697,17 @@ def build_msix(
         "publisher": publisher,
         "publisher_display_name": publisher_display_name,
         "launcher_exe": launcher_exe.name,
+        "launcher_check": launcher_check,
+        "generic_dll_sha256": sha256_file(stage / GENERIC_DLL_REL) if (stage / GENERIC_DLL_REL).is_file() else None,
+        "pruning": {
+            "files_removed": pruning_info["files_removed"],
+            "bytes_removed": pruning_info["bytes_removed"],
+            "mib_removed": pruning_info["mib_removed"],
+            "by_category": pruning_info["by_category"],
+            "post_prune_import_scan": post_prune_scan,
+        },
+        "stage_file_count": len(files) + 1,
+        "stage_total_bytes": sum(f["size"] for f in files),
         "pri_generated": pri_path is not None and pri_path.is_file(),
         "assets_count": len(assets_copied),
         "licenses_copied_count": len(licenses_copied),
@@ -362,6 +716,13 @@ def build_msix(
         "built_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     (out_dir / "msix_build_info.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
+
+    # Write SHA256SUMS.txt covering produced artifacts
+    sum_lines = []
+    for artifact in (msix_path, out_dir / "msix_build_info.json", out_dir / "msix_excluded_files.json"):
+        if artifact.is_file():
+            sum_lines.append(f"{sha256_file(artifact)}  {artifact.name}")
+    (out_dir / "SHA256SUMS.txt").write_text("\n".join(sum_lines) + "\n", encoding="utf-8", newline="\n")
     return info
 
 

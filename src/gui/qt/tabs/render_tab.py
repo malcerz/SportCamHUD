@@ -5884,33 +5884,19 @@ class RenderTab(QWidget):
 
                 try:
 
-                    probe = subprocess.run(
+                    k32 = ctypes.windll.kernel32
 
-                        [
+                    if hasattr(k32, "K32GetProcessMemoryInfo"):
 
-                            "powershell", "-NoProfile", "-Command",
+                        k32.K32GetProcessMemoryInfo(
 
-                            "& { $p=Get-Process -Id " + str(os.getpid()) +
+                            handle, ctypes.byref(counters), counters.cb,
 
-                            "; [pscustomobject]@{rss=$p.WorkingSet64; private=$p.PrivateMemorySize64; "
+                        )
 
-                            "handles=$p.Handles; threads=$p.Threads.Count} | ConvertTo-Json -Compress }",
+                        rss = int(counters.WorkingSetSize) or rss
 
-                        ], capture_output=True, text=True, timeout=2.0,
-
-                    )
-
-                    if probe.returncode == 0 and probe.stdout.strip():
-
-                        ps = json.loads(probe.stdout)
-
-                        rss = int(ps.get("rss") or rss or 0)
-
-                        commit = int(ps.get("private") or commit or 0)
-
-                        handle_count = int(ps.get("handles") or handle_count or 0)
-
-                        thread_count = int(ps.get("threads") or thread_count or 0)
+                        commit = int(counters.PrivateUsage) or commit
 
                 except Exception:
 
