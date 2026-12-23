@@ -13,6 +13,29 @@ from src.ffmpeg.nvidia_config import ScHFrameState
 _FIT_TEMPERATURE_KEY = "fit_temperature_text"
 
 
+def backend_requires_native_states(
+    backend: str | None = None,
+    *,
+    is_nv_native: bool = False,
+) -> bool:
+    """Return True only when the actual export backend consumes ``nvidia_states.bin``.
+
+    Only NVIDIA Native D3D11/NVENC and opt-in Generic GPU HUD (``SC_H_GENERIC_GPU_HUD=1``)
+    read ``nvidia_states.bin``. Intel Native/QSV, AMD Native/AMF, CPU, and standard
+    Generic D3D11 (Pillow HUD) read columnar ``.npy`` channels directly and must not
+    spend ~1-2 s building ``nvidia_states.bin`` during project load or export preflight.
+    """
+    if is_nv_native:
+        return True
+    b = str(backend or "").strip().lower()
+    if b in ("nvidia_native", "nv_native", "native_d3d11"):
+        return True
+    from src.sc_h_env import sc_h_env
+    if str(sc_h_env("GENERIC_GPU_HUD", "") or "").strip().upper() in {"1", "YES", "ON", "TRUE"}:
+        return True
+    return False
+
+
 def _frame_accepts_channels(frame) -> bool:
     """True when ``frame(index, channels)`` is a supported call of this provider.
 

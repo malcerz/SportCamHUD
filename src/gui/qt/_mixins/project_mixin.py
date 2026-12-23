@@ -2075,7 +2075,25 @@ class ProjectMixin:
 
             total_frames=total_frames, effective_rotation=effective_rotation,
 
-            hud_rotate_180=(effective_rotation == 180))
+            hud_rotate_180=(effective_rotation == 180),
+
+            prepare_native_states=self._backend_needs_native_states())
+
+
+
+    def _backend_needs_native_states(self) -> bool:
+
+        from src.prepared_native_hud import backend_requires_native_states
+
+        try:
+
+            backend, _, _ = self._project_map_export_target()
+
+        except Exception:
+
+            backend = ""
+
+        return backend_requires_native_states(backend)
 
 
 
@@ -2262,19 +2280,21 @@ class ProjectMixin:
 
             export_provider = prepared.get("export_provider", provider)
 
-            ns_ok, _ = native_states_ready(provider)
+            if self._backend_needs_native_states():
 
-            if not ns_ok:
+                ns_ok, _ = native_states_ready(provider)
 
-                prepare_native_states(provider)
+                if not ns_ok:
 
-            if export_provider is not provider:
+                    prepare_native_states(provider)
 
-                ns_exp_ok, _ = native_states_ready(export_provider)
+                if export_provider is not provider:
 
-                if not ns_exp_ok:
+                    ns_exp_ok, _ = native_states_ready(export_provider)
 
-                    prepare_native_states(export_provider)
+                    if not ns_exp_ok:
+
+                        prepare_native_states(export_provider)
 
             from src.ffmpeg.intel_native_exporter import detach_hud_export_provider
             old_export = getattr(self, "_prepared_hud_export_provider", None)

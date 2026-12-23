@@ -405,9 +405,11 @@ def prepare_export_view(provider, cut_regions):
         view.export_cut_regions = tuple((float(a), float(b)) for a, b in cut_regions)
         # The view's native states are the source provider's states of the retained frames:
         # take them from the ready snapshot instead of preparing every HUD frame again.
-        from src.prepared_native_hud import derive_cut_native_states, prepare_native_states
-        if not derive_cut_native_states(provider, view, indices):
-            prepare_native_states(view)
+        # Only build when the source provider already carries native_states (NVIDIA Native / GPU HUD).
+        if getattr(provider, "native_states_path", None):
+            from src.prepared_native_hud import derive_cut_native_states, prepare_native_states
+            if not derive_cut_native_states(provider, view, indices):
+                prepare_native_states(view)
         return view
     except Exception:
         view.cleanup()

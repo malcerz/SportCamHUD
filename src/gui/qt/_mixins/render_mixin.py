@@ -1841,10 +1841,12 @@ class RenderMixin:
                             _exp_prov.cleanup()
                     _exp_prov = _base_prov
                     self._prepared_hud_export_provider = _base_prov
-                _ns_ok, _ns_reason = native_states_ready(_exp_prov)
-                if not _ns_ok:
-                    print(f"[PREPARE CONTRACT] Building native_states.bin before export ({_ns_reason})...", flush=True)
-                    prepare_native_states(_exp_prov)
+                from src.prepared_native_hud import backend_requires_native_states
+                if backend_requires_native_states(encoder, is_nv_native=is_nv_native):
+                    _ns_ok, _ns_reason = native_states_ready(_exp_prov)
+                    if not _ns_ok:
+                        print(f"[PREPARE CONTRACT] Building native_states.bin before export ({_ns_reason})...", flush=True)
+                        prepare_native_states(_exp_prov)
             print(
                 f"[PREPARE CONTRACT] HUD model READY: provider_frames={getattr(_base_prov, 'frames', 0)} "
                 f"export_frames={getattr(_exp_prov, 'frames', 0)} "

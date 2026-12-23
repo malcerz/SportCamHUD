@@ -2337,7 +2337,8 @@ def build_intel_hud_data(ctx: dict, *, complete: bool = False, progress_cb=None,
 
             telemetry_cache = build_telemetry_cache(**telemetry_build_kwargs, return_columnar=return_columnar)
 
-            hud_profile.stop(_hp)
+            if _hp is not None:
+                hud_profile.stop(_hp)
 
         render_print(f"[STREAM INTEL] Precomputed telemetry cache built successfully.", flush=True)
 
@@ -2697,7 +2698,7 @@ def intel_hud_data_fingerprint(ctx: dict) -> tuple:
 
     objects = tuple((k, _identity(ctx[k])) for k in sorted(ctx) if k not in dict(scalars)
 
-                    and k not in ("layout", "video_timeline", "font_path"))
+                    and k not in ("layout", "video_timeline", "font_path", "prepare_native_states"))
 
     return (layout_sig, timeline_sig, scalars, objects)
 
@@ -2752,7 +2753,8 @@ def prepare_intel_hud_data(ctx: dict, progress_cb=None) -> dict:
 
             provider.prepare_snapshot()
 
-            hud_profile.stop(_hp)
+            if _hp is not None:
+                hud_profile.stop(_hp)
 
             if progress_cb:
 
@@ -2762,19 +2764,24 @@ def prepare_intel_hud_data(ctx: dict, progress_cb=None) -> dict:
 
             provider.prepare_columnar(source_ctx=ctx)
 
-            hud_profile.stop(_hp)
+            if _hp is not None:
+                hud_profile.stop(_hp)
 
             if progress_cb:
 
                 progress_cb(2, resource_total, "export_resources")
 
-            from src.prepared_native_hud import prepare_native_states
+            _need_ns = bool(ctx.get("prepare_native_states", True))
+            if _need_ns:
+                from src.prepared_native_hud import prepare_native_states
 
-            _hp = hud_profile.start("model.native_states")
+            _hp = hud_profile.start("model.native_states") if _need_ns else None
 
-            prepare_native_states(provider)
+            if _need_ns:
+                prepare_native_states(provider)
 
-            hud_profile.stop(_hp)
+            if _hp is not None:
+                hud_profile.stop(_hp)
 
             if progress_cb:
 
@@ -2786,7 +2793,8 @@ def prepare_intel_hud_data(ctx: dict, progress_cb=None) -> dict:
 
             data["export_provider"] = prepare_export_view(provider, ctx["layout"].get("cut_regions"))
 
-            hud_profile.stop(_hp)
+            if _hp is not None:
+                hud_profile.stop(_hp)
 
             if progress_cb and resource_total == 4:
 
