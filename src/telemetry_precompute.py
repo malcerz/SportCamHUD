@@ -697,6 +697,11 @@ def build_telemetry_cache(
     frame_start: int = 0,
     frame_stop: Optional[int] = None,
     return_columnar: bool = False,
+    field_samples: Optional[dict[str, Any]] = None,
+    precomputed_auto_ranges: Optional[dict[str, tuple[float, float]]] = None,
+    precomputed_map_headings: Optional[list] = None,
+    pending_indicators: Optional[Any] = None,
+    skip_prepare_contract_note: bool = False,
     **kwargs: Any,
 ) -> Any:
     """Build the per-frame telemetry cache for an export (ETAP 8P-B Fast Builder).
@@ -713,7 +718,38 @@ def build_telemetry_cache(
     """
     from src.project_preparation import contract as _prepare_contract
     from src import hud_profile
-    _prepare_contract.note_preparation("telemetry_frames")
+    if not skip_prepare_contract_note:
+        _prepare_contract.note_preparation("telemetry_frames")
+    _pending_set = frozenset(pending_indicators) if pending_indicators else frozenset()
+    _local_cache_ctx: Optional[dict[str, Any]] = None
+    if field_samples is not None:
+        _local_cache_ctx = {
+            "layout": layout,
+            "field_samples": field_samples,
+            "fit_data": fit_data or {},
+            "speed_samples": speed_samples or [],
+            "track_samples": track_samples or [],
+            "alt_samples": alt_samples or [],
+            "iso_samples": iso_samples or [],
+            "exposure_samples": exposure_samples or [],
+            "temperature_samples": temperature_samples or [],
+            "gpx_speed_samples": gpx_speed_samples or [],
+            "gpx_track_samples": gpx_track_samples or [],
+            "gpx_alt_samples": gpx_alt_samples or [],
+            "gpx_power_samples": gpx_power_samples or [],
+            "gpx_atemp_samples": gpx_atemp_samples or [],
+            "gpx_hr_samples": gpx_hr_samples or [],
+            "gpx_cad_samples": gpx_cad_samples or [],
+        }
+
+    def _get_cache_samples(field_name: str, source: str = "fit", indicator_key: str | None = None) -> list:
+        return _resolve_cache_samples(field_name, source, indicator_key, cache_override=_local_cache_ctx)
+
+    def _get_field_samples() -> dict[str, Any]:
+        if field_samples is not None:
+            return field_samples
+        from src.ffmpeg.worker_cache import WORKER_CACHE
+        return WORKER_CACHE.get("field_samples", {}) or {}
     t_start = time.perf_counter()
     frame_start = max(0, int(frame_start or 0))
     frame_stop = total_frames if frame_stop is None else min(int(frame_stop), total_frames)
@@ -1258,7 +1294,7 @@ def build_telemetry_cache(
         cfg = indicators.get(key, {})
         src = cfg.get("source", "gpmf")
         _hp = hud_profile.start("tc.ind:" + key, source=src, enabled=bool(cfg.get("enabled", True)))
-        samples = _resolve_cache_samples(field, src) if resolve_cache_value is not None else None
+        samples = _get_cache_samples(field, src) if (resolve_cache_value is not None or field_samples is not None) else None
         if not samples:
             samples = fallback_samples if src == "gpmf" else []
         # A source with no sample in the whole recording resolves to None for
@@ -1291,7 +1327,7 @@ def build_telemetry_cache(
         if f in std_names:
             cfg = indicators.get(std_keys_map[f], {})
             src = cfg.get("source", "gpx")
-            samples = _resolve_cache_samples(f, src)
+            samples = _get_cache_samples(f, src)
             if samples:
                 std_field_arrs.append(resolve_column(
                     batch_ctx, samples, f, cfg,
@@ -1323,16 +1359,17 @@ def build_telemetry_cache(
                 hud_profile.stop(_hh)
 
         def _heading_array_impl(key: str) -> list[Optional[float]]:
+            if key in _pending_set:
+                return [None] * n_frames
             heading_cfg = indicators.get(key, {})
             if key == 'track_map':
-                samples = map_headings(gps_trk, heading_cfg.get('map_rotation_smoothing_s', 0))
+                samples = precomputed_map_headings if precomputed_map_headings is not None else map_headings(gps_trk, heading_cfg.get('map_rotation_smoothing_s', 0))
                 return _vectorize_heading(samples, target_dts, target_ts_arr, ref_dt) if samples else [None] * n_frames
             if key == "compass":
                 from src.telemetry_compass_hybrid import hybrid_enabled
                 if hybrid_enabled(heading_cfg):
                     from src.telemetry_compass_hybrid import sample_array, sample_hybrid_axis, timestamp
-                    from src.ffmpeg.worker_cache import WORKER_CACHE
-                    prepared = (WORKER_CACHE.get("field_samples") or {}).get("compass_hybrid_samples")
+                    prepared = _get_field_samples().get("compass_hybrid_samples")
                     if prepared is not None and len(prepared):
                         sampled = sample_hybrid_axis(sample_array(prepared), timestamp(ref_dt) + target_ts_arr)
                         return [float(v) if np.isfinite(v) else None for v in sampled]
@@ -1343,7 +1380,7 @@ def build_telemetry_cache(
                             for dt in batch_ctx.dts
                         ]
             heading_src = heading_cfg.get("source", "gpmf")
-            heading_samples = _resolve_cache_samples("heading", heading_src, key)
+            heading_samples = _get_cache_samples("heading", heading_src, key)
             if heading_samples:
                 if key == "track_map":
                     smooth_s = float(heading_cfg.get("map_rotation_smoothing_s", 0.0) or 0.0)
@@ -1387,9 +1424,9 @@ def build_telemetry_cache(
     slope_arr: list[Optional[float]] = [None] * n_frames
     slope_cfg = indicators.get("slope_text", {}) if isinstance(indicators.get("slope_text"), dict) else {}
     slope_src = slope_cfg.get("source", "gpmf")
-    slope_samples = _resolve_cache_samples("slope", slope_src)
+    slope_samples = _get_cache_samples("slope", slope_src)
     if not slope_samples:
-        slope_samples = _resolve_cache_samples("slope", "gpmf") or _resolve_cache_samples("slope", "fit")
+        slope_samples = _get_cache_samples("slope", "gpmf") or _get_cache_samples("slope", "fit")
     if slope_samples:
         slope_arr = _vectorize_step(
             slope_samples, target_dts, target_ts_arr, ref_dt
@@ -1404,7 +1441,7 @@ def build_telemetry_cache(
     for name in active_fit:
         _hp = hud_profile.start("tc.ind:fit_" + name + "_text",
                                 enabled=bool(indicators.get(f'fit_{name}_text', {}).get("enabled", True)))
-        samples = fit.get(name) or _resolve_cache_samples(name, "fit")
+        samples = fit.get(name) or _get_cache_samples(name, "fit")
         if samples:
             cfg = indicators.get(f'fit_{name}_text', {})
             fit_field_arrs.append(resolve_column(
@@ -1425,7 +1462,7 @@ def build_telemetry_cache(
         field_name = imu_fields[key][0]
         cfg = indicators.get(key, {})
         src = cfg.get("source", "gpmf")
-        samples = _resolve_cache_samples(field_name, src)
+        samples = _get_cache_samples(field_name, src)
         if samples:
             dynamic_field_arrs.append(_vectorize_step(samples, target_dts, target_ts_arr, ref_dt))
         else:
@@ -1442,7 +1479,12 @@ def build_telemetry_cache(
     # complementary-filter result.
     t0_lean = time.perf_counter()
     lean_field_arrs: list[list] = []
+    lean_has_source: dict[str, bool] = {}
     for key in lean_keys:
+        if key in _pending_set:
+            lean_field_arrs.append([None] * n_frames)
+            lean_has_source[key] = True
+            continue
         lcfg = indicators.get(key, {})
         lsrc = str(lcfg.get("source", "gyro")).strip().lower()
         sync_s = float(lcfg.get("lean_sync_ms", 0.0) or 0.0) / 1000.0
@@ -1451,7 +1493,8 @@ def build_telemetry_cache(
 
         if lsrc == "grade":
             s_src = lcfg.get("slope_source", "gpmf")
-            s_samples = _resolve_cache_samples("slope", s_src)
+            s_samples = _get_cache_samples("slope", s_src)
+            lean_has_source[key] = bool(s_samples)
             if s_samples:
                 lean_field_arrs.append(
                     _vectorize_step(s_samples, lean_dts, lean_ts, ref_dt)
@@ -1463,10 +1506,10 @@ def build_telemetry_cache(
             if raw_axis not in ("x", "y", "z"):
                 raw_axis = "z"
             smooth_s = float(lcfg.get("lean_smoothing_s", 0.0) or 0.0)
-            from src.ffmpeg.worker_cache import WORKER_CACHE
-            fs = WORKER_CACHE.get("field_samples", {}) or {}
+            fs = _get_field_samples()
             lt = fs.get("lean_timelines") or {}
             timeline = lt.get(f"raw_gyro_{raw_axis}_{smooth_s:.2f}") or lt.get(key) or []
+            lean_has_source[key] = bool(timeline)
             if timeline:
                 lean_field_arrs.append(_vectorize_linear_roll(timeline, lean_dts, lean_ts, ref_dt))
             elif resolve_cache_value is not None:
@@ -1483,19 +1526,23 @@ def build_telemetry_cache(
                 axis = "y"
             smooth_s = float(lcfg.get("lean_smoothing_s", 0.0) or 0.0)
             timeline: list = []
-            try:
-                from src.ffmpeg.worker_cache import _worker_lean_roll
-                timeline = _worker_lean_roll(axis, smooth_s)
-            except Exception:
-                timeline = []
+            if field_samples is not None:
+                lt = field_samples.get("lean_timelines") or {}
+                timeline = lt.get(f"{axis}_{smooth_s:.2f}") or lt.get(key) or []
+            else:
+                try:
+                    from src.ffmpeg.worker_cache import _worker_lean_roll
+                    timeline = _worker_lean_roll(axis, smooth_s)
+                except Exception:
+                    timeline = []
+            lean_has_source[key] = bool(timeline)
             if timeline:
                 lean_field_arrs.append(
                     _vectorize_linear_roll(timeline, lean_dts, lean_ts, ref_dt)
                 )
             elif resolve_cache_value is not None:
                 if getattr(resolve_cache_value, "__name__", "") == "_resolve_cache_value":
-                    from src.ffmpeg.worker_cache import WORKER_CACHE
-                    fs = WORKER_CACHE.get("field_samples", {}) or {}
+                    fs = _get_field_samples()
                     has_imu = any(fs.get(f"{p}_{a}_samples") for p in ("accel", "gyro") for a in ("x", "y", "z"))
                     if not has_imu:
                         lean_field_arrs.append([None] * n_frames)
@@ -1509,7 +1556,7 @@ def build_telemetry_cache(
                 lean_field_arrs.append([None] * n_frames)
     t_lean_ms = (time.perf_counter() - t0_lean) * 1000.0
     hud_profile.stop(_hp_stage, keys=list(lean_keys))
-    if lean_keys:
+    if lean_keys and not skip_prepare_contract_note:
         print(f"[HUD PREP LEAN] stage=lean_vectorize keys={lean_keys} frames={n_frames} elapsed_ms={t_lean_ms:.2f}", flush=True)
     _progress("lean fields")
 
@@ -1793,29 +1840,32 @@ def build_telemetry_cache(
         )
     else:
         memory_bytes = sum(v.nbytes for v in columns.values())
-    from src.indicators.frame_data import compute_indicator_auto_ranges
     _hp_stage = hud_profile.start("tc.auto_ranges")
-    auto_ranges = compute_indicator_auto_ranges(
-        layout,
-        speed_samples=speed_samples,
-        speed_3d_samples=speed_3d_s,
-        track_samples=track_samples,
-        track_3d_samples=track_3d_s,
-        alt_samples=alt_samples,
-        iso_samples=iso_s,
-        exposure_samples=exposure_s,
-        temperature_samples=temp_s,
-        gpx_speed_samples=gpx_spd,
-        gpx_speed_3d_samples=gpx_spd_3d,
-        gpx_track_samples=gpx_trk,
-        gpx_track_3d_samples=gpx_trk_3d,
-        gpx_alt_samples=gpx_alt,
-        gpx_power_samples=gpx_power_samples,
-        gpx_atemp_samples=gpx_atemp_samples,
-        gpx_hr_samples=gpx_hr_samples,
-        gpx_cad_samples=gpx_cad_samples,
-        fit_data=fit,
-    )
+    if precomputed_auto_ranges is not None:
+        auto_ranges = precomputed_auto_ranges
+    else:
+        from src.indicators.frame_data import compute_indicator_auto_ranges
+        auto_ranges = compute_indicator_auto_ranges(
+            layout,
+            speed_samples=speed_samples,
+            speed_3d_samples=speed_3d_s,
+            track_samples=track_samples,
+            track_3d_samples=track_3d_s,
+            alt_samples=alt_samples,
+            iso_samples=iso_s,
+            exposure_samples=exposure_s,
+            temperature_samples=temp_s,
+            gpx_speed_samples=gpx_spd,
+            gpx_speed_3d_samples=gpx_spd_3d,
+            gpx_track_samples=gpx_trk,
+            gpx_track_3d_samples=gpx_trk_3d,
+            gpx_alt_samples=gpx_alt,
+            gpx_power_samples=gpx_power_samples,
+            gpx_atemp_samples=gpx_atemp_samples,
+            gpx_hr_samples=gpx_hr_samples,
+            gpx_cad_samples=gpx_cad_samples,
+            fit_data=fit,
+        )
     hud_profile.stop(_hp_stage)
     indicator_availability = layout.get("_indicator_availability")
     if indicator_availability is None:
@@ -1848,8 +1898,14 @@ def build_telemetry_cache(
     # The load stage passes prepared Lean timelines rather than the large raw
     # IMU arrays. Availability must follow the values actually prepared here.
     indicator_availability = dict(indicator_availability or {})
+    _is_partial_slice = (frame_start > 0 or frame_stop < total_frames)
     for key, values in zip(lean_keys, lean_field_arrs):
-        indicator_availability[key] = any(v is not None and math.isfinite(float(v)) for v in values)
+        if key in _pending_set:
+            indicator_availability[key] = True
+        elif _is_partial_slice and lean_has_source.get(key, False):
+            indicator_availability[key] = True
+        else:
+            indicator_availability[key] = any(v is not None and math.isfinite(float(v)) for v in values)
 
     if records is None:
         from src.render_telemetry_cache import RenderTelemetryCache, RenderTelemetryStatic
@@ -1876,7 +1932,7 @@ def build_telemetry_cache(
             print(f"[HUD PREP BATCH] columns_batch={batch_ctx.stats['batch']} "
                   f"columns_scalar={batch_ctx.stats['scalar']} "
                   f"fallback={batch_ctx.stats['fallback']} frames={n_frames}", flush=True)
-        if skipped_fit_keys or empty_source_keys:
+        if (skipped_fit_keys or empty_source_keys) and not skip_prepare_contract_note:
             print(f"[HUD PREP COLUMNS] fit_columns={len(active_fit)} skipped_disabled={skipped_fit_keys} "
                   f"empty_sources={empty_source_keys} frames={n_frames}", flush=True)
         rcache = RenderTelemetryCache(

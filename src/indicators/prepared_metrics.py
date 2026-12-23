@@ -22,7 +22,7 @@ def metric_channel_name(key, cfg):
     return f"metric_{source}_{field}"
 
 
-def prepare_metric_columns(ctx, records):
+def prepare_metric_columns(ctx, records, *, only_channels=None):
     source_view = SimpleNamespace(**{k: ctx.get(k) for k in (
         "speed_samples", "speed_3d_samples", "track_samples", "track_3d_samples", "alt_samples",
         "gpx_speed_samples", "gpx_speed_3d_samples", "gpx_track_samples", "gpx_track_3d_samples", "gpx_alt_samples")})
@@ -46,6 +46,9 @@ def prepare_metric_columns(ctx, records):
         if source == "fit":
             fields.extend(["enhanced_speed", "enhanced_altitude"])
         for field in fields:
+            channel_name = f"metric_{source}_{field}"
+            if only_channels is not None and channel_name not in only_channels:
+                continue
             base_field = field[:-3] if field.endswith("_3d") else field
             mode = "3d" if field.endswith("_3d") else "2d"
             if field == "speed_3d":
@@ -67,7 +70,7 @@ def prepare_metric_columns(ctx, records):
             if not samples:
                 continue
             cfg = {"source": source, "field": base_field}
-            result[f"metric_{source}_{field}"] = np.array(
+            result[channel_name] = np.array(
                 resolve_column(batch, samples, base_field, cfg,
                     active_time_mapper=mapper if source == "fit" else None),
                 dtype=np.float64)

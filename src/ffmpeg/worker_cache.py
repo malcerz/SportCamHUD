@@ -459,12 +459,17 @@ def _resolve_cache_value(
 
 
 def _resolve_cache_samples(
-    field_name: str, source: str = "fit", indicator_key: str | None = None
+    field_name: str,
+    source: str = "fit",
+    indicator_key: str | None = None,
+    *,
+    cache_override: Optional[dict[str, Any]] = None,
 ) -> list:
     """Return raw samples from exactly ``source``; no cross-source fallback."""
-    field_samples = WORKER_CACHE.get("field_samples", {}) or {}
+    cache_src = WORKER_CACHE if cache_override is None else cache_override
+    field_samples = cache_src.get("field_samples", {}) or {}
     if field_name == "heading" and indicator_key == "compass":
-        compass_cfg = WORKER_CACHE.get("layout", {}).get("indicators", {}).get("compass", {})
+        compass_cfg = cache_src.get("layout", {}).get("indicators", {}).get("compass", {})
         if hybrid_enabled(compass_cfg):
             hyb = field_samples.get("compass_hybrid_samples")
             if hyb is not None and len(hyb):
@@ -495,21 +500,24 @@ def _resolve_cache_samples(
         return resolve_samples_from_sources(
             field_name, "auto",
             gpmf=SimpleNamespace(temperature_samples=(
-                field_samples.get("temperature_samples") or WORKER_CACHE.get("temperature_samples") or [])),
-            fit_data=WORKER_CACHE.get("fit_data", {}),
-            gpx=SimpleNamespace(gpx_atemp_samples=WORKER_CACHE.get("gpx_atemp_samples", [])),
+                field_samples.get("temperature_samples") or cache_src.get("temperature_samples") or [])),
+            fit_data=cache_src.get("fit_data", {}),
+            gpx=SimpleNamespace(gpx_atemp_samples=cache_src.get("gpx_atemp_samples", [])),
         )
     if source == "gpmf":
         key = gpmf_map.get(field_name, "")
         if key and key in field_samples and field_samples[key]:
             return field_samples[key]
-        if key and key in WORKER_CACHE and WORKER_CACHE[key]:
-            return WORKER_CACHE[key]
+        if key and key in cache_src and cache_src[key]:
+            return cache_src[key]
         return field_samples.get(key, []) or []
     if source == "gpx":
-        return WORKER_CACHE.get(gpx_map.get(field_name, ""), []) or []
+        key = gpx_map.get(field_name, "")
+        if key and key in field_samples and field_samples[key]:
+            return field_samples[key]
+        return cache_src.get(key, []) or []
     if source == "fit":
-        fit_data = WORKER_CACHE.get("fit_data", {})
+        fit_data = cache_src.get("fit_data", {})
         if field_name in ("distance", "dist", "track"):
             return resolve_distance_samples("fit", fit_data=fit_data)
         aliases = {

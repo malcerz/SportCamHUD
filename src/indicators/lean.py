@@ -416,7 +416,15 @@ def _render_lean_indicator(
 
     raw_title = str(cfg.get("title_text", label or "")).strip()
     title = raw_title.upper() if uppercase_title else raw_title
-    value_text = f"{angle:+.{decimals}f}\u00b0" if (show_value and not missing) else ""
+    if show_value:
+        if not missing:
+            value_text = f"{angle:+.{decimals}f}\u00b0"
+        elif cfg.get("_pending"):
+            value_text = "--\u00b0"
+        else:
+            value_text = ""
+    else:
+        value_text = ""
 
     dummy = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
     dd = ImageDraw.Draw(dummy)
@@ -607,7 +615,15 @@ def get_lean_gpu_transform_info(
 
     raw_title = str(cfg.get("title_text", label or "")).strip()
     title = raw_title.upper() if uppercase_title else raw_title
-    value_text = f"{angle:+.{decimals}f}\u00b0" if (show_value and not missing) else ""
+    if show_value:
+        if not missing:
+            value_text = f"{angle:+.{decimals}f}\u00b0"
+        elif cfg.get("_pending"):
+            value_text = "--\u00b0"
+        else:
+            value_text = ""
+    else:
+        value_text = ""
 
     dummy = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
     dd = ImageDraw.Draw(dummy)

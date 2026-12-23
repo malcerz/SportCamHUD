@@ -314,6 +314,7 @@ def compose_overlay(
     breakdown: Optional[dict[str, float]] = None,
     rot180: bool = False,
     indicator_availability: Optional[dict[str, bool]] = None,
+    pending_indicators: Optional[Any] = None,
     **kwargs: Any,
 ) -> Image.Image:
     """Compose the complete HUD overlay image from all indicators.
@@ -568,6 +569,9 @@ def compose_overlay(
             default_label = ind_cfg.get("label", key)
         else:
             value, default_unit, default_label = val_entry
+        is_pending = bool(pending_indicators and key in pending_indicators)
+        if is_pending:
+            value = None
         compass_missing = key == "compass" and value is None
         slope_missing = key == "slope_text" and value is None
         if compass_missing:
@@ -581,6 +585,8 @@ def compose_overlay(
         label = ind_cfg.get("label", default_label)
 
         current_cfg = _effective_indicator_cfg(key, ind_cfg)
+        if is_pending:
+            current_cfg["_pending"] = True
         if compass_missing:
             current_cfg["_compass_missing"] = True
         if slope_missing:
@@ -1078,6 +1084,7 @@ def render_preview(
     async_map: bool = False,
     auto_ranges: Optional[dict[str, tuple[float, float]]] = None,
     indicator_availability: Optional[dict[str, bool]] = None,
+    pending_indicators: Optional[Any] = None,
     **kwargs: Any,
 ) -> Image.Image:
     """Render a preview image: source frame with HUD overlay composited on top.
@@ -1129,6 +1136,7 @@ def render_preview(
         async_map=async_map,
         auto_ranges=auto_ranges,
         indicator_availability=indicator_availability,
+        pending_indicators=pending_indicators,
     )
     # Bypass OpenCL to check CPU alpha_composite performance
     img.alpha_composite(overlay)
