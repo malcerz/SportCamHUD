@@ -73,6 +73,29 @@ def get_telemetry_npz_path(source_path: Path | str, create_dir: bool = True) -> 
     return get_media_cache_dir(source_path, create=create_dir) / "telemetry.npz"
 
 
+def get_lean_cache_path(
+    source_paths: list[Path | str] | tuple[Path | str, ...],
+    param_digest: str,
+    create_dir: bool = True,
+) -> Path:
+    """Return the central cache path for a versioned Lean roll timeline (.npz).
+
+    Single-clip projects store Lean beside ``telemetry.npz`` under the clip's
+    media cache directory; multi-clip projects use a deterministic multi-source
+    directory keyed by all clip paths, sizes, and mtimes in clip order.
+    """
+    paths = [Path(p) for p in (source_paths or ())]
+    if len(paths) == 1:
+        base_dir = get_media_cache_dir(paths[0], create=create_dir)
+    else:
+        parts = [compute_source_key(p) for p in paths]
+        multi_digest = hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()[:16]
+        base_dir = get_cache_root() / "media" / f"multi_{multi_digest}"
+        if create_dir:
+            base_dir.mkdir(parents=True, exist_ok=True)
+    return base_dir / f"lean_{param_digest}.npz"
+
+
 def get_gpmf_json_path(source_path: Path | str, create_dir: bool = True) -> Path:
     """Return the central cache path for raw GPMF JSON."""
     return get_media_cache_dir(source_path, create=create_dir) / "gpmf.json"

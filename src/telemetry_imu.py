@@ -24,14 +24,21 @@ Naming contract:
 from __future__ import annotations
 
 import bisect
+import hashlib
+import json
 import math
+import os
+import time as _time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from pathlib import Path
+from typing import Any, Optional, Sequence
 
 # default complementary-filter weight: gyro dominates dynamics, accel corrects drift
 DEFAULT_ALPHA = 0.98
 # do not integrate across gaps longer than this (new clip / telemetry hole)
 DEFAULT_MAX_GAP_S = 0.5
+# Versioned disk cache schema for derived Lean roll timelines (P10.61E1).
+LEAN_CACHE_VERSION = 1
 # Quaternion frames whose attitude is preferred over the raw-gyro complementary
 # filter for Lean: DJI Osmo Action 4/5/6 camera attitude (no gyro recorded) and
 # the Insta360 attitude fused from 1000 Hz gyro + accelerometer
@@ -249,88 +256,149 @@ def compute_roll_timeline_from_arrays(
 ) -> list[tuple[datetime, float]]:
     """Array-backed equivalent of :func:`compute_roll_timeline`.
 
-    Preview's lean cache needs the complete derived roll sequence, but it does
-    not need to first expand both raw IMU sources into Python datetime/tuple
-    lists. Keep the sources compact and create only the required derived cache.
+    Vectorised in NumPy (releases the GIL during array operations) and returns
+    an array-backed ``LazySampleList`` so neither computation nor IPC snapshot
+    needs to allocate hundreds of thousands of Python ``datetime`` tuples.
+    Preserves exact ``_wrap180``, ``up_sign``, degenerate roll==up convention,
+    and ``0 < dt <= max_gap_s`` gap handling.
     """
     try:
         import numpy as np
-        accel = np.asarray(accel_array, dtype=np.float64)
-        gyro = np.asarray(gyro_array, dtype=np.float64)
+        from src.telemetry_processed_cache import LazySampleList
+        accel = np.asarray(accel_array, dtype=np.float64) if accel_array is not None else np.empty((0, 4), dtype=np.float64)
+        gyro = np.asarray(gyro_array, dtype=np.float64) if gyro_array is not None else np.empty((0, 4), dtype=np.float64)
     except Exception:
         return []
     if accel.ndim != 2 or accel.shape[1] < 4:
         accel = np.empty((0, 4), dtype=np.float64)
     else:
-        accel = accel[np.all(np.isfinite(accel[:, :4]), axis=1)]
+        a_finite = np.all(np.isfinite(accel[:, :4]), axis=1)
+        if not np.all(a_finite):
+            accel = accel[a_finite]
     if gyro.ndim != 2 or gyro.shape[1] < 4:
         gyro = np.empty((0, 4), dtype=np.float64)
     else:
-        gyro = gyro[np.all(np.isfinite(gyro[:, :4]), axis=1)]
+        g_finite = np.all(np.isfinite(gyro[:, :4]), axis=1)
+        if not np.all(g_finite):
+            gyro = gyro[g_finite]
     if not len(accel) and not len(gyro):
         return []
 
     roll_axis = str(roll_axis).strip().lower()
     if roll_axis not in ("x", "y", "z"):
         roll_axis = "z"
+    roll_idx = _AXIS_INDEX[roll_axis]
+
     if len(accel):
-        accel = accel[np.argsort(accel[:, 0], kind="stable")]
+        if len(accel) > 1 and np.any(accel[1:, 0] < accel[:-1, 0]):
+            accel = accel[np.argsort(accel[:, 0], kind="stable")]
         up_idx = int(np.argmax(np.sum(np.abs(accel[:, 1:4]), axis=0)))
-        up_axis = "xyz"[up_idx]
         up_sign = 1.0 if float(np.sum(accel[:, up_idx + 1])) > 0.0 else -1.0
+        perps = [i for i in range(3) if i != roll_idx]
+        if up_idx in perps:
+            lat_idx = [i for i in perps if i != up_idx][0]
+            a_roll_all = np.degrees(np.arctan2(accel[:, lat_idx + 1], up_sign * accel[:, up_idx + 1]))
+        else:
+            a_roll_all = np.degrees(np.arctan2(accel[:, perps[1] + 1], -accel[:, perps[0] + 1]))
     else:
-        up_axis = "z"
-        up_sign = -1.0
-    if len(gyro):
+        a_roll_all = np.empty(0, dtype=np.float64)
+
+    if len(gyro) > 1 and np.any(gyro[1:, 0] < gyro[:-1, 0]):
         gyro = gyro[np.argsort(gyro[:, 0], kind="stable")]
 
-    def as_dt(timestamp: float) -> datetime:
-        dt = datetime.fromtimestamp(float(timestamp), tz=timezone.utc)
-        return dt if tz_aware else dt.replace(tzinfo=None)
-
-    def roll_from_row(row: Any) -> float:
-        return accel_roll_deg((row[1], row[2], row[3]), roll_axis, up_axis, up_sign=up_sign)
-
+    # Accel-only fallback
     if not len(gyro):
-        return [(as_dt(row[0]), roll_from_row(row)) for row in accel]
+        out_arr = np.column_stack((accel[:, 0], a_roll_all))
+        return LazySampleList(out_arr, is_vector=False, tz_aware=tz_aware, audit_label="lean_roll")
 
-    gyro_axis = _AXIS_INDEX[roll_axis] + 1
+    g_ts = gyro[:, 0]
+    n = len(g_ts)
+    gyro_col = roll_idx + 1
+    dt = np.diff(g_ts) if n > 1 else np.empty(0, dtype=np.float64)
+    valid = (dt > 0.0) & (dt <= float(max_gap_s))
+    g_step = np.where(valid, gyro[1:, gyro_col] * (180.0 / math.pi) * dt, 0.0) if n > 1 else np.empty(0, dtype=np.float64)
+
+    # Gyro-only fallback
     if not len(accel):
-        out: list[tuple[datetime, float]] = []
-        roll = 0.0
-        previous_ts: Optional[float] = None
-        for row in gyro:
-            timestamp = float(row[0])
-            if previous_ts is not None:
-                delta_s = timestamp - previous_ts
-                if 0.0 < delta_s <= max_gap_s:
-                    roll += float(row[gyro_axis]) * 180.0 / math.pi * delta_s
-            out.append((as_dt(timestamp), roll))
-            previous_ts = timestamp
-        return out
+        rolls = np.empty(n, dtype=np.float64)
+        rolls[0] = 0.0
+        if n > 1:
+            np.cumsum(g_step, out=rolls[1:])
+        out_arr = np.column_stack((g_ts, rolls))
+        return LazySampleList(out_arr, is_vector=False, tz_aware=tz_aware, audit_label="lean_roll")
 
-    accel_ts = accel[:, 0]
-    roll = roll_from_row(accel[0])
-    out = []
-    previous_ts = None
-    for row in gyro:
-        timestamp = float(row[0])
-        if previous_ts is not None:
-            delta_s = timestamp - previous_ts
-            if 0.0 < delta_s <= max_gap_s:
-                roll += float(row[gyro_axis]) * 180.0 / math.pi * delta_s
-                index = int(np.searchsorted(accel_ts, timestamp, side="left"))
-                if index >= len(accel):
-                    nearest = accel[-1]
-                else:
-                    nearest = accel[index]
-                    if index > 0 and abs(float(accel[index - 1, 0]) - timestamp) < abs(float(nearest[0]) - timestamp):
-                        nearest = accel[index - 1]
-                a_roll = roll_from_row(nearest)
-                roll = roll + (1.0 - alpha) * _wrap180(a_roll - roll)
-        out.append((as_dt(timestamp), roll))
-        previous_ts = timestamp
-    return out
+    # Complementary filter: exact block-vectorised linear IIR with exact
+    # per-block scalar fallback whenever a block contains a time gap or a
+    # +/-180 deg branch-cut wrap.
+    alpha_f = float(alpha)
+    one_m_a = 1.0 - alpha_f
+    rolls = np.empty(n, dtype=np.float64)
+    r0 = float(a_roll_all[0])
+    rolls[0] = r0
+
+    if n > 1:
+        a_ts = accel[:, 0]
+        idx = np.searchsorted(a_ts, g_ts[1:], side="left")
+        idx_r = np.minimum(idx, len(a_ts) - 1)
+        idx_l = np.maximum(idx - 1, 0)
+        use_l = (
+            (idx > 0)
+            & (idx < len(a_ts))
+            & (np.abs(a_ts[idx_l] - g_ts[1:]) < np.abs(a_ts[idx_r] - g_ts[1:]))
+        )
+        nearest = np.where(use_l, idx_l, idx_r)
+        a_roll = a_roll_all[nearest]
+
+        cur = r0
+        if 0.0 < alpha_f < 1.0:
+            block_size = 256
+            m_full = (n - 1) // block_size
+            if m_full > 0:
+                p = alpha_f ** np.arange(1, block_size + 1, dtype=np.float64)
+                inv_p = 1.0 / p
+                u = alpha_f * g_step[:m_full * block_size] + one_m_a * a_roll[:m_full * block_size]
+                u_blk = u.reshape(m_full, block_size)
+                v_blk = valid[:m_full * block_size].reshape(m_full, block_size)
+                local = np.cumsum(u_blk * inv_p[None, :], axis=1) * p[None, :]
+                all_v = np.all(v_blk, axis=1)
+                out_blk = rolls[1:1 + m_full * block_size].reshape(m_full, block_size)
+                g_blk = g_step[:m_full * block_size].reshape(m_full, block_size)
+                a_blk = a_roll[:m_full * block_size].reshape(m_full, block_size)
+                for bi in range(m_full):
+                    if all_v[bi]:
+                        cand = cur * p + local[bi]
+                        pred0 = cur + float(g_blk[bi, 0])
+                        if abs(float(a_blk[bi, 0]) - pred0) < 180.0 and not np.any(
+                            np.abs(a_blk[bi, 1:] - (cand[:-1] + g_blk[bi, 1:])) >= 180.0
+                        ):
+                            out_blk[bi] = cand
+                            cur = float(cand[-1])
+                            continue
+                    # Exact scalar fallback for gap- or wrap-bearing block
+                    vb = v_blk[bi].tolist()
+                    gb = g_blk[bi].tolist()
+                    ab = a_blk[bi].tolist()
+                    row_out = [0.0] * block_size
+                    for j in range(block_size):
+                        if vb[j]:
+                            cur += gb[j]
+                            cur += one_m_a * (((ab[j] - cur + 180.0) % 360.0) - 180.0)
+                        row_out[j] = cur
+                    out_blk[bi] = row_out
+                tail_start = m_full * block_size
+            else:
+                tail_start = 0
+        else:
+            tail_start = 0
+
+        for k in range(tail_start, n - 1):
+            if valid[k]:
+                cur += float(g_step[k])
+                cur += one_m_a * (((float(a_roll[k]) - cur + 180.0) % 360.0) - 180.0)
+            rolls[k + 1] = cur
+
+    out_arr = np.column_stack((g_ts, rolls))
+    return LazySampleList(out_arr, is_vector=False, tz_aware=tz_aware, audit_label="lean_roll")
 
 
 def _quat_rotate(q: Any, v: Any) -> Any:
@@ -558,15 +626,12 @@ def compute_roll_timeline_from_quaternions(
         if shift:
             angles_deg = angles_deg - shift
 
-    out: list[tuple[datetime, float]] = []
-    for t_val, ang in zip(ts.tolist(), angles_deg.tolist()):
-        if not math.isfinite(ang):
-            continue
-        dt = datetime.fromtimestamp(float(t_val), tz=timezone.utc)
-        if not tz_aware:
-            dt = dt.replace(tzinfo=None)
-        out.append((dt, float(ang)))
-    return out
+    finite_mask = np.isfinite(angles_deg)
+    if not np.any(finite_mask):
+        return []
+    from src.telemetry_processed_cache import LazySampleList
+    out_arr = np.column_stack((ts[finite_mask], angles_deg[finite_mask]))
+    return LazySampleList(out_arr, is_vector=False, tz_aware=tz_aware, audit_label="lean_quat_roll")
 
 
 _ROLL_TIMES_CACHE: dict[int, tuple[int, Any, Any, list]] = {}
@@ -603,6 +668,43 @@ def interpolate_roll(
     """
     if not roll_samples or target_dt is None:
         return None
+    backing = getattr(roll_samples, "_arr", None)
+    if (
+        backing is not None
+        and not getattr(roll_samples, "_materialized", True)
+        and getattr(backing, "ndim", 0) == 2
+        and backing.shape[1] >= 2
+        and len(backing) > 0
+    ):
+        import numpy as np
+        ts_arr = backing[:, 0]
+        val_arr = backing[:, 1]
+        t_utc = target_dt.replace(tzinfo=timezone.utc) if target_dt.tzinfo is None else target_dt.astimezone(timezone.utc)
+        target_ts = t_utc.timestamp()
+        t_first = float(ts_arr[0])
+        if target_ts <= t_first:
+            if target_ts < t_first:
+                return None
+            v = float(val_arr[0])
+            return v if math.isfinite(v) else None
+        if target_ts >= float(ts_arr[-1]):
+            v = float(val_arr[-1])
+            return v if math.isfinite(v) else None
+        i = int(np.searchsorted(ts_arr, target_ts, side="left"))
+        if i <= 0:
+            v = float(val_arr[0])
+            return v if math.isfinite(v) else None
+        f0 = float(val_arr[i - 1])
+        f1 = float(val_arr[i])
+        if not (math.isfinite(f0) and math.isfinite(f1)):
+            return None
+        t0 = float(ts_arr[i - 1])
+        t1 = float(ts_arr[i])
+        span = t1 - t0
+        if span <= 0.0:
+            return f0
+        frac = (target_ts - t0) / span
+        return float(f0 + (f1 - f0) * frac)
     if target_dt.tzinfo is not None:
         target_dt = target_dt.replace(tzinfo=None)
     times = _get_naive_roll_times(roll_samples)
@@ -640,6 +742,53 @@ def smooth_roll_samples(
     """
     if not roll_samples or window_s <= 0.0:
         return roll_samples
+
+    backing = getattr(roll_samples, "_arr", None)
+    if (
+        backing is not None
+        and not getattr(roll_samples, "_materialized", True)
+        and getattr(backing, "ndim", 0) == 2
+        and backing.shape[1] >= 2
+        and len(backing) > 0
+    ):
+        import numpy as np
+        from src.telemetry_processed_cache import LazySampleList
+        ts_all = np.asarray(backing[:, 0], dtype=np.float64)
+        vals_all = np.asarray(backing[:, 1], dtype=np.float64)
+        valid_mask = np.isfinite(vals_all)
+        if not np.any(valid_mask):
+            return roll_samples
+        half = float(window_s) / 2.0
+        if np.all(valid_mask):
+            ts = ts_all
+            vals = vals_all
+            cum_vals = np.empty(len(vals) + 1, dtype=np.float64)
+            cum_vals[0] = 0.0
+            np.cumsum(vals, out=cum_vals[1:])
+            left_idx = np.searchsorted(ts, ts - half, side="left")
+            right_idx = np.searchsorted(ts, ts + half, side="right")
+            counts = np.maximum(1, right_idx - left_idx)
+            smoothed = (cum_vals[right_idx] - cum_vals[left_idx]) / counts
+            out_arr = np.column_stack((ts_all, smoothed))
+        else:
+            ts = ts_all[valid_mask]
+            vals = vals_all[valid_mask]
+            cum_vals = np.empty(len(vals) + 1, dtype=np.float64)
+            cum_vals[0] = 0.0
+            np.cumsum(vals, out=cum_vals[1:])
+            left_idx = np.searchsorted(ts, ts - half, side="left")
+            right_idx = np.searchsorted(ts, ts + half, side="right")
+            counts = np.maximum(1, right_idx - left_idx)
+            smoothed_valid = (cum_vals[right_idx] - cum_vals[left_idx]) / counts
+            out_vals = vals_all.copy()
+            out_vals[valid_mask] = smoothed_valid
+            out_arr = np.column_stack((ts_all, out_vals))
+        return LazySampleList(
+            out_arr,
+            is_vector=False,
+            tz_aware=bool(getattr(roll_samples, "_tz_aware", True)),
+            audit_label="lean_roll_smooth",
+        )
 
     valid = [
         (s[0].replace(tzinfo=None) if s[0].tzinfo is not None else s[0], float(s[1]))
@@ -698,6 +847,228 @@ def merge_axis_samples(
         dt = xs[i][0]
         out.append((dt, (float(xs[i][1]), float(ys[i][1]), float(zs[i][1]))))
     return out
+
+
+# ---------------------------------------------------------------------------
+# Persistent Versioned Disk Cache for Lean Roll Timelines (P10.61E1)
+# ---------------------------------------------------------------------------
+
+
+def _series_signature(series: Any) -> tuple[int, Optional[float], Optional[float]]:
+    """O(1) fingerprint of an IMU/quaternion series without materializing it."""
+    if series is None:
+        return (0, None, None)
+    backing = getattr(series, "_arr", None)
+    if backing is not None and not getattr(series, "_materialized", True):
+        arr = backing
+        n = int(len(arr))
+        if n <= 0:
+            return (0, None, None)
+        return (n, round(float(arr[0, 0]), 6), round(float(arr[-1, 0]), 6))
+    try:
+        import numpy as np
+        if isinstance(series, np.ndarray):
+            n = int(len(series))
+            if n <= 0:
+                return (0, None, None)
+            return (n, round(float(series[0, 0]), 6), round(float(series[-1, 0]), 6))
+    except Exception:
+        pass
+    try:
+        n = len(series)
+        if n <= 0:
+            return (0, None, None)
+        t0, t1 = series[0][0], series[-1][0]
+        f0 = t0.timestamp() if hasattr(t0, "timestamp") else float(t0)
+        f1 = t1.timestamp() if hasattr(t1, "timestamp") else float(t1)
+        return (int(n), round(float(f0), 6), round(float(f1), 6))
+    except Exception:
+        return (0, None, None)
+
+
+def build_lean_cache_contract(
+    *,
+    source_paths: Sequence[Path | str],
+    algorithm_mode: str,
+    roll_axis: str,
+    smoothing_s: float,
+    alpha: float = DEFAULT_ALPHA,
+    max_gap_s: float = DEFAULT_MAX_GAP_S,
+    quaternion_frame: Optional[str] = None,
+    tz_aware: bool = True,
+    accel: Any = None,
+    gyro: Any = None,
+    quaternions: Any = None,
+) -> Optional[tuple[dict[str, Any], str]]:
+    """Build a canonical cache contract + 16-char digest, or None if source files are unavailable."""
+    paths = [Path(p) for p in (source_paths or ()) if p]
+    if not paths:
+        return None
+    sources = []
+    for p in paths:
+        try:
+            st = p.stat()
+            if not p.is_file():
+                return None
+            sources.append({
+                "path": str(p.resolve()),
+                "size": int(st.st_size),
+                "mtime_ns": int(st.st_mtime_ns),
+            })
+        except OSError:
+            return None
+    contract = {
+        "version": LEAN_CACHE_VERSION,
+        "sources": sources,
+        "algorithm_mode": str(algorithm_mode),
+        "roll_axis": str(roll_axis).strip().lower(),
+        "smoothing_s": round(max(0.0, float(smoothing_s or 0.0)), 4),
+        "alpha": round(float(alpha), 6),
+        "max_gap_s": round(float(max_gap_s), 6),
+        "quaternion_frame": str(quaternion_frame or ""),
+        "tz_aware": bool(tz_aware),
+        "imu_signature": {
+            "accel": list(_series_signature(accel)),
+            "gyro": list(_series_signature(gyro)),
+            "quaternions": list(_series_signature(quaternions)),
+        },
+    }
+    param_payload = json.dumps(
+        {
+            "version": contract["version"],
+            "algorithm_mode": contract["algorithm_mode"],
+            "roll_axis": contract["roll_axis"],
+            "smoothing_s": contract["smoothing_s"],
+            "alpha": contract["alpha"],
+            "max_gap_s": contract["max_gap_s"],
+            "quaternion_frame": contract["quaternion_frame"],
+            "tz_aware": contract["tz_aware"],
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    digest = hashlib.sha256(param_payload).hexdigest()[:16]
+    return contract, digest
+
+
+def read_lean_disk_cache(
+    source_paths: Sequence[Path | str],
+    contract: dict[str, Any],
+    param_digest: str,
+) -> Optional[list]:
+    """Read a validated array-backed Lean roll timeline from the central cache."""
+    import numpy as np
+    from src.project_load_log import is_load_logging_active, load_span, record_cache_event
+    from src.telemetry_cache_manager import get_lean_cache_path
+    from src.telemetry_processed_cache import LazySampleList
+
+    paths = [Path(p) for p in source_paths]
+    cache_path = get_lean_cache_path(paths, param_digest, create_dir=False)
+    active = is_load_logging_active()
+    src_label = str(paths[0]) if paths else ""
+    if not cache_path.is_file():
+        if active:
+            record_cache_event(
+                "lean_cache", "MISS", source=src_label,
+                detail=f"axis={contract.get('roll_axis')} smooth={contract.get('smoothing_s')} file_missing",
+            )
+        return None
+    t0 = _time.perf_counter()
+    try:
+        with load_span("Cache", "lean_cache.read_npz", file=cache_path.name):
+            with np.load(cache_path, allow_pickle=False) as archive:
+                meta = json.loads(archive["__meta__"].tobytes().decode("utf-8"))
+                if meta != contract:
+                    if active:
+                        record_cache_event(
+                            "lean_cache", "INVALIDATED", source=src_label,
+                            detail=f"axis={contract.get('roll_axis')} smooth={contract.get('smoothing_s')} contract_mismatch",
+                        )
+                    return None
+                arr = np.array(archive["roll_timeline"], dtype=np.float64, copy=True)
+        if arr.ndim != 2 or arr.shape[1] != 2:
+            return None
+        wall_ms = (_time.perf_counter() - t0) * 1000.0
+        if active:
+            size_b = cache_path.stat().st_size if cache_path.is_file() else None
+            record_cache_event(
+                "lean_cache", "HIT", source=src_label, bytes_size=size_b, wall_ms=wall_ms,
+                detail=f"axis={contract.get('roll_axis')} smooth={contract.get('smoothing_s')} samples={len(arr)}",
+            )
+        return LazySampleList(
+            arr,
+            is_vector=False,
+            tz_aware=bool(contract.get("tz_aware", True)),
+            audit_label="lean_roll_cache",
+        )
+    except Exception:
+        if active:
+            record_cache_event("lean_cache", "INVALIDATED", source=src_label, detail="corrupt_npz")
+        return None
+
+
+def write_lean_disk_cache(
+    source_paths: Sequence[Path | str],
+    contract: dict[str, Any],
+    param_digest: str,
+    timeline: list,
+) -> Optional[Path]:
+    """Atomically persist a Lean roll timeline (.npz) to the central cache."""
+    import numpy as np
+    from src.project_load_log import is_load_logging_active, load_span, record_cache_event
+    from src.telemetry_cache_manager import get_lean_cache_path, update_source_metadata
+
+    paths = [Path(p) for p in source_paths]
+    if not paths:
+        return None
+    backing = getattr(timeline, "_arr", None)
+    if (
+        backing is not None
+        and not getattr(timeline, "_materialized", True)
+        and getattr(backing, "ndim", 0) == 2
+        and backing.shape[1] == 2
+    ):
+        arr = np.asarray(backing, dtype=np.float64)
+    elif timeline:
+        arr = np.empty((len(timeline), 2), dtype=np.float64)
+        arr[:, 0] = [
+            (s[0].replace(tzinfo=timezone.utc) if s[0].tzinfo is None else s[0]).timestamp()
+            for s in timeline
+        ]
+        arr[:, 1] = [np.nan if s[1] is None else float(s[1]) for s in timeline]
+    else:
+        arr = np.zeros((0, 2), dtype=np.float64)
+
+    cache_path = get_lean_cache_path(paths, param_digest, create_dir=True)
+    meta_bytes = json.dumps(contract, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    temp_path = cache_path.with_name(f"{cache_path.stem}_{os.getpid()}_{_time.time_ns()}.tmp.npz")
+    t0 = _time.perf_counter()
+    try:
+        with load_span("Cache", "lean_cache.write_npz", file=cache_path.name):
+            with open(temp_path, "wb") as f:
+                np.savez(f, roll_timeline=arr, __meta__=np.frombuffer(meta_bytes, dtype=np.uint8))
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp_path, cache_path)
+    finally:
+        if temp_path.exists():
+            try:
+                temp_path.unlink()
+            except OSError:
+                pass
+    wall_ms = (_time.perf_counter() - t0) * 1000.0
+    size_b = cache_path.stat().st_size if cache_path.is_file() else None
+    if len(paths) == 1 and size_b is not None:
+        try:
+            update_source_metadata(paths[0], f"lean_{param_digest}", size_b)
+        except Exception:
+            pass
+    if is_load_logging_active():
+        record_cache_event(
+            "lean_cache", "WRITE", source=str(paths[0]), bytes_size=size_b, wall_ms=wall_ms,
+            detail=f"axis={contract.get('roll_axis')} smooth={contract.get('smoothing_s')} samples={len(arr)}",
+        )
+    return cache_path
 
 
 # ---------------------------------------------------------------------------

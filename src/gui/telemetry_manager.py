@@ -1852,10 +1852,13 @@ class TelemetryDataManager:
         _hp_total = hud_profile.start("lean.compute", axis=axis, smoothing_s=smoothing_s)
         from src.telemetry_imu import (
             PREFERRED_ATTITUDE_FRAMES,
+            build_lean_cache_contract,
             compute_roll_timeline,
             compute_roll_timeline_from_arrays,
             compute_roll_timeline_from_quaternions,
+            read_lean_disk_cache,
             smooth_roll_samples,
+            write_lean_disk_cache,
         )
         accel_array = getattr(self, "accelerometer_array", None)
         gyro_array = getattr(self, "gyroscope_array", None)
@@ -1868,12 +1871,39 @@ class TelemetryDataManager:
         has_quat = (quat_array is not None and len(quat_array) > 0) or bool(quat_samples)
         tz_aware = bool(getattr(accel_lazy or gyro_lazy, "_tz_aware", True))
 
+        use_quat = bool(has_quat and (not has_gyro or quat_frame in PREFERRED_ATTITUDE_FRAMES))
+        algo_mode = (
+            "quaternion"
+            if use_quat
+            else ("complementary_arrays" if (accel_array is not None or gyro_array is not None) else "complementary_list")
+        )
+        src_paths = list(getattr(self, "video_paths_to_process", None) or ())
+        if not src_paths and getattr(self, "video_path", None):
+            src_paths = [self.video_path]
+        cache_info = build_lean_cache_contract(
+            source_paths=src_paths,
+            algorithm_mode=algo_mode,
+            roll_axis=axis,
+            smoothing_s=smoothing_s,
+            quaternion_frame=quat_frame,
+            tz_aware=tz_aware,
+            accel=accel_array if (accel_array is not None and len(accel_array) > 0) else accel_lazy,
+            gyro=gyro_array if (gyro_array is not None and len(gyro_array) > 0) else gyro_lazy,
+            quaternions=quat_array if (quat_array is not None and len(quat_array) > 0) else quat_samples,
+        )
+        if cache_info is not None:
+            lean_contract, lean_digest = cache_info
+            cached_tl = read_lean_disk_cache(src_paths, lean_contract, lean_digest)
+            if cached_tl is not None:
+                hud_profile.stop(_hp_total, samples=len(cached_tl), cache_hit=True)
+                return cached_tl
+
         _hp = hud_profile.start("lean.roll_timeline")
         timeline: list = []
         # DJI Osmo Action 4/5/6 (and similar cameras without gyroscope) provide
         # camera-fused body->world attitude quaternions. Prefer them over raw
         # accelerometer-only atan2 (which suffers from severe vibration and sign flips).
-        if has_quat and (not has_gyro or quat_frame in PREFERRED_ATTITUDE_FRAMES):
+        if use_quat:
             timeline = compute_roll_timeline_from_quaternions(
                 quat_array if (quat_array is not None and len(quat_array) > 0) else quat_samples,
                 accel=accel_array if (accel_array is not None and len(accel_array) > 0) else accel_lazy,
@@ -1900,7 +1930,12 @@ class TelemetryDataManager:
         if smoothing_s > 0.0:
             timeline = smooth_roll_samples(timeline, smoothing_s)
         hud_profile.stop(_hp)
-        hud_profile.stop(_hp_total, samples=len(timeline))
+        if cache_info is not None and len(timeline) > 0:
+            try:
+                write_lean_disk_cache(src_paths, cache_info[0], cache_info[1], timeline)
+            except Exception:
+                pass
+        hud_profile.stop(_hp_total, samples=len(timeline), cache_hit=False)
         return timeline
 
     def _get_raw_gyro_samples(self, axis: str = "z", smoothing_s: float = 0.0) -> list:

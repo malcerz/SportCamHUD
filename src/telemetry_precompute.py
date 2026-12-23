@@ -581,22 +581,34 @@ def _vectorize_linear_roll(
     """Vectorized linear roll interpolation using np.interp matching interpolate_roll."""
     if not timeline:
         return [None] * len(target_dts)
-    sample_ts = getattr(timeline, "_sample_ts", None)
-    sample_vals = getattr(timeline, "_sample_vals", None)
-    if sample_ts is None or sample_vals is None or len(sample_ts) != len(timeline):
-        sample_dts = [s[0].replace(tzinfo=None) if s[0].tzinfo is not None else s[0] for s in timeline]
-        sample_vals = np.array([float(s[1]) for s in timeline], dtype=np.float64)
-        sample_ts = np.array([(dt - ref_dt).total_seconds() for dt in sample_dts], dtype=np.float64)
-        try:
-            timeline._sample_ts = sample_ts
-            timeline._sample_vals = sample_vals
-        except Exception:
-            pass
+    backing = getattr(timeline, "_arr", None)
+    if (
+        backing is not None
+        and not getattr(timeline, "_materialized", True)
+        and getattr(backing, "ndim", 0) == 2
+        and backing.shape[1] >= 2
+        and len(backing) > 0
+    ):
+        ref_utc = ref_dt.replace(tzinfo=timezone.utc) if ref_dt.tzinfo is None else ref_dt.astimezone(timezone.utc)
+        sample_ts = backing[:, 0] - ref_utc.timestamp()
+        sample_vals = backing[:, 1]
+    else:
+        sample_ts = getattr(timeline, "_sample_ts", None)
+        sample_vals = getattr(timeline, "_sample_vals", None)
+        if sample_ts is None or sample_vals is None or len(sample_ts) != len(timeline):
+            sample_dts = [s[0].replace(tzinfo=None) if s[0].tzinfo is not None else s[0] for s in timeline]
+            sample_vals = np.array([float(s[1]) for s in timeline], dtype=np.float64)
+            sample_ts = np.array([(dt - ref_dt).total_seconds() for dt in sample_dts], dtype=np.float64)
+            try:
+                timeline._sample_ts = sample_ts
+                timeline._sample_vals = sample_vals
+            except Exception:
+                pass
     interp_vals = np.interp(
         target_ts_arr, sample_ts, sample_vals,
         left=float(sample_vals[0]), right=float(sample_vals[-1])
     )
-    return [float(v) for v in interp_vals]
+    return interp_vals.tolist()
 
 
 def build_telemetry_cache(

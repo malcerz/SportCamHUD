@@ -3256,6 +3256,12 @@ class ProjectMixin:
 
                 self._clear_caches()
 
+                if getattr(self, "telemetry", None) is not None:
+
+                    self.telemetry.video_path = candidate_video_path
+
+                    self.telemetry.video_paths_to_process = list(candidate_video_paths)
+
                 try:
 
                     from src.indicators.moving_map import clear_moving_map_cache
