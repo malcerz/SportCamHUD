@@ -182,6 +182,7 @@ def test_is_hud_provider_compatible_indicator_removal():
     """Removing an indicator (e.g. compass or map) leaves provider compatible."""
     provider = MagicMock()
     provider.cache = MagicMock()
+    provider.is_closed.return_value = False
     provider.cache.frames = 100
     provider.data_layout = {
         "indicators": {
@@ -206,6 +207,7 @@ def test_is_hud_provider_compatible_adding_indicator_with_existing_channel():
     """Adding an indicator using an existing prepared channel leaves provider compatible."""
     provider = MagicMock()
     provider.cache = MagicMock()
+    provider.is_closed.return_value = False
     provider.cache.frames = 100
     provider.data_layout = {
         "indicators": {
@@ -229,6 +231,7 @@ def test_is_hud_provider_incompatible_on_new_unprepared_channel():
     """Adding an indicator that requires an unprepared channel requires rebuild."""
     provider = MagicMock()
     provider.cache = MagicMock()
+    provider.is_closed.return_value = False
     provider.cache.frames = 100
     provider.data_layout = {
         "indicators": {
@@ -280,6 +283,7 @@ def test_candidate_compatibility_and_store_reuse(capsys):
 
     mock_provider = MagicMock()
     mock_provider.cache = MagicMock()
+    mock_provider.is_closed.return_value = False
     mock_provider.cache.frames = 300
     mock_provider.data_layout = cand_ctx["layout"]
     mock_provider.cut_regions = ()
@@ -389,6 +393,7 @@ def test_indicator_mixin_deletion_reuses_data(capsys):
     mock_cache = MagicMock()
     mock_cache.frames = 100
     mock_provider = MagicMock()
+    mock_provider.is_closed.return_value = False
     mock_provider.cache = mock_cache
     mock_provider.data_layout = {
         "telemetry_sync_method": "none",
@@ -500,6 +505,7 @@ def test_preview_mixin_compatible_provider_hud_preserved():
     mock_cache = MagicMock()
     mock_cache.frames = 300
     mock_provider = MagicMock()
+    mock_provider.is_closed.return_value = False
     mock_provider.cache = mock_cache
     mock_provider.data_layout = {
         "telemetry_sync_method": "none",

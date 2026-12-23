@@ -181,7 +181,8 @@ def test_reload_same_material_reapplies_sync(tmp_path):
     tm.set_telemetry_sync(2.0)
     shifted = _hr_at(tm, probe)
     ctrl = SimpleNamespace(telemetry=tm, _sync_clip_windows=lambda: [], _sync_material_key=lambda: "k",
-                           _mirror_sync_to_layout=lambda state: None, _publish_sync_state=lambda: None)
+                           _mirror_sync_to_layout=lambda state: None, _publish_sync_state=lambda: None,
+                           _cancel_sync_bg_debounce=lambda: None)
     SyncMixin._reset_telemetry_sync_for_load(ctrl)            # project (re)load
     reloaded = _loaded_manager(tmp_path, start)                # same FIT, parsed again at offset 0
     tm._fit_base, tm.fit_data = reloaded._fit_base, reloaded.fit_data
