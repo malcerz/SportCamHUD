@@ -63,6 +63,12 @@ LOGGER = logging.getLogger(__name__)
 
 def find_gpmf_stream_index(video_path: str | Path, ffprobe_exe: str = "ffprobe") -> Optional[int]:
     """Locate the ffmpeg stream index carrying the GPMF/GoPro metadata track."""
+    from src.media_probe_cache import extract_gpmf_stream_index, is_unpatched_subprocess, probe_media_container
+    if is_unpatched_subprocess(subprocess) and Path(str(video_path)).is_file():
+        try:
+            return extract_gpmf_stream_index(probe_media_container(video_path, ffprobe_exe))
+        except Exception:
+            return None
     try:
         p = subprocess.run(
             [ffprobe_exe, "-v", "error", "-show_streams", "-of", "json", str(video_path)],

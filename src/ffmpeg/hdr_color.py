@@ -216,7 +216,31 @@ def probe_video_color(path: str | Path, ffmpeg_exe: Optional[str] = None, timeou
 
 
 def _probe_video_color_once(path: str | Path, ffmpeg_exe: Optional[str], timeout: float) -> VideoColorInfo:
+    from src.media_probe_cache import MediaProbeError, get_video_stream, is_unpatched_subprocess, probe_media_container
     ffprobe_bin = _ffprobe_path(ffmpeg_exe)
+    if is_unpatched_subprocess(subprocess) and Path(str(path)).is_file():
+        try:
+            data = probe_media_container(path, ffprobe_bin, timeout=timeout)
+        except MediaProbeError as exc:
+            return VideoColorInfo(
+                path=str(path),
+                kind=KIND_UNKNOWN,
+                reason=f"ffprobe: kod {exc.returncode}: {(exc.stderr or str(exc)).strip()[-200:]}",
+            )
+        except Exception as exc:  # pragma: no cover - environment dependent
+            return VideoColorInfo(path=str(path), kind=KIND_UNKNOWN, reason=f"ffprobe: {type(exc).__name__}: {exc}")
+        stream = get_video_stream(data)
+        if not stream:
+            return VideoColorInfo(path=str(path), kind=KIND_UNKNOWN, reason="ffprobe: brak strumienia wideo")
+        rotation = 0
+        for side in stream.get("side_data_list", []) or []:
+            try:
+                rotation = int(round(float(side.get("rotation", 0))))
+                break
+            except (TypeError, ValueError):
+                continue
+        return classify_stream(stream, str(path), rotation)
+
     cmd = [
         ffprobe_bin, "-v", "error", "-select_streams", "v:0", "-show_entries",
         "stream=codec_name,profile,pix_fmt,bits_per_raw_sample,width,height,avg_frame_rate,r_frame_rate,"

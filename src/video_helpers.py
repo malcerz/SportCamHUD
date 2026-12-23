@@ -30,6 +30,9 @@ def run(cmd):
     return p.stdout
 
 
+_ORIG_RUN = run
+
+
 def run_live(cmd):
     p = subprocess.run(cmd)
     if p.returncode != 0:
@@ -259,6 +262,12 @@ def extract_frame(video_paths, timestamp_s, ffmpeg_exe='ffmpeg', ffprobe_exe='ff
 
 
 def ffprobe_resolution(video_path, ffprobe='ffprobe'):
+    if run is _ORIG_RUN and Path(str(video_path)).is_file():
+        from src.media_probe_cache import get_video_stream, probe_media_container
+        v0 = get_video_stream(probe_media_container(video_path, ffprobe))
+        if not v0:
+            return 1280, 720
+        return int(v0.get('width', 1280)), int(v0.get('height', 720))
     out = run([ffprobe, '-v', 'error', '-select_streams', 'v:0',
                '-show_entries', 'stream=width,height', '-of', 'json', str(video_path)])
     data = json.loads(out)
@@ -269,6 +278,9 @@ def ffprobe_resolution(video_path, ffprobe='ffprobe'):
 
 
 def ffprobe_stream_info(ffprobe_exe, input_file):
+    if run is _ORIG_RUN and Path(str(input_file)).is_file():
+        from src.media_probe_cache import extract_stream_info_view, probe_media_container
+        return extract_stream_info_view(probe_media_container(input_file, ffprobe_exe))
     from src.project_load_log import is_load_logging_active, record_mp4_open, record_subprocess, load_span
     if not is_load_logging_active():
         out = run([

@@ -239,16 +239,7 @@ def read_orientation(path, start_ts, *, cache_dir=None, ffmpeg=None, ffprobe=Non
 
     ffmpeg = str(ffmpeg or root / "runtime/common/ffmpeg/ffmpeg.exe")
     ffprobe = str(ffprobe or root / "runtime/common/ffmpeg/ffprobe.exe")
-    if _active:
-        record_mp4_open(path, "telemetry_compass_orientation.read_orientation", "find_gpmf_stream_index", parser="ffprobe")
-    _t_idx_ns = _t.perf_counter_ns()
     index = find_gpmf_stream_index(path, ffprobe)
-    if _active:
-        record_subprocess(
-            ffprobe, "compass_find_gpmf_stream",
-            (_t.perf_counter_ns() - _t_idx_ns) / 1_000_000.0,
-            rc=0 if index is not None else 1, target=str(path), t_start_ns=_t_idx_ns,
-        )
     if index is None:
         meta = {"status": "no_gpmf", "cache_hit": False, "signature": file_signature, "has_cori": False, "has_grav": False}
         with tempfile.NamedTemporaryFile(suffix=".npz", dir=folder, delete=False) as handle:

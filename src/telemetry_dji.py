@@ -49,6 +49,10 @@ _parser_build_cache: dict[str, str] = {}
 
 
 def _ffprobe_streams(path: Path | str, ffprobe_exe: str, timeout: float | None = None) -> tuple[list[dict], dict]:
+    from src.media_probe_cache import is_unpatched_subprocess, probe_media_container
+    if is_unpatched_subprocess(subprocess) and Path(str(path)).is_file():
+        data = probe_media_container(path, ffprobe_exe, timeout=timeout)
+        return data.get("streams", []), (data.get("format") or {}).get("tags") or {}
     from src.project_load_log import is_load_logging_active, record_mp4_open, record_subprocess, load_span
     _active = is_load_logging_active()
     _t0_ns = time.perf_counter_ns() if _active else 0

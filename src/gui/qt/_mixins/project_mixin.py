@@ -4353,17 +4353,8 @@ class ProjectMixin:
 
 
 
-                probe = subprocess.run(
-
-                    [ffprobe_exe, "-v", "error", "-show_entries",
-
-                     "format_tags=creation_time:stream_tags=creation_time", "-of", "json", str(video_path)],
-
-                    capture_output=True, text=True, check=True,
-
-                )
-
-                metadata = json.loads(probe.stdout or "{}")
+                from src.media_probe_cache import probe_media_container
+                metadata = probe_media_container(video_path, ffprobe_exe)
 
                 dates = [
 
@@ -5280,33 +5271,21 @@ class ProjectMixin:
 
             try:
 
-                import subprocess, json as _json
+                from src.media_probe_cache import probe_media_container
 
-                p_ct = subprocess.run(
+                info = probe_media_container(paths[0], self.ffprobe_exe, timeout=5.0)
 
-                    [self.ffprobe_exe, "-v", "error", "-show_format", "-of", "json",
+                ct = info.get("format", {}).get("tags", {}).get("creation_time")
 
-                     str(paths[0])],
+                if ct:
 
-                    capture_output=True, text=True, timeout=5,
+                    from datetime import timezone as _tz
 
-                )
+                    dt = datetime.fromisoformat(ct.replace("Z", "+00:00"))
 
-                if p_ct.returncode == 0:
+                    self.telemetry.start_dt_utc = dt.astimezone(_tz.utc).replace(tzinfo=None)
 
-                    info = _json.loads(p_ct.stdout)
-
-                    ct = info.get("format", {}).get("tags", {}).get("creation_time")
-
-                    if ct:
-
-                        from datetime import timezone as _tz
-
-                        dt = datetime.fromisoformat(ct.replace("Z", "+00:00"))
-
-                        self.telemetry.start_dt_utc = dt.astimezone(_tz.utc).replace(tzinfo=None)
-
-                        print(f"[start_dt_utc] Fallback from video creation_time: {self.telemetry.start_dt_utc}", flush=True)
+                    print(f"[start_dt_utc] Fallback from video creation_time: {self.telemetry.start_dt_utc}", flush=True)
 
             except Exception as exc:
 

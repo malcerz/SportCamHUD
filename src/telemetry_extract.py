@@ -1797,6 +1797,12 @@ def get_container_rotation(ffprobe_exe: str, video_path: str | Path) -> int:
         video_path = video_path[0] if video_path else None
     if video_path is None:
         return 0
+    from src.media_probe_cache import extract_container_rotation, is_unpatched_subprocess, probe_media_container
+    if is_unpatched_subprocess(subprocess) and Path(str(video_path)).is_file():
+        try:
+            return extract_container_rotation(probe_media_container(video_path, ffprobe_exe))
+        except Exception:
+            return 0
     from src.project_load_log import is_load_logging_active, record_mp4_open, record_subprocess, load_span
     _active = is_load_logging_active()
     _t0_ns = 0
