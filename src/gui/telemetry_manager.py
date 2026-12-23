@@ -2250,20 +2250,32 @@ class TelemetryDataManager:
         ref = str(cfg.get("compass_reference_source", "fit")).upper()
         self._compass_status = f"Kalibracja z {ref}..."
         if self._compass_worker is not None:
-            # A computation is running for an earlier token: this request waits
-            # for it and starts afterwards (never silently dropped).
-            self._compass_pending = (dict(cfg), on_ready)
+            # Deduplicate identical in-flight requests (e.g. bg_load + export_readiness_state).
+            if token != getattr(self, "_compass_running_token", None):
+                self._compass_pending = (dict(cfg), on_ready)
             return None
         snapshot = snapshot_manager(self)
+        self._compass_running_token = token
 
         def work():
-            self._compute_compass(dict(cfg), snapshot, token)
-            self._compass_worker = None
-            on_ready(token)
-            pending = getattr(self, "_compass_pending", None)
-            self._compass_pending = None
-            if pending is not None:
-                self.request_compass_preparation(*pending)
+            from src import hud_profile
+            _hp = hud_profile.start("load.compass_bg_call")
+            try:
+                self._compute_compass(dict(cfg), snapshot, token)
+            except Exception as exc:
+                print(f"[Compass Load] Background hybrid compass error: {exc}", flush=True)
+            finally:
+                hud_profile.stop(_hp)
+                self._compass_worker = None
+                self._compass_running_token = None
+                try:
+                    on_ready(token)
+                except Exception:
+                    pass
+                pending = getattr(self, "_compass_pending", None)
+                self._compass_pending = None
+                if pending is not None:
+                    self.request_compass_preparation(*pending)
 
         self._compass_worker = threading.Thread(target=work, name="CompassPreparation", daemon=True)
         self._compass_worker.start()

@@ -47,6 +47,7 @@ _FIELDS = (
 
 _LAZY_AUDIT_LOCK = threading.Lock()
 _LAZY_AUDIT_SEEN: set[tuple[int, int]] = set()
+_LAZY_MATERIALIZE_LOCK = threading.RLock()
 
 
 class LazySampleList(list):
@@ -99,31 +100,34 @@ class LazySampleList(list):
         )
 
     def _materialize(self) -> None:
-        if not self._materialized:
-            self._audit_materialization()
-            self._materialized = True
-            if self._arr is None or len(self._arr) == 0:
+        if self._materialized:
+            return
+        with _LAZY_MATERIALIZE_LOCK:
+            if self._materialized:
                 return
-            utc = timezone.utc
-            from_ts = datetime.fromtimestamp
-            ts = self._arr[:, 0]
-            if self._tz_aware:
-                dts = [from_ts(t, tz=utc) for t in ts]
-            else:
-                dts = [from_ts(t, tz=utc).replace(tzinfo=None) for t in ts]
+            self._audit_materialization()
+            if self._arr is not None and len(self._arr) > 0:
+                utc = timezone.utc
+                from_ts = datetime.fromtimestamp
+                ts = self._arr[:, 0]
+                if self._tz_aware:
+                    dts = [from_ts(t, tz=utc) for t in ts]
+                else:
+                    dts = [from_ts(t, tz=utc).replace(tzinfo=None) for t in ts]
 
-            if self._is_vector:
-                # arr is [ts, x, y, z]
-                xyz = list(zip(self._arr[:, 1], self._arr[:, 2], self._arr[:, 3]))
-                super().extend(zip(dts, xyz))
-            elif self._arr.ndim == 2 and self._arr.shape[1] == 3:
-                # gps track [ts, lat, lon]
-                super().extend(zip(dts, self._arr[:, 1], self._arr[:, 2]))
-            elif self._arr.ndim == 2 and self._arr.shape[1] >= 2:
-                # scalar [ts, val]
-                isnan = math.isnan
-                vals = [None if isnan(v) else v for v in self._arr[:, 1]]
-                super().extend(zip(dts, vals))
+                if self._is_vector:
+                    # arr is [ts, x, y, z]
+                    xyz = list(zip(self._arr[:, 1], self._arr[:, 2], self._arr[:, 3]))
+                    super().extend(zip(dts, xyz))
+                elif self._arr.ndim == 2 and self._arr.shape[1] == 3:
+                    # gps track [ts, lat, lon]
+                    super().extend(zip(dts, self._arr[:, 1], self._arr[:, 2]))
+                elif self._arr.ndim == 2 and self._arr.shape[1] >= 2:
+                    # scalar [ts, val]
+                    isnan = math.isnan
+                    vals = [None if isnan(v) else v for v in self._arr[:, 1]]
+                    super().extend(zip(dts, vals))
+            self._materialized = True
 
     def __len__(self) -> int:
         if not self._materialized:

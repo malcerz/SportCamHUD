@@ -736,12 +736,14 @@ def _presentation_meta(
                 abs_v = np.abs(finite_vals)
                 if not np.all(np.floor(abs_v) == abs_v):
                     uniq = np.unique(abs_v)
-                    for u in uniq.tolist():
-                        d = _native_decimal_places(u)
-                        if d > native_decimals:
-                            native_decimals = d
-                            if native_decimals >= 6:
-                                break
+                    found_d = 6
+                    for d in range(native_decimals, 7):
+                        scaled = uniq * (10.0 ** d)
+                        if bool(np.all(np.isclose(scaled, np.rint(scaled), rtol=1e-7, atol=1e-9))):
+                            found_d = d
+                            break
+                    if found_d > native_decimals:
+                        native_decimals = found_d
         else:
             native_decimals = _native_decimal_places(native_step)
         result = (cadence, native_decimals)
@@ -756,15 +758,22 @@ def _presentation_meta(
     previous_t: datetime | None = None
     previous_v: float | None = None
     observed_decimals = 0
+    sem_native_step = field_semantics(field_name).native_resolution
+    need_obs_dec = sem_native_step is None
     for sample in samples:
         try:
             dt, value = sample[0], float(sample[1])
-            timestamp = _naive_dt(dt)
-            if math.isfinite(value):
-                observed_decimals = max(observed_decimals, _native_decimal_places(abs(value)))
+            timestamp = dt.replace(tzinfo=None) if dt.tzinfo is not None else dt
+            is_fin = math.isfinite(value)
+            if need_obs_dec and is_fin and observed_decimals < 6:
+                av = -value if value < 0.0 else value
+                if av != int(av):
+                    d = _native_decimal_places(av)
+                    if d > observed_decimals:
+                        observed_decimals = d
             if previous_t is not None and timestamp > previous_t:
                 intervals.append((timestamp - previous_t).total_seconds())
-            if previous_v is not None and math.isfinite(value):
+            if previous_v is not None and is_fin:
                 delta = abs(value - previous_v)
                 if delta > 1e-9 and math.isfinite(delta):
                     values.append(delta)
@@ -780,11 +789,11 @@ def _presentation_meta(
         # The lower median is deliberately conservative for a gap gate.
         cadence = ordered[(len(ordered) - 1) // 2]
     # The smallest observed non-zero delta is the conservative source step.
-    native_step = field_semantics(field_name).native_resolution
+    native_step = sem_native_step
     if native_step is None:
         native_step = min(values) if values else None
     native_decimals = _native_decimal_places(native_step)
-    if field_semantics(field_name).native_resolution is None:
+    if sem_native_step is None:
         native_decimals = max(native_decimals, observed_decimals)
     result = (cadence, native_decimals)
     if key is not None:

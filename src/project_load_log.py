@@ -405,7 +405,9 @@ MILESTONE_ORDER = (
     ("load_start", "Load start"),
     ("first_visible_frame", "First visible video frame"),
     ("basic_telemetry_ready", "Basic telemetry available"),
+    ("first_hud_frame", "First composed HUD frame"),
     ("ui_interactive", "UI interactive / ready"),
+    ("full_telemetry_ready", "Full telemetry ready"),
     ("hud_prep_done", "HUD preparation complete"),
     ("export_ready", "Export READY"),
     ("background_tasks_done", "Background tasks complete"),
@@ -877,6 +879,8 @@ class ProjectLoadLogSession:
             lines.append("3. USER WAIT vs PARALLEL / BACKGROUND EXECUTION (NON-OVERLAPPING)")
             lines.append(SUB_SEPARATOR)
             ui_rec = self.milestones.get("ui_interactive")
+            fh_rec = self.milestones.get("first_hud_frame")
+            ft_rec = self.milestones.get("full_telemetry_ready")
             hud_rec = self.milestones.get("hud_prep_done")
             exp_rec = self.milestones.get("export_ready")
             bg_rec = self.milestones.get("background_tasks_done")
@@ -895,8 +899,10 @@ class ProjectLoadLogSession:
             max_gui_span = max((s for s in self.spans if s.is_gui_thread), key=lambda s: s.wall_ms, default=None)
 
             lines.append(f"  First visible frame wall     : {fv_rec.t_ms:.1f} ms" if fv_rec else "  First visible frame wall     : N/A")
+            lines.append(f"  First HUD frame wall         : {fh_rec.t_ms:.1f} ms" if fh_rec else "  First HUD frame wall         : N/A")
             lines.append(f"  Basic telemetry ready wall   : {bt_rec.t_ms:.1f} ms" if bt_rec else "  Basic telemetry ready wall   : N/A")
             lines.append(f"  User wait -> UI interactive  : {ui_rec.t_ms:.1f} ms" if ui_rec else "  User wait -> UI interactive  : N/A")
+            lines.append(f"  Full telemetry ready wall    : {ft_rec.t_ms:.1f} ms" if ft_rec else "  Full telemetry ready wall    : N/A")
             lines.append(f"  User wait -> HUD prep done   : {hud_rec.t_ms:.1f} ms" if hud_rec else "  User wait -> HUD prep done   : N/A")
             lines.append(f"  User wait -> Export READY    : {exp_rec.t_ms:.1f} ms" if exp_rec else "  User wait -> Export READY    : N/A")
             if bg_rec and ui_rec:

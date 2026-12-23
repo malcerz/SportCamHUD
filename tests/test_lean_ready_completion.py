@@ -155,10 +155,7 @@ def test_frame_timeout_starts_only_after_prepared_model_exists(monkeypatch):
     from types import SimpleNamespace
     from src.gui.qt._mixins import project_mixin as mod
     timers = []
-    class Timer:
-        def __init__(self, seconds, fn): self.fn = fn; timers.append(self)
-        def start(self): pass
-    monkeypatch.setattr(mod.threading, 'Timer', Timer)
+    monkeypatch.setattr(mod.QTimer, 'singleShot', lambda ms, fn: timers.append((ms, fn)))
     stages = []
     prep = SimpleNamespace(start=lambda key: stages.append(key), finish=lambda *a, **k: None)
     ctrl = SimpleNamespace(_hud_prep_current=lambda: prep,

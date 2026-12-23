@@ -657,10 +657,13 @@ class VideoPreview(QWidget):
                 return
             model = qimg.text("SportCamHUD.hud_provider")
             active = getattr(ctrl, "_prepared_hud_provider", None)
+            live = getattr(ctrl, "_live_preview_provider", None)
             previous = getattr(ctrl, "_preview_previous_hud_provider", None)
+            live_ok = (active is None and live is not None and not live.is_closed()
+                       and getattr(live, "load_generation", None) == getattr(ctrl, "_project_load_generation", 0))
             continuity = (active is None and previous is not None and
                           getattr(ctrl, "_preview_previous_source_token", None) == ctrl._hud_source_token())
-            if model and model != str(id(active)) and not (continuity and model == str(id(previous))):
+            if model and model != str(id(active)) and not (live_ok and model == str(id(live))) and not (continuity and model == str(id(previous))):
                 return
             signature = qimg.text("SportCamHUD.layout_signature")
             if signature:
@@ -695,10 +698,17 @@ class VideoPreview(QWidget):
             self._pixmap_offset = (vrect.x(), vrect.y())
         if isinstance(qimg, QImage) and ctrl is not None:
             provider = getattr(ctrl, "_prepared_hud_provider", None)
+            live = getattr(ctrl, "_live_preview_provider", None)
+            model_id = qimg.text("SportCamHUD.hud_provider")
+            matched_prepared = provider is not None and model_id == str(id(provider))
+            matched_live = (provider is None and live is not None and model_id == str(id(live)))
             from src.project_load_log import is_load_logging_active, record_milestone
             if is_load_logging_active():
-                record_milestone("first_visible_frame", detail="video_preview.on_frame_ready")
-            if provider is not None and qimg.text("SportCamHUD.hud_provider") == str(id(provider)):
+                if matched_prepared or matched_live:
+                    record_milestone("first_hud_frame", detail=f"video_preview.on_frame_ready(live={matched_live})")
+                else:
+                    record_milestone("first_visible_frame", detail="video_preview.on_frame_ready")
+            if matched_prepared or matched_live:
                 # A composed worker image is not a displayed GUI frame.
                 # Acknowledge only after the current image reached its widget.
                 ctrl._hud_prep_on_frame((qimg.width(), qimg.height()))

@@ -1389,6 +1389,33 @@ class ProjectMixin:
         elif has_export or has_ui:
             sess.write_snapshot(status="PREPARING")
 
+    _interactive_ui_ready_mode = True
+
+    def _active_preview_hud_provider(self) -> Any:
+        """Return the active HUD provider for interactive preview (prepared preferred, else live)."""
+        if getattr(self, "_project_loading", False) or not getattr(self, "project_ready", False):
+            return None
+        prep = getattr(self, "_prepared_hud_provider", None)
+        if prep is not None and not (hasattr(prep, "is_closed") and prep.is_closed()):
+            return prep
+        live = getattr(self, "_live_preview_provider", None)
+        if (
+            live is not None
+            and not live.is_closed()
+            and getattr(live, "load_generation", None) == getattr(self, "_project_load_generation", 0)
+        ):
+            return live
+        return None
+
+    def _close_live_preview_provider(self) -> None:
+        live = getattr(self, "_live_preview_provider", None)
+        self._live_preview_provider = None
+        if live is not None:
+            try:
+                live.close()
+            except Exception:
+                pass
+
     def _hud_load_finalize(self, generation: int) -> None:
         """HUD ready: publish the single 'ready' state (Loading screen ends, preview shows)."""
         with self._hud_finalize_lock:
@@ -1400,8 +1427,12 @@ class ProjectMixin:
         from src import hud_profile
         from src.project_load_log import record_milestone
         hud_profile.mark("load.hud_ready", generation=generation)
-        record_milestone("hud_prep_done", detail="HUD data + first composed frame ready", generation=generation)
-        record_milestone("ui_interactive", detail="HUD load finalize -> project ready", generation=generation)
+        has_prepared = getattr(self, "_prepared_hud_provider", None) is not None
+        if has_prepared:
+            record_milestone("hud_prep_done", detail="HUD data + first composed frame ready", generation=generation)
+            record_milestone("ui_interactive", detail="HUD load finalize -> project ready", generation=generation)
+        else:
+            record_milestone("ui_interactive", detail="Interactive UI ready (LivePreviewFrameProvider)", generation=generation)
         self._publish_project_load_state("ready", generation)
         self.signals.sig_progress.emit(100, "Gotowe")
         # Export readiness is evaluated again now that the project is open.
@@ -2511,6 +2542,15 @@ class ProjectMixin:
 
             return
 
+        # In interactive UI mode, let the very first HUD frame reach the Project
+        # tab without GIL contention from Compass / PreparedHUDModel startup;
+        # _hud_load_finalize() immediately re-triggers _notify_readiness_changed().
+        if (
+            getattr(self, "_interactive_ui_ready_mode", False)
+            and getattr(self, "_hud_load_pending", False)
+        ):
+            return
+
         state = self.export_readiness_state()
 
         if state != getattr(self, "_last_project_preparation_state", None):
@@ -2518,6 +2558,19 @@ class ProjectMixin:
             self._last_project_preparation_state = state
 
             print(f"[PROJECT PREPARATION] state={state[0]} reason={state[1]}", flush=True)
+
+            # While interactive live preview is active (before full PreparedHUDModel
+            # lands), refresh preview when Lean / Compass / Map transitions complete
+            # so pending indicators ('--°') immediately update to real values.
+            if (
+                getattr(self, "_prepared_hud_provider", None) is None
+                and getattr(self, "_live_preview_provider", None) is not None
+                and hasattr(self, "_render_preview")
+            ):
+                try:
+                    self._render_preview()
+                except Exception:
+                    pass
 
             if state[0] == "ready":
 
@@ -2572,6 +2625,12 @@ class ProjectMixin:
         if getattr(self, "_preview_telemetry_loading", False):
 
             return "preparing", "trwa wczytywanie telemetrii"
+
+        if (
+            getattr(self, "_interactive_ui_ready_mode", False)
+            and getattr(self, "_hud_load_pending", False)
+        ):
+            return "preparing", "przygotowywanie podglądu HUD"
 
         telemetry = getattr(self, "telemetry", None)
 
@@ -2634,6 +2693,11 @@ class ProjectMixin:
                 telemetry.request_lean_preparation(lean_axis, smoothing, on_done=self._notify_readiness_changed)
 
                 return "preparing", f"trwa przygotowanie osi Lean ({key})"
+
+        # Both Compass and Lean (all async telemetry derivations) are settled.
+        from src.project_load_log import is_load_logging_active as _is_ll_active, record_milestone as _rec_ll_ms
+        if _is_ll_active():
+            _rec_ll_ms("full_telemetry_ready", detail="Compass + Lean settled", generation=getattr(self, "_project_load_generation", 0))
 
         if self._project_map_enabled():
 
@@ -2770,7 +2834,12 @@ class ProjectMixin:
 
         prep = self._hud_prep_current()
 
-        provider = getattr(self, "_prepared_hud_provider", None)
+        interactive_mode = bool(getattr(self, "_interactive_ui_ready_mode", False))
+
+        if interactive_mode and hasattr(self, "_active_preview_hud_provider"):
+            provider = self._active_preview_hud_provider()
+        else:
+            provider = getattr(self, "_prepared_hud_provider", None)
 
         widget = getattr(self, "video_preview_widget", None)
 
@@ -2792,7 +2861,9 @@ class ProjectMixin:
 
         map_state = ProjectMapPreparation.instance().snapshot()['state']
 
-        map_settled = not self._project_map_enabled() or map_state in ('ready', 'error')
+        map_enabled_fn = getattr(self, "_project_map_enabled", None)
+        map_enabled = bool(map_enabled_fn()) if callable(map_enabled_fn) else False
+        map_settled = True if interactive_mode else (not map_enabled or map_state in ('ready', 'error'))
 
         if visible and map_settled and prep is not None and provider is not None and getattr(self, "_hud_frame_wait_provider", None) is not provider:
 
@@ -2804,7 +2875,12 @@ class ProjectMixin:
 
             def hud_frame_timeout() -> None:
 
-                if self._hud_prep_current() is prep and getattr(self, "_prepared_hud_provider", None) is provider:
+                cur_provider = (
+                    self._active_preview_hud_provider()
+                    if (interactive_mode and hasattr(self, "_active_preview_hud_provider"))
+                    else getattr(self, "_prepared_hud_provider", None)
+                )
+                if self._hud_prep_current() is prep and cur_provider is provider:
 
                     if prep.state_of('hud_frame') != 'active':
 
@@ -2816,11 +2892,10 @@ class ProjectMixin:
 
                         return
 
-                    cur_state = ProjectMapPreparation.instance().snapshot()['state']
-
-                    if self._project_map_enabled() and cur_state not in ('ready', 'error'):
-
-                        return
+                    if not interactive_mode:
+                        cur_state = ProjectMapPreparation.instance().snapshot()['state']
+                        if map_enabled and cur_state not in ('ready', 'error'):
+                            return
 
                     prep.finish("hud_frame", error=tr('podgląd HUD nie został złożony w {0} s', f'{_HUD_FRAME_WAIT_S:.0f}'))
 
@@ -2912,6 +2987,7 @@ class ProjectMixin:
         cancel = getattr(self, "_load_cancel_event", None)
         if cancel is not None:
             cancel.set()
+        self._close_live_preview_provider()
         _discard_hud_model_prewarm()
         self._hud_load_pending = False
         self.project_ready = False
@@ -3054,6 +3130,7 @@ class ProjectMixin:
 
             telemetry.activity_epoch = activity_epoch
 
+        self._close_live_preview_provider()
         self._project_loading = True
         self.project_ready = False
         self._hud_load_pending = False
@@ -3075,9 +3152,10 @@ class ProjectMixin:
 
         self.signals.sig_progress.emit(0, "Wczytywanie wideo...")
 
-        prep = self._hud_prep_begin(
-
-            generation, ("telemetry",) + (("fit_sync",) if fit_path else ()) + ("hud_data", "hud_frame"))
+        ui_stages = ("telemetry",) + (("fit_sync",) if fit_path else ()) + ("hud_frame",)
+        if not getattr(self, "_interactive_ui_ready_mode", False):
+            ui_stages = ("telemetry",) + (("fit_sync",) if fit_path else ()) + ("hud_data", "hud_frame")
+        prep = self._hud_prep_begin(generation, ui_stages)
 
         prep.start("telemetry")
 
@@ -3849,7 +3927,8 @@ class ProjectMixin:
 
                 compass_active = is_compass_active(self.layout)
 
-                self._hud_prep_layout_stages(prep, compass_pending=compass_active)
+                if not getattr(self, "_interactive_ui_ready_mode", False):
+                    self._hud_prep_layout_stages(prep, compass_pending=compass_active)
 
                 if compass_active:
 
@@ -3860,29 +3939,48 @@ class ProjectMixin:
                                 compass_cfg = v
                                 break
 
-                    ref_name = str(compass_cfg.get("compass_reference_source", "fit")).upper()
+                    if getattr(self, "_interactive_ui_ready_mode", False):
+                        # P10.61E2: run hybrid compass calibration asynchronously in the
+                        # background. For interactive GUI loads, defer kicking off the
+                        # GIL-heavy compass thread until _hud_load_finalize() (~150 ms
+                        # later) so first_hud_frame & UI READY finish with zero GIL
+                        # contention; headless/queue loads start it immediately.
+                        will_wait_ui_frame = (
+                            getattr(self, "video_preview_widget", None) is not None
+                            and bool(getattr(self, "_load_auto_switch_tab", True))
+                        )
+                        if not will_wait_ui_frame:
+                            try:
+                                self.telemetry.request_compass_preparation(
+                                    compass_cfg, self.signals.sig_compass_prepared.emit
+                                )
+                            except Exception as exc:
+                                print(f"[Compass Load] Async compass request error: {exc}", flush=True)
+                    else:
+                        ref_name = str(compass_cfg.get("compass_reference_source", "fit")).upper()
 
-                    self.signals.sig_progress.emit(78, f"Kalibracja kompasu z {ref_name}...")
+                        self.signals.sig_progress.emit(78, f"Kalibracja kompasu z {ref_name}...")
 
-                    prep.start("compass")
+                        prep.start("compass")
 
-                    try:
+                        try:
 
-                        _hp = hud_profile.start("load.compass_sync_call")
+                            _hp = hud_profile.start("load.compass_sync_call")
 
-                        _compass = self.telemetry.prepare_compass(compass_cfg)
+                            _compass = self.telemetry.prepare_compass(compass_cfg)
 
-                        hud_profile.stop(_hp)
+                            hud_profile.stop(_hp)
 
-                        self._hud_prep_finish_compass(prep, _compass)
+                            self._hud_prep_finish_compass(prep, _compass)
 
-                    except Exception as exc:
+                        except Exception as exc:
 
-                        print(f"[Compass Load] Hybrid compass precompute error: {exc}", flush=True)
+                            print(f"[Compass Load] Hybrid compass precompute error: {exc}", flush=True)
 
-                        prep.finish("compass", error=str(exc))
+                            prep.finish("compass", error=str(exc))
 
-                prep.start("hud_data")
+                if not getattr(self, "_interactive_ui_ready_mode", False):
+                    prep.start("hud_data")
 
 
 
@@ -4054,7 +4152,25 @@ class ProjectMixin:
 
                     return
 
-                prep.finish("hud_data")
+                if getattr(self, "_interactive_ui_ready_mode", False):
+                    _hp_live = hud_profile.start("load.live_preview_init")
+                    try:
+                        from src.live_preview_provider import LivePreviewFrameProvider
+                        live_prov = LivePreviewFrameProvider.from_controller(
+                            self,
+                            load_generation=generation,
+                            source_token=self._hud_source_token(),
+                        )
+                        if current():
+                            self._live_preview_provider = live_prov
+                        else:
+                            live_prov.close()
+                    except Exception as exc:
+                        print(f"[LivePreview] init failed, falling back to prepared model: {exc}", flush=True)
+                    finally:
+                        hud_profile.stop(_hp_live)
+                else:
+                    prep.finish("hud_data")
 
                 prep.start("hud_frame")
 
@@ -4069,11 +4185,11 @@ class ProjectMixin:
                 self.project_ready = True
                 self._loaded_source_key = self._current_source_key()
                 self._project_loading = False
-                # The Loading screen stays up until the HUD (data, charts, map
-                # state, first composed frame) is ready; see _hud_load_finalize.
+                # The Loading screen stays up until the first interactive HUD
+                # frame is composed; export preparation continues in background.
                 if self._hud_load_pending:
                     self._publish_project_load_state("hud_preparing", generation)
-                    self.signals.sig_progress.emit(95, "Przygotowywanie HUD...")
+                    self.signals.sig_progress.emit(95, "Przygotowywanie podglądu HUD...")
                 else:
                     prep.finish("hud_frame")
                     if getattr(self, "_hud_prep", None) is prep:
@@ -4087,7 +4203,7 @@ class ProjectMixin:
                     from src.project_load_log import record_milestone as _rec_ms2
                     _rec_ms2("ui_interactive", detail="headless/queue project ready", generation=generation)
                     self._publish_project_load_state("ready", generation)
-                    self.signals.sig_progress.emit(100, "Przygotowywanie HUD...")
+                    self.signals.sig_progress.emit(100, "Przygotowywanie eksportu w tle...")
 
                 try:
 
@@ -4097,7 +4213,7 @@ class ProjectMixin:
 
                     pass
 
-                if getattr(self, "_hud_prep", None) is prep:
+                if not getattr(self, "_interactive_ui_ready_mode", False) and getattr(self, "_hud_prep", None) is prep:
                     self._hud_prep_watch_map(prep)
 
 

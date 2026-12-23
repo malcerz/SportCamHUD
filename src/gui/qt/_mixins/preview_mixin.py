@@ -837,6 +837,21 @@ class PreviewMixin:
                         provider.data_layout = current_data_layout
                     else:
                         provider = None
+                if provider is None and getattr(self, "project_ready", False) and not getattr(self, "_project_loading", False):
+                    live = getattr(self, "_live_preview_provider", None)
+                    if (
+                        live is not None
+                        and not live.is_closed()
+                        and getattr(live, "load_generation", None) == load_generation
+                    ):
+                        try:
+                            live.refresh_for_layout(
+                                self.layout,
+                                source_token=self._hud_source_token() if hasattr(self, "_hud_source_token") else (load_generation,),
+                            )
+                            provider = live
+                        except Exception as exc:
+                            print(f"[LivePreview] refresh failed: {exc}", flush=True)
                 if provider is None and getattr(self, "project_ready", False):
                     previous = getattr(self, "_preview_previous_hud_provider", None)
                     if (previous is not None and
@@ -883,7 +898,7 @@ class PreviewMixin:
                 try:
                     if overlay_data is not None:
                         native_rendered = False
-                        if self._is_nvidia_native_preview_active():
+                        if not getattr(provider, "is_live", False) and self._is_nvidia_native_preview_active():
                             try:
                                 from src.gui.preview_continuity import preview_layout_snapshot
                                 native_layout, native_signature = preview_layout_snapshot(render_layout)
@@ -958,6 +973,7 @@ class PreviewMixin:
                                 async_map=True,
                                 auto_ranges=overlay_data.get("auto_ranges"),
                                 indicator_availability=overlay_data.get("indicator_availability"),
+                                pending_indicators=overlay_data.get("pending_indicators"),
                             )
                     else:
                         # Check if preview already set (cut region or no telemetry)
@@ -1009,6 +1025,7 @@ class PreviewMixin:
                 qimg.setText("SportCamHUD.load_generation", str(load_generation))
                 if overlay_data is not None:
                     qimg.setText("SportCamHUD.hud_provider", str(id(provider)))
+                    qimg.setText("SportCamHUD.hud_live", "1" if getattr(provider, "is_live", False) else "0")
                 self.signals.sig_preview_frame_ready.emit(qimg)
                 presentation_debug('preview_emitted', generation=self._presentation_generation,
                                    target_dt=target_dt)
