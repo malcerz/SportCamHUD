@@ -509,9 +509,18 @@ def populate_telemetry_from_native(
         )
         _imu_meta["acc"] = len(manager.accelerometer_array)
         _imu_meta["gyro"] = len(manager.gyroscope_array)
-    manager.iso_samples = to_dt_list(native_data.get("iso_samples", []))
-    manager.exposure_samples = to_dt_list(native_data.get("exposure_samples", []))
-    manager.temperature_samples = to_dt_list(native_data.get("temperature_samples", []))
+    def _scalar_lazy(samples: Any, label: str) -> Any:
+        if not samples:
+            return []
+        if isinstance(samples, np.ndarray):
+            arr = np.ascontiguousarray(samples, dtype=np.float64).reshape(-1, 2)
+        else:
+            arr = np.asarray(samples, dtype=np.float64).reshape(-1, 2)
+        return LazySampleList(arr, is_vector=False, tz_aware=True, audit_label=label)
+
+    manager.iso_samples = _scalar_lazy(native_data.get("iso_samples", []), "native_iso_samples")
+    manager.exposure_samples = _scalar_lazy(native_data.get("exposure_samples", []), "native_exposure_samples")
+    manager.temperature_samples = _scalar_lazy(native_data.get("temperature_samples", []), "native_temperature_samples")
 
     start_ts = native_data.get("start_dt_utc", 0.0)
     # Prefer exact resolution from clip if available; avoid pre-GPS-lock default clock (e.g. 2021)

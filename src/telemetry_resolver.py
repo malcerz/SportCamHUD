@@ -706,6 +706,51 @@ def _presentation_meta(
     except Exception:
         key = None
 
+    backing = getattr(samples, "_arr", None)
+    if (
+        backing is not None
+        and not getattr(samples, "_mutated", False)
+        and getattr(backing, "ndim", 0) == 2
+        and backing.shape[1] >= 2
+        and len(backing) > 0
+    ):
+        import numpy as np
+        ts_us = np.rint(np.asarray(backing[:, 0], dtype=np.float64) * 1_000_000.0).astype(np.int64)
+        vals = np.asarray(backing[:, 1], dtype=np.float64)
+        dts = np.diff(ts_us)
+        pos_dts = dts[dts > 0]
+        if len(pos_dts) > 0:
+            mid = (len(pos_dts) - 1) // 2
+            cadence = float(np.partition(pos_dts, mid)[mid]) / 1_000_000.0
+        else:
+            cadence = None
+        finite_vals = vals[np.isfinite(vals)]
+        native_step = field_semantics(field_name).native_resolution
+        if native_step is None:
+            if len(finite_vals) > 1:
+                diffs = np.abs(np.diff(finite_vals))
+                nz = diffs[(diffs > 1e-9) & np.isfinite(diffs)]
+                native_step = float(np.min(nz)) if len(nz) > 0 else None
+            native_decimals = _native_decimal_places(native_step)
+            if len(finite_vals) > 0:
+                abs_v = np.abs(finite_vals)
+                if not np.all(np.floor(abs_v) == abs_v):
+                    uniq = np.unique(abs_v)
+                    for u in uniq.tolist():
+                        d = _native_decimal_places(u)
+                        if d > native_decimals:
+                            native_decimals = d
+                            if native_decimals >= 6:
+                                break
+        else:
+            native_decimals = _native_decimal_places(native_step)
+        result = (cadence, native_decimals)
+        if key is not None:
+            if len(_PRESENTATION_META_CACHE) >= 128:
+                _PRESENTATION_META_CACHE.popitem(last=False)
+            _PRESENTATION_META_CACHE[key] = (samples, result)
+        return result
+
     intervals: list[float] = []
     values: list[float] = []
     previous_t: datetime | None = None
@@ -750,6 +795,19 @@ def _presentation_meta(
 
 
 def _presentation_series_key(samples: list, field_name: str) -> tuple[Any, ...]:
+    backing = getattr(samples, "_arr", None)
+    if (
+        backing is not None
+        and not getattr(samples, "_mutated", False)
+        and getattr(backing, "ndim", 0) == 2
+        and backing.shape[1] >= 2
+        and len(backing) > 0
+    ):
+        return (
+            id(samples), str(field_name).lower(), len(backing),
+            float(backing[0, 0]), float(backing[-1, 0]),
+            float(backing[0, 1]), float(backing[-1, 1]),
+        )
     first = samples[0]
     last = samples[-1]
     return (
@@ -1087,8 +1145,15 @@ class NormalizedFitDistance(list):
         self.normalization = normalization
 
 
-class GpmfGpsSeries(list):
+from src.telemetry_processed_cache import LazySampleList
+
+
+class GpmfGpsSeries(LazySampleList):
     """Fix-validated GPMF GPS stream carrying boundary and fix-loss gap semantics (P10.53C).
+
+    Inherits from ``LazySampleList`` so cached/native GPS streams remain
+    NumPy array-backed and travel through ``InputSnapshot`` via zero-pickle
+    ``SharedMemory`` without expanding thousands of Python ``datetime`` tuples.
 
     - ``source_start``: first valid fix timestamp (speed/alt before it resolve to ``None``).
     - ``zero_before_first``: True for cumulative distance (0.0 m before first valid fix).
@@ -1106,13 +1171,94 @@ class GpmfGpsSeries(list):
         segment_start_indices: tuple[int, ...] = (),
         missing_in_gaps: bool = False,
         trailing_no_fix_after: datetime | None = None,
+        tz_aware: bool = True,
+        audit_label: str = "gpmf_gps_series",
     ) -> None:
-        super().__init__(samples)
+        import numpy as np
+        if isinstance(samples, np.ndarray):
+            super().__init__(samples, is_vector=False, tz_aware=tz_aware, audit_label=audit_label)
+        elif (
+            isinstance(samples, LazySampleList)
+            and not getattr(samples, "_mutated", False)
+            and getattr(samples, "_arr", None) is not None
+        ):
+            super().__init__(
+                samples._arr,
+                is_vector=bool(getattr(samples, "_is_vector", False)),
+                tz_aware=bool(getattr(samples, "_tz_aware", tz_aware)),
+                audit_label=audit_label,
+            )
+        else:
+            super().__init__(None, is_vector=False, tz_aware=tz_aware, audit_label=audit_label)
+            self._materialized = True
+            self._mutated = True
+            if samples:
+                list.extend(self, samples)
         self.source_start = source_start
         self.zero_before_first = bool(zero_before_first)
         self.segment_start_indices = tuple(int(i) for i in (segment_start_indices or ()))
         self.missing_in_gaps = bool(missing_in_gaps)
         self.trailing_no_fix_after = trailing_no_fix_after
+
+    def __reduce_ex__(self, protocol: int) -> Any:
+        del protocol
+        if self._materialized and self._mutated:
+            items = tuple(list.__iter__(self))
+            arr = None
+        else:
+            items = None
+            arr = self._arr
+        return (
+            _rebuild_gpmf_gps_series,
+            (
+                arr,
+                self._is_vector,
+                self._tz_aware,
+                items,
+                self.source_start,
+                self.zero_before_first,
+                self.segment_start_indices,
+                self.missing_in_gaps,
+                self.trailing_no_fix_after,
+            ),
+        )
+
+    def __reduce__(self) -> Any:
+        return self.__reduce_ex__(4)
+
+
+def _rebuild_gpmf_gps_series(
+    arr: Any,
+    is_vector: bool,
+    tz_aware: bool,
+    items: tuple[Any, ...] | None,
+    source_start: datetime | None,
+    zero_before_first: bool,
+    segment_start_indices: tuple[int, ...],
+    missing_in_gaps: bool,
+    trailing_no_fix_after: datetime | None,
+) -> GpmfGpsSeries:
+    if items is not None:
+        return GpmfGpsSeries(
+            items,
+            source_start=source_start,
+            zero_before_first=zero_before_first,
+            segment_start_indices=segment_start_indices,
+            missing_in_gaps=missing_in_gaps,
+            trailing_no_fix_after=trailing_no_fix_after,
+            tz_aware=tz_aware,
+        )
+    res = GpmfGpsSeries(
+        arr,
+        source_start=source_start,
+        zero_before_first=zero_before_first,
+        segment_start_indices=segment_start_indices,
+        missing_in_gaps=missing_in_gaps,
+        trailing_no_fix_after=trailing_no_fix_after,
+        tz_aware=tz_aware,
+    )
+    res._is_vector = is_vector
+    return res
 
 
 def distance_m_to_km(value_m: Any) -> float | None:

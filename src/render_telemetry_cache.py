@@ -306,6 +306,7 @@ class RenderTelemetryCache:
         "_slope_items",
         "_ind_items",
         "_has_window_charts",
+        "_batch_ctx",
     )
 
     def __init__(
@@ -347,6 +348,7 @@ class RenderTelemetryCache:
         self.interpolation_calls = int(interpolation_calls)
         self.gpmf_lookups = int(gpmf_lookups)
         self._records_proxy = _FrameRecordSequence(self)
+        self._batch_ctx = None
 
         self._date_cache = string_tables.get("date_cache", [])
         self._time_cache = string_tables.get("time_cache", [])
@@ -594,7 +596,7 @@ class RenderTelemetryCache:
                     pass
         self.columns.clear()
 
-    def save(self, cache_dir: Path | str) -> Path:
+    def save(self, cache_dir: Path | str, *, write_npz: bool = True) -> Path:
         """Persist cache to disk (manifest.json + individual .npy channel files for mmap)."""
         from src.local_time import spec_to_json
         cdir = Path(cache_dir)
@@ -620,12 +622,14 @@ class RenderTelemetryCache:
                 np.save(p, arr)
             channel_files[col_name] = f"channels/{fn}"
 
-        # Fast single-file archive for ultra-fast single-call load
+        # Optional single-file archive (kept on by default for legacy callers/tests;
+        # prepared HUD mmap consumers pass write_npz=False to avoid writing duplicate data).
         npz_path = cdir / "columns.npz"
-        try:
-            np.savez(npz_path, **{k: (v if isinstance(v, np.ndarray) else np.array(v)) for k, v in self.columns.items()})
-        except Exception:
-            pass
+        if write_npz:
+            try:
+                np.savez(npz_path, **{k: (v if isinstance(v, np.ndarray) else np.array(v)) for k, v in self.columns.items()})
+            except Exception:
+                pass
 
         manifest = {
             "version": 2,
@@ -642,12 +646,12 @@ class RenderTelemetryCache:
             "string_tables": self.string_tables,
             "static": self.static.to_dict(),
             "channel_files": channel_files,
-            "npz_file": "columns.npz" if npz_path.exists() else None,
+            "npz_file": "columns.npz" if (write_npz and npz_path.exists()) else None,
         }
 
         m_path = cdir / "manifest.json"
         with m_path.open("w", encoding="utf-8") as f:
-            json.dump(manifest, f, indent=2)
+            json.dump(manifest, f, separators=(",", ":"))
 
         self.cache_dir = cdir
         self.manifest_path = m_path

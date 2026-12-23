@@ -5,6 +5,7 @@ import io
 import os
 import pickle
 import shutil
+import struct
 import tempfile
 import threading
 import time
@@ -13,12 +14,16 @@ import traceback
 from multiprocessing import shared_memory
 import numpy as np
 
+_SNAPSHOT_MAGIC = b"SHP1"
+
 
 class InputSnapshot:
     def __init__(self, ctx):
         self.blocks = []
         descriptors, references = {}, {}
-        owner = self
+        staged = []
+        cursor = [0]
+
         class Writer(pickle.Pickler):
             def persistent_id(self, obj):
                 if not isinstance(obj, np.ndarray) or obj.dtype.hasobject:
@@ -38,20 +43,35 @@ class InputSnapshot:
                     offset = int(mapped.offset) + obj.ctypes.data - mapped.ctypes.data
                     desc = ("file", str(mapped.filename), obj.dtype, obj.shape, offset, order)
                 else:
-                    block = shared_memory.SharedMemory(create=True, size=max(1, obj.nbytes))
-                    owner.blocks.append(block)
-                    np.copyto(np.ndarray(obj.shape, dtype=obj.dtype, buffer=block.buf, order=order), obj)
-                    desc = ("shared", block.name, obj.dtype, obj.shape, 0, order)
+                    off = (cursor[0] + 63) & ~63
+                    staged.append((obj, off, order))
+                    cursor[0] = off + int(obj.nbytes)
+                    desc = ("packed", None, obj.dtype, obj.shape, off, order)
                 descriptors[identity] = desc
                 return desc
+
         stream = io.BytesIO()
         try:
             Writer(stream, protocol=5).dump(ctx)
             data = stream.getvalue()
-            block = shared_memory.SharedMemory(create=True, size=max(1, len(data)))
+            packed_name_bytes = b""
+            if staged:
+                arr_block = shared_memory.SharedMemory(create=True, size=max(1, cursor[0]))
+                self.blocks.append(arr_block)
+                for obj, off, order in staged:
+                    if obj.nbytes:
+                        dst = np.ndarray(obj.shape, dtype=obj.dtype, buffer=arr_block.buf, offset=off, order=order)
+                        np.copyto(dst, obj)
+                packed_name_bytes = arr_block.name.encode("utf-8")
+            header = _SNAPSHOT_MAGIC + struct.pack("<I", len(packed_name_bytes)) + packed_name_bytes
+            total_len = len(header) + len(data)
+            block = shared_memory.SharedMemory(create=True, size=max(1, total_len))
             self.blocks.append(block)
-            block.buf[:len(data)] = data
-            self.name, self.size = block.name, len(data)
+            block.buf[:len(header)] = header
+            block.buf[len(header):total_len] = data
+            self.name = block.name
+            self.size = len(data)
+            self._wire_size = total_len
         except Exception:
             self.close()
             raise
@@ -78,6 +98,20 @@ def _worker(name, size, output, work_dir=None, capture_profile=False):
     attached, arrays = [], {}
     _hp = hud_profile.start("child.attach_unpickle_ctx", bytes=size)
     try:
+        block = shared_memory.SharedMemory(name=name)
+        try:
+            raw = bytes(block.buf[:size])
+        finally:
+            block.close()
+        packed_block = None
+        if len(raw) >= 8 and raw[:4] == _SNAPSHOT_MAGIC:
+            nlen = struct.unpack("<I", raw[4:8])[0]
+            if nlen > 0:
+                packed_name = raw[8:8 + nlen].decode("utf-8")
+                packed_block = shared_memory.SharedMemory(name=packed_name)
+                attached.append(packed_block)
+            raw = raw[8 + nlen:]
+
         class Reader(pickle.Unpickler):
             def persistent_load(self, desc):
                 if desc in arrays:
@@ -85,18 +119,17 @@ def _worker(name, size, output, work_dir=None, capture_profile=False):
                 kind, location, dtype, shape, offset, order = desc
                 if kind == "file":
                     arr = np.memmap(location, dtype=dtype, shape=shape, offset=offset, order=order, mode="r")
+                elif kind == "packed":
+                    arr = np.ndarray(shape, dtype=dtype, buffer=packed_block.buf, offset=offset, order=order)
+                    arr.flags.writeable = False
                 else:
-                    block = shared_memory.SharedMemory(name=location)
-                    attached.append(block)
-                    arr = np.ndarray(shape, dtype=dtype, buffer=block.buf, order=order)
+                    sh_block = shared_memory.SharedMemory(name=location)
+                    attached.append(sh_block)
+                    arr = np.ndarray(shape, dtype=dtype, buffer=sh_block.buf, offset=offset, order=order)
                     arr.flags.writeable = False
                 arrays[desc] = arr
                 return arr
-        block = shared_memory.SharedMemory(name=name)
-        try:
-            raw = bytes(block.buf[:size])
-        finally:
-            block.close()
+
         ctx = Reader(io.BytesIO(raw)).load()
         hud_profile.stop(_hp)
         _hp = hud_profile.start("child.import_model")
@@ -374,10 +407,11 @@ def _prepare_in_process(ctx, progress_cb=None, cancelled=None):
         capture_profile = is_load_logging_active()
         try:
             warm = _take_warm()
+            wire_size = getattr(snapshot, "_wire_size", snapshot.size)
             if warm is not None:
                 # The process was started during project loading; it only needs its input.
                 try:
-                    warm["tasks"].send((snapshot.name, snapshot.size, str(root), capture_profile))
+                    warm["tasks"].send((snapshot.name, wire_size, str(root), capture_profile))
                     warm["tasks"].close()
                     process, receiver = warm["process"], warm["receiver"]
                 except Exception:
@@ -386,7 +420,7 @@ def _prepare_in_process(ctx, progress_cb=None, cancelled=None):
             if process is None:
                 receiver, sender = mp.get_context("spawn").Pipe(duplex=False)
                 process = mp.get_context("spawn").Process(target=_worker,
-                            args=(snapshot.name, snapshot.size, sender, str(root), capture_profile), name="PreparedHUDModel", daemon=True)
+                            args=(snapshot.name, wire_size, sender, str(root), capture_profile), name="PreparedHUDModel", daemon=True)
         except BaseException:
             snapshot.close()
             _remove_generation_dir(root)   # no worker was started: nothing can map it

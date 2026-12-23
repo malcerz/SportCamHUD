@@ -97,27 +97,69 @@ def _put(out: np.ndarray, mask: np.ndarray, value) -> None:
 class _Series:
     """Sample series prepared once per build (arrays are shared by columns)."""
 
-    __slots__ = ("samples", "n", "ts", "raw", "_f", "dts", "mapped", "q")
+    __slots__ = ("samples", "n", "ts", "_raw", "_f", "_dts", "mapped", "q", "_has_nan")
 
     def __init__(self, samples):
         self.samples = samples
-        self.n = len(samples)
-        self.dts = [s[0] for s in samples]
-        self.ts = _datetimes_to_us(self.dts)
-        if self.n > 1 and bool(np.any(self.ts[1:] < self.ts[:-1])):
-            raise _Unsupported("unsorted samples")
-        raw = np.empty(self.n, dtype=object)
-        for i, sample in enumerate(samples):
-            raw[i] = sample[1]
-        self.raw = raw
-        self._f: Optional[np.ndarray] = None
+        backing = getattr(samples, "_arr", None)
+        if (
+            backing is not None
+            and not getattr(samples, "_mutated", False)
+            and getattr(backing, "ndim", 0) == 2
+            and backing.shape[1] >= 2
+        ):
+            arr = np.asarray(backing, dtype=np.float64)
+            self.n = len(arr)
+            self.ts = np.rint(arr[:, 0] * 1_000_000.0).astype(np.int64)
+            if self.n > 1 and bool(np.any(self.ts[1:] < self.ts[:-1])):
+                raise _Unsupported("unsorted samples")
+            self._f = np.asarray(arr[:, 1], dtype=np.float64)
+            self._has_nan = bool(np.any(np.isnan(self._f)))
+            self._raw: Optional[np.ndarray] = None
+            self._dts: Optional[list] = None
+        else:
+            self.n = len(samples)
+            dts = [s[0] for s in samples]
+            self._dts = dts
+            self.ts = _datetimes_to_us(dts)
+            if self.n > 1 and bool(np.any(self.ts[1:] < self.ts[:-1])):
+                raise _Unsupported("unsorted samples")
+            raw = np.empty(self.n, dtype=object)
+            for i, sample in enumerate(samples):
+                raw[i] = sample[1]
+            self._raw = raw
+            self._f = None
+            self._has_nan = False
         self.mapped: dict[int, tuple[np.ndarray, np.ndarray]] = {}
         self.q: dict[str, Any] = {}
+
+    @property
+    def dts(self) -> list:
+        if self._dts is None:
+            from datetime import timezone as _tz
+            utc = _tz.utc
+            self._dts = [
+                datetime.fromtimestamp(int(u) / 1_000_000.0, tz=utc).replace(tzinfo=None)
+                for u in self.ts.tolist()
+            ]
+        return self._dts
+
+    @property
+    def raw(self) -> np.ndarray:
+        if self._raw is None:
+            f = self._f
+            raw = np.empty(self.n, dtype=object)
+            if self._has_nan:
+                raw[:] = [None if (v != v) else v for v in f.tolist()]
+            else:
+                raw[:] = f.tolist()
+            self._raw = raw
+        return self._raw
 
     def floats(self) -> np.ndarray:
         if self._f is None:
             try:
-                self._f = np.array([float(v) for v in self.raw], dtype=np.float64)
+                self._f = np.array([float(v) for v in self._raw], dtype=np.float64)
             except (TypeError, ValueError, OverflowError):
                 raise _Unsupported("non-numeric values") from None
         return self._f
@@ -132,26 +174,39 @@ class _Series:
         seconds, valid, done = entry
         todo = np.unique(indices)
         todo = todo[~done[todo]]
-        for i in todo.tolist():
-            value = _map_wall_to_seconds(mapper, self.dts[i])
-            done[i] = True
-            if value is not None:
-                seconds[i] = float(value)
-                valid[i] = True
+        if todo.size:
+            dts = self.dts
+            for i in todo.tolist():
+                value = _map_wall_to_seconds(mapper, dts[i])
+                done[i] = True
+                if value is not None:
+                    seconds[i] = float(value)
+                    valid[i] = True
         return seconds, valid
 
 
 class BatchContext:
     """Target grid + per-build series cache shared by all columns."""
 
-    def __init__(self, target_dts):
-        self.dts = target_dts
-        self.n = len(target_dts)
+    def __init__(self, target_dts, *, target_us: Optional[np.ndarray] = None):
+        self._dts = target_dts
+        self.n = len(target_us) if target_us is not None else len(target_dts)
         self.series: dict[int, tuple[Any, _Series]] = {}
         self.stats = {"batch": 0, "scalar": 0, "fallback": []}
         self.enabled = batch_enabled()
-        self._us: Optional[np.ndarray] = None
-        self._naive: Optional[bool] = None
+        self._us: Optional[np.ndarray] = target_us
+        self._naive: Optional[bool] = True if target_us is not None else None
+
+    @property
+    def dts(self):
+        if self._dts is None:
+            from datetime import timezone as _tz
+            utc = _tz.utc
+            self._dts = [
+                datetime.fromtimestamp(int(u) / 1_000_000.0, tz=utc).replace(tzinfo=None)
+                for u in self._us.tolist()
+            ]
+        return self._dts
 
     @property
     def naive(self) -> bool:
@@ -612,6 +667,51 @@ def _format_local_texts_per_second(ctx: BatchContext, spec, to_local) -> tuple[l
         times.append(local.strftime("%H:%M:%S"))
     inv = inverse.reshape(-1).tolist()
     return [dates[i] for i in inv], [times[i] for i in inv]
+
+
+def format_local_texts_compact(ctx: BatchContext, tz_offset_hours) -> Optional[tuple[list[str], list[str], np.ndarray]]:
+    """Return ``(date_cache, time_cache, sec_indices_int32)`` without expanding per-frame strings."""
+    if not ctx.enabled or not ctx.n:
+        return None
+    try:
+        if not ctx.naive:
+            return None
+        from datetime import timezone as _tz
+        from src.local_time import to_local, utc_offset
+        utc = _tz.utc
+        us = ctx.us
+
+        def _us_to_naive_dt(u: int) -> datetime:
+            return datetime.fromtimestamp(int(u) / 1_000_000.0, tz=utc).replace(tzinfo=None)
+
+        if isinstance(tz_offset_hours, (int, float)) and not isinstance(tz_offset_hours, bool):
+            offset = timedelta(hours=tz_offset_hours)
+        else:
+            lo, hi = int(np.argmin(us)), int(np.argmax(us))
+            span_us = int(us[hi]) - int(us[lo])
+            dt_lo = _us_to_naive_dt(us[lo])
+            off_lo = utc_offset(dt_lo, tz_offset_hours)
+            if span_us > 7 * 86400 * 1_000_000 or utc_offset(_us_to_naive_dt(us[hi]), tz_offset_hours) != off_lo:
+                seconds = np.floor_divide(us, 1_000_000)
+                _uniq, first, inverse = np.unique(seconds, return_index=True, return_inverse=True)
+                dates, times = [], []
+                for k in first.tolist():
+                    local = to_local(_us_to_naive_dt(us[k]), tz_offset_hours)
+                    dates.append(local.strftime("%Y-%m-%d"))
+                    times.append(local.strftime("%H:%M:%S"))
+                return dates, times, inverse.reshape(-1).astype(np.int32)
+            offset = off_lo
+        off_us = offset // timedelta(microseconds=1)
+        seconds = np.floor_divide(us + off_us, 1_000_000)
+        _uniq, first, inverse = np.unique(seconds, return_index=True, return_inverse=True)
+        dates, times = [], []
+        for k in first.tolist():
+            local = _us_to_naive_dt(us[k]) + offset
+            dates.append(local.strftime("%Y-%m-%d"))
+            times.append(local.strftime("%H:%M:%S"))
+        return dates, times, inverse.reshape(-1).astype(np.int32)
+    except Exception:
+        return None
 
 
 def format_local_texts(ctx: BatchContext, tz_offset_hours) -> Optional[tuple[list, list]]:

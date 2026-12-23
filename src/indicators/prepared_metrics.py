@@ -31,7 +31,15 @@ def prepare_metric_columns(ctx, records):
     # One vectorised column per channel (same values as the per-frame scalar
     # resolver; unsupported inputs fall back to it inside resolve_column).
     from src.telemetry_presentation_batch import BatchContext, resolve_column
-    batch = BatchContext([record.target_dt for record in records])
+    batch = getattr(records, "_batch_ctx", None)
+    if batch is None:
+        if hasattr(records, "columns") and hasattr(records, "base_dt") and "target_ts" in records.columns:
+            base = records.base_dt.replace(tzinfo=None) if records.base_dt.tzinfo is not None else records.base_dt
+            base_us = int(np.array([base], dtype="datetime64[us]").astype(np.int64)[0])
+            ts_us = base_us + np.rint(np.asarray(records.columns["target_ts"], dtype=np.float64) * 1_000_000.0).astype(np.int64)
+            batch = BatchContext(None, target_us=ts_us)
+        else:
+            batch = BatchContext([record.target_dt for record in records])
     mapper = getattr(fit, "active_time_mapper", None)
     for source in ("fit", "gpx", "gpmf"):
         fields = ["speed", "alt", "distance", "speed_3d", "distance_3d"]

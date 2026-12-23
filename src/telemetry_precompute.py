@@ -381,6 +381,23 @@ from src.telemetry_presentation_batch import (
 )
 
 
+def _extract_lazy_ts_vals(samples: Any, ref_dt: datetime) -> Optional[tuple[np.ndarray, np.ndarray]]:
+    """Return ``(sample_ts_rel_s, sample_vals_float64)`` without materializing LazySampleList."""
+    backing = getattr(samples, "_arr", None)
+    if (
+        backing is not None
+        and not getattr(samples, "_mutated", False)
+        and getattr(backing, "ndim", 0) == 2
+        and backing.shape[1] >= 2
+        and len(backing) > 0
+    ):
+        ref_naive = ref_dt.replace(tzinfo=None) if ref_dt.tzinfo is not None else ref_dt
+        ref_us = int(np.array([ref_naive], dtype="datetime64[us]").astype(np.int64)[0])
+        ts_us = np.rint(np.asarray(backing[:, 0], dtype=np.float64) * 1_000_000.0).astype(np.int64)
+        return (ts_us - ref_us) / 1_000_000.0, np.asarray(backing[:, 1], dtype=np.float64)
+    return None
+
+
 def _vectorize_step(
     samples: list[tuple[datetime, Any]],
     target_dts: list[datetime],
@@ -388,17 +405,33 @@ def _vectorize_step(
     ref_dt: datetime,
 ) -> list[Any]:
     """Vectorized STEP lookup with exact bisect_right - 1 semantics."""
+    n_t = len(target_ts_arr)
     if not samples:
-        return [None] * len(target_dts)
-    
+        return [None] * n_t
+
+    lazy = _extract_lazy_ts_vals(samples, ref_dt)
+    if lazy is not None:
+        sample_ts, sample_vals_arr = lazy
+        idx = np.searchsorted(sample_ts, target_ts_arr, side="right") - 1
+        out_arr = np.full(n_t, np.nan, dtype=np.float64)
+        valid = idx >= 0
+        if np.any(valid):
+            out_arr[valid] = sample_vals_arr[idx[valid]]
+        early = (~valid) & ((sample_ts[0] - target_ts_arr) <= 120.0)
+        if np.any(early):
+            out_arr[early] = sample_vals_arr[0]
+        if not np.any(np.isnan(out_arr)):
+            return out_arr.tolist()
+        return [None if (v != v) else v for v in out_arr.tolist()]
+
     sample_dts = [s[0].replace(tzinfo=None) if s[0].tzinfo is not None else s[0] for s in samples]
     sample_vals = [s[1] for s in samples]
     sample_ts = np.array([(dt - ref_dt).total_seconds() for dt in sample_dts], dtype=np.float64)
-    
+
     idx = np.searchsorted(sample_ts, target_ts_arr, side="right") - 1
-    
-    out = [None] * len(target_dts)
-    for k in range(len(target_dts)):
+
+    out = [None] * n_t
+    for k in range(n_t):
         i = idx[k]
         if i >= 0:
             out[k] = sample_vals[i]
@@ -461,18 +494,23 @@ def _vectorize_linear_speed(
     ref_dt: datetime,
 ) -> list[Optional[float]]:
     """Vectorized linear speed interpolation matching interpolate_speed exactly."""
+    n_t = len(target_ts_arr)
     if not samples:
-        return [None] * len(target_dts)
-    sample_dts = [s[0].replace(tzinfo=None) if s[0].tzinfo is not None else s[0] for s in samples]
-    sample_vals = np.array([s[1] for s in samples], dtype=np.float64)
-    sample_ts = np.array([(dt - ref_dt).total_seconds() for dt in sample_dts], dtype=np.float64)
-    
+        return [None] * n_t
+    lazy = _extract_lazy_ts_vals(samples, ref_dt)
+    if lazy is not None:
+        sample_ts, sample_vals = lazy
+    else:
+        sample_dts = [s[0].replace(tzinfo=None) if s[0].tzinfo is not None else s[0] for s in samples]
+        sample_vals = np.array([s[1] for s in samples], dtype=np.float64)
+        sample_ts = np.array([(dt - ref_dt).total_seconds() for dt in sample_dts], dtype=np.float64)
+
     interp_vals = np.interp(
         target_ts_arr, sample_ts, sample_vals,
         left=0.0, right=max(0.0, float(sample_vals[-1]))
     )
     interp_vals = np.maximum(0.0, interp_vals)
-    result: list[Optional[float]] = [float(v) for v in interp_vals]
+    result: list[Optional[float]] = interp_vals.tolist()
 
     src_start = getattr(samples, "source_start", None)
     missing_gaps = bool(getattr(samples, "missing_in_gaps", False))
@@ -505,14 +543,19 @@ def _vectorize_linear_distance(
     ref_dt: datetime,
 ) -> list[Optional[float]]:
     """Vectorized distance interpolation, including merged-FIT and fix-loss gap holds."""
+    n_t = len(target_ts_arr)
     if not samples:
-        return [None] * len(target_dts)
-    if isinstance(samples[0][1], (tuple, list)):
-        return [None] * len(target_dts)
-    sample_dts = [s[0].replace(tzinfo=None) if s[0].tzinfo is not None else s[0] for s in samples]
-    sample_vals = np.array([float(s[1]) for s in samples], dtype=np.float64)
-    sample_ts = np.array([(dt - ref_dt).total_seconds() for dt in sample_dts], dtype=np.float64)
-    
+        return [None] * n_t
+    lazy = _extract_lazy_ts_vals(samples, ref_dt)
+    if lazy is not None:
+        sample_ts, sample_vals = lazy
+    else:
+        if isinstance(samples[0][1], (tuple, list)):
+            return [None] * n_t
+        sample_dts = [s[0].replace(tzinfo=None) if s[0].tzinfo is not None else s[0] for s in samples]
+        sample_vals = np.array([float(s[1]) for s in samples], dtype=np.float64)
+        sample_ts = np.array([(dt - ref_dt).total_seconds() for dt in sample_dts], dtype=np.float64)
+
     interp_vals = np.interp(
         target_ts_arr, sample_ts, sample_vals,
         left=0.0, right=float(sample_vals[-1])
@@ -523,7 +566,7 @@ def _vectorize_linear_distance(
             continue
         gap_mask = (target_ts_arr >= sample_ts[idx - 1]) & (target_ts_arr < sample_ts[idx])
         interp_vals[gap_mask] = sample_vals[idx - 1]
-    return [float(v) for v in interp_vals]
+    return interp_vals.tolist()
 
 
 def _vectorize_linear_altitude(
@@ -533,17 +576,22 @@ def _vectorize_linear_altitude(
     ref_dt: datetime,
 ) -> list[Optional[float]]:
     """Vectorized linear altitude interpolation matching interpolate_altitude exactly."""
+    n_t = len(target_ts_arr)
     if not samples:
-        return [None] * len(target_dts)
-    sample_dts = [s[0].replace(tzinfo=None) if s[0].tzinfo is not None else s[0] for s in samples]
-    sample_vals = np.array([s[1] for s in samples], dtype=np.float64)
-    sample_ts = np.array([(dt - ref_dt).total_seconds() for dt in sample_dts], dtype=np.float64)
-    
+        return [None] * n_t
+    lazy = _extract_lazy_ts_vals(samples, ref_dt)
+    if lazy is not None:
+        sample_ts, sample_vals = lazy
+    else:
+        sample_dts = [s[0].replace(tzinfo=None) if s[0].tzinfo is not None else s[0] for s in samples]
+        sample_vals = np.array([s[1] for s in samples], dtype=np.float64)
+        sample_ts = np.array([(dt - ref_dt).total_seconds() for dt in sample_dts], dtype=np.float64)
+
     interp_vals = np.interp(
         target_ts_arr, sample_ts, sample_vals,
         left=float(sample_vals[0]), right=float(sample_vals[-1])
     )
-    result: list[Optional[float]] = [float(v) for v in interp_vals]
+    result: list[Optional[float]] = interp_vals.tolist()
 
     src_start = getattr(samples, "source_start", None)
     missing_gaps = bool(getattr(samples, "missing_in_gaps", False))
@@ -648,8 +696,9 @@ def build_telemetry_cache(
     progress_cb: Optional[Callable[[int, int, str], None]] = None,
     frame_start: int = 0,
     frame_stop: Optional[int] = None,
+    return_columnar: bool = False,
     **kwargs: Any,
-) -> TelemetryFrameCache:
+) -> Any:
     """Build the per-frame telemetry cache for an export (ETAP 8P-B Fast Builder).
 
     ``video_timeline`` (ETAP 4B): when present, the target-datetime grid is
@@ -710,8 +759,58 @@ def build_telemetry_cache(
 
     if progress_cb:
         progress_cb(0, timeline_total, "timeline")
+    ref_dt = base_dt.replace(tzinfo=None) if base_dt.tzinfo is not None else base_dt
+    ref_us = int(np.array([ref_dt], dtype="datetime64[us]").astype(np.int64)[0])
+    target_us: Optional[np.ndarray] = None
+    compact_texts: Optional[tuple[list[str], list[str], np.ndarray]] = None
+    _vt_clip_idx: Optional[np.ndarray] = None
+    _vt_local_frames: Optional[np.ndarray] = None
+
     _hp = hud_profile.start("tc.timeline.frames")
-    if video_timeline is not None and getattr(video_timeline, "clip_count", 0):
+    if return_columnar and n_frames > 0 and target_fps > 0:
+        f_idx_arr = np.arange(frame_start, frame_stop, dtype=np.int64)
+        if video_timeline is not None and getattr(video_timeline, "clip_count", 0):
+            counts = video_timeline.output_frame_counts(target_fps)
+            if counts:
+                stepped = np.maximum(0, f_idx_arr * int(update_rate_step))
+                counts_arr = np.array(counts, dtype=np.int64)
+                cum = np.cumsum(counts_arr)
+                offsets = np.empty_like(cum)
+                offsets[0] = 0
+                if len(cum) > 1:
+                    offsets[1:] = cum[:-1]
+                clip_idx = np.searchsorted(cum, stepped, side="right")
+                past_end = clip_idx >= len(counts_arr)
+                clip_idx = np.minimum(clip_idx, len(counts_arr) - 1)
+                local_starts = np.array(
+                    [int(round(c.local_start_s * target_fps)) for c in video_timeline.clips],
+                    dtype=np.int64,
+                )
+                local_frames = local_starts[clip_idx] + np.where(
+                    past_end,
+                    np.maximum(0, counts_arr[clip_idx] - 1),
+                    stepped - offsets[clip_idx],
+                )
+                _vt_clip_idx = clip_idx
+                _vt_local_frames = local_frames
+                clip_start_us = np.empty(len(video_timeline.clips), dtype=np.int64)
+                tl_base = getattr(video_timeline, "base_dt", None)
+                for ci, clip in enumerate(video_timeline.clips):
+                    st_dt = clip.absolute_start_dt
+                    if st_dt is None:
+                        b = tl_base if tl_base is not None else ref_dt
+                        b_naive = b.astimezone(timezone.utc).replace(tzinfo=None) if b.tzinfo is not None else b
+                        st_dt = b_naive + timedelta(seconds=clip.global_start_s - float(clip.local_start_s))
+                    elif st_dt.tzinfo is not None:
+                        st_dt = st_dt.astimezone(timezone.utc).replace(tzinfo=None)
+                    clip_start_us[ci] = int(np.array([st_dt], dtype="datetime64[us]").astype(np.int64)[0])
+                us_offsets = np.rint((local_frames / float(target_fps)) * 1_000_000.0).astype(np.int64)
+                target_us = clip_start_us[clip_idx] + us_offsets
+        if target_us is None:
+            target_us = ref_us + np.rint((f_idx_arr / float(target_fps)) * 1_000_000.0).astype(np.int64)
+        _timeline_advance(n_frames)
+        target_dts: Any = None
+    elif video_timeline is not None and getattr(video_timeline, "clip_count", 0):
         target_dts = []
         for i in frame_indices:
             target_dts.append(video_timeline.frame_to_absolute(i, target_fps, update_rate_step))
@@ -732,25 +831,39 @@ def build_telemetry_cache(
     # while VideoTimeline's fallback is naive; mixing them breaks precompute
     # during real GUI exports.
     _hp = hud_profile.start("tc.timeline.utc")
-    target_dts = [
-        dt.astimezone(timezone.utc).replace(tzinfo=None)
-        if dt is not None and dt.tzinfo is not None else dt
-        for dt in target_dts
-    ]
-    # Shared target grid for the batch presentation resolver and the timeline
-    # helpers below (values identical to the per-frame loops they replace; see
-    # telemetry_presentation_batch).  SPORTCAMHUD_PRESENTATION_BATCH=0 keeps the
-    # original loops.
-    batch_ctx = BatchContext(target_dts)
-    texts = format_local_texts(batch_ctx, tz_offset_hours)
-    if texts is not None:
-        _timeline_advance(len(target_dts))
+    if target_us is not None:
+        batch_ctx = BatchContext(None, target_us=target_us)
+        from src.telemetry_presentation_batch import format_local_texts_compact
+        compact_texts = format_local_texts_compact(batch_ctx, tz_offset_hours)
+        if compact_texts is not None:
+            _timeline_advance(n_frames)
+        else:
+            target_dts = batch_ctx.dts
+            texts = format_local_texts(batch_ctx, tz_offset_hours)
+            if texts is not None:
+                _timeline_advance(n_frames)
+            else:
+                for _ in target_dts:
+                    _timeline_tick()
     else:
-        for _ in target_dts:
-            _timeline_tick()
+        target_dts = [
+            dt.astimezone(timezone.utc).replace(tzinfo=None)
+            if dt is not None and dt.tzinfo is not None else dt
+            for dt in target_dts
+        ]
+        batch_ctx = BatchContext(target_dts)
+        texts = format_local_texts(batch_ctx, tz_offset_hours)
+        if texts is not None:
+            _timeline_advance(len(target_dts))
+        else:
+            for _ in target_dts:
+                _timeline_tick()
     hud_profile.stop(_hp)
     _hp = hud_profile.start("tc.timeline.format")
-    if texts is not None:
+    if compact_texts is not None:
+        date_texts, time_texts = None, None
+        _timeline_advance(n_frames)
+    elif texts is not None:
         date_texts, time_texts = texts
         _timeline_advance(len(target_dts))
     else:
@@ -764,17 +877,20 @@ def build_telemetry_cache(
 
     hud_profile.stop(_hp)
     _hp = hud_profile.start("tc.timeline.ts")
-    ref_dt = base_dt.replace(tzinfo=None) if base_dt.tzinfo is not None else base_dt
-    target_ts_arr = target_seconds(batch_ctx, ref_dt)
-    if target_ts_arr is not None:
-        _timeline_advance(len(target_dts))
+    if target_us is not None:
+        target_ts_arr = (target_us - ref_us) / 1_000_000.0
+        _timeline_advance(n_frames)
     else:
-        target_ts_values = []
-        for dt in target_dts:
-            naive_dt = dt.replace(tzinfo=None) if dt.tzinfo is not None else dt
-            target_ts_values.append((naive_dt - ref_dt).total_seconds())
-            _timeline_tick()
-        target_ts_arr = np.array(target_ts_values, dtype=np.float64)
+        target_ts_arr = target_seconds(batch_ctx, ref_dt)
+        if target_ts_arr is not None:
+            _timeline_advance(len(target_dts))
+        else:
+            target_ts_values = []
+            for dt in target_dts:
+                naive_dt = dt.replace(tzinfo=None) if dt.tzinfo is not None else dt
+                target_ts_values.append((naive_dt - ref_dt).total_seconds())
+                _timeline_tick()
+            target_ts_arr = np.array(target_ts_values, dtype=np.float64)
     hud_profile.stop(_hp)
     t_timeline_ms = (time.perf_counter() - t0_timeline) * 1000.0
     # Timeline has its own real unit stream above; keep the aggregate stage
@@ -1182,7 +1298,7 @@ def build_telemetry_cache(
                     active_time_mapper=eff_fit_mapper if src == 'fit' else None,
                     timeline=video_timeline))
             elif resolve_cache_value is not None:
-                std_field_arrs.append([resolve_cache_value(f, src, dt, std_keys_map[f]) for dt in target_dts])
+                std_field_arrs.append([resolve_cache_value(f, src, dt, std_keys_map[f]) for dt in batch_ctx.dts])
             else:
                 std_field_arrs.append([None] * n_frames)
         else:
@@ -1224,7 +1340,7 @@ def build_telemetry_cache(
                         heading_src = heading_cfg.get("source", "gpmf")
                         return [
                             resolve_cache_value("heading", heading_src, dt, key)
-                            for dt in target_dts
+                            for dt in batch_ctx.dts
                         ]
             heading_src = heading_cfg.get("source", "gpmf")
             heading_samples = _resolve_cache_samples("heading", heading_src, key)
@@ -1240,7 +1356,7 @@ def build_telemetry_cache(
             if resolve_cache_value is not None:
                 return [
                     resolve_cache_value("heading", heading_src, dt, key)
-                    for dt in target_dts
+                    for dt in batch_ctx.dts
                 ]
             return [None] * n_frames
 
@@ -1248,8 +1364,12 @@ def build_telemetry_cache(
         if heading_key is not None:
             heading_arr = _heading_array(heading_key)
         elif "compass" in heading_keys:
-            heading_arr = _heading_array("compass")
-        if "compass" in heading_keys:
+            _hp = hud_profile.start("tc.ind:compass")
+            compass_heading_arr = _heading_array("compass")
+            hud_profile.stop(_hp, frames=n_frames,
+                             valid=sum(1 for v in compass_heading_arr if v is not None))
+            heading_arr = compass_heading_arr
+        if "compass" in heading_keys and heading_key is not None:
             _hp = hud_profile.start("tc.ind:compass")
             compass_heading_arr = _heading_array("compass")
             hud_profile.stop(_hp, frames=n_frames,
@@ -1326,7 +1446,7 @@ def build_telemetry_cache(
         lcfg = indicators.get(key, {})
         lsrc = str(lcfg.get("source", "gyro")).strip().lower()
         sync_s = float(lcfg.get("lean_sync_ms", 0.0) or 0.0) / 1000.0
-        lean_dts = [dt - timedelta(seconds=sync_s) for dt in target_dts] if sync_s else target_dts
+        lean_dts = None if target_dts is None else ([dt - timedelta(seconds=sync_s) for dt in target_dts] if sync_s else target_dts)
         lean_ts = target_ts_arr - sync_s if sync_s else target_ts_arr
 
         if lsrc == "grade":
@@ -1350,9 +1470,10 @@ def build_telemetry_cache(
             if timeline:
                 lean_field_arrs.append(_vectorize_linear_roll(timeline, lean_dts, lean_ts, ref_dt))
             elif resolve_cache_value is not None:
+                _l_dts = [dt - timedelta(seconds=sync_s) for dt in batch_ctx.dts] if (lean_dts is None and sync_s) else (batch_ctx.dts if lean_dts is None else lean_dts)
                 lean_field_arrs.append([
                     resolve_cache_value(f"raw_gyro_{raw_axis}", "gpmf", dt, key)
-                    for dt in lean_dts
+                    for dt in _l_dts
                 ])
             else:
                 lean_field_arrs.append([None] * n_frames)
@@ -1379,9 +1500,10 @@ def build_telemetry_cache(
                     if not has_imu:
                         lean_field_arrs.append([None] * n_frames)
                         continue
+                _l_dts = [dt - timedelta(seconds=sync_s) for dt in batch_ctx.dts] if (lean_dts is None and sync_s) else (batch_ctx.dts if lean_dts is None else lean_dts)
                 lean_field_arrs.append([
                     resolve_cache_value(f"lean_roll_{axis}", "gpmf", dt, key)
-                    for dt in lean_dts
+                    for dt in _l_dts
                 ])
             else:
                 lean_field_arrs.append([None] * n_frames)
@@ -1391,20 +1513,9 @@ def build_telemetry_cache(
         print(f"[HUD PREP LEAN] stage=lean_vectorize keys={lean_keys} frames={n_frames} elapsed_ms={t_lean_ms:.2f}", flush=True)
     _progress("lean fields")
 
-    # 8. Record Assembly
+    # 8. Record / Direct Columnar Assembly
     _hp_stage = hud_profile.start("tc.records", frames=n_frames)
     t0_records = time.perf_counter()
-    _hp = hud_profile.start("tc.records.elapsed")
-    elapsed_secs_arr = [
-        video_timeline.frame_to_activity_elapsed(
-            i * update_rate_step, target_fps
-        )
-        if video_timeline is not None and getattr(video_timeline, "clip_count", 0)
-        else (i * update_rate_step) / target_fps if target_fps > 0 else 0.0
-        for i in frame_indices
-    ]
-    hud_profile.stop(_hp)
-    _hp = hud_profile.start("tc.records.loop")
     activity_start_dt = None
     if fit_data:
         fit_pts = fit_data.get("distance") or fit_data.get("speed") or fit_data.get("track")
@@ -1419,78 +1530,238 @@ def build_telemetry_cache(
     if active_mapper is None and fit_data is not None:
         active_mapper = getattr(fit_data, "active_time_mapper", None)
 
-    records: list[_FrameRec] = []
     num_std = len(std_field_arrs)
     num_fit = len(fit_field_arrs)
     num_dyn = len(dynamic_field_arrs)
     num_lean = len(lean_field_arrs)
     active_ind_keys = list(ind_arrs.keys())
 
-    for j, i in enumerate(frame_indices):
-        ind_vals = {k: ind_arrs[k][j] for k in active_ind_keys}
-
-        dist_m = dist_arr[j]
-        el_s = elapsed_secs_arr[j]
-        td = target_dts[j]
-        if active_mapper is not None and td is not None:
-            from src.telemetry_resolver import _map_wall_to_seconds
-            act_candidate = _map_wall_to_seconds(active_mapper, td)
-            if act_candidate is None:
-                act_el_s = el_s
-            else:
-                mapper_start = getattr(active_mapper, "start_dt", None)
-                if mapper_start is not None:
-                    _ms_sd = mapper_start.replace(tzinfo=None) if mapper_start.tzinfo is not None else mapper_start
-                    _ms_td = td.replace(tzinfo=None) if td.tzinfo is not None else td
-                    wall_el = max(0.0, (_ms_td - _ms_sd).total_seconds())
-                    if 0.0 <= act_candidate <= wall_el + 5.0 and wall_el < 2592000.0:
-                        act_el_s = act_candidate
-                    else:
-                        act_el_s = wall_el if wall_el < 2592000.0 else el_s
-                else:
-                    act_el_s = max(0.0, act_candidate)
-        elif activity_start_dt is not None and td is not None:
-            _act_sd = activity_start_dt.replace(tzinfo=None) if activity_start_dt.tzinfo is not None else activity_start_dt
-            _act_td = td.replace(tzinfo=None) if td.tzinfo is not None else td
-            raw_diff = (_act_td - _act_sd).total_seconds()
-            act_el_s = raw_diff if 0.0 <= raw_diff < 2592000.0 else el_s
+    if return_columnar and n_frames > 0:
+        _hp = hud_profile.start("tc.records.columnar_vec")
+        f_idx_arr = np.arange(frame_start, frame_stop, dtype=np.int64)
+        if _vt_clip_idx is not None and _vt_local_frames is not None and target_fps > 0:
+            clip_anchors = np.array(
+                [
+                    float(c.activity_start_s) if c.activity_start_s is not None else float(c.global_start_s)
+                    for c in video_timeline.clips
+                ],
+                dtype=np.float64,
+            )
+            clip_lstarts = np.array([float(c.local_start_s) for c in video_timeline.clips], dtype=np.float64)
+            el_arr = np.maximum(
+                0.0,
+                clip_anchors[_vt_clip_idx] + (_vt_local_frames / float(target_fps)) - clip_lstarts[_vt_clip_idx],
+            )
+        elif target_fps > 0:
+            el_arr = (f_idx_arr * int(update_rate_step)) / float(target_fps)
         else:
-            act_el_s = el_s
-        act_d_m = act_dist_arr[j] if (act_dist_arr and j < len(act_dist_arr) and act_dist_arr[j] is not None) else dist_m
-        avg_spd = (act_d_m / act_el_s) * 3.6 if (act_el_s > 0 and act_d_m is not None and act_d_m > 0) else 0.0
-        cur_pos = i / max(1, total_frames - 1) if total_frames > 1 else 0.0
+            el_arr = np.zeros(n_frames, dtype=np.float64)
 
-        std_v = tuple(std_field_arrs[f][j] for f in range(num_std))
-        fit_v = tuple(fit_field_arrs[f][j] for f in range(num_fit))
-        dyn_v = tuple(dynamic_field_arrs[f][j] for f in range(num_dyn))
-        lean_v = tuple(lean_field_arrs[f][j] for f in range(num_lean))
+        t_us_vec = batch_ctx.us
+        act_el_arr: Optional[np.ndarray] = None
+        if active_mapper is not None:
+            from src.telemetry_active_time import ActiveTimeMapper
+            if type(active_mapper) is ActiveTimeMapper:
+                from src.telemetry_presentation_batch import _active_mapper_seconds
+                try:
+                    act_cand = _active_mapper_seconds(active_mapper, t_us_vec)
+                    mapper_start = getattr(active_mapper, "start_dt", None)
+                    if mapper_start is not None:
+                        ms_naive = mapper_start.astimezone(timezone.utc).replace(tzinfo=None) if mapper_start.tzinfo is not None else mapper_start
+                        ms_us = int(np.array([ms_naive], dtype="datetime64[us]").astype(np.int64)[0])
+                        wall_el = np.maximum(0.0, (t_us_vec - ms_us) / 1_000_000.0)
+                        good_cand = (act_cand >= 0.0) & (act_cand <= wall_el + 5.0) & (wall_el < 2592000.0)
+                        act_el_arr = np.where(good_cand, act_cand, np.where(wall_el < 2592000.0, wall_el, el_arr))
+                    else:
+                        act_el_arr = np.maximum(0.0, act_cand)
+                except Exception:
+                    act_el_arr = None
+            if act_el_arr is None:
+                from src.telemetry_resolver import _map_wall_to_seconds
+                dts_fb = batch_ctx.dts
+                out_el = np.empty(n_frames, dtype=np.float64)
+                mapper_start = getattr(active_mapper, "start_dt", None)
+                ms_naive = (mapper_start.replace(tzinfo=None) if mapper_start.tzinfo is not None else mapper_start) if mapper_start is not None else None
+                for j in range(n_frames):
+                    td = dts_fb[j]
+                    act_c = _map_wall_to_seconds(active_mapper, td) if td is not None else None
+                    if act_c is None:
+                        out_el[j] = float(el_arr[j])
+                    elif ms_naive is not None:
+                        wall_e = max(0.0, (td - ms_naive).total_seconds())
+                        if 0.0 <= act_c <= wall_e + 5.0 and wall_e < 2592000.0:
+                            out_el[j] = act_c
+                        else:
+                            out_el[j] = wall_e if wall_e < 2592000.0 else float(el_arr[j])
+                    else:
+                        out_el[j] = max(0.0, act_c)
+                act_el_arr = out_el
+        elif activity_start_dt is not None:
+            as_naive = activity_start_dt.astimezone(timezone.utc).replace(tzinfo=None) if activity_start_dt.tzinfo is not None else activity_start_dt
+            as_us = int(np.array([as_naive], dtype="datetime64[us]").astype(np.int64)[0])
+            raw_diff = (t_us_vec - as_us) / 1_000_000.0
+            act_el_arr = np.where((raw_diff >= 0.0) & (raw_diff < 2592000.0), raw_diff, el_arr)
+        else:
+            act_el_arr = el_arr
 
-        records.append(_FrameRec(
-            date_text=date_texts[j],
-            time_text=time_texts[j],
-            speed_value=speed_arr[j],
-            distance_m=dist_m,
-            alt_value=alt_arr[j],
-            iso_value=iso_arr[j],
-            exposure_value=exposure_arr[j],
-            temp_value=temp_arr[j],
-            heading_value=heading_arr[j],
-            map_heading_value=map_heading_arr[j],
-            compass_heading_value=compass_heading_arr[j] if compass_heading_arr else None,
-            slope_value=slope_arr[j],
-            indicator_values=ind_vals,
-            fit_vals=fit_v,
-            dynamic_vals=dyn_v,
-            lean_vals=lean_v,
-            std_vals=std_v,
-            current_position=cur_pos,
-            elapsed_seconds=act_el_s,
-            avg_speed_kmh=avg_spd,
-            target_dt=target_dts[j],
-        ))
+        def _col_f64(values: Any) -> np.ndarray:
+            if isinstance(values, np.ndarray):
+                return np.asarray(values, dtype=np.float64)
+            if not values:
+                return np.full(n_frames, np.nan, dtype=np.float64)
+            try:
+                return np.asarray(values, dtype=np.float64)
+            except (TypeError, ValueError):
+                return np.array([float(v) if v is not None else np.nan for v in values], dtype=np.float64)
+
+        col_dist = _col_f64(dist_arr)
+        col_act_dist = _col_f64(act_dist_arr) if act_dist_arr is not dist_arr else col_dist
+        eff_act_d = np.where(np.isnan(col_act_dist), col_dist, col_act_dist)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            avg_spd_arr = np.where(
+                (act_el_arr > 0.0) & np.isfinite(eff_act_d) & (eff_act_d > 0.0),
+                (eff_act_d / act_el_arr) * 3.6,
+                0.0,
+            )
+        cur_pos_arr = (
+            f_idx_arr.astype(np.float64) / float(max(1, total_frames - 1))
+            if total_frames > 1
+            else np.zeros(n_frames, dtype=np.float64)
+        )
+
+        columns: dict[str, np.ndarray] = {
+            "speed": _col_f64(speed_arr),
+            "dist": col_dist,
+            "alt": _col_f64(alt_arr),
+            "iso": _col_f64(iso_arr),
+            "exposure": _col_f64(exposure_arr),
+            "temp": _col_f64(temp_arr),
+            "heading": _col_f64(heading_arr),
+            "heading_compass": _col_f64(compass_heading_arr) if compass_heading_arr else np.full(n_frames, np.nan, dtype=np.float64),
+            "map_heading": _col_f64(map_heading_arr),
+            "slope": _col_f64(slope_arr),
+            "current_position": cur_pos_arr,
+            "elapsed_seconds": act_el_arr,
+            "avg_speed_kmh": avg_spd_arr,
+            "target_ts": (t_us_vec - t_us_vec[0]) / 1_000_000.0,
+        }
+        for i_k, key in enumerate(fit_keys):
+            columns[f"fit_{key}"] = _col_f64(fit_field_arrs[i_k])
+        for i_k, key in enumerate(dynamic_keys):
+            columns[f"dyn_{key}"] = _col_f64(dynamic_field_arrs[i_k])
+        for i_k, key in enumerate(lean_keys):
+            columns[f"lean_{key}"] = _col_f64(lean_field_arrs[i_k])
+        for i_k, sname in enumerate(("power", "atemp", "hr", "cad", "battery")):
+            columns[f"std_{sname}"] = _col_f64(std_field_arrs[i_k])
+        ind_keys_sorted = sorted(active_ind_keys)
+        for key in ind_keys_sorted:
+            columns[f"ind_{key}"] = _col_f64(ind_arrs[key])
+
+        if compact_texts is not None:
+            d_cache, t_cache, sec_idx = compact_texts
+            columns["sec_indices"] = sec_idx
+            string_tables: dict[str, Any] = {
+                "date_cache": d_cache,
+                "time_cache": t_cache,
+                "ind_keys": ind_keys_sorted,
+            }
+        else:
+            string_tables = {
+                "dates": date_texts or [],
+                "times": time_texts or [],
+                "ind_keys": ind_keys_sorted,
+            }
+        col_base_dt = datetime.fromtimestamp(int(t_us_vec[0]) / 1_000_000.0, tz=timezone.utc).replace(tzinfo=None)
         if progress_cb:
-            progress_cb(min(_progress_done + j + 1, _progress_total), _progress_total, "frame records")
-    hud_profile.stop(_hp)
+            progress_cb(_progress_total, _progress_total, "frame records")
+        hud_profile.stop(_hp)
+        records = None
+    else:
+        _hp = hud_profile.start("tc.records.elapsed")
+        elapsed_secs_arr = [
+            video_timeline.frame_to_activity_elapsed(
+                i * update_rate_step, target_fps
+            )
+            if video_timeline is not None and getattr(video_timeline, "clip_count", 0)
+            else (i * update_rate_step) / target_fps if target_fps > 0 else 0.0
+            for i in frame_indices
+        ]
+        hud_profile.stop(_hp)
+        _hp = hud_profile.start("tc.records.loop")
+        if target_dts is None:
+            target_dts = batch_ctx.dts
+        if date_texts is None or time_texts is None:
+            d_cache, t_cache, sec_idx = compact_texts
+            sec_list = sec_idx.tolist()
+            date_texts = [d_cache[s] for s in sec_list]
+            time_texts = [t_cache[s] for s in sec_list]
+        records = []
+
+        for j, i in enumerate(frame_indices):
+            ind_vals = {k: ind_arrs[k][j] for k in active_ind_keys}
+
+            dist_m = dist_arr[j]
+            el_s = elapsed_secs_arr[j]
+            td = target_dts[j]
+            if active_mapper is not None and td is not None:
+                from src.telemetry_resolver import _map_wall_to_seconds
+                act_candidate = _map_wall_to_seconds(active_mapper, td)
+                if act_candidate is None:
+                    act_el_s = el_s
+                else:
+                    mapper_start = getattr(active_mapper, "start_dt", None)
+                    if mapper_start is not None:
+                        _ms_sd = mapper_start.replace(tzinfo=None) if mapper_start.tzinfo is not None else mapper_start
+                        _ms_td = td.replace(tzinfo=None) if td.tzinfo is not None else td
+                        wall_el = max(0.0, (_ms_td - _ms_sd).total_seconds())
+                        if 0.0 <= act_candidate <= wall_el + 5.0 and wall_el < 2592000.0:
+                            act_el_s = act_candidate
+                        else:
+                            act_el_s = wall_el if wall_el < 2592000.0 else el_s
+                    else:
+                        act_el_s = max(0.0, act_candidate)
+            elif activity_start_dt is not None and td is not None:
+                _act_sd = activity_start_dt.replace(tzinfo=None) if activity_start_dt.tzinfo is not None else activity_start_dt
+                _act_td = td.replace(tzinfo=None) if td.tzinfo is not None else td
+                raw_diff = (_act_td - _act_sd).total_seconds()
+                act_el_s = raw_diff if 0.0 <= raw_diff < 2592000.0 else el_s
+            else:
+                act_el_s = el_s
+            act_d_m = act_dist_arr[j] if (act_dist_arr and j < len(act_dist_arr) and act_dist_arr[j] is not None) else dist_m
+            avg_spd = (act_d_m / act_el_s) * 3.6 if (act_el_s > 0 and act_d_m is not None and act_d_m > 0) else 0.0
+            cur_pos = i / max(1, total_frames - 1) if total_frames > 1 else 0.0
+
+            std_v = tuple(std_field_arrs[f][j] for f in range(num_std))
+            fit_v = tuple(fit_field_arrs[f][j] for f in range(num_fit))
+            dyn_v = tuple(dynamic_field_arrs[f][j] for f in range(num_dyn))
+            lean_v = tuple(lean_field_arrs[f][j] for f in range(num_lean))
+
+            records.append(_FrameRec(
+                date_text=date_texts[j],
+                time_text=time_texts[j],
+                speed_value=speed_arr[j],
+                distance_m=dist_m,
+                alt_value=alt_arr[j],
+                iso_value=iso_arr[j],
+                exposure_value=exposure_arr[j],
+                temp_value=temp_arr[j],
+                heading_value=heading_arr[j],
+                map_heading_value=map_heading_arr[j],
+                compass_heading_value=compass_heading_arr[j] if compass_heading_arr else None,
+                slope_value=slope_arr[j],
+                indicator_values=ind_vals,
+                fit_vals=fit_v,
+                dynamic_vals=dyn_v,
+                lean_vals=lean_v,
+                std_vals=std_v,
+                current_position=cur_pos,
+                elapsed_seconds=act_el_s,
+                avg_speed_kmh=avg_spd,
+                target_dt=target_dts[j],
+            ))
+            if progress_cb:
+                progress_cb(min(_progress_done + j + 1, _progress_total), _progress_total, "frame records")
+        hud_profile.stop(_hp)
     t_records_ms = (time.perf_counter() - t0_records) * 1000.0
     hud_profile.stop(_hp_stage)
 
@@ -1514,11 +1785,14 @@ def build_telemetry_cache(
             "build_total_ms": t_total_ms,
         })
 
-    memory_bytes = (
-        sys.getsizeof(records)
-        + sum(sys.getsizeof(r) for r in records)
-        + sys.getsizeof(_Static) + 512
-    )
+    if records is not None:
+        memory_bytes = (
+            sys.getsizeof(records)
+            + sum(sys.getsizeof(r) for r in records)
+            + sys.getsizeof(_Static) + 512
+        )
+    else:
+        memory_bytes = sum(v.nbytes for v in columns.values())
     from src.indicators.frame_data import compute_indicator_auto_ranges
     _hp_stage = hud_profile.start("tc.auto_ranges")
     auto_ranges = compute_indicator_auto_ranges(
@@ -1576,6 +1850,52 @@ def build_telemetry_cache(
     indicator_availability = dict(indicator_availability or {})
     for key, values in zip(lean_keys, lean_field_arrs):
         indicator_availability[key] = any(v is not None and math.isfinite(float(v)) for v in values)
+
+    if records is None:
+        from src.render_telemetry_cache import RenderTelemetryCache, RenderTelemetryStatic
+        out_static = RenderTelemetryStatic(
+            max_distance_m=max_distance_m, max_speed_kmh=max_speed_kmh,
+            min_alt=min_alt, max_alt=max_alt, chart_data=chart_data or {},
+            gps_track=gps_trk, start_dt_utc=start_dt_utc, fit_keys=fit_keys,
+            fit_units=fit_units, fit_labels=fit_labels,
+            remaining_extra=remaining_extra, dynamic_keys=dynamic_keys,
+            dynamic_meta=dynamic_meta, lean_keys=lean_keys,
+            lean_units=lean_units, lean_labels=lean_labels,
+            std_names=std_names,
+            heading_keys=heading_keys, heading_units=heading_units,
+            heading_labels=heading_labels,
+            slope_keys=slope_keys, slope_units=slope_units,
+            slope_labels=slope_labels,
+            auto_ranges=auto_ranges,
+            indicator_availability=indicator_availability,
+        )
+        hud_profile.stop(_hp_total, memory_bytes=memory_bytes, fit_fields=len(active_fit),
+                         skipped_disabled=list(skipped_fit_keys), empty_sources=list(empty_source_keys),
+                         columnar_direct=True)
+        if batch_ctx.stats["fallback"] or batch_ctx.stats["scalar"]:
+            print(f"[HUD PREP BATCH] columns_batch={batch_ctx.stats['batch']} "
+                  f"columns_scalar={batch_ctx.stats['scalar']} "
+                  f"fallback={batch_ctx.stats['fallback']} frames={n_frames}", flush=True)
+        if skipped_fit_keys or empty_source_keys:
+            print(f"[HUD PREP COLUMNS] fit_columns={len(active_fit)} skipped_disabled={skipped_fit_keys} "
+                  f"empty_sources={empty_source_keys} frames={n_frames}", flush=True)
+        rcache = RenderTelemetryCache(
+            frames=n_frames,
+            fps=float(target_fps),
+            base_dt=col_base_dt,
+            tz_offset_hours=0,
+            columns=columns,
+            string_tables=string_tables,
+            static=out_static,
+            build_ms=t_total_ms,
+            memory_bytes=memory_bytes,
+            resolver_calls=len(active_fit) * n_frames,
+            interpolation_calls=3 * n_frames,
+            gpmf_lookups=3 * n_frames,
+        )
+        rcache._batch_ctx = batch_ctx
+        return rcache
+
     static = _Static(
         max_distance_m=max_distance_m, max_speed_kmh=max_speed_kmh,
         min_alt=min_alt, max_alt=max_alt, chart_data=chart_data or {},

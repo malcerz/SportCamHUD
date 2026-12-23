@@ -134,6 +134,27 @@ class LazySampleList(list):
         return len(self) != 0
 
     def __getitem__(self, item: Any) -> Any:
+        if (
+            not self._materialized
+            and self._arr is not None
+            and isinstance(item, (int, np.integer))
+        ):
+            n = len(self._arr)
+            idx = int(item)
+            if idx < 0:
+                idx += n
+            if idx < 0 or idx >= n:
+                raise IndexError("list index out of range")
+            row = self._arr[idx]
+            dt = datetime.fromtimestamp(float(row[0]), tz=timezone.utc)
+            if not self._tz_aware:
+                dt = dt.replace(tzinfo=None)
+            if self._is_vector:
+                return (dt, (float(row[1]), float(row[2]), float(row[3])))
+            if self._arr.ndim == 2 and self._arr.shape[1] == 3:
+                return (dt, float(row[1]), float(row[2]))
+            v = float(row[1])
+            return (dt, None if math.isnan(v) else v)
         self._materialize()
         return super().__getitem__(item)
 
@@ -342,6 +363,16 @@ def write_processed_cache(source_path: Path, telemetry: Any) -> Path:
         if not samples:
             arrays[f] = np.zeros((0, 2), dtype=np.float64)
             continue
+        backing = getattr(samples, "_arr", None)
+        if (
+            backing is not None
+            and not getattr(samples, "_mutated", False)
+            and getattr(backing, "ndim", 0) == 2
+            and backing.shape[1] == 2
+        ):
+            arrays[f] = np.asarray(backing, dtype=np.float64)
+            tz_aware[f] = bool(getattr(samples, "_tz_aware", True))
+            continue
         tz_aware[f] = (samples[0][0].tzinfo is not None)
         n = len(samples)
         arr = np.empty((n, 2), dtype=np.float64)
@@ -357,13 +388,23 @@ def write_processed_cache(source_path: Path, telemetry: Any) -> Path:
     else:
         gps = getattr(telemetry, "gps_track", None) or []
         if gps:
-            tz_aware["gps_track"] = (gps[0][0].tzinfo is not None)
-            n = len(gps)
-            arr = np.empty((n, 3), dtype=np.float64)
-            arr[:, 0] = [_dt_to_ts(s[0]) for s in gps]
-            arr[:, 1] = [float(s[1]) for s in gps]
-            arr[:, 2] = [float(s[2]) for s in gps]
-            arrays["gps_track"] = arr
+            backing_gps = getattr(gps, "_arr", None)
+            if (
+                backing_gps is not None
+                and not getattr(gps, "_mutated", False)
+                and getattr(backing_gps, "ndim", 0) == 2
+                and backing_gps.shape[1] == 3
+            ):
+                arrays["gps_track"] = np.asarray(backing_gps, dtype=np.float64)
+                tz_aware["gps_track"] = bool(getattr(gps, "_tz_aware", True))
+            else:
+                tz_aware["gps_track"] = (gps[0][0].tzinfo is not None)
+                n = len(gps)
+                arr = np.empty((n, 3), dtype=np.float64)
+                arr[:, 0] = [_dt_to_ts(s[0]) for s in gps]
+                arr[:, 1] = [float(s[1]) for s in gps]
+                arr[:, 2] = [float(s[2]) for s in gps]
+                arrays["gps_track"] = arr
         else:
             arrays["gps_track"] = np.zeros((0, 3), dtype=np.float64)
 
@@ -559,62 +600,53 @@ def read_processed_cache(source_path: Path) -> dict[str, Any] | None:
         else:
             result["start_dt_utc"] = None
 
-        # 2. Scalar streams
+        # 2. Scalar streams (array-backed LazySampleList / GpmfGpsSeries — zero upfront tuple expansion)
         gps_series_meta = meta.get("gps_series_meta") or {}
         from src.telemetry_resolver import GpmfGpsSeries
 
-        def _maybe_wrap_gps(fname: str, items: list):
+        def _maybe_wrap_gps(fname: str, arr_or_items: Any, aware: bool = True):
             gmeta = gps_series_meta.get(fname)
             if not isinstance(gmeta, dict):
-                return items
+                if isinstance(arr_or_items, np.ndarray):
+                    if len(arr_or_items) == 0:
+                        return []
+                    return LazySampleList(arr_or_items, is_vector=False, tz_aware=aware, audit_label=fname)
+                return arr_or_items
             t_raw = gmeta.get("trailing_no_fix_after")
             t_dt = datetime.fromisoformat(t_raw) if isinstance(t_raw, str) and t_raw else None
+            src_start = None
+            if isinstance(arr_or_items, np.ndarray) and len(arr_or_items) > 0:
+                src_start = from_ts(float(arr_or_items[0, 0]), tz=utc)
+                if not aware:
+                    src_start = src_start.replace(tzinfo=None)
+            elif not isinstance(arr_or_items, np.ndarray) and arr_or_items:
+                src_start = arr_or_items[0][0]
             return GpmfGpsSeries(
-                items,
-                source_start=items[0][0] if items else None,
+                arr_or_items,
+                source_start=src_start,
                 zero_before_first=bool(gmeta.get("zero_before_first", False)),
                 segment_start_indices=tuple(int(i) for i in (gmeta.get("segment_start_indices") or ())),
                 missing_in_gaps=bool(gmeta.get("missing_in_gaps", False)),
                 trailing_no_fix_after=t_dt,
+                tz_aware=aware,
+                audit_label=fname,
             )
 
         for f in _SCALAR_FIELDS:
             arr = arrays.get(f)
+            aware = bool(tz_aware.get(f, True))
             if arr is None or len(arr) == 0:
-                result[f] = _maybe_wrap_gps(f, [])
+                result[f] = _maybe_wrap_gps(f, [], aware=aware)
                 continue
-            aware = tz_aware.get(f, True)
-            ts_col = arr[:, 0]
-            val_col = arr[:, 1]
-            if aware:
-                items = [
-                    (from_ts(t, tz=utc), None if isnan(v) else v)
-                    for t, v in zip(ts_col, val_col)
-                ]
-            else:
-                items = [
-                    (from_ts(t, tz=utc).replace(tzinfo=None), None if isnan(v) else v)
-                    for t, v in zip(ts_col, val_col)
-                ]
-            result[f] = _maybe_wrap_gps(f, items)
+            result[f] = _maybe_wrap_gps(f, arr, aware=aware)
 
         # 3. GPS Track
         arr_gps = arrays.get("gps_track")
+        aware_gps = bool(tz_aware.get("gps_track", True))
         if arr_gps is None or len(arr_gps) == 0:
-            result["gps_track"] = _maybe_wrap_gps("gps_track", [])
+            result["gps_track"] = _maybe_wrap_gps("gps_track", [], aware=aware_gps)
         else:
-            aware = tz_aware.get("gps_track", True)
-            if aware:
-                gitems = [
-                    (from_ts(t, tz=utc), lat, lon)
-                    for t, lat, lon in zip(arr_gps[:, 0], arr_gps[:, 1], arr_gps[:, 2])
-                ]
-            else:
-                gitems = [
-                    (from_ts(t, tz=utc).replace(tzinfo=None), lat, lon)
-                    for t, lat, lon in zip(arr_gps[:, 0], arr_gps[:, 1], arr_gps[:, 2])
-                ]
-            result["gps_track"] = _maybe_wrap_gps("gps_track", gitems)
+            result["gps_track"] = _maybe_wrap_gps("gps_track", arr_gps, aware=aware_gps)
         if meta.get("gps_quality") is not None:
             result["gps_quality"] = meta["gps_quality"]
 
@@ -652,59 +684,50 @@ def apply_processed_cache_arrays(
     gps_series_meta = meta.get("gps_series_meta") or {}
     from src.telemetry_resolver import GpmfGpsSeries
 
-    def _maybe_wrap_gps_apply(fname: str, items: list):
+    def _maybe_wrap_gps_apply(fname: str, arr_or_items: Any, aware: bool = True):
         gmeta = gps_series_meta.get(fname)
         if not isinstance(gmeta, dict):
-            return items
+            if isinstance(arr_or_items, np.ndarray):
+                if len(arr_or_items) == 0:
+                    return []
+                return LazySampleList(arr_or_items, is_vector=False, tz_aware=aware, audit_label=fname)
+            return arr_or_items
         t_raw = gmeta.get("trailing_no_fix_after")
         t_dt = datetime.fromisoformat(t_raw) if isinstance(t_raw, str) and t_raw else None
+        src_start = None
+        if isinstance(arr_or_items, np.ndarray) and len(arr_or_items) > 0:
+            src_start = from_ts(float(arr_or_items[0, 0]), tz=utc)
+            if not aware:
+                src_start = src_start.replace(tzinfo=None)
+        elif not isinstance(arr_or_items, np.ndarray) and arr_or_items:
+            src_start = arr_or_items[0][0]
         return GpmfGpsSeries(
-            items,
-            source_start=items[0][0] if items else None,
+            arr_or_items,
+            source_start=src_start,
             zero_before_first=bool(gmeta.get("zero_before_first", False)),
             segment_start_indices=tuple(int(i) for i in (gmeta.get("segment_start_indices") or ())),
             missing_in_gaps=bool(gmeta.get("missing_in_gaps", False)),
             trailing_no_fix_after=t_dt,
+            tz_aware=aware,
+            audit_label=fname,
         )
 
     for f in _SCALAR_FIELDS:
         arr = arrays.get(f)
         setattr(telemetry, f"{f[:f.rfind('_')]}_array" if "_" in f else f"{f}_array", arr)
+        aware = bool(tz_aware.get(f, True))
         if arr is None or len(arr) == 0:
-            setattr(telemetry, f, _maybe_wrap_gps_apply(f, []))
+            setattr(telemetry, f, _maybe_wrap_gps_apply(f, [], aware=aware))
             continue
-        aware = tz_aware.get(f, True)
-        ts_col = arr[:, 0]
-        val_col = arr[:, 1]
-        if aware:
-            items = [
-                (from_ts(t, tz=utc), None if isnan(v) else v)
-                for t, v in zip(ts_col, val_col)
-            ]
-        else:
-            items = [
-                (from_ts(t, tz=utc).replace(tzinfo=None), None if isnan(v) else v)
-                for t, v in zip(ts_col, val_col)
-            ]
-        setattr(telemetry, f, _maybe_wrap_gps_apply(f, items))
+        setattr(telemetry, f, _maybe_wrap_gps_apply(f, arr, aware=aware))
 
     arr_gps = arrays.get("gps_track")
     telemetry.gps_array = arr_gps
+    aware_gps = bool(tz_aware.get("gps_track", True))
     if arr_gps is None or len(arr_gps) == 0:
-        telemetry.gps_track = _maybe_wrap_gps_apply("gps_track", [])
+        telemetry.gps_track = _maybe_wrap_gps_apply("gps_track", [], aware=aware_gps)
     else:
-        aware = tz_aware.get("gps_track", True)
-        if aware:
-            gitems = [
-                (from_ts(t, tz=utc), lat, lon)
-                for t, lat, lon in zip(arr_gps[:, 0], arr_gps[:, 1], arr_gps[:, 2])
-            ]
-        else:
-            gitems = [
-                (from_ts(t, tz=utc).replace(tzinfo=None), lat, lon)
-                for t, lat, lon in zip(arr_gps[:, 0], arr_gps[:, 1], arr_gps[:, 2])
-            ]
-        telemetry.gps_track = _maybe_wrap_gps_apply("gps_track", gitems)
+        telemetry.gps_track = _maybe_wrap_gps_apply("gps_track", arr_gps, aware=aware_gps)
     if meta.get("gps_quality") is not None:
         telemetry.gps_quality = meta["gps_quality"]
 

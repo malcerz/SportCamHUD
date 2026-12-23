@@ -244,6 +244,16 @@ class PreparedHUDFrameProvider:
         from dataclasses import fields
         import numpy as np
         from src.render_telemetry_cache import RenderTelemetryCache, RenderTelemetryStatic
+        if isinstance(self.cache, RenderTelemetryCache):
+            cache = self.cache
+            if source_ctx is not None:
+                from src.indicators.prepared_metrics import prepare_metric_columns
+                cache.columns.update(prepare_metric_columns(source_ctx, cache))
+                cache.memory_bytes = sum(v.nbytes for v in cache.columns.values() if hasattr(v, "nbytes"))
+            cache._batch_ctx = None
+            root = Path(self.prepare_snapshot()).parent / "columns"
+            self.columnar_manifest = str(cache.save(root, write_npz=False))
+            return cache
         records, static = self.cache.records, self.cache.static
         def column(values):
             return np.array([float(v) if v is not None else np.nan for v in values], dtype=np.float64)
@@ -274,7 +284,7 @@ class PreparedHUDFrameProvider:
                     columns=columns, string_tables=tables, static=out_static, build_ms=self.cache.build_ms,
                     memory_bytes=sum(v.nbytes for v in columns.values()))
         root = Path(self.prepare_snapshot()).parent / "columns"
-        self.columnar_manifest = str(cache.save(root))
+        self.columnar_manifest = str(cache.save(root, write_npz=False))
         return cache
 
     def columnar_cache(self):
