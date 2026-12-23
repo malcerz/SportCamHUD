@@ -125,6 +125,23 @@ def load_amd_export_logging_enabled() -> bool:
     return load_export_logging_enabled()
 
 
+def load_project_load_logging_enabled() -> bool:
+    """Global 'Zapisuj logi wczytywania projektu' value (default OFF).
+
+    Independent from export logging ('export_logging_enabled').
+    """
+    prefs = load_app_preferences()
+    val = prefs.get("project_load_logging_enabled")
+    if isinstance(val, bool):
+        return val
+    return False
+
+
+def save_project_load_logging_enabled(enabled: bool) -> None:
+    """Persist 'project_load_logging_enabled' independently in app_preferences.json."""
+    update_app_preferences({"project_load_logging_enabled": bool(enabled)})
+
+
 def save_default_export_dir(value: str) -> None:
     """Persist only this global preference; never write it into a layout."""
     update_app_preferences({"default_export_dir": str(value or "")})

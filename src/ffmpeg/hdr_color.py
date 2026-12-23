@@ -216,15 +216,30 @@ def probe_video_color(path: str | Path, ffmpeg_exe: Optional[str] = None, timeou
 
 
 def _probe_video_color_once(path: str | Path, ffmpeg_exe: Optional[str], timeout: float) -> VideoColorInfo:
+    ffprobe_bin = _ffprobe_path(ffmpeg_exe)
     cmd = [
-        _ffprobe_path(ffmpeg_exe), "-v", "error", "-select_streams", "v:0", "-show_entries",
+        ffprobe_bin, "-v", "error", "-select_streams", "v:0", "-show_entries",
         "stream=codec_name,profile,pix_fmt,bits_per_raw_sample,width,height,avg_frame_rate,r_frame_rate,"
         "color_range,color_space,color_transfer,color_primaries:stream_side_data=rotation",
         "-of", "json", str(path),
     ]
+    from src.project_load_log import is_load_logging_active, record_mp4_open, record_subprocess
+    _active = is_load_logging_active()
+    _t0_ns = 0
+    if _active:
+        import time as _t
+        record_mp4_open(path, "hdr_color._probe_video_color_once", "hdr_color_classify", parser="ffprobe")
+        _t0_ns = _t.perf_counter_ns()
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if _active:
+            import time as _t
+            record_subprocess(
+                ffprobe_bin, "hdr_color_classify",
+                (_t.perf_counter_ns() - _t0_ns) / 1_000_000.0,
+                rc=result.returncode, target=str(path), t_start_ns=_t0_ns,
+            )
         if result.returncode != 0:
             return VideoColorInfo(path=str(path), kind=KIND_UNKNOWN,
                                   reason=f"ffprobe: kod {result.returncode}: {(result.stderr or '').strip()[-200:]}")

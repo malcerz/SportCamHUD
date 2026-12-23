@@ -243,6 +243,9 @@ class PreviewMixin:
             if qimg is None or qimg.isNull():
                 return
             self.last_src_qimg = qimg
+            from src.project_load_log import is_load_logging_active, record_milestone
+            if is_load_logging_active():
+                record_milestone("first_visible_frame", detail="qmediaplayer first video frame")
 
             # Seek pending → pauzuj po pierwszej klatce
             if self._seek_pending:

@@ -1797,23 +1797,38 @@ def get_container_rotation(ffprobe_exe: str, video_path: str | Path) -> int:
         video_path = video_path[0] if video_path else None
     if video_path is None:
         return 0
+    from src.project_load_log import is_load_logging_active, record_mp4_open, record_subprocess, load_span
+    _active = is_load_logging_active()
+    _t0_ns = 0
+    if _active:
+        import time as _t
+        record_mp4_open(video_path, "telemetry_extract.get_container_rotation", "container_rotation", parser="ffprobe")
+        _t0_ns = _t.perf_counter_ns()
     try:
-        p = subprocess.run(
-            [
-                ffprobe_exe,
-                "-v",
-                "error",
-                "-select_streams",
-                "v:0",
-                "-show_entries",
-                "stream_tags=rotate:stream_side_data=rotation",
-                "-of",
-                "json",
-                str(video_path),
-            ],
-            capture_output=True,
-            text=True,
-        )
+        with load_span("MP4", "get_container_rotation", file=Path(str(video_path)).name):
+            p = subprocess.run(
+                [
+                    ffprobe_exe,
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "v:0",
+                    "-show_entries",
+                    "stream_tags=rotate:stream_side_data=rotation",
+                    "-of",
+                    "json",
+                    str(video_path),
+                ],
+                capture_output=True,
+                text=True,
+            )
+        if _active:
+            import time as _t
+            record_subprocess(
+                str(ffprobe_exe), "get_container_rotation",
+                (_t.perf_counter_ns() - _t0_ns) / 1_000_000.0,
+                rc=p.returncode, target=str(video_path), t_start_ns=_t0_ns,
+            )
         if p.returncode != 0:
             return 0
         data = json.loads(p.stdout)

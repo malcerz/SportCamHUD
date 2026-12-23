@@ -1164,8 +1164,23 @@ def probe_video_info(
         "stream=r_frame_rate,avg_frame_rate,width,height,duration,nb_frames:format=duration",
         "-of", "json", str(path),
     ]
+    from src.project_load_log import is_load_logging_active, load_span, record_mp4_open, record_subprocess
+    _active = is_load_logging_active()
+    _t0_ns = 0
+    if _active:
+        import time as _t
+        record_mp4_open(path, "multifile.probe_video_info", "clip_video_info", parser="ffprobe")
+        _t0_ns = _t.perf_counter_ns()
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True)
+        with load_span("MP4", "multifile.probe_video_info", file=Path(str(path)).name):
+            p = subprocess.run(cmd, capture_output=True, text=True)
+        if _active:
+            import time as _t
+            record_subprocess(
+                str(ffprobe_exe), "multifile_probe_video_info",
+                (_t.perf_counter_ns() - _t0_ns) / 1_000_000.0,
+                rc=p.returncode, target=str(path), t_start_ns=_t0_ns,
+            )
     except Exception:
         return {"duration_s": 0.0, "fps": default_fps, "width": 0, "height": 0, "frame_count": 0}
     if p.returncode != 0:
@@ -1252,8 +1267,23 @@ def _resolve_container_timestamp(
         "-show_entries", "format_tags:stream_tags",
         "-of", "json", str(path),
     ]
+    from src.project_load_log import is_load_logging_active, load_span, record_mp4_open, record_subprocess
+    _active = is_load_logging_active()
+    _t0_ns = 0
+    if _active:
+        import time as _t
+        record_mp4_open(path, "multifile._resolve_container_timestamp", "container_creation_time", parser="ffprobe")
+        _t0_ns = _t.perf_counter_ns()
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True)
+        with load_span("MP4", "multifile.resolve_container_timestamp", file=Path(str(path)).name):
+            p = subprocess.run(cmd, capture_output=True, text=True)
+        if _active:
+            import time as _t
+            record_subprocess(
+                str(ffprobe_exe), "multifile_container_timestamp",
+                (_t.perf_counter_ns() - _t0_ns) / 1_000_000.0,
+                rc=p.returncode, target=str(path), t_start_ns=_t0_ns,
+            )
     except Exception:
         p = None
     if p is not None and p.returncode == 0:

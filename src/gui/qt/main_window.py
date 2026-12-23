@@ -259,29 +259,32 @@ class MainWindow(QMainWindow):
     def _on_project_load_state(self, payload: object) -> None:
         if not isinstance(payload, dict):
             return
+        from src.project_load_log import load_span, record_milestone
         generation = int(payload.get("generation", 0))
         controller = getattr(self, "_controller", None)
         expected = getattr(controller, "_project_load_generation", generation)
         if generation != expected or generation < self._project_load_generation:
             return
-        self._project_load_generation = generation
-        self._project_ready = bool(payload.get("ready", False))
-        auto_switch = bool(payload.get("auto_switch_tab", True)) and not self._is_queue_load_active()
-        self._update_main_tabs_state()
-        if payload.get("state") in ("cleared", "failed"):
-            self.preview._prep_offscreen = False
-        if payload.get("state") == "cleared":
-            self._on_project_cleared()
-        if payload.get("state") == "video_ready" and auto_switch:
-            # Video size is known: the preview takes its final geometry while
-            # telemetry is still loading (map tiles / HUD frame use that size).
-            self._realize_preview_offscreen(request_frame=False)
-        if payload.get("state") == "hud_preparing" and auto_switch:
-            self._realize_preview_offscreen()
-        if self._project_ready and payload.get("state") == "ready":
-            self.preview._prep_offscreen = False
-            if auto_switch:
-                self.tabs.setCurrentWidget(self._project_tab)
+        with load_span("Preview", f"gui.project_load_state.{payload.get('state', 'unknown')}", generation=generation):
+            self._project_load_generation = generation
+            self._project_ready = bool(payload.get("ready", False))
+            auto_switch = bool(payload.get("auto_switch_tab", True)) and not self._is_queue_load_active()
+            self._update_main_tabs_state()
+            if payload.get("state") in ("cleared", "failed"):
+                self.preview._prep_offscreen = False
+            if payload.get("state") == "cleared":
+                self._on_project_cleared()
+            if payload.get("state") == "video_ready" and auto_switch:
+                # Video size is known: the preview takes its final geometry while
+                # telemetry is still loading (map tiles / HUD frame use that size).
+                self._realize_preview_offscreen(request_frame=False)
+            if payload.get("state") == "hud_preparing" and auto_switch:
+                self._realize_preview_offscreen()
+            if self._project_ready and payload.get("state") == "ready":
+                self.preview._prep_offscreen = False
+                if auto_switch:
+                    self.tabs.setCurrentWidget(self._project_tab)
+                record_milestone("ui_interactive", detail="Project tab active in GUI", generation=generation)
 
     def _on_project_cleared(self) -> None:
         self._project_ready = False

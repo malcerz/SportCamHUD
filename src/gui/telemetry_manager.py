@@ -1019,9 +1019,11 @@ class TelemetryDataManager:
             return False
 
         # Resolve GPX file path
+        from src.project_load_log import is_load_logging_active, load_span, record_parser
         gpx_path: Optional[Path] = manual_path
         if gpx_path is None:
-            auto_gpx = find_gpx_for_video(video_path)
+            with load_span("FIT/GPX", "gpx.find_auto"):
+                auto_gpx = find_gpx_for_video(video_path)
             if auto_gpx:
                 gpx_path = auto_gpx
         if gpx_path is None or not Path(gpx_path).is_file():
@@ -1029,9 +1031,12 @@ class TelemetryDataManager:
 
         # Parse raw GPX points (contains lat/lon for GPS track).  Reuse the
         # MapPreload parse when available (no double parsing).
-        points = preparsed if preparsed is not None else parse_gpx(gpx_path)
+        with load_span("FIT/GPX", "gpx.parse", preparsed=preparsed is not None):
+            points = preparsed if preparsed is not None else parse_gpx(gpx_path)
         if not points:
             return False
+        if is_load_logging_active():
+            record_parser("GPX", "telemetry_gpx(python)", samples=len(points), detail=f"preparsed={preparsed is not None}")
 
         # Apply smart timestamp alignment (direct match, timezone offset, or start alignment)
         # Prefer GPS-track cross-correlation when both tracks are available.
@@ -1041,10 +1046,11 @@ class TelemetryDataManager:
             if p[1] is not None and p[2] is not None
         ]
         gpmf_track = self._gpmf_track_for_alignment()
-        offset = _compute_smart_time_offset(
-            points[0][0], points[-1][0], start_dt,
-            records=gpx_records, gpmf_track=gpmf_track,
-        )
+        with load_span("FIT/GPX", "gpx.sync_alignment"):
+            offset = _compute_smart_time_offset(
+                points[0][0], points[-1][0], start_dt,
+                records=gpx_records, gpmf_track=gpmf_track,
+            )
         if offset != timedelta(0):
             points = [
                 (pt[0] + offset, pt[1], pt[2], pt[3], pt[4])
@@ -1055,7 +1061,8 @@ class TelemetryDataManager:
             "points": list(points), "start_dt": start_dt,
             "base_offset_s": offset.total_seconds(), "path": Path(gpx_path),
         }
-        state = self._derive_gpx_state(base)
+        with load_span("FIT/GPX", "gpx.derive_state"):
+            state = self._derive_gpx_state(base)
         if state is None:
             return False
         if epoch is not None and epoch != self.activity_epoch:
@@ -1180,9 +1187,11 @@ class TelemetryDataManager:
             return False
 
         # Resolve FIT file path
+        from src.project_load_log import is_load_logging_active, load_span, record_parser
         fit_path: Optional[Path] = manual_path
         if fit_path is None:
-            auto_fit = find_fit_for_video(video_path)
+            with load_span("FIT/GPX", "fit.find_auto"):
+                auto_fit = find_fit_for_video(video_path)
             if auto_fit:
                 fit_path = auto_fit
         if fit_path is None or not Path(fit_path).is_file():
@@ -1196,6 +1205,8 @@ class TelemetryDataManager:
         hud_profile.stop(_hp, records=len(records or []))
         if not records:
             return False
+        if is_load_logging_active():
+            record_parser("FIT", "telemetry_fit(python)", samples=len(records), detail=f"preparsed={preparsed is not None}")
         
         resolved_fit_path = Path(fit_path)
 
@@ -2136,6 +2147,16 @@ class TelemetryDataManager:
             hud_profile.stop(_hp, status=result.diagnostics.get("status"),
                              valid=int(sum(1 for v in result.axis[:, 1] if v == v)) if len(result.axis) else 0,
                              samples=len(result.axis))
+            from src.project_load_log import is_load_logging_active, record_parser
+            if is_load_logging_active():
+                diag = result.diagnostics or {}
+                record_parser(
+                    "Compass",
+                    str(diag.get("heading_source") or "hybrid_compass(IMU+FIT/GPS)"),
+                    fallback_reason=str(diag.get("reason") or "") if diag.get("status") != "ok" else "",
+                    samples=len(result.axis) if hasattr(result, "axis") else 0,
+                    detail=f"status={diag.get('status')}",
+                )
         return result
 
     def prepare_compass(self, cfg):

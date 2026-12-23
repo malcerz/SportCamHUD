@@ -222,9 +222,27 @@ def extract_gpmf_native(video_path: str | Path, metadata_only: bool = False) -> 
     if mod is None:
         return None
 
+    from src.project_load_log import is_load_logging_active, load_span, record_mp4_open
     path_str = str(video_path)
+    _active = is_load_logging_active()
+    if _active:
+        record_mp4_open(
+            video_path,
+            "telemetry_native_gpmf.extract_gpmf_native",
+            "gpmf_metadata_only" if metadata_only else "gpmf_full_extract",
+            parser="native_cpp(sc_h_gpmf_native)",
+        )
     try:
-        res = mod.extract_gpmf_dict(path_str, metadata_only)
+        span_name = "native.gpmf_metadata_only" if metadata_only else "native.gpmf_full_extract"
+        with load_span("GPMF", span_name, file=Path(path_str).name, parser="native_cpp") as meta:
+            res = mod.extract_gpmf_dict(path_str, metadata_only)
+            if _active and res and res.get("success"):
+                _g = res.get("gps_track")
+                _a = res.get("accelerometer_samples")
+                _gy = res.get("gyroscope_samples")
+                meta["gps"] = len(_g) if _g is not None else 0
+                meta["acc"] = len(_a) if _a is not None else 0
+                meta["gyro"] = len(_gy) if _gy is not None else 0
         if res and res.get("success"):
             return res
         return None
@@ -259,9 +277,12 @@ def get_gpmf_light_metadata(video_path: str | Path, use_cache: bool = True) -> d
     except Exception:
         stat = None
 
+    from src.project_load_log import is_load_logging_active, record_cache_event
     if use_cache and stat and path_resolved in _IN_MEMORY_LIGHT_CACHE:
         cached_mtime, cached_size, cached_data = _IN_MEMORY_LIGHT_CACHE[path_resolved]
         if cached_mtime == stat.st_mtime_ns and cached_size == stat.st_size:
+            if is_load_logging_active():
+                record_cache_event("gpmf_light", "HIT", source=str(path), detail="in_memory")
             return dict(cached_data)
 
     from src.telemetry_cache_manager import (
@@ -290,10 +311,14 @@ def get_gpmf_light_metadata(video_path: str | Path, use_cache: bool = True) -> d
                             data["first_gps"] = tuple(data["first_gps"])
                         _IN_MEMORY_LIGHT_CACHE[path_resolved] = (stat.st_mtime_ns, stat.st_size, data)
                         log_cache_event(path, "HIT", json_path, extra="gpmf_light")
+                        if is_load_logging_active():
+                            record_cache_event("gpmf_light", "HIT", source=str(path), detail="disk")
                         return dict(data)
         except Exception:
             pass
 
+    if is_load_logging_active():
+        record_cache_event("gpmf_light", "MISS", source=str(path))
     # Extract via native C++ parser with metadata_only=True
     raw = extract_gpmf_native(path, metadata_only=True)
     if not raw or not raw.get("success"):
@@ -332,6 +357,8 @@ def get_gpmf_light_metadata(video_path: str | Path, use_cache: bool = True) -> d
                 },
             )
             log_cache_event(path, "MISS", json_path, extra="gpmf_light")
+            if is_load_logging_active():
+                record_cache_event("gpmf_light", "WRITE", source=str(path))
         except Exception:
             pass
 
@@ -372,12 +399,16 @@ def populate_telemetry_from_native(
     trail_3d = _opt_dt(native_data.get("gps_3d_trailing_no_fix_after"))
     is_filtered = bool(native_data.get("gps_filter_version") or "gps_quality" in native_data)
 
-    raw_spd2 = to_dt_list(native_data.get("speed_samples", []))
-    raw_spd3 = to_dt_list(native_data.get("speed_3d_samples", []))
-    raw_alt = to_dt_list(native_data.get("alt_samples", []))
-    raw_trk2 = to_dt_list(native_data.get("track_samples", []))
-    raw_trk3 = to_dt_list(native_data.get("track_3d_samples", []))
-    raw_gps = to_dt_track(native_data.get("gps_track", []))
+    from src.project_load_log import load_span
+    with load_span("GPS", "native.populate_gps_series", file=video_path.name) as _gps_meta:
+        raw_spd2 = to_dt_list(native_data.get("speed_samples", []))
+        raw_spd3 = to_dt_list(native_data.get("speed_3d_samples", []))
+        raw_alt = to_dt_list(native_data.get("alt_samples", []))
+        raw_trk2 = to_dt_list(native_data.get("track_samples", []))
+        raw_trk3 = to_dt_list(native_data.get("track_3d_samples", []))
+        raw_gps = to_dt_track(native_data.get("gps_track", []))
+        _gps_meta["gps_pts"] = len(raw_gps)
+        _gps_meta["speed_pts"] = len(raw_spd2)
 
     if is_filtered:
         manager.speed_samples = GpmfGpsSeries(
@@ -465,16 +496,19 @@ def populate_telemetry_from_native(
                 yield float(vec[2])
         return np.fromiter(_flatten(), dtype=np.float64).reshape(-1, 4)
 
-    manager.accelerometer_array = vector_array(native_data.get("accelerometer_samples", []))
-    manager.gyroscope_array = vector_array(native_data.get("gyroscope_samples", []))
-    manager.accelerometer_samples = LazySampleList(
-        manager.accelerometer_array, is_vector=True, tz_aware=True,
-        audit_label="native_accelerometer_samples",
-    )
-    manager.gyroscope_samples = LazySampleList(
-        manager.gyroscope_array, is_vector=True, tz_aware=True,
-        audit_label="native_gyroscope_samples",
-    )
+    with load_span("IMU", "native.populate_imu_arrays", file=video_path.name) as _imu_meta:
+        manager.accelerometer_array = vector_array(native_data.get("accelerometer_samples", []))
+        manager.gyroscope_array = vector_array(native_data.get("gyroscope_samples", []))
+        manager.accelerometer_samples = LazySampleList(
+            manager.accelerometer_array, is_vector=True, tz_aware=True,
+            audit_label="native_accelerometer_samples",
+        )
+        manager.gyroscope_samples = LazySampleList(
+            manager.gyroscope_array, is_vector=True, tz_aware=True,
+            audit_label="native_gyroscope_samples",
+        )
+        _imu_meta["acc"] = len(manager.accelerometer_array)
+        _imu_meta["gyro"] = len(manager.gyroscope_array)
     manager.iso_samples = to_dt_list(native_data.get("iso_samples", []))
     manager.exposure_samples = to_dt_list(native_data.get("exposure_samples", []))
     manager.temperature_samples = to_dt_list(native_data.get("temperature_samples", []))
@@ -493,10 +527,12 @@ def populate_telemetry_from_native(
             manager.start_dt_utc = datetime.fromtimestamp(start_ts, tz=timezone.utc)
 
     # Standard post-processing (smoothing, vector components, derived heading/slope)
-    manager.smooth_all_gpmf()
-    manager._set_vector_series_from_array(manager.accelerometer_array, "accel")
-    manager._set_vector_series_from_array(manager.gyroscope_array, "gyro")
-    manager.heading_samples = derive_heading_samples(manager.gps_track, manager.speed_samples)
-    manager.slope_samples = derive_slope_from_streams(manager.track_samples, manager.alt_samples)
+    with load_span("GPS", "native.smooth_and_derive", file=video_path.name):
+        manager.smooth_all_gpmf()
+        manager.heading_samples = derive_heading_samples(manager.gps_track, manager.speed_samples)
+        manager.slope_samples = derive_slope_from_streams(manager.track_samples, manager.alt_samples)
+    with load_span("IMU", "native.set_vector_series", file=video_path.name):
+        manager._set_vector_series_from_array(manager.accelerometer_array, "accel")
+        manager._set_vector_series_from_array(manager.gyroscope_array, "gyro")
     if manager.temperature_samples:
         print(f"[TMPC Telemetry] temperature_samples={len(manager.temperature_samples)}", flush=True)

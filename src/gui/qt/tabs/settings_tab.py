@@ -219,6 +219,15 @@ class SettingsTab(QWidget):
             lambda v: self.signals.sig_settings_changed.emit("export_logging_enabled", v)
         )
         diagnostics_form.addRow(self.chk_export_logging)
+        self.chk_project_load_logging = QCheckBox(tr("Zapisuj logi wczytywania projektu"))
+        self.chk_project_load_logging.setChecked(False)
+        self.chk_project_load_logging.setToolTip(
+            tr("Log diagnostyczny wczytywania projektu zapisywany obok pierwszego filmu (*.load.log) lub w katalogu logów użytkownika.")
+        )
+        self.chk_project_load_logging.toggled.connect(
+            lambda v: self.signals.sig_settings_changed.emit("project_load_logging_enabled", v)
+        )
+        diagnostics_form.addRow(self.chk_project_load_logging)
         vbox.addWidget(diagnostics_group)
 
         # ── Wykresy ───────────────────────────────────────────────────
@@ -661,6 +670,7 @@ class SettingsTab(QWidget):
         from src.export_paths import (
             load_export_logging_enabled,
             load_amd_export_logging_enabled,
+            load_project_load_logging_enabled,
             load_app_preferences,
             load_charts_skip_pauses,
             load_startup_preset,
@@ -673,6 +683,9 @@ class SettingsTab(QWidget):
         self.chk_export_logging.blockSignals(True)
         self.chk_export_logging.setChecked(load_export_logging_enabled())
         self.chk_export_logging.blockSignals(False)
+        self.chk_project_load_logging.blockSignals(True)
+        self.chk_project_load_logging.setChecked(load_project_load_logging_enabled())
+        self.chk_project_load_logging.blockSignals(False)
         self.edit_startup_preset.setText(load_startup_preset(self.base_dir))
         language = preferred_language(prefs.get("ui_language"))
         self.cmb_lang.setCurrentIndex(self.cmb_lang.findData(language))
@@ -705,6 +718,7 @@ class SettingsTab(QWidget):
                 "charts_skip_pauses": bool(self.chk_skip_pauses.isChecked()),
                 "export_logging_enabled": bool(self.chk_export_logging.isChecked()),
                 "amd_export_logging_enabled": bool(self.chk_export_logging.isChecked()),
+                "project_load_logging_enabled": bool(self.chk_project_load_logging.isChecked()),
                 "startup_preset": startup_preset,
                 "ui_language": LANGUAGES[language],
                 "ui_theme": normalize_theme_name(self.cmb_theme.currentData()),
@@ -730,6 +744,7 @@ class SettingsTab(QWidget):
             f"[Settings] Zapisano ustawienia: skip_pauses={self.chk_skip_pauses.isChecked()} "
             f"export_logging={self.chk_export_logging.isChecked()} "
             f"amd_export_logging={self.chk_export_logging.isChecked()} "
+            f"project_load_logging={self.chk_project_load_logging.isChecked()} "
             f"startup_preset={startup_preset!r} "
             f"export_dir={self.edit_default_export_dir.text().strip()!r}",
             flush=True,

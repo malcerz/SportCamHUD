@@ -49,12 +49,24 @@ _parser_build_cache: dict[str, str] = {}
 
 
 def _ffprobe_streams(path: Path | str, ffprobe_exe: str, timeout: float | None = None) -> tuple[list[dict], dict]:
-    proc = subprocess.run(
-        [ffprobe_exe, "-v", "error", "-show_entries",
-         "stream=index,codec_type,codec_tag_string:stream_tags:format_tags=encoder",
-         "-of", "json", str(path)],
-        capture_output=True, text=True, timeout=timeout, check=True,
-    )
+    from src.project_load_log import is_load_logging_active, record_mp4_open, record_subprocess, load_span
+    _active = is_load_logging_active()
+    _t0_ns = time.perf_counter_ns() if _active else 0
+    if _active:
+        record_mp4_open(path, "telemetry_dji._ffprobe_streams", "detect_camera_telemetry", parser="ffprobe")
+    with load_span("MP4", "detect_camera_telemetry_ffprobe", file=Path(str(path)).name):
+        proc = subprocess.run(
+            [ffprobe_exe, "-v", "error", "-show_entries",
+             "stream=index,codec_type,codec_tag_string:stream_tags:format_tags=encoder",
+             "-of", "json", str(path)],
+            capture_output=True, text=True, timeout=timeout, check=True,
+        )
+    if _active:
+        record_subprocess(
+            str(ffprobe_exe), "detect_camera_telemetry",
+            (time.perf_counter_ns() - _t0_ns) / 1_000_000.0,
+            rc=proc.returncode, target=str(path), t_start_ns=_t0_ns,
+        )
     data = json.loads(proc.stdout or "{}")
     return data.get("streams", []), (data.get("format") or {}).get("tags") or {}
 

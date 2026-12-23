@@ -120,6 +120,18 @@ class PlaybackMixin:
                                 self.mpv_player.pause = True
                         except Exception:
                             pass
+                @self.mpv_player.property_observer("vo-configured")
+                def _on_mpv_vo_configured(_name, value):
+                    if value:
+                        from src.project_load_log import is_load_logging_active, record_milestone
+                        if is_load_logging_active():
+                            record_milestone("first_visible_frame", detail="mpv vo-configured")
+                @self.mpv_player.property_observer("time-pos")
+                def _on_mpv_first_frame_pos(_name, value):
+                    if value is not None:
+                        from src.project_load_log import is_load_logging_active, record_milestone
+                        if is_load_logging_active():
+                            record_milestone("first_visible_frame", detail=f"mpv time-pos={float(value):.3f}s")
                 label = _vendor_label(vendor)
                 print(f"[Controller] MPV zinicjalizowany pomyślnie (GPU: {label}, "
                       f"hwdec={opts.get('hwdec','auto')})")
@@ -674,9 +686,18 @@ class PlaybackMixin:
         def _bg_check():
             try:
                 from src.gui.qt.mpv_hwdec import get_hwdec_diagnostics
+                from src.project_load_log import get_active_load_log
                 diag = get_hwdec_diagnostics(self.mpv_player)
                 # Store for potential UI use
                 self.mpv_hwdec_active = diag.get("hwdec_current")
+                sess = get_active_load_log()
+                if sess is not None:
+                    sess.set_preview_info(
+                        engine="mpv",
+                        hwdec=diag.get("hwdec_current"),
+                        vo=diag.get("current_vo"),
+                        gpu_ctx=diag.get("current_gpu_context"),
+                    )
                 hw = diag.get("hwdec_current")
                 if hw and hw != "no":
                     print(f"[MPV HW] Dekodowanie sprzętowe aktywne: {hw}")

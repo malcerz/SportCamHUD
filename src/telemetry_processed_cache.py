@@ -420,14 +420,17 @@ def write_processed_cache(source_path: Path, telemetry: Any) -> Path:
     arrays["__meta__"] = np.frombuffer(meta_json, dtype=np.uint8)
 
     # Atomic write to temporary file with flush & fsync before replacement
+    from src.project_load_log import is_load_logging_active, load_span, record_cache_event
+    _t_write_start = time.perf_counter()
     path.parent.mkdir(parents=True, exist_ok=True)
     temp_path = path.with_name(f"{path.stem}_{os.getpid()}_{time.time_ns()}.tmp.npz")
     try:
-        with open(temp_path, "wb") as f:
-            np.savez(f, **arrays)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(temp_path, path)
+        with load_span("Cache", "processed_cache.write_npz", file=source_path.name):
+            with open(temp_path, "wb") as f:
+                np.savez(f, **arrays)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp_path, path)
     finally:
         if temp_path.exists():
             try:
@@ -436,11 +439,20 @@ def write_processed_cache(source_path: Path, telemetry: Any) -> Path:
                 pass
 
     from src.telemetry_cache_manager import update_source_metadata, log_cache_event
+    _written_bytes = None
     try:
-        update_source_metadata(source_path, "telemetry_npz", path.stat().st_size)
+        _written_bytes = path.stat().st_size
+        update_source_metadata(source_path, "telemetry_npz", _written_bytes)
     except Exception:
         pass
     log_cache_event(source_path, "STORED", path)
+    if is_load_logging_active():
+        record_cache_event(
+            "telemetry_npz", "WRITE",
+            source=str(source_path),
+            bytes_size=_written_bytes,
+            wall_ms=(time.perf_counter() - _t_write_start) * 1000.0,
+        )
 
     arr_t = arrays.get("temperature_samples")
     if arr_t is not None and len(arr_t) > 0:
@@ -456,31 +468,58 @@ def read_processed_cache_arrays(
 
     Eliminates intermediate Python object tree creation for maximum warm-load speed.
     """
+    from src.project_load_log import is_load_logging_active, load_span, record_cache_event
+    _active = is_load_logging_active()
+    _t0 = time.perf_counter()
     path = processed_cache_path(source_path)
     if not path.exists():
+        if _active:
+            record_cache_event("telemetry_npz", "MISS", source=str(source_path), detail="file_missing")
         return None, None
 
     try:
         stat = source_path.stat()
-        with np.load(path) as npz:
-            if "__meta__" not in npz:
-                return None, None
-            meta_json = npz["__meta__"].tobytes().decode("utf-8")
-            meta = json.loads(meta_json)
-            if (
-                meta.get("version") != PROCESSED_CACHE_VERSION
-                or meta.get("source_size") != stat.st_size
-                or meta.get("source_mtime_ns") != stat.st_mtime_ns
-            ):
-                return None, None
-            arrays = {k: npz[k] for k in npz.files if k != "__meta__"}
-            arr_t = arrays.get("temperature_samples")
-            if arr_t is not None and len(arr_t) > 0:
-                print(f"[TMPC Cache] read_count={len(arr_t)}", flush=True)
-            from src.telemetry_cache_manager import log_cache_event
-            log_cache_event(source_path, "HIT", path)
-            return arrays, meta
-    except Exception:
+        with load_span("Cache", "processed_cache.read_npz", file=source_path.name):
+            with np.load(path) as npz:
+                if "__meta__" not in npz:
+                    if _active:
+                        record_cache_event("telemetry_npz", "INVALIDATED", source=str(source_path), detail="missing_meta")
+                    return None, None
+                meta_json = npz["__meta__"].tobytes().decode("utf-8")
+                meta = json.loads(meta_json)
+                if (
+                    meta.get("version") != PROCESSED_CACHE_VERSION
+                    or meta.get("source_size") != stat.st_size
+                    or meta.get("source_mtime_ns") != stat.st_mtime_ns
+                ):
+                    if _active:
+                        record_cache_event(
+                            "telemetry_npz", "INVALIDATED",
+                            source=str(source_path),
+                            detail=f"version={meta.get('version')}!={PROCESSED_CACHE_VERSION}_or_fingerprint_changed",
+                        )
+                    return None, None
+                arrays = {k: npz[k] for k in npz.files if k != "__meta__"}
+                arr_t = arrays.get("temperature_samples")
+                if arr_t is not None and len(arr_t) > 0:
+                    print(f"[TMPC Cache] read_count={len(arr_t)}", flush=True)
+                from src.telemetry_cache_manager import log_cache_event
+                log_cache_event(source_path, "HIT", path)
+                if _active:
+                    try:
+                        csize = path.stat().st_size
+                    except OSError:
+                        csize = None
+                    record_cache_event(
+                        "telemetry_npz", "HIT",
+                        source=str(source_path),
+                        bytes_size=csize,
+                        wall_ms=(time.perf_counter() - _t0) * 1000.0,
+                    )
+                return arrays, meta
+    except Exception as exc:
+        if _active:
+            record_cache_event("telemetry_npz", "INVALIDATED", source=str(source_path), detail=f"read_error:{type(exc).__name__}")
         return None, None
 
 

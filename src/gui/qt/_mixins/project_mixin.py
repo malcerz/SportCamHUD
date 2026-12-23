@@ -306,15 +306,37 @@ def _profile_load_stage(
 
     try:
 
+        elapsed_ms = (_time.perf_counter() - started) * 1000.0
+
         thread = threading.current_thread()
 
         size = input_path.stat().st_size if input_path and input_path.exists() else None
+
+        from src.project_load_log import infer_category, is_load_logging_active, record_span
+
+        if is_load_logging_active():
+
+            meta = {}
+
+            if input_path is not None:
+
+                meta["file"] = input_path.name
+
+            if size is not None:
+
+                meta["input_bytes"] = size
+
+            if records is not None:
+
+                meta["records"] = records
+
+            record_span(infer_category(stage), f"LoadProfile.{stage}", elapsed_ms, meta=meta)
 
         fields = [
 
             f"stage={stage}",
 
-            f"elapsed_ms={(_time.perf_counter() - started) * 1000.0:.2f}",
+            f"elapsed_ms={elapsed_ms:.2f}",
 
             f"thread={thread.name}/{thread.ident}",
 
@@ -346,6 +368,18 @@ def _profile_json_stage(stage: str, elapsed: float, path: Path) -> None:
 
         size = path.stat().st_size if path.exists() else None
 
+        from src.project_load_log import is_load_logging_active, record_span
+
+        if is_load_logging_active():
+
+            record_span(
+
+                "Cache", f"LoadProfile.{stage}", elapsed * 1000.0,
+
+                meta={"file": path.name, "input_bytes": size},
+
+            )
+
         suffix = f" input_bytes={size}" if size is not None else ""
 
         thread = threading.current_thread()
@@ -375,6 +409,18 @@ def _profile_gpmf_substage(
 ) -> None:
 
     try:
+
+        from src.project_load_log import infer_category, is_load_logging_active, record_span
+
+        if is_load_logging_active():
+
+            record_span(
+
+                infer_category(stage), f"LoadProfile.GPMF.{stage}", elapsed * 1000.0,
+
+                meta={"in": input_count, "out": output_count},
+
+            )
 
         thread = threading.current_thread()
 
@@ -1330,6 +1376,19 @@ class ProjectMixin:
         else:
             self._hud_load_finalize(generation)
 
+    def _maybe_finalize_project_load_log(self, generation: int) -> None:
+        """Finalize active project-load log once READY milestones are complete."""
+        from src.project_load_log import finalize_project_load_session, get_active_load_log
+        sess = get_active_load_log()
+        if sess is None or sess.generation != int(generation):
+            return
+        has_export = "export_ready" in sess.milestones
+        has_ui = "ui_interactive" in sess.milestones or not getattr(self, "_hud_load_pending", False)
+        if has_export and has_ui:
+            finalize_project_load_session(generation, status="READY")
+        elif has_export or has_ui:
+            sess.write_snapshot(status="PREPARING")
+
     def _hud_load_finalize(self, generation: int) -> None:
         """HUD ready: publish the single 'ready' state (Loading screen ends, preview shows)."""
         with self._hud_finalize_lock:
@@ -1339,11 +1398,15 @@ class ProjectMixin:
                 return
             self._hud_load_pending = False
         from src import hud_profile
+        from src.project_load_log import record_milestone
         hud_profile.mark("load.hud_ready", generation=generation)
+        record_milestone("hud_prep_done", detail="HUD data + first composed frame ready", generation=generation)
+        record_milestone("ui_interactive", detail="HUD load finalize -> project ready", generation=generation)
         self._publish_project_load_state("ready", generation)
         self.signals.sig_progress.emit(100, "Gotowe")
         # Export readiness is evaluated again now that the project is open.
         ProjectMixin._notify_readiness_changed(self)
+        ProjectMixin._maybe_finalize_project_load_log(self, generation)
 
     _hud_finalize_lock = threading.Lock()
 
@@ -2436,7 +2499,29 @@ class ProjectMixin:
 
             print(f"[PROJECT PREPARATION] state={state[0]} reason={state[1]}", flush=True)
 
-            if state[0] == "failed":
+            if state[0] == "ready":
+
+                from src.project_load_log import is_load_logging_active, record_milestone
+
+                if is_load_logging_active():
+
+                    gen = getattr(self, "_project_load_generation", 0)
+
+                    record_milestone("hud_prep_done", detail="HUD model prepared", generation=gen)
+
+                    record_milestone("export_ready", detail="all export inputs ready", generation=gen)
+
+                    record_milestone("background_tasks_done", detail="prepare-on-load settled", generation=gen)
+
+                    ProjectMixin._maybe_finalize_project_load_log(self, gen)
+
+            elif state[0] == "failed":
+
+                from src.project_load_log import finalize_project_load_session, record_error
+
+                record_error("Preparation", str(state[1]))
+
+                finalize_project_load_session(getattr(self, "_project_load_generation", 0), status="ERROR", reason=str(state[1]))
 
                 self.signals.sig_progress.emit(100, tr('Błąd przygotowania HUD: {0}', tr_text(str(state[1]))))
 
@@ -2610,7 +2695,16 @@ class ProjectMixin:
 
                     return "preparing", "przygotowanie mapy w toku"
 
-        return self._hud_data_readiness()
+        res = self._hud_data_readiness()
+        if res[0] == "ready":
+            from src.project_load_log import is_load_logging_active, record_milestone
+            if is_load_logging_active():
+                gen = getattr(self, "_project_load_generation", 0)
+                record_milestone("hud_prep_done", detail="HUD model ready", generation=gen)
+                record_milestone("export_ready", detail="export_readiness_state=ready", generation=gen)
+                record_milestone("background_tasks_done", detail="all prepare-on-load tasks ready", generation=gen)
+                ProjectMixin._maybe_finalize_project_load_log(self, gen)
+        return res
 
 
 
@@ -2789,6 +2883,11 @@ class ProjectMixin:
 
         """Clear project state without touching the user's HUD or preferences."""
 
+        from src.project_load_log import finalize_project_load_session, is_load_logging_active, record_milestone
+        if is_load_logging_active():
+            record_milestone("cancelled", detail="clear_project invoked")
+            finalize_project_load_session(status="CANCELLED", reason="project cleared by user/caller")
+
         self._project_load_generation = getattr(self, "_project_load_generation", 0) + 1
         cancel = getattr(self, "_load_cancel_event", None)
         if cancel is not None:
@@ -2894,6 +2993,24 @@ class ProjectMixin:
         self._project_load_generation = getattr(self, "_project_load_generation", 0) + 1
 
         generation = self._project_load_generation
+
+        from src.project_load_log import begin_project_load_session
+        _sel_backend = "N/A"
+        try:
+            _sel_backend = str(self._project_map_export_target()[0])
+        except Exception:
+            pass
+        _load_log_session = begin_project_load_session(
+            generation=generation,
+            video_paths=video_paths,
+            fit_path=fit_path,
+            gpx_path=gpx_path,
+            backend=_sel_backend,
+            enabled=getattr(self, "project_load_logging_enabled", None),
+        )
+        if _load_log_session is not None:
+            _engine = "mpv" if self.is_using_mpv() else ("qmediaplayer" if (_QT_MULTIMEDIA_AVAILABLE and hasattr(self, "media_player")) else "cpu_fallback")
+            _load_log_session.set_preview_info(engine=_engine)
 
         # A user detach of the FIT/GPX lasts until another activity is chosen
 
@@ -3153,13 +3270,16 @@ class ProjectMixin:
 
                 # Ustaw źródło odtwarzacza
 
+                from src.project_load_log import load_span as _load_span
                 if _QT_MULTIMEDIA_AVAILABLE and hasattr(self, "media_player"):
 
-                    self.media_player.setSource(
+                    with _load_span("Preview", "qmediaplayer.setSource", file=candidate_video_path.name):
 
-                        QUrl.fromLocalFile(str(candidate_video_path))
+                        self.media_player.setSource(
 
-                    )
+                            QUrl.fromLocalFile(str(candidate_video_path))
+
+                        )
 
 
 
@@ -3171,9 +3291,11 @@ class ProjectMixin:
 
                     self._mpv_pending_seek_s = 0.0
 
-                    self.mpv_player.play(str(candidate_video_path))
+                    with _load_span("Preview", "mpv.play", file=candidate_video_path.name):
 
-                    self.mpv_player.pause = True
+                        self.mpv_player.play(str(candidate_video_path))
+
+                        self.mpv_player.pause = True
 
 
 
@@ -3227,6 +3349,21 @@ class ProjectMixin:
                     print(f"[HDR] source color kind={color_summary.kind} error={color_summary.error or '-'}", flush=True)
 
                     self.signals.sig_source_color_ready.emit(self.source_color_summary)
+
+                    from src.project_load_log import get_active_load_log
+                    _sess_mi = get_active_load_log()
+                    if _sess_mi is not None and _sess_mi.generation == generation:
+                        first_c = color_summary.clips[0] if getattr(color_summary, "clips", None) else None
+                        _sess_mi.set_media_info(
+                            width=w,
+                            height=h,
+                            fps=self.fps,
+                            duration_s=total_dur,
+                            rotation=self.video_rotation_degrees,
+                            color_kind=getattr(color_summary, "kind", "unknown"),
+                            codec=getattr(first_c, "codec", "N/A") if first_c else "N/A",
+                            pix_fmt=getattr(first_c, "pix_fmt", "N/A") if first_c else "N/A",
+                        )
 
                 except Exception as exc:
 
@@ -3337,6 +3474,17 @@ class ProjectMixin:
                 if not current():
 
                     return
+
+                from src.project_load_log import record_milestone as _rec_ms
+                _rec_ms(
+                    "basic_telemetry_ready",
+                    detail=(
+                        f"gps={len(getattr(self.telemetry, 'gps_track', None) or ())} "
+                        f"acc={len(getattr(self.telemetry, 'accelerometer_samples', None) or ())} "
+                        f"gyro={len(getattr(self.telemetry, 'gyroscope_samples', None) or ())}"
+                    ),
+                    generation=generation,
+                )
 
                 # Camera telemetry is final: Lean axes (IMU only) and the export
                 # probe (video + camera metadata) no longer wait for FIT, sync,
@@ -3904,6 +4052,8 @@ class ProjectMixin:
                     # Preview kept "Przygotowanie mapy (etap 6 z 6)" forever
                     # after a queue background load.
                     prep.close()
+                    from src.project_load_log import record_milestone as _rec_ms2
+                    _rec_ms2("ui_interactive", detail="headless/queue project ready", generation=generation)
                     self._publish_project_load_state("ready", generation)
                     self.signals.sig_progress.emit(100, "Przygotowywanie HUD...")
 
@@ -3937,6 +4087,10 @@ class ProjectMixin:
                 if not current():
 
                     return
+
+                from src.project_load_log import finalize_project_load_session, record_error
+                record_error("ProjectLoad", f"{type(e).__name__}: {e}")
+                finalize_project_load_session(generation, status="ERROR", reason=f"{type(e).__name__}: {e}")
 
                 failed()
 
@@ -4359,6 +4513,19 @@ class ProjectMixin:
 
             )
 
+            from src.project_load_log import is_load_logging_active, record_parser
+            if is_load_logging_active():
+                record_parser(
+                    "GPMF",
+                    "processed_cache(.telemetry.npz)",
+                    samples=len(processed.get("gps_track") or ()),
+                    detail=(
+                        f"cache_hit=True native_avail={cached_native_available} "
+                        f"acc={len(processed.get('accelerometer_samples') or ())} "
+                        f"gyro={len(processed.get('gyroscope_samples') or ())}"
+                    ),
+                )
+
             _profile_load_stage("gpmf_decode_ms", t0, video_path, len(records))
 
             return processed, records
@@ -4549,6 +4716,19 @@ class ProjectMixin:
 
                         )
 
+                        from src.project_load_log import is_load_logging_active, record_parser
+                        if is_load_logging_active():
+                            record_parser(
+                                "GPMF",
+                                "native_cpp(sc_h_gpmf_native)",
+                                samples=len(processed.get("gps_track") or ()),
+                                detail=(
+                                    f"channels={','.join(native_channels_used(native_data)) or '-'} "
+                                    f"acc={len(processed.get('accelerometer_samples') or ())} "
+                                    f"gyro={len(processed.get('gyroscope_samples') or ())}"
+                                ),
+                            )
+
                         return processed, []
 
         except Exception as exc:
@@ -4699,7 +4879,20 @@ class ProjectMixin:
 
                     _gpmf_subprogress("ExifTool", 0, 1)
 
+                    from src.project_load_log import is_load_logging_active, record_mp4_open, record_subprocess
+                    _act_et = is_load_logging_active()
+                    _t_et_ns = _time.perf_counter_ns() if _act_et else 0
+                    if _act_et:
+                        record_mp4_open(video_path, "project_mixin._load_single_clip_telemetry", "exiftool_gpmf_fallback", parser="exiftool")
+
                     proc = subprocess.run([exe, "-ee", "-j", "-G3", str(video_path)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+                    if _act_et:
+                        record_subprocess(
+                            str(exe), "exiftool_gpmf_fallback",
+                            (_time.perf_counter_ns() - _t_et_ns) / 1_000_000.0,
+                            rc=proc.returncode, target=str(video_path), t_start_ns=_t_et_ns,
+                        )
 
                     if proc.returncode == 0:
 
@@ -4714,6 +4907,16 @@ class ProjectMixin:
                 _write_gpmf_cache(meta, video_path, flat, method)
 
                 records = ensure_records_list([flat])
+
+                from src.project_load_log import is_load_logging_active, record_parser
+                if is_load_logging_active():
+                    record_parser(
+                        "GPMF",
+                        "ffmpeg+python(telemetry_gpmf_new)" if method == "GPMF" else f"{method}",
+                        fallback_from="native_cpp",
+                        fallback_reason="native_unavailable_or_rejected",
+                        samples=len(records),
+                    )
 
             _profile_load_stage("gpmf_extract_ms", t_extract, video_path)
 

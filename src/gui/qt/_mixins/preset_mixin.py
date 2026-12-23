@@ -725,6 +725,8 @@ class PresetMixin:
         elif name in ("export_logging_enabled", "amd_export_logging_enabled"):
             self.export_logging_enabled = bool(value)
             self.amd_export_logging_enabled = bool(value)
+        elif name == "project_load_logging_enabled":
+            self.project_load_logging_enabled = bool(value)
         elif name == "startup_preset":
             # Trwały zapis robi zielony „Zapisz ustawienia” (app_preferences.json);
             # tutaj wyłącznie stan w pamięci, bez zapisu def_layout.json.

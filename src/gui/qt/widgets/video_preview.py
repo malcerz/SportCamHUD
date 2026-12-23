@@ -695,6 +695,9 @@ class VideoPreview(QWidget):
             self._pixmap_offset = (vrect.x(), vrect.y())
         if isinstance(qimg, QImage) and ctrl is not None:
             provider = getattr(ctrl, "_prepared_hud_provider", None)
+            from src.project_load_log import is_load_logging_active, record_milestone
+            if is_load_logging_active():
+                record_milestone("first_visible_frame", detail="video_preview.on_frame_ready")
             if provider is not None and qimg.text("SportCamHUD.hud_provider") == str(id(provider)):
                 # A composed worker image is not a displayed GUI frame.
                 # Acknowledge only after the current image reached its widget.

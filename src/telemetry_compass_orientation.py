@@ -181,41 +181,74 @@ def populate_orientation_cache_from_bytes(data: bytes, path: str | Path, *, cach
 
 
 def read_orientation(path, start_ts, *, cache_dir=None, ffmpeg=None, ffprobe=None):
+    import time as _t
+    from src.project_load_log import (
+        is_load_logging_active, load_span, record_cache_event,
+        record_mp4_open, record_parser, record_subprocess,
+    )
+    _active = is_load_logging_active()
+    _t0 = _t.perf_counter()
     root = Path(__file__).resolve().parents[1]
     folder, target_v2, target_legacy, file_signature, legacy_sig = _get_orientation_cache_paths(path, start_ts, cache_dir=cache_dir)
 
     # 1. Check relative cache (single pass hit)
     if target_v2.exists():
         try:
-            with np.load(target_v2, allow_pickle=False) as archive:
-                meta = json.loads(str(archive["metadata"]))
-                result = {}
-                for k in archive.files:
-                    if k != "metadata":
-                        arr = archive[k]
-                        if k in ("CORI", "GRAV") and meta.get("time_mode") == "relative" and len(arr):
-                            result[k] = np.column_stack((arr[:, 0] + float(start_ts), arr[:, 1:]))
-                        else:
-                            result[k] = arr
+            with load_span("Cache", "compass_orientation.read_cache", file=Path(str(path)).name):
+                with np.load(target_v2, allow_pickle=False) as archive:
+                    meta = json.loads(str(archive["metadata"]))
+                    result = {}
+                    for k in archive.files:
+                        if k != "metadata":
+                            arr = archive[k]
+                            if k in ("CORI", "GRAV") and meta.get("time_mode") == "relative" and len(arr):
+                                result[k] = np.column_stack((arr[:, 0] + float(start_ts), arr[:, 1:]))
+                            else:
+                                result[k] = arr
             meta["cache_hit"] = True
+            if _active:
+                record_cache_event(
+                    "compass_orientation", "HIT", source=str(path),
+                    wall_ms=(_t.perf_counter() - _t0) * 1000.0, detail="relative_v2",
+                )
             return result, meta
         except (OSError, ValueError, KeyError):
+            if _active:
+                record_cache_event("compass_orientation", "INVALIDATED", source=str(path), detail="corrupt_v2")
             pass
 
     # 2. Check legacy cache
     if target_legacy.exists():
         try:
-            with np.load(target_legacy, allow_pickle=False) as archive:
-                result = {k: archive[k] for k in archive.files if k != "metadata"}
-                meta = json.loads(str(archive["metadata"]))
+            with load_span("Cache", "compass_orientation.read_legacy_cache", file=Path(str(path)).name):
+                with np.load(target_legacy, allow_pickle=False) as archive:
+                    result = {k: archive[k] for k in archive.files if k != "metadata"}
+                    meta = json.loads(str(archive["metadata"]))
             meta["cache_hit"] = True
+            if _active:
+                record_cache_event(
+                    "compass_orientation", "HIT", source=str(path),
+                    wall_ms=(_t.perf_counter() - _t0) * 1000.0, detail="legacy",
+                )
             return result, meta
         except (OSError, ValueError, KeyError):
             pass
 
+    if _active:
+        record_cache_event("compass_orientation", "MISS", source=str(path))
+
     ffmpeg = str(ffmpeg or root / "runtime/common/ffmpeg/ffmpeg.exe")
     ffprobe = str(ffprobe or root / "runtime/common/ffmpeg/ffprobe.exe")
+    if _active:
+        record_mp4_open(path, "telemetry_compass_orientation.read_orientation", "find_gpmf_stream_index", parser="ffprobe")
+    _t_idx_ns = _t.perf_counter_ns()
     index = find_gpmf_stream_index(path, ffprobe)
+    if _active:
+        record_subprocess(
+            ffprobe, "compass_find_gpmf_stream",
+            (_t.perf_counter_ns() - _t_idx_ns) / 1_000_000.0,
+            rc=0 if index is not None else 1, target=str(path), t_start_ns=_t_idx_ns,
+        )
     if index is None:
         meta = {"status": "no_gpmf", "cache_hit": False, "signature": file_signature, "has_cori": False, "has_grav": False}
         with tempfile.NamedTemporaryFile(suffix=".npz", dir=folder, delete=False) as handle:
@@ -228,19 +261,39 @@ def read_orientation(path, start_ts, *, cache_dir=None, ffmpeg=None, ffprobe=Non
         return {}, meta
 
     # stderr cannot fill a pipe while Python consumes the binary stdout.
-    with tempfile.TemporaryFile() as errors:
-        process = subprocess.Popen([ffmpeg, "-v", "error", "-i", str(path), "-map", f"0:{index}",
-                                    "-c", "copy", "-f", "data", "pipe:1"],
-                                   stdout=subprocess.PIPE, stderr=errors, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        try:
-            result, metadata = _parse_and_cache_stream(process.stdout, path, start_ts, folder, target_v2, file_signature, legacy_sig)
-            code = process.wait()
-            if code:
-                errors.seek(0)
-                raise ValueError(errors.read().decode(errors="replace")[-1000:])
-        finally:
-            process.stdout.close()
-            if process.poll() is None:
-                process.kill()
-                process.wait()
+    if _active:
+        record_mp4_open(path, "telemetry_compass_orientation.read_orientation", "extract_cori_grav_gpmf", parser="ffmpeg+python")
+    _t_ff_ns = _t.perf_counter_ns()
+    with load_span("Compass", "orientation.ffmpeg_extract_parse", file=Path(str(path)).name):
+        with tempfile.TemporaryFile() as errors:
+            process = subprocess.Popen([ffmpeg, "-v", "error", "-i", str(path), "-map", f"0:{index}",
+                                        "-c", "copy", "-f", "data", "pipe:1"],
+                                       stdout=subprocess.PIPE, stderr=errors, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            code = 0
+            try:
+                result, metadata = _parse_and_cache_stream(process.stdout, path, start_ts, folder, target_v2, file_signature, legacy_sig)
+                code = process.wait()
+                if code:
+                    errors.seek(0)
+                    raise ValueError(errors.read().decode(errors="replace")[-1000:])
+            finally:
+                process.stdout.close()
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+                if _active:
+                    record_subprocess(
+                        ffmpeg, "compass_cori_grav_extract",
+                        (_t.perf_counter_ns() - _t_ff_ns) / 1_000_000.0,
+                        rc=code, target=str(path), t_start_ns=_t_ff_ns,
+                    )
+    if _active:
+        cori_n = len(result.get("CORI", ()))
+        grav_n = len(result.get("GRAV", ()))
+        record_parser(
+            "Compass/IMU", "ffmpeg+python(telemetry_compass_orientation)",
+            samples=cori_n + grav_n,
+            detail=f"CORI={cori_n} GRAV={grav_n} status={metadata.get('status')}",
+        )
+        record_cache_event("compass_orientation", "WRITE", source=str(path), detail=f"status={metadata.get('status')}")
     return result, metadata

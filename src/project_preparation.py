@@ -640,6 +640,9 @@ class ProjectMapPreparation:
             from src.integrations.esri import esri_client
             esri_client.pin(pinned)
         warnings = []
+        t_prep_start = time.perf_counter()
+        from src.moving_map import is_map_network_allowed
+        from src.project_load_log import is_load_logging_active, record_cache_event, record_map_stats
         for req in requirements:
             if not current():
                 return False, "anulowano"
@@ -647,6 +650,7 @@ class ProjectMapPreparation:
             if not caps.supports_live_tiles:
                 warnings.append(f"Dostawca mapy '{req.style}' nie udostępnia kafelków")
                 continue
+            t_req_start = time.perf_counter()
             try:
                 if req.provider == "satellite":
                     ok, message, fetched = self._prepare_esri(req, current, progress, total_done)
@@ -658,6 +662,25 @@ class ProjectMapPreparation:
                 return False, "anulowano"
             with self._lock:
                 self.downloaded += fetched
+            if is_load_logging_active():
+                req_n = len(req.tiles)
+                miss_n = len(missing_tiles([req]).get(req.key, ()))
+                cached_n = max(0, req_n - fetched - miss_n)
+                record_map_stats(
+                    required=req_n,
+                    cached=cached_n,
+                    downloaded=fetched,
+                    missing=miss_n,
+                    provider=f"{req.provider}/{req.style}",
+                    network_allowed=is_map_network_allowed(),
+                    wall_ms=(time.perf_counter() - t_req_start) * 1000.0,
+                    detail=message if not ok else "",
+                )
+                if cached_n > 0:
+                    record_cache_event("map_tiles", "HIT", detail=f"style={req.style} count={cached_n}")
+                if fetched > 0:
+                    record_cache_event("map_tiles", "MISS", detail=f"style={req.style} downloaded={fetched}")
+                    record_cache_event("map_tiles", "WRITE", detail=f"style={req.style} count={fetched}")
             if not ok:
                 if message == "anulowano":
                     return False, message

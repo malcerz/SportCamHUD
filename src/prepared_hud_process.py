@@ -66,8 +66,10 @@ class InputSnapshot:
 GENERATION_PREFIX = "SportCamHUD_prepared_gen_"
 
 
-def _worker(name, size, output, work_dir=None):
+def _worker(name, size, output, work_dir=None, capture_profile=False):
     from src import hud_profile
+    if capture_profile:
+        hud_profile.enable_child_capture()
     if work_dir:
         # Every temp file/dir of this process lands inside the directory the PARENT created for this
         # generation, so a terminate() of this process cannot hide anything from the parent.
@@ -111,9 +113,10 @@ def _worker(name, size, output, work_dir=None):
         export = data["export_provider"]
         _hp = hud_profile.start("child.pickle_send_result")
         provider_bytes = pickle.dumps(data["provider"], protocol=5)
-        output.send(("ready", provider_bytes, data["range_cache"],
-                     pickle.dumps(export, protocol=5) if export is not data["provider"] else None))
+        export_bytes = pickle.dumps(export, protocol=5) if export is not data["provider"] else None
         hud_profile.stop(_hp, bytes=len(provider_bytes))
+        child_events = hud_profile.take_child_events() if capture_profile else None
+        output.send(("ready", provider_bytes, data["range_cache"], export_bytes, child_events))
     except BaseException:
         output.send(("error", traceback.format_exc()))
         if "data" in locals() and isinstance(data, dict):
@@ -159,7 +162,11 @@ def _warm_main(tasks, output):
         hud_profile.flush()
         output.close()
         return
-    _worker(task[0], task[1], output, task[2] if len(task) > 2 else None)
+    _worker(
+        task[0], task[1], output,
+        task[2] if len(task) > 2 else None,
+        bool(task[3]) if len(task) > 3 else False,
+    )
 
 
 def _release_warm(warm):
@@ -363,12 +370,14 @@ def _prepare_in_process(ctx, progress_cb=None, cancelled=None):
         except BaseException:
             snapshot.close()
             raise
+        from src.project_load_log import get_active_load_log, is_load_logging_active, record_subprocess
+        capture_profile = is_load_logging_active()
         try:
             warm = _take_warm()
             if warm is not None:
                 # The process was started during project loading; it only needs its input.
                 try:
-                    warm["tasks"].send((snapshot.name, snapshot.size, str(root)))
+                    warm["tasks"].send((snapshot.name, snapshot.size, str(root), capture_profile))
                     warm["tasks"].close()
                     process, receiver = warm["process"], warm["receiver"]
                 except Exception:
@@ -377,12 +386,13 @@ def _prepare_in_process(ctx, progress_cb=None, cancelled=None):
             if process is None:
                 receiver, sender = mp.get_context("spawn").Pipe(duplex=False)
                 process = mp.get_context("spawn").Process(target=_worker,
-                            args=(snapshot.name, snapshot.size, sender, str(root)), name="PreparedHUDModel", daemon=True)
+                            args=(snapshot.name, snapshot.size, sender, str(root), capture_profile), name="PreparedHUDModel", daemon=True)
         except BaseException:
             snapshot.close()
             _remove_generation_dir(root)   # no worker was started: nothing can map it
             raise
         t0 = time.perf_counter()
+        t0_ns = time.perf_counter_ns()
         _hp_child = hud_profile.start("proc.child_wall", prewarmed=warm_used)
         try:
             if not warm_used:
@@ -411,6 +421,10 @@ def _prepare_in_process(ctx, progress_cb=None, cancelled=None):
                             export = pickle.loads(message[3])
                             result["export_provider"] = export
                             _adopt_child_provider(export, root)
+                        if len(message) > 4 and message[4]:
+                            active_log = get_active_load_log()
+                            if active_log is not None:
+                                active_log.ingest_child_hud_events(message[4])
                         hud_profile.stop(_hp)
                         break
                     else:
@@ -420,6 +434,15 @@ def _prepare_in_process(ctx, progress_cb=None, cancelled=None):
             _hp = hud_profile.start("proc.join")
             process.join()
             hud_profile.stop(_hp)
+            if capture_profile:
+                record_subprocess(
+                    "PreparedHUDModel",
+                    f"prepare_hud_model(prewarmed={warm_used})",
+                    (time.perf_counter_ns() - t0_ns) / 1_000_000.0,
+                    rc=int(process.exitcode or 0),
+                    detail=f"frames={ctx.get('total_frames')}",
+                    t_start_ns=t0_ns,
+                )
             if process.exitcode != 0:
                 raise HUDNotReady(f"NOT READY: błąd finalizacji przygotowania HUD {process.exitcode}")
             with model._HUD_DATA_LOCK:

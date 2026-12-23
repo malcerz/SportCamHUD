@@ -269,11 +269,31 @@ def ffprobe_resolution(video_path, ffprobe='ffprobe'):
 
 
 def ffprobe_stream_info(ffprobe_exe, input_file):
-    out = run([
-        ffprobe_exe, '-v', 'error', '-select_streams', 'v:0',
-        '-show_entries', 'stream=r_frame_rate,avg_frame_rate,width,height,nb_frames,duration:format=duration',
-        '-of', 'json', str(input_file)
-    ])
+    from src.project_load_log import is_load_logging_active, record_mp4_open, record_subprocess, load_span
+    if not is_load_logging_active():
+        out = run([
+            ffprobe_exe, '-v', 'error', '-select_streams', 'v:0',
+            '-show_entries', 'stream=r_frame_rate,avg_frame_rate,width,height,nb_frames,duration:format=duration',
+            '-of', 'json', str(input_file)
+        ])
+        return json.loads(out)
+    import time as _t
+    record_mp4_open(input_file, "video_helpers.ffprobe_stream_info", "stream_info", parser="ffprobe")
+    t0_ns = _t.perf_counter_ns()
+    rc = 0
+    with load_span("MP4", "ffprobe_stream_info", file=Path(str(input_file)).name):
+        try:
+            out = run([
+                ffprobe_exe, '-v', 'error', '-select_streams', 'v:0',
+                '-show_entries', 'stream=r_frame_rate,avg_frame_rate,width,height,nb_frames,duration:format=duration',
+                '-of', 'json', str(input_file)
+            ])
+        except Exception:
+            rc = 1
+            raise
+        finally:
+            wall_ms = (_t.perf_counter_ns() - t0_ns) / 1_000_000.0
+            record_subprocess(str(ffprobe_exe), "ffprobe_stream_info", wall_ms, rc=rc, target=str(input_file), t_start_ns=t0_ns)
     return json.loads(out)
 
 

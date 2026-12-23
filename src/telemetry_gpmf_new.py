@@ -88,14 +88,36 @@ def find_gpmf_stream_index(video_path: str | Path, ffprobe_exe: str = "ffprobe")
 
 def extract_gpmf(video_path: str | Path, ffmpeg_exe: str = "ffmpeg", ffprobe_exe: str = "ffprobe") -> bytes:
     """Extract the raw GPMF binary payload from a video file via ffmpeg stream copy."""
+    import time as _t
+    from src.project_load_log import is_load_logging_active, load_span, record_mp4_open, record_subprocess
+    _active = is_load_logging_active()
+    if _active:
+        record_mp4_open(video_path, "telemetry_gpmf_new.find_gpmf_stream_index", "find_gpmf_stream", parser="ffprobe")
+    _t_idx_ns = _t.perf_counter_ns() if _active else 0
     stream_index = find_gpmf_stream_index(video_path, ffprobe_exe=ffprobe_exe)
+    if _active:
+        record_subprocess(
+            str(ffprobe_exe), "find_gpmf_stream_index",
+            (_t.perf_counter_ns() - _t_idx_ns) / 1_000_000.0,
+            rc=0 if stream_index is not None else 1, target=str(video_path), t_start_ns=_t_idx_ns,
+        )
     if stream_index is None:
         raise RuntimeError("No GPMF stream found in the file.")
     tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".bin")
     tmp.close()
     try:
         cmd = [ffmpeg_exe, "-y", "-i", str(video_path), "-map", f"0:{stream_index}", "-c", "copy", "-f", "data", tmp.name]
-        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if _active:
+            record_mp4_open(video_path, "telemetry_gpmf_new.extract_gpmf", "extract_gpmf_raw_stream", parser="ffmpeg")
+        _t_ff_ns = _t.perf_counter_ns() if _active else 0
+        with load_span("GPMF", "ffmpeg.extract_gpmf_stream", file=Path(str(video_path)).name):
+            p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if _active:
+            record_subprocess(
+                str(ffmpeg_exe), "extract_gpmf_stream",
+                (_t.perf_counter_ns() - _t_ff_ns) / 1_000_000.0,
+                rc=p.returncode, target=str(video_path), t_start_ns=_t_ff_ns,
+            )
         if p.returncode != 0:
             raise RuntimeError(
                 f"GPMF stream extraction failed.\nCommand: {shlex.join(cmd)}\n"
