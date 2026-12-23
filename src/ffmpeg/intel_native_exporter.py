@@ -1874,7 +1874,7 @@ def intel_hud_init_args(ctx: dict, telemetry_cache, worker_lean: bool = False):
 
 
 
-def build_intel_hud_data(ctx: dict, *, complete: bool = False, progress_cb=None, return_columnar: bool = False) -> dict:
+def build_intel_hud_data(ctx: dict, *, complete: bool = False, progress_cb=None) -> dict:
 
     """Charts, ranges and the per-frame telemetry table of one Intel export.
 
@@ -2335,7 +2335,7 @@ def build_intel_hud_data(ctx: dict, *, complete: bool = False, progress_cb=None,
 
             _hp = hud_profile.start("model.telemetry_cache")
 
-            telemetry_cache = build_telemetry_cache(**telemetry_build_kwargs, return_columnar=return_columnar)
+            telemetry_cache = build_telemetry_cache(**telemetry_build_kwargs, return_columnar=bool(complete))
 
             if _hp is not None:
                 hud_profile.stop(_hp)
@@ -2733,7 +2733,7 @@ def prepare_intel_hud_data(ctx: dict, progress_cb=None) -> dict:
 
         _hp = hud_profile.start("model.build_hud_data")
 
-        data = build_intel_hud_data(ctx, complete=True, progress_cb=progress_cb, return_columnar=True)
+        data = build_intel_hud_data(ctx, complete=True, progress_cb=progress_cb)
 
         hud_profile.stop(_hp)
 
