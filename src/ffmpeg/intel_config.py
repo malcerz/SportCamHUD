@@ -29,8 +29,12 @@ DEFAULT_INTEL_HUD_TEXTURE_RING: int = 1
 DEFAULT_INTEL_VP_RING: int = 8
 DEFAULT_INTEL_ENCODE_ASYNC: int = 8
 
-_INTEL_U_SERIES_RE = re.compile(
-    r"\b(?:i[3579]-\d{4,5}U\d?|Ultra\s+\d+\s+\d{3}U|Core\s+\d+\s+\d{3}U)\b",
+# Explicit allowlist of empirically benchmarked low-TDP Intel mobile CPUs where
+# 2 HUD workers were proven to outperform 4 workers on both FPS and FPS/W.
+# Untested Intel CPUs (including other U-series, H/HX/HK, desktop, Arc) stay on
+# the safe 4-worker default until individually benchmarked.
+_VERIFIED_LOW_TDP_INTEL_CPU_RE = re.compile(
+    r"\bi7-1265U\b",
     re.IGNORECASE,
 )
 
@@ -57,13 +61,11 @@ def _detect_host_cpu_name() -> str:
         return ""
 
 
-def is_intel_low_tdp_u_series_cpu(cpu_name: Optional[str] = None) -> bool:
-    """Return True for recognized low-TDP Intel mobile U-series SoCs (e.g. i7-1265U, Ultra 5 225U).
+def is_verified_low_tdp_intel_cpu(cpu_name: Optional[str] = None) -> bool:
+    """Return True only for empirically benchmarked low-TDP Intel CPUs (currently i7-1265U).
 
-    On 12-15 W U-series packages where CPU and Iris Xe / Arc iGPU share one tight
-    power envelope, 2 HUD workers maximize both FPS and FPS/W without starving
-    the hardware encoder. Desktop, H/HX/HK, and unrecognized CPUs return False
-    and retain the 4-worker default.
+    Does NOT extrapolate to untested Intel U-series, desktop, H/HX/HK, or Arc
+    configurations; all untested CPUs safely retain DEFAULT_INTEL_HUD_WORKERS (4).
     """
     raw = _detect_host_cpu_name() if cpu_name is None else str(cpu_name)
     if not raw:
@@ -71,7 +73,7 @@ def is_intel_low_tdp_u_series_cpu(cpu_name: Optional[str] = None) -> bool:
     clean = re.sub(r"\s+", " ", raw.replace("(R)", "").replace("(TM)", "")).strip()
     if "intel" not in clean.lower():
         return False
-    return bool(_INTEL_U_SERIES_RE.search(clean))
+    return bool(_VERIFIED_LOW_TDP_INTEL_CPU_RE.search(clean))
 
 
 def get_intel_hud_multirect() -> bool:
@@ -100,8 +102,8 @@ def get_intel_hud_workers(cpu_name: Optional[str] = None) -> int:
     
     Semantics:
     - explicit valid SC_H_INTEL_HUD_WORKERS / TELEM_INTEL_HUD_WORKERS -> override default
-    - recognized Intel low-TDP U-series mobile CPU -> 2 workers (empirical optimum)
-    - desktop, H/HX/HK, or unrecognized Intel CPU -> production default 4
+    - empirically benchmarked low-TDP Intel CPU (i7-1265U) -> 2 workers
+    - all other / untested Intel CPUs -> production default 4
     """
     from src.sc_h_env import sc_h_env
 
@@ -110,7 +112,7 @@ def get_intel_hud_workers(cpu_name: Optional[str] = None) -> int:
         val = int(raw.strip())
         if val > 0:
             return val
-    if is_intel_low_tdp_u_series_cpu(cpu_name):
+    if is_verified_low_tdp_intel_cpu(cpu_name):
         return DEFAULT_INTEL_LOW_TDP_HUD_WORKERS
     return DEFAULT_INTEL_HUD_WORKERS
 

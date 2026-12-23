@@ -10,7 +10,6 @@ import pytest
 from PIL import Image
 
 from src import moving_map
-from src.ffmpeg.intel_multirect_planner import PaintBoundsTracker
 from src.ffmpeg.intel_native_exporter import _has_any_active_hud_indicator
 from src.indicators.helpers import apply_map_opacity
 from src.monitoring.intel_periodic_diag import IntelPeriodicDiagnostics
@@ -158,26 +157,6 @@ def test_has_any_active_hud_indicator():
         "indicators": {},
         "custom_texts": [{"enabled": True, "text": "GoPro"}],
     }) is True
-
-
-def test_paint_bounds_tracker_exact_tokens_skip_unchanged():
-    tracker = PaintBoundsTracker(2560, 1440)
-    b0 = {"static_a": (10, 10, 100, 40), "dyn_b": (500, 500, 200, 200)}
-    t0 = {"static_a": b"01234567", "dyn_b": None}
-    # Frame 0 always uploads full frame
-    assert tracker.observe(b0, policy="COST", tokens=t0) == [(0, 0, 2560, 1440)]
-    # Frame 1: static_a unchanged, dyn_b dynamic -> only dyn_b rect uploaded
-    rects = tracker.observe(b0, policy="COST", tokens=t0)
-    assert len(rects) == 1
-    assert rects[0][0] >= 480 and rects[0][1] >= 480
-    # Frame 2: static_a token changes -> both uploaded
-    t2 = {"static_a": b"abcdefgh", "dyn_b": None}
-    rects2 = tracker.observe(b0, policy="COST", tokens=t2)
-    assert len(rects2) == 2
-    # Frame 3: all static and unchanged -> 0 dirty rects
-    t3 = {"static_a": b"abcdefgh", "dyn_b": b"zzzzzzzz"}
-    tracker.observe(b0, policy="COST", tokens=t3)
-    assert tracker.observe(b0, policy="COST", tokens=t3) == []
 
 
 def test_intel_periodic_diag_format_and_na_handling():

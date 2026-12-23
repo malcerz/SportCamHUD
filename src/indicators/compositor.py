@@ -314,7 +314,6 @@ def compose_overlay(
     breakdown: Optional[dict[str, float]] = None,
     rot180: bool = False,
     indicator_availability: Optional[dict[str, bool]] = None,
-    _paint_tokens: Optional[dict[str, Optional[bytes]]] = None,
     **kwargs: Any,
 ) -> Image.Image:
     """Compose the complete HUD overlay image from all indicators.
@@ -485,8 +484,6 @@ def compose_overlay(
                     td.width,
                     td.height,
                 )
-            if _paint_tokens is not None:
-                _paint_tokens["time_display"] = getattr(td, "_cache_digest", None)
             profiler.record_indicator_geometry(
                 "time_display", _bboxes["time_display"], td.size,
                 (canvas_w, canvas_h), 1, "time_display",
@@ -848,8 +845,6 @@ def compose_overlay(
                         or extra.get("show_range_labels")
                     )
                 )
-                if _paint_tokens is not None:
-                    _paint_tokens[key] = None if _has_extra_ann else getattr(res, "_cache_digest", None)
                 annotation_started = time.perf_counter()
                 if _has_extra_ann:
                   with indicator_scope(key):
@@ -1017,8 +1012,6 @@ def compose_overlay(
                     int(ct_w),
                     int(ct_h),
                 )
-            if _paint_tokens is not None:
-                _paint_tokens[f"custom_text:{custom_index}"] = None
             else:
                 ct_w, ct_h = ct_res.width, ct_res.height
                 _bboxes[f"custom_text:{custom_index}"] = (
@@ -1027,8 +1020,6 @@ def compose_overlay(
                     int(ct_w),
                     int(ct_h),
                 )
-            if _paint_tokens is not None:
-                _paint_tokens[f"custom_text:{custom_index}"] = None
     if breakdown is not None:
         breakdown["custom_texts.total"] = (time.perf_counter_ns() - custom_started_ns) / 1_000_000.0
     if _production_accounting_role in {"above", "below"}:

@@ -318,10 +318,9 @@ def _init_worker_with_shm_blob_seeded(
     if payload.get("trackup_fast"):
         from src.moving_map import set_trackup_fast_enabled
         set_trackup_fast_enabled(True)
-    _wc_raw = (sc_h_env("INTEL_WIDGET_CACHE", "0") or "0").strip().lower()
-    if _wc_raw in ("1", "true", "yes", "on"):
+    if sc_h_env("INTEL_WIDGET_CACHE", "0") == "1":
         from src.indicators.dispatcher import enable_intel_output_cache
-        enable_intel_output_cache(static_layout=True)
+        enable_intel_output_cache()
     seed = payload.get("map_session_seed")
     if seed_channel_name:
         t_wait = time.perf_counter()
@@ -348,10 +347,9 @@ def _init_intel_worker_with_shm(shm_names, frame_size, init_args, map_session_se
     if trackup_fast:
         from src.moving_map import set_trackup_fast_enabled
         set_trackup_fast_enabled(True)
-    _wc_raw = (sc_h_env("INTEL_WIDGET_CACHE", "0") or "0").strip().lower()
-    if _wc_raw in ("1", "true", "yes", "on"):
+    if sc_h_env("INTEL_WIDGET_CACHE", "0") == "1":
         from src.indicators.dispatcher import enable_intel_output_cache
-        enable_intel_output_cache(static_layout=True)
+        enable_intel_output_cache()
     _enter_intel_worker_export(map_session_seed)
 
 
@@ -491,7 +489,6 @@ def render_frame_shm_job(job: tuple) -> tuple[int, int]:
             zero_copy = False
 
     paint_bounds = {} if WORKER_CACHE.get("_intel_draw_bounds") else None
-    paint_tokens = {} if paint_bounds is not None else None
     breakdown = {} if audit_enabled else None
     widget_audit = sc_h_env("INTEL_HUD_WIDGET_AUDIT") == "1"
     if widget_audit:
@@ -525,7 +522,6 @@ def render_frame_shm_job(job: tuple) -> tuple[int, int]:
             target_image=zero_copy_target,
             breakdown=breakdown,
             paint_bounds=paint_bounds,
-            paint_tokens=paint_tokens,
         )
     except Exception:
         if not zero_copy:
@@ -542,7 +538,6 @@ def render_frame_shm_job(job: tuple) -> tuple[int, int]:
             target_image=None,
             breakdown=breakdown,
             paint_bounds=paint_bounds,
-            paint_tokens=paint_tokens,
         )
     if audit_enabled:
         worker_render_finished_ns = time.perf_counter_ns()
@@ -609,7 +604,7 @@ def render_frame_shm_job(job: tuple) -> tuple[int, int]:
             zero_copy, breakdown,
         )
     if paint_bounds is not None:
-        return output_index, slot, paint_bounds, paint_tokens
+        return output_index, slot, paint_bounds
     if stage_timing_enabled:
         _st_shm_t2 = time.perf_counter_ns()
         return (

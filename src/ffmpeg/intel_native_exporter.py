@@ -5031,7 +5031,6 @@ def export_intel_native_d3d11(
 
     out_pts = ctypes.c_int64()
     out_pts_sec = ctypes.c_double()
-    exact_dirty_upload_cfg = (sc_h_env("INTEL_EXACT_DIRTY_UPLOAD", "0") or "0").strip().lower() in ("1", "true", "yes", "on")
     periodic_diag = None
     diag_interval_s = 10.0
     try:
@@ -5576,9 +5575,7 @@ def export_intel_native_d3d11(
                     result = fut.result()
 
                     res_frame_idx, res_slot = result[:2]
-                    frame_paint_bounds = result[2] if len(result) >= 3 and isinstance(result[2], dict) else None
-                    frame_paint_tokens = result[3] if len(result) >= 4 and isinstance(result[3], dict) else None
-                    _active_tokens = frame_paint_tokens if exact_dirty_upload_cfg else None
+                    frame_paint_bounds = result[2] if len(result) == 3 and isinstance(result[2], dict) else None
                     if _regional_clear_enabled and res_slot < len(slot_prev_rects):
                         if frame_paint_bounds is not None:
                             slot_prev_rects[res_slot] = [
@@ -5592,7 +5589,7 @@ def export_intel_native_d3d11(
                         # Explicit acceptance diagnostic only; disabled in production and performance runs.
                         current = np.ndarray((overlay_h, overlay_w, 4), dtype=np.uint8,
                                              buffer=shm_pool._shm_blocks[res_slot].buf)
-                        for left, top, right, bottom in bounds_audit["tracker"].observe(frame_paint_bounds, tokens=_active_tokens):
+                        for left, top, right, bottom in bounds_audit["tracker"].observe(frame_paint_bounds):
 
                             bounds_audit["image"][top:bottom, left:right] = current[top:bottom, left:right]
 
@@ -5697,7 +5694,7 @@ def export_intel_native_d3d11(
                     elif multirect_upload_cfg:
 
                         if frames_rendered == 0 or step_hud_bytes is None:
-                            dirty_tracker.observe(frame_paint_bounds, policy=multirect_policy, tokens=_active_tokens)
+                            dirty_tracker.observe(frame_paint_bounds, policy=multirect_policy)
 
                             sts = native_lib.intel_native_pipeline_step_regions(
 
@@ -5714,7 +5711,7 @@ def export_intel_native_d3d11(
                             )
 
                         else:
-                            dirty_rects = dirty_tracker.observe(frame_paint_bounds, policy=multirect_policy, tokens=_active_tokens)
+                            dirty_rects = dirty_tracker.observe(frame_paint_bounds, policy=multirect_policy)
 
                             if len(dirty_rects) == 0:
 

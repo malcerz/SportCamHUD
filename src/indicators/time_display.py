@@ -440,9 +440,7 @@ def render_time_display(
 
     cropped = tmp.crop(bbox)
     try:
-        import hashlib
         cropped._immutable_cached = True
-        cropped._cache_digest = hashlib.blake2b(repr(cache_key).encode("utf-8"), digest_size=8).digest()
     except Exception:
         pass
     _STATIC_CACHE[cache_key] = cropped

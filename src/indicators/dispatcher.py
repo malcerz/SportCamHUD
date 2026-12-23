@@ -5,7 +5,6 @@ Extracted from ``overlay_renderer.py``.
 
 from __future__ import annotations
 
-import os
 import time
 from datetime import datetime
 from functools import wraps
@@ -220,142 +219,48 @@ def _render_value_indicator_borrowed_uncached(*args, **kwargs):
 
 # Enabled only by the Intel worker initializer; GUI/other backends stay unchanged.
 _intel_output_cache = None
-_intel_output_static_layout = False
-_STATIC_CFG_CACHE: dict[tuple[int, Any], Any] = {}
-_FONT_STAT_CACHE: dict[str, tuple[int, int]] = {}
-_CACHEABLE_FORMS = frozenset({"text", "TEXT", "LICZNIK", "bar", "SUWAK", "segment_bar"})
-_TEXT_FORMS = frozenset({"text", "TEXT", "LICZNIK"})
+_value_indicator_signature = inspect.signature(_render_value_indicator)
 
 
-def enable_intel_output_cache(*, static_layout: bool = False):
-    global _intel_output_cache, _intel_output_static_layout
+def enable_intel_output_cache():
+    global _intel_output_cache
     _intel_output_cache = {}
-    _intel_output_static_layout = bool(static_layout)
-    _STATIC_CFG_CACHE.clear()
-
-
-def _get_font_stat_cached(font_path: str) -> tuple[int, int] | None:
-    if not font_path:
-        return None
-    cached = _FONT_STAT_CACHE.get(font_path)
-    if cached is not None:
-        return cached
-    try:
-        st = os.stat(font_path)
-        val = (st.st_mtime_ns, st.st_size)
-        if len(_FONT_STAT_CACHE) < 64:
-            _FONT_STAT_CACHE[font_path] = val
-        return val
-    except OSError:
-        return None
-
-
-def _freeze_fast(v: Any) -> Any:
-    if isinstance(v, (str, int, float, bool, type(None), bytes)):
-        return v
-    if isinstance(v, (list, tuple)):
-        return tuple(_freeze_fast(x) for x in v)
-    if isinstance(v, dict):
-        return tuple(sorted((str(k), _freeze_fast(val)) for k, val in v.items()))
-    return repr(v)
 
 
 @wraps(_render_value_indicator)
 def render_value_indicator_borrowed(*args, **kwargs):
     if _intel_output_cache is None:
         return _render_value_indicator_borrowed_uncached(*args, **kwargs)
-    import hashlib
-    # Fast positional/keyword unpacking (avoids inspect.Signature.bind overhead)
-    n_args = len(args)
-    canvas_w = args[0] if n_args > 0 else kwargs.get("canvas_w")
-    canvas_h = args[1] if n_args > 1 else kwargs.get("canvas_h")
-    layout = args[2] if n_args > 2 else kwargs.get("layout")
-    font_path = args[3] if n_args > 3 else kwargs.get("font_path")
-    key = args[4] if n_args > 4 else kwargs.get("key")
-    value = args[5] if n_args > 5 else kwargs.get("value")
-    unit = args[6] if n_args > 6 else kwargs.get("unit")
-    label = args[7] if n_args > 7 else kwargs.get("label")
-    cfg_override = args[8] if n_args > 8 else kwargs.get("cfg_override")
-    formatted_val = args[9] if n_args > 9 else kwargs.get("formatted_val")
-    max_distance_m = args[10] if n_args > 10 else kwargs.get("max_distance_m")
-    supersample = args[14] if n_args > 14 else kwargs.get("supersample", 1)
-
-    cfg = cfg_override if cfg_override is not None else (layout.get("indicators", {}).get(key, {}) if isinstance(layout, dict) else {})
-    if not isinstance(cfg, dict):
-        return _render_value_indicator_borrowed_uncached(*args, **kwargs)
+    import pickle
+    import os
+    bound = _value_indicator_signature.bind(*args, **kwargs)
+    bound.apply_defaults()
+    state = dict(bound.arguments)
+    layout = state["layout"]
+    cfg = state.get("cfg_override") or layout.get("indicators", {}).get(state["key"], {})
     form = cfg.get("form", "text")
     # These renderers ignore timeline/history/map inputs. Unknown/dynamic forms
     # always render, including compass, Lean, maps and animated charts.
-    if form not in _CACHEABLE_FORMS or cfg.get("gauge_style") == "compass":
+    if form not in {"text", "TEXT", "LICZNIK", "bar", "SUWAK", "segment_bar"} or cfg.get("gauge_style") == "compass":
         return _render_value_indicator_borrowed_uncached(*args, **kwargs)
-
-    if form in _TEXT_FORMS:
+    for name in ("history_data", "current_position", "gps_track", "target_dt",
+                 "start_dt_utc", "split_chart_keys", "map_heading", "async_map"):
+        state.pop(name, None)
+    if form in {"text", "TEXT", "LICZNIK"}:
         # Exact formatting used by _render_text_indicator; its raw value has
         # no other visual role. Bars/gauges keep the full numeric input.
-        eff_val = (
-            formatted_val
-            if formatted_val is not None
-            else (f"{value:.1f} {unit}".strip() if value is not None else f"-- {unit}".strip())
-        )
-        eff_fmt = eff_val
-    else:
-        eff_val = value
-        eff_fmt = formatted_val
-
-    font_stat = _get_font_stat_cached(font_path)
-    if font_stat is None:
+        v = state["value"]
+        state["value"] = (state["formatted_val"] if state["formatted_val"] is not None else
+                          (f"{v:.1f} {state['unit']}".strip() if v is not None else
+                           f"-- {state['unit']}".strip()))
+        state["formatted_val"] = state["value"]
+    state["kwargs"] = {k: v for k, v in state["kwargs"].items() if k != "breakdown"}
+    try:
+        font_stat = os.stat(state["font_path"])
+        signature = pickle.dumps((state, font_stat.st_mtime_ns, font_stat.st_size), protocol=5)
+    except (OSError, TypeError, pickle.PickleError):
         return _render_value_indicator_borrowed_uncached(*args, **kwargs)
-
-    # Extra unknown kwargs (rare; ignore breakdown and timeline/map-only args)
-    extra_kw = None
-    if kwargs:
-        _skip = {
-            "canvas_w", "canvas_h", "layout", "font_path", "key", "value", "unit", "label",
-            "cfg_override", "formatted_val", "max_distance_m", "history_data",
-            "current_position", "gps_track", "supersample", "target_dt", "start_dt_utc",
-            "split_chart_keys", "map_heading", "async_map", "_borrowed_bar", "breakdown",
-        }
-        rem = {k: v for k, v in kwargs.items() if k not in _skip}
-        if rem:
-            extra_kw = _freeze_fast(rem)
-
-    global_cfg = layout.get("global") if isinstance(layout, dict) else None
-    layout_gen = layout.get("_project_generation") if isinstance(layout, dict) else None
-    if _intel_output_static_layout and cfg_override is None:
-        cfg_ck = (id(cfg), layout_gen)
-        cfg_frozen = _STATIC_CFG_CACHE.get(cfg_ck)
-        if cfg_frozen is None:
-            cfg_frozen = _freeze_fast(cfg)
-            if len(_STATIC_CFG_CACHE) < 256:
-                _STATIC_CFG_CACHE[cfg_ck] = cfg_frozen
-        glob_ck = (id(global_cfg), layout_gen)
-        global_frozen = _STATIC_CFG_CACHE.get(glob_ck)
-        if global_frozen is None:
-            global_frozen = _freeze_fast(global_cfg)
-            if len(_STATIC_CFG_CACHE) < 256:
-                _STATIC_CFG_CACHE[glob_ck] = global_frozen
-    else:
-        cfg_frozen = _freeze_fast(cfg)
-        global_frozen = _freeze_fast(global_cfg)
-    signature = (
-        key,
-        form,
-        canvas_w,
-        canvas_h,
-        font_path,
-        font_stat,
-        eff_val,
-        eff_fmt,
-        unit,
-        label,
-        max_distance_m,
-        supersample,
-        cfg_frozen,
-        global_frozen,
-        layout_gen,
-        extra_kw,
-    )
-
+    key = state["key"]
     cached = _intel_output_cache.get(key)
     if cached is not None and cached[0] == signature:
         from src.sc_h_env import sc_h_env
@@ -364,13 +269,6 @@ def render_value_indicator_borrowed(*args, **kwargs):
             _audit_intel_cache_result(cached[1], _render_value_indicator_borrowed_uncached(*args, **kwargs))
         return cached[1]
     result = _render_value_indicator_borrowed_uncached(*args, **kwargs)
-    img = result[0]
-    if img is not None:
-        try:
-            img._immutable_cached = True
-            img._cache_digest = hashlib.blake2b(repr(signature).encode("utf-8"), digest_size=8).digest()
-        except Exception:
-            pass
     if len(_intel_output_cache) >= 128:
         _intel_output_cache.clear()
     _intel_output_cache[key] = (signature, result)

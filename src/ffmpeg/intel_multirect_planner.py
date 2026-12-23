@@ -249,81 +249,30 @@ class PaintBoundsTracker:
     Bounds are (x,y,width,height) of the actual pasted raster/annotations,
     already transformed into the upload canvas. No pixel readback/comparison.
     Missing or invalid metadata always chooses the full upload.
-
-    When optional per-widget deterministic content ``tokens`` are supplied
-    (non-None ``bytes`` digest for cache-verified widgets, ``None`` for dynamic
-    widgets), widgets whose exact token AND exact bbox match the previous
-    global frame are excluded from dirty upload rectangles while preserving
-    100% bit-exact parity on the persistent GPU HUD texture.
     """
     def __init__(self, width, height):
         self.width, self.height = int(width), int(height)
         self.previous = None
-        self._prev_bounds: Optional[dict[str, tuple[int, int, int, int]]] = None
-        self._prev_tokens: Optional[dict[str, Optional[bytes]]] = None
         self._merge_key = None
         self._merged = None
 
-    @staticmethod
-    def _expand_rect(box: tuple) -> tuple[int, int, int, int]:
-        x, y, w, h = box
-        if not all(math.isfinite(v) for v in (x, y, w, h)) or w < 0 or h < 0:
-            raise ValueError("invalid paint bounds")
-        return (math.floor(x) - 2, math.floor(y) - 2, math.ceil(x + w) + 2, math.ceil(y + h) + 2)
-
-    def observe(self, bounds, policy="COST", tokens=None):
+    def observe(self, bounds, policy="COST"):
         full = [(0, 0, self.width, self.height)]
         if bounds is None:
             self.previous = None
-            self._prev_bounds = None
-            self._prev_tokens = None
             return full
         try:
-            cur_map: dict[str, tuple[int, int, int, int]] = {}
             current = []
-            for k, box in bounds.items():
-                rect = self._expand_rect(box)
-                cur_map[k] = rect
-                current.append(rect)
+            for x, y, w, h in bounds.values():
+                if not all(math.isfinite(v) for v in (x, y, w, h)) or w < 0 or h < 0:
+                    raise ValueError("invalid paint bounds")
+                current.append((math.floor(x)-2, math.floor(y)-2,
+                                math.ceil(x+w)+2, math.ceil(y+h)+2))
             if self.previous is None:
                 self.previous = current
-                self._prev_bounds = cur_map
-                self._prev_tokens = dict(tokens) if isinstance(tokens, dict) else None
                 return full
-
-            if isinstance(tokens, dict) and self._prev_bounds is not None and self._prev_tokens is not None:
-                dirty: list[tuple[int, int, int, int]] = []
-                # Changed, dynamic (token is None), moved, or newly appeared widgets
-                for k, rect in cur_map.items():
-                    tok = tokens.get(k)
-                    prev_rect = self._prev_bounds.get(k)
-                    prev_tok = self._prev_tokens.get(k)
-                    if (
-                        tok is None
-                        or prev_tok is None
-                        or tok != prev_tok
-                        or prev_rect is None
-                        or prev_rect != rect
-                    ):
-                        dirty.append(rect)
-                        if prev_rect is not None and prev_rect != rect:
-                            dirty.append(prev_rect)
-                # Disappeared widgets
-                for k, prev_rect in self._prev_bounds.items():
-                    if k not in cur_map:
-                        dirty.append(prev_rect)
-                self.previous = current
-                self._prev_bounds = cur_map
-                self._prev_tokens = dict(tokens)
-                if not dirty:
-                    return []
-                rectangles = tuple(sorted(set(dirty)))
-            else:
-                rectangles = tuple(sorted(set(current + self.previous)))
-                self.previous = current
-                self._prev_bounds = cur_map
-                self._prev_tokens = dict(tokens) if isinstance(tokens, dict) else None
-
+            rectangles = tuple(sorted(set(current + self.previous)))
+            self.previous = current
             key = (rectangles, policy)
             if key != self._merge_key:
                 self._merged = merge_rects_policy(list(rectangles), policy=policy,
@@ -332,6 +281,4 @@ class PaintBoundsTracker:
             return list(self._merged)
         except (ValueError, TypeError, OverflowError):
             self.previous = None
-            self._prev_bounds = None
-            self._prev_tokens = None
             return full

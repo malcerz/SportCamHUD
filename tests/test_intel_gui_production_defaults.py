@@ -18,7 +18,7 @@ from src.ffmpeg.intel_config import (
     get_intel_vp_ring,
     get_intel_encode_async,
     get_intel_hw_decode,
-    is_intel_low_tdp_u_series_cpu,
+    is_verified_low_tdp_intel_cpu,
     resolve_intel_production_config,
 )
 
@@ -83,16 +83,18 @@ def test_intel_production_defaults_unset(monkeypatch):
     assert "hud_workers=2" in cfg_u.format_log()
 
 
-def test_intel_u_series_cpu_classification():
-    assert is_intel_low_tdp_u_series_cpu("12th Gen Intel(R) Core(TM) i7-1265U") is True
-    assert is_intel_low_tdp_u_series_cpu("13th Gen Intel(R) Core(TM) i5-1335U") is True
-    assert is_intel_low_tdp_u_series_cpu("Intel(R) Core(TM) Ultra 5 225U") is True
-    assert is_intel_low_tdp_u_series_cpu("Intel(R) Core(TM) Ultra 7 165U") is True
-    assert is_intel_low_tdp_u_series_cpu("Intel(R) Core(TM) Ultra 7 155H") is False
-    assert is_intel_low_tdp_u_series_cpu("13th Gen Intel(R) Core(TM) i7-13700H") is False
-    assert is_intel_low_tdp_u_series_cpu("14th Gen Intel(R) Core(TM) i9-14900K") is False
-    assert is_intel_low_tdp_u_series_cpu("AMD Ryzen 9 5950X 16-Core Processor") is False
-    assert is_intel_low_tdp_u_series_cpu("") is False
+def test_intel_verified_low_tdp_cpu_classification():
+    # Empirically benchmarked on i7-1265U -> 2 workers
+    assert is_verified_low_tdp_intel_cpu("12th Gen Intel(R) Core(TM) i7-1265U") is True
+    # Untested U-series, H/HX, desktop, and non-Intel CPUs safely stay on 4 workers
+    assert is_verified_low_tdp_intel_cpu("13th Gen Intel(R) Core(TM) i5-1335U") is False
+    assert is_verified_low_tdp_intel_cpu("Intel(R) Core(TM) Ultra 5 225U") is False
+    assert is_verified_low_tdp_intel_cpu("Intel(R) Core(TM) Ultra 7 165U") is False
+    assert is_verified_low_tdp_intel_cpu("Intel(R) Core(TM) Ultra 7 155H") is False
+    assert is_verified_low_tdp_intel_cpu("13th Gen Intel(R) Core(TM) i7-13700H") is False
+    assert is_verified_low_tdp_intel_cpu("14th Gen Intel(R) Core(TM) i9-14900K") is False
+    assert is_verified_low_tdp_intel_cpu("AMD Ryzen 9 5950X 16-Core Processor") is False
+    assert is_verified_low_tdp_intel_cpu("") is False
 
 
 def test_intel_production_explicit_overrides(monkeypatch):
