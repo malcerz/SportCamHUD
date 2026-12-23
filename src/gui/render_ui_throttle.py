@@ -56,4 +56,5 @@ def render_state_key(state: Any) -> tuple:
         str(getattr(state, "prep_phase", "") or "") if phase == "prep" else "",
         phase == "prep" and prep_total > 0 and int(getattr(state, "prep_done", 0) or 0) >= prep_total,
         phase == "render" and int(getattr(state, "frame", 0) or 0) > 0,
+        str(getattr(state, "rate_control", "") or ""),
     )

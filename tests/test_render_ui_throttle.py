@@ -29,6 +29,7 @@ def test_same_state_is_limited_by_the_interval():
     dict(state="completed", completed=True),
     dict(generation_id=2),
     dict(progress_mode="indeterminate"),
+    dict(rate_control="VBR"),
 ])
 def test_every_transition_is_immediate(change):
     t = UpdateThrottle(10.0)
