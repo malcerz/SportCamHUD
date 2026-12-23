@@ -205,6 +205,10 @@ bool ReadScale(const Klv& scal, std::vector<double>& out) {
     return true;
 }
 
+constexpr uint32_t FourCC(const char* k) {
+    return (uint32_t)(uint8_t)k[0] << 24 | (uint32_t)(uint8_t)k[1] << 16 | (uint32_t)(uint8_t)k[2] << 8 | (uint8_t)k[3];
+}
+
 void CollectOrientation(const uint8_t* payload, size_t bytes, OrientationData& out) {
     if (!out.supported) return;
     auto unsupported = [&](const char* why) { out.supported = false; out.reason = why; };
@@ -222,19 +226,19 @@ void CollectOrientation(const uint8_t* payload, size_t bytes, OrientationData& o
             size_t soff = 0;
             Klv leaf;
             while (NextKlv(strm.data, strm.bytes(), soff, key, leaf)) {
-                const std::string name(key);
-                if (std::find(out.seen.begin(), out.seen.end(), name) == out.seen.end()) out.seen.push_back(name);
-                if (name == "STMP") stmp = leaf;
-                else if (name == "SCAL") scal = leaf;
-                else if (name == "TYPE") type = leaf;
-                else if (name == "GYRO") gyro = leaf;
-                else if (name == "ACCL") accl = leaf;
-                else if (name == "CORI") cori = leaf;
-                else if (name == "GRAV") grav = leaf;
-                else if (name == "GPS9") gps9 = leaf;
-                else if (name == "ORIN") orin = leaf;
-                else if (name == "ORIO") orio = leaf;
-                else if (name == "SIUN") siun = leaf;
+                const uint32_t name = FourCC(key);
+                if (out.seen_codes.insert(name).second) out.seen.push_back(key);
+                if (name == FourCC("STMP")) stmp = leaf;
+                else if (name == FourCC("SCAL")) scal = leaf;
+                else if (name == FourCC("TYPE")) type = leaf;
+                else if (name == FourCC("GYRO")) gyro = leaf;
+                else if (name == FourCC("ACCL")) accl = leaf;
+                else if (name == FourCC("CORI")) cori = leaf;
+                else if (name == FourCC("GRAV")) grav = leaf;
+                else if (name == FourCC("GPS9")) gps9 = leaf;
+                else if (name == FourCC("ORIN")) orin = leaf;
+                else if (name == FourCC("ORIO")) orio = leaf;
+                else if (name == FourCC("SIUN")) siun = leaf;
             }
             const bool wanted = gyro.found || accl.found || cori.found || grav.found || gps9.found;
             if (!wanted || !stmp.found) continue;

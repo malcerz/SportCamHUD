@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <unordered_set>
 #include <vector>
 #include <cstdint>
 
@@ -76,6 +77,7 @@ struct OrientationData {
     bool has_origin = false;
     double origin_stmp_us = 0.0;    // smallest GYRO/ACCL STMP
     std::vector<std::string> seen;  // every KLV key inside STRM
+    std::unordered_set<uint32_t> seen_codes;  // same keys as seen, for a fast lookup
     // family ("GYRO"/"ACCL"), key ("ORIN"/"ORIO"/"SIUN"), raw bytes of the first occurrence
     struct StreamTag { std::string family, key, raw; };
     std::vector<StreamTag> tags;
