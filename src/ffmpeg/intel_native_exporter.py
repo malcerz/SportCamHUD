@@ -117,6 +117,36 @@ def clamp_intel_native_vbr(
     ), True
 
 
+def _has_any_active_hud_indicator(layout: Any) -> bool:
+    """Return True if layout has at least one enabled, available HUD indicator or custom text."""
+    if not isinstance(layout, dict):
+        return False
+    avail = layout.get("_indicator_availability")
+    avail_map = avail if isinstance(avail, dict) else None
+    indicators = layout.get("indicators", {})
+    if isinstance(indicators, dict):
+        for key, cfg in indicators.items():
+            if not isinstance(cfg, dict):
+                continue
+            if not cfg.get("enabled", True):
+                continue
+            if avail_map is not None and not avail_map.get(key, True):
+                continue
+            if key == "time_display":
+                if not any(
+                    cfg.get(flag, True)
+                    for flag in ("show_date", "show_time", "show_elapsed", "show_avg_speed")
+                ):
+                    continue
+            return True
+    custom_texts = layout.get("custom_texts", [])
+    if isinstance(custom_texts, list):
+        for ct in custom_texts:
+            if isinstance(ct, dict) and ct.get("enabled", True) and str(ct.get("text", "")).strip():
+                return True
+    return False
+
+
 def describe_intel_step_error(code: int) -> str:
     return _INTEL_STEP_ERROR_DESCRIPTIONS.get(int(code), f"nieznany kod bledu kroku ({code})")
 
@@ -4804,21 +4834,31 @@ def export_intel_native_d3d11(
 
 
 
-    overlay_w, overlay_h = intel_native_exporter_overlay_size()
-
-    frame_size = overlay_w * overlay_h * 4  # 14,745,600 bytes
-
-    env_w = sc_h_env("INTEL_HUD_WORKERS")
-
-    env_pf = sc_h_env("INTEL_HUD_PREFETCH")
-
-    n_workers = prod_cfg.hud_workers
-
-    MAX_IN_FLIGHT = prod_cfg.hud_prefetch
-
-    shm_pool = SharedFramePool(MAX_IN_FLIGHT, frame_size)
-
-    shm_names = shm_pool.shm_names()
+    overlay_w, overlay_h = intel_native_exporter_overlay_size()
+    frame_size = overlay_w * overlay_h * 4  # 14,745,600 bytes
+    env_w = sc_h_env("INTEL_HUD_WORKERS")
+    env_pf = sc_h_env("INTEL_HUD_PREFETCH")
+    pkg_mode = (sc_h_env("INTEL_PACKAGE_MODE", "FULL") or "FULL").upper()
+    _auto_vo_enabled = (sc_h_env("INTEL_AUTO_VIDEO_ONLY", "1") or "1").strip().lower() not in ("0", "false", "no", "off")
+    _auto_video_only = False
+    if pkg_mode != "VIDEO_ONLY" and _auto_vo_enabled and not _has_any_active_hud_indicator(layout):
+        pkg_mode = "VIDEO_ONLY"
+        _auto_video_only = True
+        _vo_msg = "[INTEL NATIVE] Auto VIDEO_ONLY active: 0 active HUD indicators (0 HUD workers, 0 SHM buffers)"
+        render_print(_vo_msg, flush=True)
+        if export_log_path:
+            from src.export_log import append_export_log
+            append_export_log(export_log_path, _vo_msg)
+    if pkg_mode == "VIDEO_ONLY":
+        n_workers = 0
+        MAX_IN_FLIGHT = 0
+        shm_pool = None
+        shm_names = []
+    else:
+        n_workers = prod_cfg.hud_workers
+        MAX_IN_FLIGHT = prod_cfg.hud_prefetch
+        shm_pool = SharedFramePool(MAX_IN_FLIGHT, frame_size)
+        shm_names = shm_pool.shm_names()
 
 
 
@@ -4872,13 +4912,14 @@ def export_intel_native_d3d11(
 
 
 
-    def _hud_job(frame_index: int, slot: int) -> tuple:
-
-        if job_records:
-
-            return (frame_index, slot, False, telemetry_cache.record(frame_index))
-
-        return (frame_index, slot)
+    slot_prev_rects: list[Optional[list[tuple[int, int, int, int]]]] = [None] * max(1, MAX_IN_FLIGHT)
+    _regional_clear_enabled = (sc_h_env("INTEL_SHM_REGIONAL_CLEAR", "1") or "1").strip().lower() not in ("0", "false", "no", "off")
+
+    def _hud_job(frame_index: int, slot: int) -> tuple:
+        prev_rects = slot_prev_rects[slot] if (_regional_clear_enabled and slot < len(slot_prev_rects)) else None
+        if job_records:
+            return (frame_index, slot, False, telemetry_cache.record(frame_index), 0, False, prev_rects)
+        return (frame_index, slot, False, None, 0, False, prev_rects)
 
 
 
@@ -4926,23 +4967,18 @@ def export_intel_native_d3d11(
 
     # hand it to the HUD workers in memory; the export never fetches tiles.
 
-    from src.project_preparation import map_export_gate, export_map_seed, media_window
-
-    t_map_gate = time.perf_counter()
-
-    map_ok, map_message, map_reqs = map_export_gate(
-
-        layout, gps_track, "intel", overlay_w, media_window(video_timeline, start_dt_utc, duration_s))
-
-    if not map_ok:
-
-        raise RuntimeError(map_message)
-
-    map_session_seed = export_map_seed(map_reqs)
-
-    render_print(f"[INTEL MAP PREPARED] tiles={len((map_session_seed or {}).get('tiles', {}))} "
-
-                 f"gate_ms={(time.perf_counter() - t_map_gate) * 1000.0:.1f} network=0", flush=True)
+    if pkg_mode == "VIDEO_ONLY":
+        map_session_seed = None
+    else:
+        from src.project_preparation import map_export_gate, export_map_seed, media_window
+        t_map_gate = time.perf_counter()
+        map_ok, map_message, map_reqs = map_export_gate(
+            layout, gps_track, "intel", overlay_w, media_window(video_timeline, start_dt_utc, duration_s))
+        if not map_ok:
+            raise RuntimeError(map_message)
+        map_session_seed = export_map_seed(map_reqs)
+        render_print(f"[INTEL MAP PREPARED] tiles={len((map_session_seed or {}).get('tiles', {}))} "
+                     f"gate_ms={(time.perf_counter() - t_map_gate) * 1000.0:.1f} network=0", flush=True)
 
 
 
@@ -4993,14 +5029,51 @@ def export_intel_native_d3d11(
 
 
 
-    out_pts = ctypes.c_int64()
-
-    out_pts_sec = ctypes.c_double()
-
-
-
-    pkg_mode = (sc_h_env("INTEL_PACKAGE_MODE", "FULL") or "FULL").upper()
-
+    out_pts = ctypes.c_int64()
+    out_pts_sec = ctypes.c_double()
+    exact_dirty_upload_cfg = (sc_h_env("INTEL_EXACT_DIRTY_UPLOAD", "0") or "0").strip().lower() in ("1", "true", "yes", "on")
+    periodic_diag = None
+    diag_interval_s = 10.0
+    try:
+        from src.monitoring.intel_periodic_diag import (
+            IntelPeriodicDiagnostics,
+            is_intel_periodic_diag_enabled,
+        )
+        if is_intel_periodic_diag_enabled():
+            periodic_diag = IntelPeriodicDiagnostics()
+            diag_interval_s = periodic_diag.interval_s
+            periodic_diag.start()
+    except Exception:
+        periodic_diag = None
+
+    def _emit_periodic_10s_diag(fps_now: float, win_s: float, win_frames: int) -> None:
+        if periodic_diag is None:
+            return
+        try:
+            _d_stats = IntelNativePipelineStats()
+            native_lib.intel_native_pipeline_get_stats(ctypes.byref(_d_stats))
+            _d_stage = None
+            if hasattr(native_lib, "intel_native_pipeline_get_stage_timing"):
+                _st = IntelStageTiming(struct_size=ctypes.sizeof(IntelStageTiming))
+                if native_lib.intel_native_pipeline_get_stage_timing(ctypes.byref(_st)) == 0:
+                    _d_stage = _st
+            _line = periodic_diag.format_tick(
+                frames_rendered=frames_rendered,
+                total_frames=total_frames,
+                elapsed_s=fps_now - t_render_start,
+                window_s=win_s,
+                window_frames=win_frames,
+                total_hud_wait_s=total_hud_wait_s,
+                native_stats=_d_stats,
+                stage_timing=_d_stage,
+            )
+            render_print(_line, flush=True)
+            if export_log_path:
+                from src.export_log import append_export_log
+                append_export_log(export_log_path, _line)
+        except Exception:
+            pass
+
     bounds_audit_path = sc_h_env("INTEL_BOUNDS_AUDIT_JSON")
 
     bounds_audit = None
@@ -5296,30 +5369,80 @@ def export_intel_native_d3d11(
 
 
 
-                frames_rendered += 1
-
-                if frames_rendered == 1:
-
-                    first_frame_latency = time.perf_counter() - t_render_start
-
-                if export_log_path:
-
-                    from src.export_log import append_export_log
-
-                    append_export_log(export_log_path, f"[INTEL NATIVE] First frame latency: {first_frame_latency:.3f} s")
-
-
-
-                _report_stream_progress(
-
-                    _encoded_for_progress(frames_rendered), total_frames, t_render_start,
-
-                    progress_cb, on_render_progress, target_fps,
-
-
-
-                    profile_name="INTEL_NATIVE_7E_ASYNC"
-
+                frames_rendered += 1
+                fps_now = time.perf_counter()
+                if frames_rendered == 1:
+                    first_frame_latency = fps_now - t_render_start
+                    if export_log_path:
+                        from src.export_log import append_export_log
+                        append_export_log(export_log_path, f"[INTEL NATIVE] First frame latency: {first_frame_latency:.3f} s")
+                if fps_now - fps_sample_time >= diag_interval_s:
+                    _win_s = fps_now - fps_sample_time
+                    _win_f = frames_rendered - fps_sample_frame
+                    render_print(f"[INTEL FPS 10S] frame={frames_rendered} elapsed_s={fps_now-t_render_start:.6f} window_s={_win_s:.6f} fps={_win_f/_win_s:.6f}", flush=True)
+                    _emit_periodic_10s_diag(fps_now, _win_s, _win_f)
+                    fps_sample_time, fps_sample_frame = fps_now, frames_rendered
+                if frames_rendered in quartile_frames:
+                    render_print(f"[INTEL QUARTILE] frame={frames_rendered} elapsed_s={fps_now-t_render_start:.9f}", flush=True)
+                preview_enabled = preview_channel is None or preview_channel.is_enabled()
+                if preview_queue is not None and not preview_enabled:
+                    if preview_resources_active:
+                        if release_preview is not None:
+                            release_preview()
+                        preview_resources_active = False
+                        p010_readback_buf = None
+                        preview_pending_meta = None
+                        preview_ticket = None
+                        preview_next_at = 0.0
+                elif preview_queue is not None and (preview_pending_meta is not None or time.perf_counter() >= max(preview_next_at, preview_channel.next_capture_at() if preview_channel is not None else 0.0)) and preview_queue.empty():
+                    t_tap_0 = time.perf_counter()
+                    if preview_pending_meta is None:
+                        preview_next_at = t_tap_0 + preview_request_interval_s
+                        preview_ticket = preview_channel.try_acquire() if preview_channel is not None else True
+                    if preview_ticket is not None:
+                        try:
+                            if sdr_bgra_tap is None and scaled_tap is None:
+                                raise RuntimeError("small asynchronous GPU tap ABI unavailable; preview skipped")
+                            tap_is_bgra = sdr_bgra_tap is not None
+                            tap_bytes = req_bgra_bytes if tap_is_bgra else req_p010_bytes
+                            if p010_readback_buf is None or len(p010_readback_buf) != tap_bytes:
+                                p010_readback_buf = (ctypes.c_char * tap_bytes)()
+                            was_pending = preview_pending_meta is not None
+                            if not was_pending:
+                                preview_pending_meta = (frames_rendered, int(out_pts.value), float(out_pts_sec.value))
+                            preview_resources_active = True
+                            if tap_is_bgra:
+                                rc_vp = sdr_bgra_tap(p010_readback_buf, tap_bytes, 1 if (effective_rotation % 360 == 180) else 0)
+                            else:
+                                rc_vp = scaled_tap(p010_readback_buf, tap_bytes)
+                            call_ms = (time.perf_counter() - t_tap_0) * 1000.0
+                            key = "poll_pending_ms" if was_pending and rc_vp == 1 else ("poll_ready_ms" if was_pending else "submit_ms")
+                            preview_profile[key].append(call_ms)
+                            if rc_vp == 0:
+                                tap_frame, tap_pts, tap_pts_sec = preview_pending_meta
+                                preview_queue.put_nowait((ctypes.string_at(p010_readback_buf, tap_bytes), tap_pts, tap_pts_sec, tap_w, tap_h, preview_ticket, tap_is_bgra))
+                                preview_capture_ms.append((time.perf_counter()-t_tap_0)*1000)
+                                preview_pending_meta = None
+                                preview_ticket = None
+                            elif rc_vp != 1:
+                                raise RuntimeError(f"small asynchronous GPU tap rc={rc_vp}; preview skipped")
+                        except Exception as exc:
+                            preview_dropped += 1
+                            if preview_channel is not None:
+                                preview_channel.release(preview_ticket)
+                            preview_ticket = None
+                            preview_pending_meta = None
+                            preview_next_at = time.perf_counter() + preview_retry_interval_s
+                            if release_preview is not None:
+                                release_preview()
+                            preview_resources_active = False
+                            p010_readback_buf = None
+                            if preview_dropped == 1:
+                                render_print(f"[INTEL PREVIEW ERROR] {exc}", flush=True)
+                _report_stream_progress(
+                    _encoded_for_progress(frames_rendered), total_frames, t_render_start,
+                    progress_cb, on_render_progress, target_fps,
+                    profile_name="INTEL_NATIVE_7E_ASYNC"
                 )
 
         else:
@@ -5334,23 +5457,27 @@ def export_intel_native_d3d11(
 
             # spawned HUD workers start in parallel instead of one by one.
 
-            from src.ffmpeg.shared_memory import _init_intel_worker_with_shm
-
-            hud_initializer = _init_intel_worker_with_shm
-
-            hud_initargs = (shm_names, frame_size, init_args, map_session_seed)
-
-            if (sc_h_env("INTEL_HUD_INIT_BLOB", "1") or "1").strip() != "0":
-
-                try:
-
-                    from src.ffmpeg.shared_memory import WorkerInitBlob, _init_worker_with_shm_blob_seeded
-
-                    # The prepared project imagery travels with the init payload.
-
-                    init_blob = WorkerInitBlob({"init_args": _hud_init_args(worker_telemetry_cache, worker_lean=True),
-
-                                                "map_session_seed": map_session_seed})
+            from src.ffmpeg.shared_memory import _init_intel_worker_with_shm
+            from src.moving_map import probe_trackup_rotate_impl
+
+            _trackup_env = sc_h_env("HUD_TRACKUP_FAST")
+            _trackup_fast_enable = not (_trackup_env is not None and _trackup_env.strip().lower() in ("0", "false", "no", "off"))
+            _rot_info = probe_trackup_rotate_impl(force_enable=_trackup_fast_enable) if _trackup_fast_enable else {"implementation": "pillow", "dll": "disabled_by_env"}
+            _rot_msg = f"[INTEL MAP ROTATION] implementation={_rot_info['implementation']} dll={_rot_info['dll']}"
+            render_print(_rot_msg, flush=True)
+            if export_log_path:
+                from src.export_log import append_export_log
+                append_export_log(export_log_path, _rot_msg)
+
+            hud_initializer = _init_intel_worker_with_shm
+            hud_initargs = (shm_names, frame_size, init_args, map_session_seed, _trackup_fast_enable)
+            if (sc_h_env("INTEL_HUD_INIT_BLOB", "1") or "1").strip() != "0":
+                try:
+                    from src.ffmpeg.shared_memory import WorkerInitBlob, _init_worker_with_shm_blob_seeded
+                    # The prepared project imagery travels with the init payload.
+                    init_blob = WorkerInitBlob({"init_args": _hud_init_args(worker_telemetry_cache, worker_lean=True),
+                                                "map_session_seed": map_session_seed,
+                                                "trackup_fast": _trackup_fast_enable})
 
 
 
@@ -5448,19 +5575,24 @@ def export_intel_native_d3d11(
 
                     result = fut.result()
 
-                    res_frame_idx, res_slot = result[:2]
-
-                    frame_paint_bounds = result[2] if len(result) == 3 and isinstance(result[2], dict) else None
-
-                    if bounds_audit is not None:
-
-                        # Explicit acceptance diagnostic only; disabled in production and performance runs.
-
-                        current = np.ndarray((overlay_h, overlay_w, 4), dtype=np.uint8,
-
-                                             buffer=shm_pool._shm_blocks[res_slot].buf)
-
-                        for left, top, right, bottom in bounds_audit["tracker"].observe(frame_paint_bounds):
+                    res_frame_idx, res_slot = result[:2]
+                    frame_paint_bounds = result[2] if len(result) >= 3 and isinstance(result[2], dict) else None
+                    frame_paint_tokens = result[3] if len(result) >= 4 and isinstance(result[3], dict) else None
+                    _active_tokens = frame_paint_tokens if exact_dirty_upload_cfg else None
+                    if _regional_clear_enabled and res_slot < len(slot_prev_rects):
+                        if frame_paint_bounds is not None:
+                            slot_prev_rects[res_slot] = [
+                                (math.floor(bx) - 2, math.floor(by) - 2, math.ceil(bx + bw) + 2, math.ceil(by + bh) + 2)
+                                for bx, by, bw, bh in frame_paint_bounds.values()
+                                if all(math.isfinite(v) for v in (bx, by, bw, bh)) and bw >= 0 and bh >= 0
+                            ]
+                        else:
+                            slot_prev_rects[res_slot] = None
+                    if bounds_audit is not None:
+                        # Explicit acceptance diagnostic only; disabled in production and performance runs.
+                        current = np.ndarray((overlay_h, overlay_w, 4), dtype=np.uint8,
+                                             buffer=shm_pool._shm_blocks[res_slot].buf)
+                        for left, top, right, bottom in bounds_audit["tracker"].observe(frame_paint_bounds, tokens=_active_tokens):
 
                             bounds_audit["image"][top:bottom, left:right] = current[top:bottom, left:right]
 
@@ -5564,9 +5696,8 @@ def export_intel_native_d3d11(
 
                     elif multirect_upload_cfg:
 
-                        if frames_rendered == 0 or step_hud_bytes is None:
-
-                            dirty_tracker.observe(frame_paint_bounds, policy=multirect_policy)
+                        if frames_rendered == 0 or step_hud_bytes is None:
+                            dirty_tracker.observe(frame_paint_bounds, policy=multirect_policy, tokens=_active_tokens)
 
                             sts = native_lib.intel_native_pipeline_step_regions(
 
@@ -5582,9 +5713,8 @@ def export_intel_native_d3d11(
 
                             )
 
-                        else:
-
-                            dirty_rects = dirty_tracker.observe(frame_paint_bounds, policy=multirect_policy)
+                        else:
+                            dirty_rects = dirty_tracker.observe(frame_paint_bounds, policy=multirect_policy, tokens=_active_tokens)
 
                             if len(dirty_rects) == 0:
 
@@ -5853,10 +5983,11 @@ def export_intel_native_d3d11(
 
                     fps_now = time.perf_counter()
 
-                    if fps_now-fps_sample_time >= 10:
-
-                        render_print(f"[INTEL FPS 10S] frame={frames_rendered} elapsed_s={fps_now-t_render_start:.6f} window_s={fps_now-fps_sample_time:.6f} fps={(frames_rendered-fps_sample_frame)/(fps_now-fps_sample_time):.6f}",flush=True)
-
+                    if fps_now - fps_sample_time >= diag_interval_s:
+                        _win_s = fps_now - fps_sample_time
+                        _win_f = frames_rendered - fps_sample_frame
+                        render_print(f"[INTEL FPS 10S] frame={frames_rendered} elapsed_s={fps_now-t_render_start:.6f} window_s={_win_s:.6f} fps={_win_f/_win_s:.6f}", flush=True)
+                        _emit_periodic_10s_diag(fps_now, _win_s, _win_f)
                         fps_sample_time, fps_sample_frame = fps_now, frames_rendered
 
                     if frames_rendered in quartile_frames:
@@ -6032,8 +6163,9 @@ def export_intel_native_d3d11(
 
     finally:
 
-        if preview_stop is not None:
-
+        if periodic_diag is not None:
+            periodic_diag.stop()
+        if preview_stop is not None:
             preview_stop.set()
 
         if preview_channel is not None:
@@ -6113,7 +6245,8 @@ def export_intel_native_d3d11(
             if progress_cb:
                 progress_cb(frames_rendered, "Finalizacja: domykanie strumienia i kontenera...")
 
-        shm_pool.close()
+        if shm_pool is not None:
+            shm_pool.close()
 
 
 

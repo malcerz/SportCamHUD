@@ -538,6 +538,8 @@ class ProjectMapPreparation:
                  on_progress: Optional[Callable[[int, int], None]] = None,
                  on_done: Optional[Callable[[bool, str], None]] = None) -> bool:
         """Start preparing ``requirements``; ``False`` when already prepared/running."""
+        if contract.export_active:
+            return False
         with self._lock:
             if signature == self.signature and self.state in ("preparing", "ready"):
                 if self.state == "ready" and on_done is not None:

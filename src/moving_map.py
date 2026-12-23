@@ -67,39 +67,120 @@ def track_up_rotation_degrees(heading: float | None) -> float:
 
 
 _FAST_ROTATE = None   # None = not tried, False = unavailable, else the loaded C function
+_FAST_ROTATE_DLL_PATH: Optional[str] = None
+_TRACKUP_FAST_PROCESS_OVERRIDE: Optional[bool] = None
+
+
+def set_trackup_fast_enabled(enabled: Optional[bool]) -> None:
+    """Enable or disable native Track-Up map rotation locally in this process.
+
+    Passing ``True`` activates ``sc_h_trackup_rotate.dll`` without mutating
+    global environment variables (preventing leakage to other backends).
+    Passing ``False`` forces Pillow fallback; ``None`` restores env-driven behavior.
+    """
+    global _FAST_ROTATE, _TRACKUP_FAST_PROCESS_OVERRIDE
+    _TRACKUP_FAST_PROCESS_OVERRIDE = enabled
+    _FAST_ROTATE = None
+
+
+def _is_trackup_fast_requested() -> bool:
+    """Return whether native Track-Up map rotation should be used in this process."""
+    raw = sc_h_env("HUD_TRACKUP_FAST")
+    if raw is not None and raw.strip() != "":
+        val = raw.strip().lower()
+        if val in ("0", "false", "no", "off"):
+            return False
+        if val in ("1", "true", "yes", "on"):
+            return True
+    if _TRACKUP_FAST_PROCESS_OVERRIDE is not None:
+        return bool(_TRACKUP_FAST_PROCESS_OVERRIDE)
+    return False
+
+
+def _resolve_trackup_rotate_dll_path() -> Path:
+    """Resolve sc_h_trackup_rotate.dll via runtime_paths (dev, EXE, MSIX)."""
+    try:
+        from src.runtime_paths import get_runtime_dir
+        return get_runtime_dir() / "generic" / "bin" / "sc_h_trackup_rotate.dll"
+    except Exception:
+        return Path(__file__).resolve().parent.parent / "runtime" / "generic" / "bin" / "sc_h_trackup_rotate.dll"
+
+
+def _cpu_supports_avx2() -> bool:
+    """Best-effort check whether the host CPU supports AVX2 instructions."""
+    try:
+        import ctypes
+        # Windows IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE=40)
+        return bool(ctypes.windll.kernel32.IsProcessorFeaturePresent(40))
+    except Exception:
+        return False
 
 
 def _fast_rotate_function():
-    """P2.E (Generic only): bit-exact native replacement of Pillow's BICUBIC transform of the Track-Up viewport.
+    """Bit-exact native replacement of Pillow's BICUBIC transform of the Track-Up viewport.
 
-    Active only when SC_H_HUD_TRACKUP_FAST=1 (or TELEM_HUD_TRACKUP_FAST=1) is in the environment (set by the Generic export for its HUD workers).
-    Any problem (missing DLL, load error) silently keeps the Pillow path, which produces the identical pixels."""
-    global _FAST_ROTATE
+    Active when enabled via ``set_trackup_fast_enabled(True)`` (Intel Native HUD workers)
+    or ``SC_H_HUD_TRACKUP_FAST=1`` (Generic D3D11 HUD workers).
+    Any problem (missing DLL, load error) silently keeps the Pillow path, which produces identical pixels.
+    """
+    global _FAST_ROTATE, _FAST_ROTATE_DLL_PATH
     if _FAST_ROTATE is None:
         _FAST_ROTATE = False
-        if sc_h_env("HUD_TRACKUP_FAST") == "1":
+        _FAST_ROTATE_DLL_PATH = None
+        if _is_trackup_fast_requested():
             try:
                 import ctypes
-                try:
-                    from src.runtime_paths import get_runtime_dir
-                    _dll_path = get_runtime_dir() / "generic" / "bin" / "sc_h_trackup_rotate.dll"
-                except Exception:
-                    _dll_path = Path(__file__).resolve().parent.parent / "runtime" / "generic" / "bin" / "sc_h_trackup_rotate.dll"
+                _dll_path = _resolve_trackup_rotate_dll_path()
+                if not _dll_path.is_file():
+                    return _FAST_ROTATE
                 dll = ctypes.CDLL(str(_dll_path))
                 fn = dll.sc_h_trackup_rotate_bicubic_rgba
                 fn.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_double),
                                ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p]
                 fn.restype = ctypes.c_int
                 _FAST_ROTATE = fn
+                _FAST_ROTATE_DLL_PATH = str(_dll_path)
             except Exception:
                 _FAST_ROTATE = False
+                _FAST_ROTATE_DLL_PATH = None
     return _FAST_ROTATE
 
 
-def _rotate_track_up_viewport_fast(fn, image: Image.Image, coeffs, offset: int, output: int):
+def probe_trackup_rotate_impl(*, force_enable: bool = False) -> dict[str, str]:
+    """Probe the active Track-Up map rotation backend without mutating permanent state."""
+    dll_path = _resolve_trackup_rotate_dll_path()
+    prev_override = _TRACKUP_FAST_PROCESS_OVERRIDE
+    prev_fn = _FAST_ROTATE
+    prev_path = _FAST_ROTATE_DLL_PATH
+    try:
+        if force_enable:
+            set_trackup_fast_enabled(True)
+        fn = _fast_rotate_function()
+        if fn:
+            impl = "native_avx2" if _cpu_supports_avx2() else "native_scalar"
+            return {"implementation": impl, "dll": _FAST_ROTATE_DLL_PATH or str(dll_path)}
+        return {"implementation": "pillow", "dll": str(dll_path)}
+    finally:
+        if force_enable:
+            globals()["_TRACKUP_FAST_PROCESS_OVERRIDE"] = prev_override
+            globals()["_FAST_ROTATE"] = prev_fn
+            globals()["_FAST_ROTATE_DLL_PATH"] = prev_path
+
+
+def _rotate_track_up_viewport_fast(
+    fn, image: Image.Image, coeffs, offset: int, output: int, *, opaque: bool = False,
+):
     import ctypes
     data = (ctypes.c_double * 6)(*coeffs)
     out = ctypes.create_string_buffer(output * output * 4)
+    if opaque:
+        # When every source pixel has alpha == 255, RGBA and premultiplied RGBa
+        # are byte-for-byte identical, avoiding two full-buffer format conversions.
+        rc = fn(image.tobytes(), image.width, image.height, data, offset, offset, output, output,
+                bytes((30, 30, 30, 255)), out)
+        if rc != 0:
+            return None
+        return Image.frombytes("RGBA", (output, output), out.raw)
     # Pillow transforms RGBA through the premultiplied "RGBa" image; the fill colour is written raw into it.
     rc = fn(image.convert("RGBa").tobytes(), image.width, image.height, data, offset, offset, output, output,
             bytes((30, 30, 30, 255)), out)
@@ -108,7 +189,9 @@ def _rotate_track_up_viewport_fast(fn, image: Image.Image, coeffs, offset: int, 
     return Image.frombuffer("RGBa", (output, output), out, "raw", "RGBa", 0, 1).convert("RGBA")
 
 
-def _rotate_track_up_viewport(image: Image.Image, angle: float, output: int) -> Image.Image:
+def _rotate_track_up_viewport(
+    image: Image.Image, angle: float, output: int, *, opaque: bool = False,
+) -> Image.Image:
     """Pillow rotate(BICUBIC) + centre crop, omitting unused bottom/right overscan.
 
     Use the same inverse affine matrix and 15-digit trig rounding as Pillow's
@@ -131,7 +214,9 @@ def _rotate_track_up_viewport(image: Image.Image, angle: float, output: int) -> 
     if image.mode == "RGBA":
         fn = _fast_rotate_function()
         if fn:
-            fast = _rotate_track_up_viewport_fast(fn, image, (a, b, tx, d, e, ty), offset, output)
+            fast = _rotate_track_up_viewport_fast(
+                fn, image, (a, b, tx, d, e, ty), offset, output, opaque=opaque,
+            )
             if fast is not None:
                 return fast
     rotated = image.transform(

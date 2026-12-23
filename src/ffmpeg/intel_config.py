@@ -17,15 +17,61 @@ Semantics:
 from __future__ import annotations
 
 import os
-from typing import NamedTuple
+import re
+from typing import NamedTuple, Optional
 
 # Validated production defaults (One Source of Truth)
 DEFAULT_INTEL_HUD_MULTIRECT: bool = True
 DEFAULT_INTEL_HUD_WORKERS: int = 4
+DEFAULT_INTEL_LOW_TDP_HUD_WORKERS: int = 2
 DEFAULT_INTEL_HUD_PREFETCH: int = 8
 DEFAULT_INTEL_HUD_TEXTURE_RING: int = 1
 DEFAULT_INTEL_VP_RING: int = 8
 DEFAULT_INTEL_ENCODE_ASYNC: int = 8
+
+_INTEL_U_SERIES_RE = re.compile(
+    r"\b(?:i[3579]-\d{4,5}U\d?|Ultra\s+\d+\s+\d{3}U|Core\s+\d+\s+\d{3}U)\b",
+    re.IGNORECASE,
+)
+
+
+def _detect_host_cpu_name() -> str:
+    """Return raw host CPU model string (Windows registry with platform fallback)."""
+    try:
+        import winreg
+        key = winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+        )
+        val, _ = winreg.QueryValueEx(key, "ProcessorNameString")
+        winreg.CloseKey(key)
+        raw = str(val).strip()
+        if raw:
+            return raw
+    except Exception:
+        pass
+    try:
+        import platform
+        return (platform.processor() or "").strip()
+    except Exception:
+        return ""
+
+
+def is_intel_low_tdp_u_series_cpu(cpu_name: Optional[str] = None) -> bool:
+    """Return True for recognized low-TDP Intel mobile U-series SoCs (e.g. i7-1265U, Ultra 5 225U).
+
+    On 12-15 W U-series packages where CPU and Iris Xe / Arc iGPU share one tight
+    power envelope, 2 HUD workers maximize both FPS and FPS/W without starving
+    the hardware encoder. Desktop, H/HX/HK, and unrecognized CPUs return False
+    and retain the 4-worker default.
+    """
+    raw = _detect_host_cpu_name() if cpu_name is None else str(cpu_name)
+    if not raw:
+        return False
+    clean = re.sub(r"\s+", " ", raw.replace("(R)", "").replace("(TM)", "")).strip()
+    if "intel" not in clean.lower():
+        return False
+    return bool(_INTEL_U_SERIES_RE.search(clean))
 
 
 def get_intel_hud_multirect() -> bool:
@@ -49,12 +95,13 @@ def get_intel_hud_multirect() -> bool:
     return DEFAULT_INTEL_HUD_MULTIRECT
 
 
-def get_intel_hud_workers() -> int:
+def get_intel_hud_workers(cpu_name: Optional[str] = None) -> int:
     """Resolve HUD worker process count.
     
     Semantics:
-    - SC_H_INTEL_HUD_WORKERS / TELEM_INTEL_HUD_WORKERS unset -> production default 4
-    - explicit valid environment value -> override default
+    - explicit valid SC_H_INTEL_HUD_WORKERS / TELEM_INTEL_HUD_WORKERS -> override default
+    - recognized Intel low-TDP U-series mobile CPU -> 2 workers (empirical optimum)
+    - desktop, H/HX/HK, or unrecognized Intel CPU -> production default 4
     """
     from src.sc_h_env import sc_h_env
 
@@ -63,6 +110,8 @@ def get_intel_hud_workers() -> int:
         val = int(raw.strip())
         if val > 0:
             return val
+    if is_intel_low_tdp_u_series_cpu(cpu_name):
+        return DEFAULT_INTEL_LOW_TDP_HUD_WORKERS
     return DEFAULT_INTEL_HUD_WORKERS
 
 

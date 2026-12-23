@@ -501,6 +501,9 @@ def apply_map_shape(img, shape: str, corner_radius=16., border_width=0., border_
     return Image.alpha_composite(styled, border)
 
 
+_MAP_OPACITY_LUTS: dict[float, list[int]] = {}
+
+
 def apply_map_opacity(img, raw_opacity: Any):
     """Apply opacity (0.0..1.0) to a rendered map image.
 
@@ -518,9 +521,16 @@ def apply_map_opacity(img, raw_opacity: Any):
         if op < 1.0:
             if img.mode != "RGBA":
                 img = img.convert("RGBA")
-            r, g, b, a = img.split()
-            a = a.point(lambda p: int(round(p * op)))
-            return Image.merge("RGBA", (r, g, b, a))
+            else:
+                img = img.copy()
+            lut = _MAP_OPACITY_LUTS.get(op)
+            if lut is None:
+                lut = [int(round(p * op)) for p in range(256)]
+                if len(_MAP_OPACITY_LUTS) >= 64:
+                    _MAP_OPACITY_LUTS.clear()
+                _MAP_OPACITY_LUTS[op] = lut
+            img.putalpha(img.getchannel("A").point(lut))
+            return img
     except Exception:
         pass
     return img

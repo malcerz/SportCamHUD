@@ -412,19 +412,41 @@ def rotated_paste(
         x = cw - ux - eff_w
         y = ch - uy - eff_h
         rot_eff = (rotation + 180) % 360
-        if rot_eff == 90:
-            overlay = overlay.transpose(Image.Transpose.ROTATE_90)
-        elif rot_eff == 180:
-            overlay = overlay.transpose(Image.Transpose.ROTATE_180)
-        elif rot_eff == 270:
-            overlay = overlay.transpose(Image.Transpose.ROTATE_270)
     else:
-        if rotation == 90:
-            overlay = overlay.transpose(Image.Transpose.ROTATE_90)
-        elif rotation == 180:
-            overlay = overlay.transpose(Image.Transpose.ROTATE_180)
-        elif rotation == 270:
-            overlay = overlay.transpose(Image.Transpose.ROTATE_270)
+        rot_eff = rotation
+
+    if rot_eff in (90, 180, 270):
+        # For explicitly immutable cached widgets, reuse the transposed image
+        # (and its cached _bbox) instead of calling Pillow transpose every frame.
+        if getattr(overlay, "_immutable_cached", False):
+            rc = getattr(overlay, "_rot_cache", None)
+            if rc is None:
+                rc = {}
+                try:
+                    overlay._rot_cache = rc
+                except Exception:
+                    rc = None
+            cached_rot = rc.get(rot_eff) if rc is not None else None
+            if cached_rot is not None:
+                overlay = cached_rot
+            else:
+                if rot_eff == 90:
+                    overlay = overlay.transpose(Image.Transpose.ROTATE_90)
+                elif rot_eff == 180:
+                    overlay = overlay.transpose(Image.Transpose.ROTATE_180)
+                else:
+                    overlay = overlay.transpose(Image.Transpose.ROTATE_270)
+                if rc is not None:
+                    rc[rot_eff] = overlay
+        else:
+            if rot_eff == 90:
+                overlay = overlay.transpose(Image.Transpose.ROTATE_90)
+            elif rot_eff == 180:
+                overlay = overlay.transpose(Image.Transpose.ROTATE_180)
+            else:
+                overlay = overlay.transpose(Image.Transpose.ROTATE_270)
+
+    if not canvas_rot180:
         x = int(round(center_x - overlay.width / 2.0)) - coordinate_offset[0]
         y = int(round(center_y - overlay.height / 2.0)) - coordinate_offset[1]
 

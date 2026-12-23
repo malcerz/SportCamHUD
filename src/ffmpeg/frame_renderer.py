@@ -64,6 +64,7 @@ def render_overlay_frame(
     target_image: Optional[Image.Image] = None,
     breakdown: Optional[dict[str, float]] = None,
     paint_bounds: Optional[dict] = None,
+    paint_tokens: Optional[dict] = None,
 ) -> Any:
     """Render a single overlay frame – returns PIL Image RGBA. Uses WORKER_CACHE."""
     video_width = WORKER_CACHE["video_width"]
@@ -323,6 +324,7 @@ def render_overlay_frame(
 target_image=target_image,
             indicator_availability=data.get("indicator_availability"),
             _bboxes=paint_bounds,
+            _paint_tokens=paint_tokens,
         )
         if hud_bbox:
             hx, hy, hw, hh = hud_bbox

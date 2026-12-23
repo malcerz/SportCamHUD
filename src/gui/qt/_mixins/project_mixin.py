@@ -1674,7 +1674,11 @@ class ProjectMixin:
         from src.project_preparation import ProjectMapPreparation, contract as _prep_contract, map_requirements, map_signature
 
         render_worker = getattr(self, "render_worker_thread", None)
-        if _prep_contract.export_active or (render_worker is not None and render_worker.is_alive()):
+        if (
+            _prep_contract.export_active
+            or bool(getattr(self, "_rendering", False))
+            or (render_worker is not None and render_worker.is_alive())
+        ):
             return
 
         mgr = ProjectMapPreparation.instance()
@@ -1809,6 +1813,16 @@ class ProjectMixin:
             if token != getattr(self, "_project_map_token", 0):
 
                 return  # superseded by a newer request
+
+            _rw = getattr(self, "render_worker_thread", None)
+            if (
+                _prep_contract.export_active
+                or bool(getattr(self, "_rendering", False))
+                or (_rw is not None and _rw.is_alive())
+            ):
+                if getattr(self, "_project_map_pending_signature", None) == signature:
+                    self._project_map_pending_signature = None
+                return
 
             mgr.schedule(signature, reqs, on_progress=progress, on_done=finished)
 

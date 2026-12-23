@@ -464,8 +464,16 @@ class PreviewMixin:
             self._preview_dpr = dpr
             # The Preview map zoom changes only at 960*2**k; prepare that
             # zoom's tiles when the window crosses a bucket (missing only).
-            from src.project_preparation import preview_canvas_bucket
+            # Never schedule background map preparation while an export is active.
+            from src.project_preparation import contract as _prep_contract, preview_canvas_bucket
+            _render_worker = getattr(self, "render_worker_thread", None)
+            _export_running = (
+                _prep_contract.export_active
+                or bool(getattr(self, "_rendering", False))
+                or (_render_worker is not None and _render_worker.is_alive())
+            )
             if (cur_w is None or preview_canvas_bucket(cur_w) != preview_canvas_bucket(w)) \
+                    and not _export_running \
                     and getattr(self, "project_ready", False) and hasattr(self, "_trigger_map_background_prefetch"):
                 self._trigger_map_background_prefetch(reason="preview_zoom_bucket")
             new_target = f"{w}x{h}@{dpr:.2f}"
