@@ -6,6 +6,7 @@ and gpmf-parser, bypassing FFmpeg raw stream extraction and Python byte decoding
 
 from __future__ import annotations
 
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -208,6 +209,19 @@ def _get_native_module():
     return _native_module
 
 
+# Compass API of the native module (P10.61E3): extract_orientation, integrate_gyro_attitude,
+# apply_reference_correction and the "orientation" entry of extract_gpmf_dict.
+COMPASS_API_VERSION = 1
+
+
+def compass_native_module():
+    """Native module with the compass API, or None (older binary / SC_H_COMPASS_NATIVE=0)."""
+    if os.environ.get("SC_H_COMPASS_NATIVE", "1").strip() == "0":
+        return None
+    mod = _get_native_module()
+    return mod if getattr(mod, "COMPASS_API_VERSION", 0) == COMPASS_API_VERSION else None
+
+
 def is_native_gpmf_available() -> bool:
     """Return True if native C++ GPMF parser is compiled and loadable."""
     return _get_native_module() is not None
@@ -244,6 +258,11 @@ def extract_gpmf_native(video_path: str | Path, metadata_only: bool = False) -> 
                 meta["acc"] = len(_a) if _a is not None else 0
                 meta["gyro"] = len(_gy) if _gy is not None else 0
         if res and res.get("success"):
+            # CORI/GRAV came with the same pass; the compass worker turns it into its disk cache.
+            orientation = res.pop("orientation", None)
+            if orientation is not None and compass_native_module() is not None:
+                from src.telemetry_compass_orientation import offer_native_orientation
+                offer_native_orientation(video_path, orientation)
             return res
         return None
     except Exception as exc:

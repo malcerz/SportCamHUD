@@ -1,5 +1,6 @@
 #include <pybind11/pybind11.h>
 #include <cmath>
+#include <cstring>
 #include <pybind11/stl.h>
 #include <pybind11/numpy.h>
 
@@ -21,6 +22,96 @@ static py::array_t<double> TimedVectorsToArray(const std::vector<TimedVector3>& 
         out(i, 3) = v.vec.z;
     }
     return arr;
+}
+
+static py::array_t<double> ToArray(const std::vector<double>& v, size_t width) {
+    const size_t rows = width ? v.size() / width : 0;
+    py::array_t<double> arr({static_cast<py::ssize_t>(rows), static_cast<py::ssize_t>(width)});
+    if (!v.empty()) std::memcpy(arr.mutable_data(), v.data(), rows * width * sizeof(double));
+    return arr;
+}
+
+static py::dict OrientationToDict(const OrientationData& o) {
+    py::dict out;
+    out["supported"] = o.supported;
+    out["reason"] = o.reason;
+    if (!o.supported) return out;
+    for (const auto& f : {std::make_pair("CORI", &o.cori), std::make_pair("GRAV", &o.grav)}) {
+        const OrientationBlocks& b = *f.second;
+        if (b.counts.empty()) continue;
+        out[f.first] = py::make_tuple(py::array_t<double>(b.stmp_us.size(), b.stmp_us.data()),
+                                      py::array_t<int64_t>(b.counts.size(), b.counts.data()),
+                                      ToArray(b.values, b.width));
+    }
+    out["gps_quality"] = ToArray(o.gps_quality, 4);
+    out["origin_stmp_us"] = o.has_origin ? py::object(py::float_(o.origin_stmp_us)) : py::object(py::none());
+    py::list seen;
+    for (const auto& key : o.seen) seen.append(py::bytes(key));
+    out["seen"] = seen;
+    py::list tags;
+    for (const auto& t : o.tags) tags.append(py::make_tuple(t.family, t.key, py::bytes(t.raw)));
+    out["tags"] = tags;
+    return out;
+}
+
+using InArray = py::array_t<double, py::array::c_style | py::array::forcecast>;
+
+static py::array_t<double> IntegrateGyroAttitudePy(InArray ts, InArray rates, InArray accel, InArray q0) {
+    const py::ssize_t n = ts.size();
+    if (ts.ndim() != 1 || rates.ndim() != 2 || accel.ndim() != 2 || rates.shape(0) != n || accel.shape(0) != n ||
+        rates.shape(1) != 3 || accel.shape(1) != 3 || q0.size() != 4) {
+        throw py::value_error("integrate_gyro_attitude: ts[n], rates[n,3], accel[n,3], q0[4] required");
+    }
+    py::array_t<double> quats({n, static_cast<py::ssize_t>(4)});
+    const double *t = ts.data(), *r = rates.data(), *a = accel.data(), *q = q0.data();
+    double* out = quats.mutable_data();
+    {
+        py::gil_scoped_release release;
+        IntegrateGyroAttitude(t, r, a, static_cast<size_t>(n), q, out);
+    }
+    return quats;
+}
+
+static py::tuple ApplyReferenceCorrectionPy(InArray ts, InArray predicted, py::array_t<uint8_t, py::array::c_style | py::array::forcecast> permitted,
+                                            py::array_t<int64_t, py::array::c_style | py::array::forcecast> oi, InArray observations,
+                                            double calibration_end_ts, double min_speed_kmh, double mount_offset_deg) {
+    const py::ssize_t n = ts.size();
+    if (predicted.size() != n || permitted.size() != n || oi.size() != n ||
+        observations.ndim() != 2 || observations.shape(1) != 4) {
+        throw py::value_error("apply_reference_correction: inconsistent array sizes");
+    }
+    py::array_t<double> pred(n);
+    py::array_t<uint8_t> perm(n);
+    if (n) {
+        std::memcpy(pred.mutable_data(), predicted.data(), static_cast<size_t>(n) * sizeof(double));
+        std::memcpy(perm.mutable_data(), permitted.data(), static_cast<size_t>(n));
+    }
+    const double *t = ts.data(), *obs = observations.data();
+    const int64_t* idx = oi.data();
+    const size_t m = static_cast<size_t>(observations.shape(0));
+    double* p = pred.mutable_data();
+    uint8_t* ok = perm.mutable_data();
+    {
+        py::gil_scoped_release release;
+        ApplyReferenceCorrection(t, p, ok, idx, static_cast<size_t>(n), obs, m,
+                                 calibration_end_ts, min_speed_kmh, mount_offset_deg);
+    }
+    return py::make_tuple(pred, perm);
+}
+
+static py::dict ExtractOrientationDict(const std::string& mp4_path) {
+    OrientationData data;
+    std::string error;
+    bool ok = false;
+    {
+        py::gil_scoped_release release;
+        ok = ExtractOrientationData(mp4_path, data, error);
+    }
+    if (!ok) {
+        data.supported = false;
+        data.reason = error;
+    }
+    return OrientationToDict(data);
 }
 
 py::dict ExtractGpmfDict(const std::string& mp4_path, bool metadata_only = false) {
@@ -175,6 +266,7 @@ py::dict ExtractGpmfDict(const std::string& mp4_path, bool metadata_only = false
         present_list.append(ch);
     }
     out["present_channels"] = present_list;
+    if (!metadata_only) out["orientation"] = OrientationToDict(res.orientation);
 
     return out;
 }
@@ -183,6 +275,7 @@ PYBIND11_MODULE(sc_h_gpmf_native, m) {
     m.doc() = "High-performance native C++ GPMF parser for TeleM";
     m.attr("GPS_FIX_FILTER_VERSION") = "p10_53c_v1";
     m.attr("EXPERIMENTAL_GPSFIX_FILTER") = false;
+    m.attr("COMPASS_API_VERSION") = 1;  // P10.61E3: orientation blocks, attitude integration, reference correction
 
     py::class_<GpsPoint>(m, "GpsPoint")
         .def_readonly("timestamp", &GpsPoint::timestamp)
@@ -260,5 +353,11 @@ PYBIND11_MODULE(sc_h_gpmf_native, m) {
         .def_readonly("error_message", &GpmfResult::error_message);
 
     m.def("extract_gpmf_data", &ExtractGpmfData, "Extract raw typed GPMF data structures from MP4", py::arg("mp4_path"), py::arg("metadata_only") = false);
+    m.def("extract_orientation", &ExtractOrientationDict, "Raw CORI/GRAV blocks for the hybrid compass", py::arg("mp4_path"));
+    m.def("integrate_gyro_attitude", &IntegrateGyroAttitudePy, "Quaternion integration of one contiguous IMU segment",
+          py::arg("ts"), py::arg("rates"), py::arg("accel"), py::arg("q0"));
+    m.def("apply_reference_correction", &ApplyReferenceCorrectionPy, "GPS/FIT course correction of a calibrated yaw axis",
+          py::arg("ts"), py::arg("predicted"), py::arg("permitted"), py::arg("observation_index"), py::arg("observations"),
+          py::arg("calibration_end_ts"), py::arg("min_speed_kmh"), py::arg("mount_offset_deg"));
     m.def("extract_gpmf_dict", &ExtractGpmfDict, "Extract canonical SportCamHUD telemetry dict from MP4", py::arg("mp4_path"), py::arg("metadata_only") = false);
 }

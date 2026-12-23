@@ -170,6 +170,92 @@ def cori_attitude(cori, gravity):
     return np.column_stack((cori[:, 0], yaw)), {"method": "CORI+GRAV", "gravity_p95_deg": p95}
 
 
+def _compass_native():
+    """Native module when it provides the compass API; None selects the Python reference code."""
+    from src.telemetry_native_gpmf import compass_native_module
+    return compass_native_module()
+
+
+def integrate_segment_python(ts, rates, accel, q0):
+    """Reference integration of one contiguous segment; mirrored by the native module.
+
+    Works on Python floats: the arithmetic is the same as on NumPy scalars, without their overhead.
+    """
+    n = len(ts)
+    quats = [tuple(float(v) for v in q0)] * n
+    qw, qx, qy, qz = quats[0]
+    ts_seg = np.asarray(ts, dtype=float).tolist()
+    r_x, r_y, r_z = (np.asarray(rates[:, k], dtype=float).tolist() for k in range(3))
+    ax, ay, az = (np.asarray(accel[:, k], dtype=float).tolist() for k in range(3))
+    for i in range(1, n):
+        dt = ts_seg[i]-ts_seg[i-1]
+        om_x = 0.5 * (r_x[i-1] + r_x[i])
+        om_y = 0.5 * (r_y[i-1] + r_y[i])
+        om_z = 0.5 * (r_z[i-1] + r_z[i])
+        angle = math.sqrt(om_x*om_x + om_y*om_y + om_z*om_z) * dt
+        half_ang = angle * 0.5
+        cos_half = math.cos(half_ang)
+        s = math.sin(half_ang) * dt / angle if angle > 1e-12 else dt * 0.5
+        dqw = cos_half
+        dqx = om_x * s
+        dqy = om_y * s
+        dqz = om_z * s
+
+        nw = qw*dqw - qx*dqx - qy*dqy - qz*dqz
+        nx = qw*dqx + qx*dqw + qy*dqz - qz*dqy
+        ny = qw*dqy - qx*dqz + qy*dqw + qz*dqx
+        nz = qw*dqz + qx*dqy - qy*dqx + qz*dqw
+
+        inv_norm = 1.0 / math.sqrt(nw*nw + nx*nx + ny*ny + nz*nz)
+        qw = nw * inv_norm
+        qx = nx * inv_norm
+        qy = ny * inv_norm
+        qz = nz * inv_norm
+
+        an = math.sqrt(ax[i]*ax[i] + ay[i]*ay[i] + az[i]*az[i])
+        if 8.3 <= an <= 11.3:
+            # Expected gravity direction in body frame: rotate(q_conj, [0, 0, 1])
+            exp_x = 2.0 * (-qw*qy + qz*qx)
+            exp_y = 2.0 * (qw*qx + qz*qy)
+            exp_z = 1.0 - 2.0 * (qx*qx + qy*qy)
+
+            inv_an = 1.0 / an
+            c_ax = ax[i] * inv_an
+            c_ay = ay[i] * inv_an
+            c_az = az[i] * inv_an
+
+            corr_x = c_ay * exp_z - c_az * exp_y
+            corr_y = c_az * exp_x - c_ax * exp_z
+            corr_z = c_ax * exp_y - c_ay * exp_x
+
+            k = 0.25 * dt
+            dqw = 1.0
+            dqx = corr_x * k
+            dqy = corr_y * k
+            dqz = corr_z * k
+
+            nw = qw*dqw - qx*dqx - qy*dqy - qz*dqz
+            nx = qw*dqx + qx*dqw + qy*dqz - qz*dqy
+            ny = qw*dqy - qx*dqz + qy*dqw + qz*dqx
+            nz = qw*dqz + qx*dqy - qy*dqx + qz*dqw
+
+            inv_norm = 1.0 / math.sqrt(nw*nw + nx*nx + ny*ny + nz*nz)
+            qw = nw * inv_norm
+            qx = nx * inv_norm
+            qy = ny * inv_norm
+            qz = nz * inv_norm
+
+        quats[i] = (qw, qx, qy, qz)
+    return np.asarray(quats, dtype=float)
+
+
+def integrate_segment(ts, rates, accel, q0):
+    native = _compass_native()
+    if native is not None:
+        return native.integrate_gyro_attitude(ts, rates, accel, q0)
+    return integrate_segment_python(ts, rates, accel, q0)
+
+
 def gyro_attitude(gyro, accel, *, max_gap=.15, forward=(0., 1., 0.)):
     """Full body->world quaternion integration with gated gravity correction.
 
@@ -205,78 +291,7 @@ def gyro_attitude(gyro, accel, *, max_gap=.15, forward=(0., 1., 0.)):
         while end < len(ts) and good[end] and ts[end]-ts[end-1] <= max_gap:
             end += 1
         q = align_vectors(av[start], up)
-        quats = np.empty((end-start, 4))
-        quats[0] = q
-        qw, qx, qy, qz = q
-        r_x = rates[start:end, 0]
-        r_y = rates[start:end, 1]
-        r_z = rates[start:end, 2]
-        ax = av[start:end, 0]
-        ay = av[start:end, 1]
-        az = av[start:end, 2]
-        ts_seg = ts[start:end]
-        for i in range(1, end-start):
-            dt = ts_seg[i]-ts_seg[i-1]
-            om_x = 0.5 * (r_x[i-1] + r_x[i])
-            om_y = 0.5 * (r_y[i-1] + r_y[i])
-            om_z = 0.5 * (r_z[i-1] + r_z[i])
-            angle = math.sqrt(om_x*om_x + om_y*om_y + om_z*om_z) * dt
-            half_ang = angle * 0.5
-            cos_half = math.cos(half_ang)
-            s = math.sin(half_ang) * dt / angle if angle > 1e-12 else dt * 0.5
-            dqw = cos_half
-            dqx = om_x * s
-            dqy = om_y * s
-            dqz = om_z * s
-
-            nw = qw*dqw - qx*dqx - qy*dqy - qz*dqz
-            nx = qw*dqx + qx*dqw + qy*dqz - qz*dqy
-            ny = qw*dqy - qx*dqz + qy*dqw + qz*dqx
-            nz = qw*dqz + qx*dqy - qy*dqx + qz*dqw
-
-            inv_norm = 1.0 / math.sqrt(nw*nw + nx*nx + ny*ny + nz*nz)
-            qw = nw * inv_norm
-            qx = nx * inv_norm
-            qy = ny * inv_norm
-            qz = nz * inv_norm
-
-            an = math.sqrt(ax[i]*ax[i] + ay[i]*ay[i] + az[i]*az[i])
-            if 8.3 <= an <= 11.3:
-                # Expected gravity direction in body frame: rotate(q_conj, [0, 0, 1])
-                exp_x = 2.0 * (-qw*qy + qz*qx)
-                exp_y = 2.0 * (qw*qx + qz*qy)
-                exp_z = 1.0 - 2.0 * (qx*qx + qy*qy)
-
-                inv_an = 1.0 / an
-                c_ax = ax[i] * inv_an
-                c_ay = ay[i] * inv_an
-                c_az = az[i] * inv_an
-
-                corr_x = c_ay * exp_z - c_az * exp_y
-                corr_y = c_az * exp_x - c_ax * exp_z
-                corr_z = c_ax * exp_y - c_ay * exp_x
-
-                k = 0.25 * dt
-                dqw = 1.0
-                dqx = corr_x * k
-                dqy = corr_y * k
-                dqz = corr_z * k
-
-                nw = qw*dqw - qx*dqx - qy*dqy - qz*dqz
-                nx = qw*dqx + qx*dqw + qy*dqz - qz*dqy
-                ny = qw*dqy - qx*dqz + qy*dqw + qz*dqx
-                nz = qw*dqz + qx*dqy - qy*dqx + qz*dqw
-
-                inv_norm = 1.0 / math.sqrt(nw*nw + nx*nx + ny*ny + nz*nz)
-                qw = nw * inv_norm
-                qx = nx * inv_norm
-                qy = ny * inv_norm
-                qz = nz * inv_norm
-
-            quats[i, 0] = qw
-            quats[i, 1] = qx
-            quats[i, 2] = qy
-            quats[i, 3] = qz
+        quats = integrate_segment(ts[start:end], rates[start:end], av[start:end], q)
         yaw = _yaw(quats, up, np.asarray(forward))
         if yaw is not None:
             result[start:end, 1] = yaw
@@ -529,7 +544,8 @@ def calibrate_segment(imu, observations, cfg):
     checkpoint = 0
     last_ts = None
     relative = np.rad2deg(np.unwrap(np.deg2rad(imu[:, 1])))
-    for row in selected:
+    relative_at = np.interp(selected[:, 0], imu[:, 0], relative).tolist()
+    for row, relative_heading in zip(selected.tolist(), relative_at):
         ts, heading, speed, good = row
         if not good or (last_ts is not None and ts-last_ts > 2.5):
             stable_start = detected = calibration_start = None
@@ -550,7 +566,7 @@ def calibrate_segment(imu, observations, cfg):
             calibration_start = ts
         elapsed = ts-calibration_start
         if np.isfinite(heading) and speed >= float(cfg["min_calibration_speed_kmh"]):
-            candidate.append((ts, np.interp(ts, imu[:, 0], relative), heading))
+            candidate.append((ts, relative_heading, heading))
         if checkpoint >= len(checkpoints) or elapsed < checkpoints[checkpoint]-1e-4:
             continue
         window = checkpoints[checkpoint]
@@ -613,6 +629,46 @@ def calibrate_segment(imu, observations, cfg):
                   "reason": "No stable fix followed by a sufficiently long calibration"}
 
 
+def apply_reference_python(ts, predicted, permitted, oi, observations, calibration_end_ts, min_speed, mount_offset):
+    """Reference correction loop; mirrored by the native module."""
+    times = np.asarray(ts, dtype=float).tolist()
+    predicted = np.asarray(predicted, dtype=float).tolist()
+    permitted = np.asarray(permitted, dtype=bool).tolist()
+    indices = np.asarray(oi).tolist()
+    rows = np.asarray(observations, dtype=float).tolist()
+    correction = 0.
+    target_correction = 0.
+    last_good = calibration_end_ts
+    previous_obs = -1
+    for k, t in enumerate(times):
+        if t < calibration_end_ts:
+            continue
+        j = indices[k]
+        if j >= 0 and j != previous_obs:
+            previous_obs = j
+            _, heading, speed, good = rows[j]
+            if good and math.isfinite(heading) and speed >= min_speed:
+                innovation = (heading+mount_offset-predicted[k]-correction + 180.0) % 360.0 - 180.0
+                if abs(innovation) <= 25:
+                    target_correction = correction+innovation
+                    last_good = t
+        dt = t-times[k-1] if k else 0.
+        correction += (1-math.exp(-dt/2.))*(target_correction-correction)
+        predicted[k] += correction
+        permitted[k] = t-last_good <= 10.
+    return np.asarray(predicted, dtype=float), np.asarray(permitted, dtype=bool)
+
+
+def apply_reference(ts, predicted, permitted, oi, observations, calibration_end_ts, min_speed, mount_offset):
+    native = _compass_native()
+    if native is None:
+        return apply_reference_python(ts, predicted, permitted, oi, observations,
+                                      calibration_end_ts, min_speed, mount_offset)
+    predicted, permitted = native.apply_reference_correction(
+        ts, predicted, permitted, oi, observations, calibration_end_ts, min_speed, mount_offset)
+    return predicted, permitted.astype(bool)
+
+
 def reconstruct(relative_axis, observations, cfg, imu_diagnostics=None):
     """Reconstruct within each contiguous IMU segment, never across a hole."""
     cfg = parameters(cfg)
@@ -643,27 +699,9 @@ def reconstruct(relative_axis, observations, cfg, imu_diagnostics=None):
             # time constant; the IMU retains actual rapid turns. Outliers are
             # gated, and long GPS gaps explicitly expire the estimate.
             oi = np.searchsorted(observations[:, 0], ts, side="right")-1
-            correction = 0.
-            target_correction = 0.
-            last_good = model["calibration_end_ts"]
-            previous_obs = -1
-            for k, t in enumerate(ts):
-                if t < model["calibration_end_ts"]:
-                    continue
-                j = int(oi[k])
-                if j >= 0 and j != previous_obs:
-                    previous_obs = j
-                    row = observations[j]
-                    if row[3] and np.isfinite(row[1]) and row[2] >= float(cfg["min_calibration_speed_kmh"]):
-                        desired = row[1]+float(cfg["compass_mount_offset_deg"])
-                        innovation = float(wrap180(desired-predicted[k]-correction))
-                        if abs(innovation) <= 25:
-                            target_correction = correction+innovation
-                            last_good = t
-                dt = ts[k]-ts[k-1] if k else 0.
-                correction += (1-math.exp(-dt/2.))*(target_correction-correction)
-                predicted[k] += correction
-                permitted[k] = t-last_good <= 10.
+            predicted, permitted = apply_reference(
+                ts, predicted, permitted, oi, observations, model["calibration_end_ts"],
+                float(cfg["min_calibration_speed_kmh"]), float(cfg["compass_mount_offset_deg"]))
             out[i:end, 1] = np.where(permitted, predicted % 360, np.nan)
             reconstructed_count += int(np.count_nonzero(permitted & (ts < model["calibration_end_ts"])))
             diag["model"] = model
@@ -693,7 +731,8 @@ def _save_result(path, result):
     with tempfile.NamedTemporaryFile(suffix=".npz", dir=path.parent, delete=False) as temp:
         temp_path = Path(temp.name)
     try:
-        np.savez_compressed(temp_path, axis=result.axis, diagnostics=json.dumps(result.diagnostics))
+        # Uncompressed: deflate cost ~10x more time than it saved on a ~2 MB axis; np.load reads both.
+        np.savez(temp_path, axis=result.axis, diagnostics=json.dumps(result.diagnostics))
         temp_path.replace(path)
     finally:
         temp_path.unlink(missing_ok=True)

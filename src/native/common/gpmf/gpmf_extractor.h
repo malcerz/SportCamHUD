@@ -57,7 +57,33 @@ struct TimedDouble {
     double value;
 };
 
+// Raw CORI/GRAV blocks plus the metadata the hybrid compass needs (P10.61E3).
+// Time synthesis stays in src/telemetry_compass_orientation.py, so the native and the
+// FFmpeg readers share one time grid, one cache format and one validation.
+struct OrientationBlocks {
+    std::vector<double> stmp_us;    // STMP of every block
+    std::vector<int64_t> counts;    // rows in every block
+    std::vector<double> values;     // row-major, scaled, camera component order
+    uint32_t width = 0;             // components per row
+};
+
+struct OrientationData {
+    bool supported = true;          // false: unusual layout, the caller must use the FFmpeg reader
+    std::string reason;
+    OrientationBlocks cori;         // w, x, y, z
+    OrientationBlocks grav;
+    std::vector<double> gps_quality; // rows [days since 2000-01-01, seconds, DOP, fix]
+    bool has_origin = false;
+    double origin_stmp_us = 0.0;    // smallest GYRO/ACCL STMP
+    std::vector<std::string> seen;  // every KLV key inside STRM
+    // family ("GYRO"/"ACCL"), key ("ORIN"/"ORIO"/"SIUN"), raw bytes of the first occurrence
+    struct StreamTag { std::string family, key, raw; };
+    std::vector<StreamTag> tags;
+};
+
 struct GpmfResult {
+    OrientationData orientation;
+
     // GPS & derived navigation
     std::vector<GpsPoint> gps;                      // All decoded GPS points (including fix=0 for diagnostics)
     std::vector<GpsPoint> valid_gps_2d;             // Fix/DOP-qualified 2D/3D points
@@ -107,3 +133,17 @@ struct GpmfResult {
 };
 
 GpmfResult ExtractGpmfData(const std::string& mp4_path, bool metadata_only = false);
+
+// CORI/GRAV only, for a project whose other telemetry comes from the disk cache.
+bool ExtractOrientationData(const std::string& mp4_path, OrientationData& out, std::string& error);
+
+// Body->world quaternion integration with gated gravity correction. Same operations, in the same
+// order, as src/telemetry_compass_hybrid.integrate_segment_python. rates/accel: n rows of 3.
+void IntegrateGyroAttitude(const double* ts, const double* rates, const double* accel, size_t n,
+                           const double q0[4], double* quats);
+
+// Short time-constant GPS correction, same as telemetry_compass_hybrid.apply_reference_python.
+// observations: m rows of [ts, heading, speed_kmh, good]; oi: index of the last row at or before ts.
+void ApplyReferenceCorrection(const double* ts, double* predicted, uint8_t* permitted, const int64_t* oi, size_t n,
+                              const double* observations, size_t m, double calibration_end_ts,
+                              double min_speed_kmh, double mount_offset_deg);

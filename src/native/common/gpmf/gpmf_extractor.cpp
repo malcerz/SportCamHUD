@@ -6,6 +6,7 @@
 #include <cstring>
 #include <ctime>
 #include <algorithm>
+#include <utility>
 #include <vector>
 
 #include "GPMF_parser.h"
@@ -142,7 +143,254 @@ double MinStmpOfPayload(size_t mp4, uint32_t p) {
     return best;
 }
 
+// --- P10.61E3: CORI/GRAV for the hybrid compass ---------------------------------------------
+// Walks the KLV tree exactly like src/telemetry_gpmf_new.parse_gpmf_tree (DEVC -> STRM -> leaf).
+
+struct Klv {
+    const uint8_t* data = nullptr;
+    uint32_t size = 0;      // bytes per repeat
+    uint32_t repeat = 0;
+    char type = 0;
+    bool found = false;
+    uint32_t bytes() const { return size * repeat; }
+};
+
+uint32_t TypeSize(char t) {
+    switch (t) {
+    case 's': case 'S': return 2;
+    case 'l': case 'L': case 'f': return 4;
+    case 'd': return 8;
+    default: return 0;
+    }
+}
+
+double ReadBE(const uint8_t* p, char t) {
+    uint64_t v = 0;
+    const uint32_t n = TypeSize(t);
+    for (uint32_t i = 0; i < n; i++) v = (v << 8) | p[i];
+    switch (t) {
+    case 's': return (double)(int16_t)v;
+    case 'S': return (double)(uint16_t)v;
+    case 'l': return (double)(int32_t)v;
+    case 'L': return (double)(uint32_t)v;
+    case 'f': { uint32_t b = (uint32_t)v; float f; std::memcpy(&f, &b, 4); return (double)f; }
+    case 'd': { double d; std::memcpy(&d, &v, 8); return d; }
+    default: return std::nan("");
+    }
+}
+
+// Reads one KLV header at off; false at the end or when the element overruns its parent.
+bool NextKlv(const uint8_t* buf, size_t end, size_t& off, char key[5], Klv& out) {
+    if (off + 8 > end) return false;
+    std::memcpy(key, buf + off, 4);
+    key[4] = 0;
+    out.type = (char)buf[off + 4];
+    out.size = buf[off + 5];
+    out.repeat = ((uint32_t)buf[off + 6] << 8) | buf[off + 7];
+    const size_t start = off + 8;
+    if (start + out.bytes() > end) return false;
+    out.data = buf + start;
+    out.found = true;
+    off = start + ((out.bytes() + 3u) & ~3u);
+    return true;
+}
+
+// Scale values of a STRM; empty = no SCAL (scale 1).
+bool ReadScale(const Klv& scal, std::vector<double>& out) {
+    out.clear();
+    if (!scal.found) return true;
+    const uint32_t ts = TypeSize(scal.type);
+    if (!ts || !scal.bytes() || scal.bytes() % ts) return false;
+    for (uint32_t i = 0; i < scal.bytes() / ts; i++) out.push_back(ReadBE(scal.data + i * ts, scal.type));
+    return true;
+}
+
+void CollectOrientation(const uint8_t* payload, size_t bytes, OrientationData& out) {
+    if (!out.supported) return;
+    auto unsupported = [&](const char* why) { out.supported = false; out.reason = why; };
+    size_t off = 0;
+    char key[5];
+    Klv dev;
+    while (off < bytes) {
+        if (!NextKlv(payload, bytes, off, key, dev)) return unsupported("truncated GPMF block");
+        if (dev.type != 0) continue;                      // zero padding or a stray leaf
+        size_t doff = 0;
+        Klv strm;
+        while (NextKlv(dev.data, dev.bytes(), doff, key, strm)) {
+            if (std::strcmp(key, "STRM") != 0) continue;
+            Klv stmp, scal, type, gyro, accl, cori, grav, gps9, orin, orio, siun;
+            size_t soff = 0;
+            Klv leaf;
+            while (NextKlv(strm.data, strm.bytes(), soff, key, leaf)) {
+                const std::string name(key);
+                if (std::find(out.seen.begin(), out.seen.end(), name) == out.seen.end()) out.seen.push_back(name);
+                if (name == "STMP") stmp = leaf;
+                else if (name == "SCAL") scal = leaf;
+                else if (name == "TYPE") type = leaf;
+                else if (name == "GYRO") gyro = leaf;
+                else if (name == "ACCL") accl = leaf;
+                else if (name == "CORI") cori = leaf;
+                else if (name == "GRAV") grav = leaf;
+                else if (name == "GPS9") gps9 = leaf;
+                else if (name == "ORIN") orin = leaf;
+                else if (name == "ORIO") orio = leaf;
+                else if (name == "SIUN") siun = leaf;
+            }
+            const bool wanted = gyro.found || accl.found || cori.found || grav.found || gps9.found;
+            if (!wanted || !stmp.found) continue;
+            if (stmp.type != 'J' || stmp.bytes() != 8) return unsupported("unexpected STMP type");
+            uint64_t raw_stmp = 0;
+            for (int i = 0; i < 8; i++) raw_stmp = (raw_stmp << 8) | stmp.data[i];
+            const double stamp = (double)raw_stmp;
+
+            for (const char* family : {"GYRO", "ACCL"}) {
+                if (!(family[0] == 'G' ? gyro.found : accl.found)) continue;
+                if (!out.has_origin || stamp < out.origin_stmp_us) out.origin_stmp_us = stamp;
+                out.has_origin = true;
+                bool known = false;
+                for (const auto& t : out.tags) known = known || t.family == family;
+                if (known) continue;
+                out.tags.push_back({family, "", ""});      // first occurrence only, even without tags
+                const std::pair<const char*, const Klv*> tags[] = {{"ORIN", &orin}, {"ORIO", &orio}, {"SIUN", &siun}};
+                for (const auto& t : tags) {
+                    if (!t.second->found) continue;
+                    if (t.second->type != 'c') return unsupported("unexpected axis/unit tag type");
+                    out.tags.push_back({family, t.first, std::string((const char*)t.second->data, t.second->bytes())});
+                }
+            }
+
+            std::vector<double> scale;
+            if ((cori.found || grav.found || gps9.found) && !ReadScale(scal, scale)) return unsupported("unexpected SCAL type");
+            for (int k = 0; k < 2; k++) {
+                const Klv& node = k ? grav : cori;
+                OrientationBlocks& blocks = k ? out.grav : out.cori;
+                if (!node.found) continue;
+                const uint32_t ts = TypeSize(node.type);
+                if (!ts || !node.repeat || !node.size || node.size % ts) return unsupported("unexpected CORI/GRAV type");
+                const uint32_t width = node.size / ts;
+                if (blocks.width && blocks.width != width) return unsupported("CORI/GRAV width changed");
+                if (scale.size() > 1 && scale.size() != width) return unsupported("CORI/GRAV scale count");
+                blocks.width = width;
+                blocks.stmp_us.push_back(stamp);
+                blocks.counts.push_back(node.repeat);
+                for (uint32_t r = 0; r < node.repeat; r++) {
+                    for (uint32_t c = 0; c < width; c++) {
+                        const double raw = ReadBE(node.data + r * node.size + c * ts, node.type);
+                        const double div = scale.empty() ? 1.0 : scale[scale.size() == 1 ? 0 : c];
+                        blocks.values.push_back(raw / div);
+                    }
+                }
+            }
+            if (gps9.found && type.found) {
+                uint32_t offsets[9], pos = 0;
+                if (type.bytes() != 9 || scale.size() != 9) return unsupported("unexpected GPS9 layout");
+                for (int i = 0; i < 9; i++) {
+                    const uint32_t ts = TypeSize((char)type.data[i]);
+                    if (!ts) return unsupported("unexpected GPS9 field type");
+                    offsets[i] = pos;
+                    pos += ts;
+                }
+                for (uint32_t r = 0; r < gps9.bytes() / pos; r++) {
+                    for (int i = 5; i < 9; i++) {
+                        out.gps_quality.push_back(ReadBE(gps9.data + r * pos + offsets[i], (char)type.data[i]) / scale[i]);
+                    }
+                }
+            }
+        }
+    }
+}
+
 } // anonymous namespace
+
+bool ExtractOrientationData(const std::string& mp4_path, OrientationData& out, std::string& error) {
+    size_t mp4 = OpenMP4Source((char*)mp4_path.c_str(), MOV_GPMF_TRAK_TYPE, MOV_GPMF_TRAK_SUBTYPE, 0);
+    if (!mp4) {
+        error = "Failed to open MP4 GPMF track";
+        return false;
+    }
+    const uint32_t payloads = GetNumberPayloads(mp4);
+    size_t res = 0;
+    bool ok = payloads > 0;
+    for (uint32_t p = 0; ok && p < payloads && out.supported; p++) {
+        const uint32_t size = GetPayloadSize(mp4, p);
+        res = GetPayloadResource(mp4, res, size);
+        uint32_t* payload = GetPayload(mp4, res, p);
+        if (payload) CollectOrientation((const uint8_t*)payload, size, out);
+        else ok = false;
+    }
+    if (res) FreePayloadResource(mp4, res);
+    CloseSource(mp4);
+    if (!ok) error = "Incomplete GPMF track";
+    return ok;
+}
+
+void IntegrateGyroAttitude(const double* ts, const double* r, const double* a, size_t n,
+                           const double q0[4], double* quats) {
+    double qw = q0[0], qx = q0[1], qy = q0[2], qz = q0[3];
+    if (n) { quats[0] = qw; quats[1] = qx; quats[2] = qy; quats[3] = qz; }
+    auto step = [&](double dqw, double dqx, double dqy, double dqz) {
+        const double nw = qw*dqw - qx*dqx - qy*dqy - qz*dqz;
+        const double nx = qw*dqx + qx*dqw + qy*dqz - qz*dqy;
+        const double ny = qw*dqy - qx*dqz + qy*dqw + qz*dqx;
+        const double nz = qw*dqz + qx*dqy - qy*dqx + qz*dqw;
+        const double inv = 1.0 / std::sqrt(nw*nw + nx*nx + ny*ny + nz*nz);
+        qw = nw * inv; qx = nx * inv; qy = ny * inv; qz = nz * inv;
+    };
+    for (size_t i = 1; i < n; i++) {
+        const double dt = ts[i] - ts[i-1];
+        const double om_x = 0.5 * (r[3*(i-1)] + r[3*i]);
+        const double om_y = 0.5 * (r[3*(i-1)+1] + r[3*i+1]);
+        const double om_z = 0.5 * (r[3*(i-1)+2] + r[3*i+2]);
+        const double angle = std::sqrt(om_x*om_x + om_y*om_y + om_z*om_z) * dt;
+        const double half = angle * 0.5;
+        const double s = angle > 1e-12 ? std::sin(half) * dt / angle : dt * 0.5;
+        step(std::cos(half), om_x * s, om_y * s, om_z * s);
+
+        const double ax = a[3*i], ay = a[3*i+1], az = a[3*i+2];
+        const double an = std::sqrt(ax*ax + ay*ay + az*az);
+        if (an >= 8.3 && an <= 11.3) {
+            const double ex = 2.0 * (-qw*qy + qz*qx);
+            const double ey = 2.0 * (qw*qx + qz*qy);
+            const double ez = 1.0 - 2.0 * (qx*qx + qy*qy);
+            const double inv_an = 1.0 / an;
+            const double cx = ax * inv_an, cy = ay * inv_an, cz = az * inv_an;
+            const double k = 0.25 * dt;
+            step(1.0, (cy*ez - cz*ey) * k, (cz*ex - cx*ez) * k, (cx*ey - cy*ex) * k);
+        }
+        double* q = quats + 4*i;
+        q[0] = qw; q[1] = qx; q[2] = qy; q[3] = qz;
+    }
+}
+
+void ApplyReferenceCorrection(const double* ts, double* predicted, uint8_t* permitted, const int64_t* oi, size_t n,
+                              const double* obs, size_t m, double calibration_end_ts,
+                              double min_speed_kmh, double mount_offset_deg) {
+    double correction = 0.0, target = 0.0, last_good = calibration_end_ts;
+    int64_t previous = -1;
+    for (size_t k = 0; k < n; k++) {
+        const double t = ts[k];
+        if (t < calibration_end_ts) continue;
+        const int64_t j = oi[k];
+        if (j >= 0 && j < (int64_t)m && j != previous) {
+            previous = j;
+            const double* row = obs + 4*j;
+            if (row[3] != 0.0 && std::isfinite(row[1]) && row[2] >= min_speed_kmh) {
+                // numpy/Python modulo: the result has the sign of the divisor.
+                double w = std::fmod(row[1] + mount_offset_deg - predicted[k] - correction + 180.0, 360.0);
+                if (w < 0.0) w += 360.0;
+                const double innovation = w - 180.0;
+                if (std::fabs(innovation) <= 25.0) {
+                    target = correction + innovation;
+                    last_good = t;
+                }
+            }
+        }
+        const double dt = k ? ts[k] - ts[k-1] : 0.0;
+        correction += (1.0 - std::exp(-dt / 2.0)) * (target - correction);
+        predicted[k] += correction;
+        permitted[k] = (t - last_good) <= 10.0;
+    }
+}
 
 GpmfResult ExtractGpmfData(const std::string& mp4_path, bool metadata_only) {
     GpmfResult result;
@@ -210,7 +458,12 @@ GpmfResult ExtractGpmfData(const std::string& mp4_path, bool metadata_only) {
         uint32_t payloadsize = GetPayloadSize(mp4, p);
         res = GetPayloadResource(mp4, res, payloadsize);
         uint32_t* payload = GetPayload(mp4, res, p);
-        if (!payload) continue;
+        if (!payload) {
+            result.orientation.supported = false;
+            result.orientation.reason = "unreadable GPMF payload";
+            continue;
+        }
+        if (!metadata_only) CollectOrientation((const uint8_t*)payload, payloadsize, result.orientation);
 
         if (GPMF_Init(&ms, payload, payloadsize) != GPMF_OK) continue;
 

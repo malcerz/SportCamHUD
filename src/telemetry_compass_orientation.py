@@ -11,11 +11,14 @@ import json
 import struct
 import subprocess
 import tempfile
+import threading
+from collections import OrderedDict
+from datetime import timezone
 from pathlib import Path
 
 import numpy as np
 
-from src.telemetry_gpmf_new import parse_gpmf_tree, find_gpmf_stream_index, decode_complex_type, _gps9_datetime
+from src.telemetry_gpmf_new import parse_gpmf_tree, find_gpmf_stream_index, decode_complex_type, decode_gpmf, _gps9_datetime
 
 READER_VERSION = 1
 
@@ -109,11 +112,17 @@ def _parse_and_cache_stream(stream, path, start_ts, folder, target_v2, file_sign
                         vals = np.asarray(raw, dtype=float) / np.asarray(scale)
                         dt = _gps9_datetime(vals[5], vals[6])
                         if dt is not None:
-                            from datetime import timezone
                             ts = dt.replace(tzinfo=timezone.utc).timestamp() if dt.tzinfo is None else dt.timestamp()
                             gps_quality.append((ts, vals[7], vals[8]))
 
     origin = min(origins) if origins else None
+    return _build_and_cache(blocks, gps_quality, origin, seen, meta_streams, start_ts,
+                            folder, target_v2, file_signature, legacy_sig)
+
+
+def _build_and_cache(blocks, gps_quality, origin, seen, meta_streams, start_ts,
+                     folder, target_v2, file_signature, legacy_sig):
+    """Time grid, metadata and cache file; the only place for every reader (native, FFmpeg, bytes)."""
     result = {}
     rel_store = {}
     for family, items in blocks.items():
@@ -134,7 +143,7 @@ def _parse_and_cache_stream(stream, path, start_ts, folder, target_v2, file_sign
         if rel_rows:
             rel_store[family] = np.concatenate(rel_rows)
             result[family] = np.concatenate(rows)
-    if gps_quality:
+    if len(gps_quality):
         result["GPS_QUALITY"] = np.asarray(gps_quality, dtype=float)
         rel_store["GPS_QUALITY"] = result["GPS_QUALITY"]
     has_cori = bool(len(rel_store.get("CORI", [])))
@@ -154,10 +163,98 @@ def _parse_and_cache_stream(stream, path, start_ts, folder, target_v2, file_sign
     with tempfile.NamedTemporaryFile(suffix=".npz", dir=folder, delete=False) as handle:
         temp = Path(handle.name)
     try:
-        np.savez_compressed(temp, **rel_store, metadata=json.dumps(metadata))
+        np.savez(temp, **rel_store, metadata=json.dumps(metadata))
         temp.replace(target_v2)
     finally:
         temp.unlink(missing_ok=True)
+    return result, metadata
+
+
+# Orientation blocks of clips parsed by the native module in this process, waiting for the compass.
+_PENDING_LIMIT = 8
+_pending_native: OrderedDict = OrderedDict()
+_pending_lock = threading.Lock()
+
+
+def offer_native_orientation(path, raw):
+    """Keep CORI/GRAV of the native telemetry pass until read_orientation consumes it (no file I/O)."""
+    if not raw or not raw.get("supported"):
+        return
+    try:
+        key = source_fingerprint(path)
+    except OSError:
+        return
+    with _pending_lock:
+        _pending_native[key] = raw
+        _pending_native.move_to_end(key)
+        while len(_pending_native) > _PENDING_LIMIT:
+            _pending_native.popitem(last=False)
+
+
+def _take_native_orientation(path):
+    with _pending_lock:
+        return _pending_native.pop(source_fingerprint(path), None)
+
+
+def _gps9_timestamps(days, seconds):
+    """Vectorised _gps9_datetime(...).timestamp(): the same microsecond grid; NaN = rejected."""
+    out = np.full(len(days), np.nan)
+    ok = np.isfinite(days) & np.isfinite(seconds)
+    ok &= (days >= 0.0) & (days < 1e6) & (seconds >= 0.0) & (seconds < 86400.0)
+    whole = ok & (days == np.floor(days))
+    micros = days[whole] * 86_400_000_000.0 + np.rint(seconds[whole] * 1e6)
+    out[whole] = (946_684_800_000_000.0 + micros) / 1e6
+    for i in np.flatnonzero(ok & ~whole):  # fractional day: keep timedelta's own rounding
+        out[i] = _gps9_datetime(float(days[i]), float(seconds[i])).replace(tzinfo=timezone.utc).timestamp()
+    return out
+
+
+def _cache_native_orientation(raw, start_ts, folder, target_v2, file_signature, legacy_sig):
+    blocks = {"CORI": [], "GRAV": []}
+    for family in blocks:
+        if family in raw:
+            stamps, counts, values = raw[family]
+            blocks[family] = list(zip(stamps.tolist(), np.split(values, np.cumsum(counts)[:-1])))
+    quality = raw["gps_quality"]
+    if len(quality):
+        ts = _gps9_timestamps(quality[:, 0], quality[:, 1])
+        quality = np.column_stack((ts, quality[:, 2], quality[:, 3]))[np.isfinite(ts)]
+    meta_streams = {}
+    for family, key, value in raw["tags"]:
+        stream = meta_streams.setdefault(family, {})
+        if key:
+            stream[key] = decode_gpmf("c", len(value), value)
+    seen = {key.decode("ascii", errors="ignore") for key in raw["seen"]}
+    return _build_and_cache(blocks, quality, raw["origin_stmp_us"], seen, meta_streams, start_ts,
+                            folder, target_v2, file_signature, legacy_sig)
+
+
+def _read_native_orientation(path, start_ts, folder, target_v2, file_signature, legacy_sig):
+    """CORI/GRAV from the native parser: the telemetry pass if it ran, else a CORI/GRAV-only read.
+
+    Returns None when the module or the file layout is not supported; the FFmpeg reader then decides.
+    """
+    from src.project_load_log import is_load_logging_active, load_span, record_mp4_open, record_parser
+    from src.telemetry_native_gpmf import compass_native_module
+    native = compass_native_module()
+    if native is None:
+        return None
+    raw = _take_native_orientation(path)
+    single_pass = raw is not None
+    with load_span("Compass", "orientation.native", file=Path(str(path)).name, single_pass=single_pass):
+        if raw is None:
+            if is_load_logging_active():
+                record_mp4_open(path, "telemetry_compass_orientation.read_orientation",
+                                "extract_cori_grav_gpmf", parser="native_cpp(sc_h_gpmf_native)")
+            raw = native.extract_orientation(str(path))
+        if not raw.get("supported"):
+            return None
+        result, metadata = _cache_native_orientation(raw, start_ts, folder, target_v2, file_signature, legacy_sig)
+    if is_load_logging_active():
+        counts = {k: len(result.get(k, ())) for k in ("CORI", "GRAV")}
+        record_parser("Compass/IMU", "native_cpp(sc_h_gpmf_native)", samples=sum(counts.values()),
+                      detail=f"CORI={counts['CORI']} GRAV={counts['GRAV']} status={metadata.get('status')} "
+                             f"single_pass={single_pass}")
     return result, metadata
 
 
@@ -236,6 +333,14 @@ def read_orientation(path, start_ts, *, cache_dir=None, ffmpeg=None, ffprobe=Non
 
     if _active:
         record_cache_event("compass_orientation", "MISS", source=str(path))
+
+    if ffmpeg is None and ffprobe is None:
+        native_result = _read_native_orientation(path, start_ts, folder, target_v2, file_signature, legacy_sig)
+        if native_result is not None:
+            if _active:
+                record_cache_event("compass_orientation", "WRITE", source=str(path),
+                                   detail=f"status={native_result[1].get('status')}")
+            return native_result
 
     ffmpeg = str(ffmpeg or root / "runtime/common/ffmpeg/ffmpeg.exe")
     ffprobe = str(ffprobe or root / "runtime/common/ffmpeg/ffprobe.exe")
