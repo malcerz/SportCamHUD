@@ -38,6 +38,7 @@ from src.render_progress import (
     next_render_generation_id,
 )
 from src.ffmpeg.hybrid_render import GpuTopology, RenderMode, choose_hybrid_mode, normalize_render_mode
+from src.gui.render_ui_throttle import RENDER_STATE_INTERVAL_S, UpdateThrottle, render_state_key
 from src.export_paths import legacy_default_export_dir, load_default_export_dir, resolve_export_path
 from src.telemetry_compass_hybrid import hybrid_enabled, is_compass_active
 from src.local_time import resolve_display_timezone
@@ -441,6 +442,7 @@ class RenderMixin:
             return
 
         self._first_frame_emitted = False
+        state_throttle = UpdateThrottle(RENDER_STATE_INTERVAL_S)
 
         def emit_render_progress(completed, total, elapsed, fps, hud_state) -> None:
             hud_state = dict(hud_state or {})
@@ -663,7 +665,7 @@ class RenderMixin:
                 )
             self._render_latest_state = snapshot
             signal = getattr(self.signals, "sig_render_state", None)
-            if signal is not None:
+            if signal is not None and state_throttle.ready(render_state_key(snapshot)):
                 signal.emit(snapshot)
 
         def emit_terminal_state(

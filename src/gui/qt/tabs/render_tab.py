@@ -123,8 +123,12 @@ from src.render_progress import (
 )
 
 from src.gui.export_queue import ExportJob, ExportQueue, ENABLE_YOUTUBE_UPLOAD_UI
+from src.gui.render_ui_throttle import RENDER_STATS_INTERVAL_S, UpdateThrottle, render_state_key
 from src.local_time import resolve_display_timezone
 from src.gui.qt.i18n import tr, tr_text
+
+# Animation step of the export progress bar; the bar itself shows whole percents.
+_RENDER_TICK_MS = 100
 
 
 
@@ -350,7 +354,9 @@ class RenderTab(QWidget):
 
         self._render_timer = QTimer(self)
 
-        self._render_timer.setInterval(30)
+        self._render_timer.setInterval(_RENDER_TICK_MS)
+        self._stats_throttle = UpdateThrottle(RENDER_STATS_INTERVAL_S)
+        self._stats_pending: RenderProgressState | None = None
 
         self._render_timer.timeout.connect(self._render_tick)
 
@@ -6883,6 +6889,44 @@ class RenderTab(QWidget):
 
             )
 
+        # The bar target, flags and queue above follow every snapshot; the text
+
+        # (FPS, ETA, time, power) is re-laid out only when due or on a transition.
+
+        if self._stats_throttle.ready(render_state_key(snapshot)):
+
+            self._stats_pending = None
+
+            self._show_render_state_stats(snapshot)
+
+        else:
+
+            self._stats_pending = snapshot
+
+        if snapshot.completed:
+
+            self._is_indeterminate = False
+
+            self.progress.setRange(0, 100)
+
+            self._render_target = 100.0
+
+            self._render_display = 100.0
+
+            self.progress.setValue(100)
+
+            self._end_render()
+
+        elif snapshot.cancelled or snapshot.failed:
+
+            self._end_render()
+
+
+
+    def _show_render_state_stats(self, snapshot: RenderProgressState) -> None:
+
+        is_indeterminate = getattr(snapshot, "progress_mode", "determinate") == "indeterminate"
+
         if snapshot.completed:
 
             status = tr("Zakończono")
@@ -6967,24 +7011,6 @@ class RenderTab(QWidget):
                 global_pct=snapshot.global_percent,
 
             )
-
-        if snapshot.completed:
-
-            self._is_indeterminate = False
-
-            self.progress.setRange(0, 100)
-
-            self._render_target = 100.0
-
-            self._render_display = 100.0
-
-            self.progress.setValue(100)
-
-            self._end_render()
-
-        elif snapshot.cancelled or snapshot.failed:
-
-            self._end_render()
 
 
 
@@ -7336,7 +7362,7 @@ class RenderTab(QWidget):
 
     def _render_tick(self) -> None:
 
-        """Płynna animacja wspólnego paska postępu eksportu (30 ms) oraz timer finalizacji."""
+        """Płynna animacja wspólnego paska postępu eksportu oraz timer finalizacji."""
 
         if not self._rendering:
 
@@ -7352,7 +7378,7 @@ class RenderTab(QWidget):
 
         else:
 
-            self._render_display += max(delta * 0.2, 0.25)
+            self._render_display += max(delta * 0.5, 0.8)
 
             if self._render_display > self._render_target:
 
@@ -7362,7 +7388,13 @@ class RenderTab(QWidget):
 
             self.progress.setValue(int(round(self._render_display)))
 
+        pending = self._stats_pending
 
+        if pending is not None and self._stats_throttle.ready(render_state_key(pending)):
+
+            self._stats_pending = None
+
+            self._show_render_state_stats(pending)
 
         # Niezależny timer finalizacji co 1 s w GUI
 
@@ -7498,7 +7530,8 @@ class RenderTab(QWidget):
 
             tip_txt = "\n".join(p for p in (p1, p2) if p)
 
-        self.lbl_stats.setToolTip(tip_txt)
+        if tip_txt != self.lbl_stats.toolTip():
+            self.lbl_stats.setToolTip(tip_txt)
 
         power_part = f"   |   {p_txt}" if p_txt else ""
 
@@ -8037,6 +8070,10 @@ class RenderTab(QWidget):
         self._last_finalize_tick_sec = -1
 
         self._render_timer.stop()
+
+        self._stats_pending = None
+
+        self._stats_throttle.reset()
 
         self._render_target = 0.0
 

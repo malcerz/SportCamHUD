@@ -812,10 +812,12 @@ class SettingsTab(QWidget):
 
     def _on_render_state(self, snapshot: object) -> None:
         state = str(getattr(snapshot, "state", "")).lower()
-        self._render_job_active = state in {
+        active = state in {
             "running", "rendering", "preparing", "waiting_ready", "finalizing", "cancelling",
         }
-        self._refresh_cache_button_state()
+        if active != self._render_job_active:
+            self._render_job_active = active
+            self._refresh_cache_button_state()
 
     def _on_progress(self, percent: int, text: str) -> None:
         status = str(text or "").lower()

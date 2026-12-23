@@ -519,7 +519,7 @@ class MainWindow(QMainWindow):
             self._set_status_text(tr("Anulowano"))
         elif snapshot.failed:
             self._set_status_text(tr("Błąd"))
-        else:
+        elif self.status_label.text():
             self._set_status_text("")
         if not self._render_state_active:
             QTimer.singleShot(250, self._try_resume_deferred_update)
