@@ -1435,6 +1435,14 @@ class ProjectMixin:
             record_milestone("ui_interactive", detail="Interactive UI ready (LivePreviewFrameProvider)", generation=generation)
         self._publish_project_load_state("ready", generation)
         self.signals.sig_progress.emit(100, "Gotowe")
+        # In interactive UI mode, prewarm the HUD worker process right after UI
+        # unlocks so it does not compete with ffprobe/FIT/MPV before UI READY.
+        if (
+            getattr(self, "_interactive_ui_ready_mode", False)
+            and not has_prepared
+            and _parallel_load()
+        ):
+            threading.Thread(target=self._prewarm_hud_model, name="HudModelPrewarm", daemon=True).start()
         # Export readiness is evaluated again now that the project is open.
         ProjectMixin._notify_readiness_changed(self)
         ProjectMixin._maybe_finalize_project_load_log(self, generation)
@@ -2466,13 +2474,32 @@ class ProjectMixin:
 
         state = result['state']
 
+        def _cleanup_stale_result() -> None:
+            data = result.get('data')
+            if not isinstance(data, dict):
+                return
+            prov = data.get('provider')
+            eprov = data.get('export_provider')
+            active_p = getattr(self, "_prepared_hud_provider", None)
+            active_e = getattr(self, "_prepared_hud_export_provider", None)
+            for p in (eprov, prov):
+                if p is not None and p is not active_p and p is not active_e and hasattr(p, "cleanup"):
+                    try:
+                        p.cleanup()
+                    except Exception:
+                        pass
+
         if self._hud_data_state is not state:
+
+            _cleanup_stale_result()
 
             return
 
         if self._hud_source_token() != state['source_token']:
 
             self._hud_data_state = {}
+
+            _cleanup_stale_result()
 
             return
 
@@ -2625,6 +2652,10 @@ class ProjectMixin:
         if getattr(self, "_preview_telemetry_loading", False):
 
             return "preparing", "trwa wczytywanie telemetrii"
+
+        if getattr(self, "_sync_bg_debounce_pending", False):
+
+            return "preparing", "synchronizacja telemetrii w toku"
 
         if (
             getattr(self, "_interactive_ui_ready_mode", False)
@@ -2987,6 +3018,8 @@ class ProjectMixin:
         cancel = getattr(self, "_load_cancel_event", None)
         if cancel is not None:
             cancel.set()
+        if hasattr(self, "_cancel_sync_bg_debounce"):
+            self._cancel_sync_bg_debounce()
         self._close_live_preview_provider()
         _discard_hud_model_prewarm()
         self._hud_load_pending = False
@@ -3046,7 +3079,7 @@ class ProjectMixin:
 
             self._publish_sync_state()
 
-        self._clear_caches()
+        self._clear_caches(clear_telemetry=True)
 
         self._publish_project_load_state("cleared", self._project_load_generation)
 
@@ -3277,10 +3310,12 @@ class ProjectMixin:
                 # None of them touches committed project state; each result is
                 # joined exactly where the sequential code used to compute it.
                 # * HUD model process: creation + imports need no project data.
+                #   In interactive UI mode, deferred until UI READY (_hud_load_finalize)
+                #   so it does not contend with ffprobe / FIT / MPV before UI READY.
                 # * FIT parse: depends on the FIT file only.
                 # * container durations / colour classification: ffprobe reads
                 #   of the candidate files only.
-                if _parallel_load():
+                if _parallel_load() and not getattr(self, "_interactive_ui_ready_mode", False):
 
                     threading.Thread(target=self._prewarm_hud_model, name="HudModelPrewarm", daemon=True).start()
 

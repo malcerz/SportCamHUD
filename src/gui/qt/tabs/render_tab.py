@@ -1624,6 +1624,24 @@ class RenderTab(QWidget):
 
 
 
+        # Non-modal status przygotowania eksportu w tle (P10.61E2)
+
+        self.lbl_export_readiness = QLabel("")
+
+        self.lbl_export_readiness.setWordWrap(True)
+
+        self.lbl_export_readiness.setVisible(False)
+
+        self.lbl_export_readiness.setStyleSheet(
+
+            "QLabel { color: #d9822b; font-size: 11px; padding: 2px 4px; }"
+
+        )
+
+        right_layout.addWidget(self.lbl_export_readiness)
+
+
+
         # Przycisk eksportu pod ustawieniami (prawa strona)
 
         self.btn_render = QPushButton(tr("EKSPORTUJ"))
@@ -2598,9 +2616,111 @@ class RenderTab(QWidget):
 
 
 
+    def _update_export_readiness_ui(self) -> None:
+
+        """Non-modal indicator of background export readiness on the Export button (P10.61E2)."""
+
+        btn = getattr(self, "btn_render", None)
+
+        lbl = getattr(self, "lbl_export_readiness", None)
+
+        if btn is None:
+
+            return
+
+        if getattr(self, "_rendering", False) or getattr(self, "_cancelling", False):
+
+            if lbl is not None:
+
+                lbl.setVisible(False)
+
+            return
+
+        ctrl = getattr(self, "_controller", None)
+
+        if ctrl is None or not getattr(ctrl, "project_ready", False):
+
+            btn.setText(tr("EKSPORTUJ"))
+
+            btn.setToolTip("")
+
+            if lbl is not None:
+
+                lbl.setText("")
+
+                lbl.setVisible(False)
+
+            return
+
+        state, reason = (
+            ctrl.export_readiness_state()
+            if hasattr(ctrl, "export_readiness_state")
+            else ("ready", "")
+        )
+
+        if state == "preparing":
+
+            btn.setText(tr("EKSPORTUJ (przygotowywanie...)"))
+
+            detail = tr_text(str(reason or ""))
+
+            btn.setToolTip(
+                tr("Trwa przygotowywanie danych eksportu w tle: {0}. Możesz nadal edytować projekt.", detail)
+                if detail else tr("Trwa przygotowywanie danych eksportu w tle. Możesz nadal edytować projekt.")
+            )
+
+            if lbl is not None:
+
+                lbl.setStyleSheet("QLabel { color: #d9822b; font-size: 11px; padding: 2px 4px; }")
+
+                lbl.setText(
+                    tr("Przygotowywanie eksportu w tle: {0}", detail)
+                    if detail else tr("Przygotowywanie eksportu w tle...")
+                )
+
+                lbl.setVisible(True)
+
+        elif state == "failed":
+
+            btn.setText(tr("EKSPORTUJ (błąd danych)"))
+
+            detail = tr_text(str(reason or ""))
+
+            btn.setToolTip(tr("Projekt nie jest gotowy do eksportu: {0}", detail))
+
+            if lbl is not None:
+
+                lbl.setStyleSheet("QLabel { color: #e05252; font-size: 11px; padding: 2px 4px; }")
+
+                lbl.setText(tr("Eksport zablokowany: {0}", detail))
+
+                lbl.setVisible(True)
+
+        else:
+
+            btn.setText(tr("EKSPORTUJ"))
+
+            btn.setToolTip(tr("Dane projektu są gotowe do eksportu."))
+
+            if lbl is not None:
+
+                lbl.setText("")
+
+                lbl.setVisible(False)
+
+
+
     def _on_export_readiness_changed(self) -> None:
 
-        """A preparation finished: start the waiting queue job, once, if it is READY."""
+        """A preparation finished: update Export button status and start waiting queue job if READY."""
+
+        try:
+
+            self._update_export_readiness_ui()
+
+        except Exception:
+
+            pass
 
         from src.gui.export_queue import log_queue_trace
 
@@ -5266,6 +5386,18 @@ class RenderTab(QWidget):
 
             ctrl._trigger_map_background_prefetch(reason="export_target_change")
 
+        if hasattr(ctrl, "_notify_readiness_changed"):
+
+            ctrl._notify_readiness_changed()
+
+        try:
+
+            self._update_export_readiness_ui()
+
+        except Exception:
+
+            pass
+
 
 
     def set_controller(self, controller: object) -> None:
@@ -5295,6 +5427,16 @@ class RenderTab(QWidget):
         # Autoload kolejki eksportu przy starcie aplikacji (QUEUE_AUTOLOAD_ON_START=True)
 
         self._init_export_queue()
+
+        try:
+
+            self.signals.sig_project_load_state.connect(lambda _p: self._update_export_readiness_ui())
+
+            self._update_export_readiness_ui()
+
+        except Exception:
+
+            pass
 
 
 
@@ -7903,6 +8045,14 @@ class RenderTab(QWidget):
         self.btn_render.setEnabled(True)
 
         self.btn_cancel.setEnabled(False)
+
+        try:
+
+            self._update_export_readiness_ui()
+
+        except Exception:
+
+            pass
 
         self._is_indeterminate = False
 

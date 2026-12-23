@@ -1774,6 +1774,100 @@ class RenderMixin:
         print(f"[PREPARE CONTRACT] export consumes prepared map tiles={sum(len(r.tiles) for r in _map_reqs)}", flush=True)
 
         _start_mark("map_contract_end")
+        # ── Prepare-on-load contract: async Compass, Lean & sync settle ───
+        # When direct export starts while UI READY is active and background
+        # derivations (Compass, Lean, debounced sync) are still running, wait
+        # for them BEFORE building/consuming PreparedHUDModel.
+        if getattr(self, "_sync_bg_debounce_pending", False):
+            _sync_wait_t0 = time.perf_counter()
+            while (
+                getattr(self, "_sync_bg_debounce_pending", False)
+                and not self.render_cancel_event.is_set()
+                and (time.perf_counter() - _sync_wait_t0) < 2.0
+            ):
+                time.sleep(0.05)
+            if self.render_cancel_event.is_set():
+                print("[PREPARE CONTRACT] cancelled during sync settle wait", flush=True)
+                return {}
+
+        _tel_for_prep = getattr(self, "telemetry", None)
+        if _tel_for_prep is not None:
+            from src.gui.qt._mixins.project_mixin import is_compass_active as _is_compass_active, _lean_indicator_params as _get_lean_params
+            _inds_prep = (layout or {}).get("indicators", {}) if isinstance(layout, dict) else {}
+            _comp_cfg = _inds_prep.get("compass", {})
+            if isinstance(_comp_cfg, dict) and _is_compass_active(_comp_cfg) and not _tel_for_prep.compass_prepared(_comp_cfg):
+                _tel_for_prep.request_compass_preparation(_comp_cfg, self.signals.sig_compass_prepared.emit)
+                _job_id = options.get("_queue_job_id")
+                _queue = options.get("_export_queue")
+                if _job_id and _queue is not None:
+                    _queue.notify_render_waiting(_job_id, "Oczekiwanie na kalibrację kompasu")
+                print("[PREPARE CONTRACT] Compass not ready yet, waiting asynchronously...", flush=True)
+                _wait_t0 = time.perf_counter()
+                while not self.render_cancel_event.is_set() and not _tel_for_prep.compass_prepared(_comp_cfg):
+                    _elapsed_w = time.perf_counter() - _wait_t0
+                    self.signals.sig_render_progress.emit(
+                        0, 0, 0.0, 0.0,
+                        {"phase": "prep", "pct": 0.0, "label": f"Kalibracja kompasu ({_elapsed_w:.1f}s)..."},
+                    )
+                    time.sleep(0.1)
+                if self.render_cancel_event.is_set():
+                    print("[PREPARE CONTRACT] cancelled during compass preparation wait", flush=True)
+                    return {}
+                if _job_id and _queue is not None:
+                    _queue.notify_render_resumed(_job_id)
+
+            _avail_map = (layout or {}).get("_indicator_availability", {}) if isinstance(layout, dict) else {}
+            for _lkey, _laxis, _lsmooth in _get_lean_params(layout):
+                if _avail_map.get(_lkey) is False:
+                    continue
+                if _tel_for_prep.lean_prepared(_laxis, _lsmooth):
+                    continue
+                _lstate = _tel_for_prep.lean_preparation_state(_laxis, _lsmooth)
+                if _lstate["state"] == "unavailable":
+                    continue
+                if _lstate["state"] == "failed":
+                    from src.ffmpeg.render_errors import PreflightError
+                    raise PreflightError(
+                        code="HUD_NOT_READY",
+                        stage="preflight_lean",
+                        user_message=tr("Nie udało się przygotować osi Lean ({0}): {1}", _lkey, _lstate.get("error", "")),
+                        recommended_action=tr("Zmień ustawienia wskaźnika Lean lub wczytaj projekt ponownie."),
+                    )
+                _tel_for_prep.request_lean_preparation(_laxis, _lsmooth, on_done=getattr(self, "_notify_readiness_changed", None))
+                _job_id = options.get("_queue_job_id")
+                _queue = options.get("_export_queue")
+                if _job_id and _queue is not None:
+                    _queue.notify_render_waiting(_job_id, f"Oczekiwanie na przygotowanie Lean ({_lkey})")
+                print(f"[PREPARE CONTRACT] Lean ({_lkey}) not ready yet, waiting asynchronously...", flush=True)
+                _wait_t0 = time.perf_counter()
+                while not self.render_cancel_event.is_set():
+                    if _tel_for_prep.lean_prepared(_laxis, _lsmooth):
+                        break
+                    _lstate = _tel_for_prep.lean_preparation_state(_laxis, _lsmooth)
+                    if _lstate["state"] in ("unavailable", "failed"):
+                        break
+                    _elapsed_w = time.perf_counter() - _wait_t0
+                    self.signals.sig_render_progress.emit(
+                        0, 0, 0.0, 0.0,
+                        {"phase": "prep", "pct": 0.0, "label": f"Przygotowywanie osi Lean ({_elapsed_w:.1f}s)..."},
+                    )
+                    time.sleep(0.1)
+                if self.render_cancel_event.is_set():
+                    print("[PREPARE CONTRACT] cancelled during lean preparation wait", flush=True)
+                    return {}
+                if _job_id and _queue is not None:
+                    _queue.notify_render_resumed(_job_id)
+                if not _tel_for_prep.lean_prepared(_laxis, _lsmooth):
+                    _lstate = _tel_for_prep.lean_preparation_state(_laxis, _lsmooth)
+                    if _lstate["state"] == "failed":
+                        from src.ffmpeg.render_errors import PreflightError
+                        raise PreflightError(
+                            code="HUD_NOT_READY",
+                            stage="preflight_lean",
+                            user_message=tr("Nie udało się przygotować osi Lean ({0}): {1}", _lkey, _lstate.get("error", "")),
+                            recommended_action=tr("Zmień ustawienia wskaźnika Lean lub wczytaj projekt ponownie."),
+                        )
+
         # ── Prepare-on-load contract: HUD frame model & native_states.bin ──
         if hasattr(self, "_hud_data_backend_needs_preparation") and self._hud_data_backend_needs_preparation():
             hud_state, hud_reason = self._hud_data_readiness()

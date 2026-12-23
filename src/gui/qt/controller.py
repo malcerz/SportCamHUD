@@ -401,6 +401,21 @@ class AppController(
                 self._prepare_cache.clear()
             self._chart_data_cache = None
 
+        live_prov = getattr(self, "_live_preview_provider", None)
+        if live_prov is not None and not live_prov.is_closed():
+            try:
+                src_tok = self._hud_source_token() if hasattr(self, "_hud_source_token") else None
+                if clear_telemetry:
+                    gps_trk = self._project_map_gps_track() if hasattr(self, "_project_map_gps_track") else None
+                    live_prov.refresh_for_layout(self.layout, force=True, source_token=src_tok)
+                    if gps_trk is not None:
+                        live_prov.invalidate_frames(source_token=src_tok, gps_track=gps_trk)
+                else:
+                    # Purely visual edit: O(1) layout snapshot update, LRU frames stay warm.
+                    live_prov.refresh_for_layout(self.layout, force=False, source_token=src_tok)
+            except Exception as _lpe:
+                print(f"[LIVE PREVIEW] refresh warning: {_lpe}", flush=True)
+
         if hasattr(self, "layout") and isinstance(self.layout, dict):
             self.layout.pop("_indicator_availability", None)
             # Without the map readiness/export cannot tell an absent source from a pending one.
@@ -421,6 +436,16 @@ class AppController(
         """Clean up session-owned temporary HUD provider directories."""
         # A HUD preparation still running must stop its worker first: its generation directory is
         # removed only after the worker is confirmed dead (never under live mappings).
+        if hasattr(self, "_cancel_sync_bg_debounce"):
+            try:
+                self._cancel_sync_bg_debounce()
+            except Exception:
+                pass
+        if hasattr(self, "_close_live_preview_provider"):
+            try:
+                self._close_live_preview_provider()
+            except Exception:
+                pass
         self._hud_data_state = {}
         try:
             from src.prepared_hud_process import wait_for_preparations

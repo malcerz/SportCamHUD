@@ -59,6 +59,8 @@ class SyncMixin:
         self._sync_auto_cancel = threading.Event()
         self._sync_auto_thread: Optional[threading.Thread] = None
         self._sync_last_progress = ""
+        self._sync_bg_debounce_pending = False
+        self._sync_bg_debounce_timer: Optional[Any] = None
         s = self.signals
         s.sig_sync_offset_nudge.connect(self._on_sync_nudge)
         s.sig_sync_offset_set.connect(self._on_sync_set)
@@ -183,7 +185,45 @@ class SyncMixin:
             self._persist_sync_state(state)
         self._invalidate_after_sync()
 
+    def _cancel_sync_bg_debounce(self) -> None:
+        self._sync_bg_debounce_pending = False
+        timer = getattr(self, "_sync_bg_debounce_timer", None)
+        if timer is not None:
+            try:
+                timer.stop()
+            except Exception:
+                pass
+
+    def _finish_sync_bg_debounce(self) -> None:
+        self._sync_bg_debounce_pending = False
+        if hasattr(self, "_notify_readiness_changed"):
+            self._notify_readiness_changed()
+
+    def _schedule_sync_bg_debounce(self, delay_ms: int = 200) -> None:
+        # Coalesce rapid sync nudges into one background PreparedHUDModel/Compass rebuild.
+        try:
+            from PySide6.QtCore import QCoreApplication, QThread, QTimer
+            app = QCoreApplication.instance()
+            on_gui = app is not None and QThread.currentThread() == app.thread()
+        except Exception:
+            on_gui = False
+        if not on_gui or delay_ms <= 0:
+            self._sync_bg_debounce_pending = False
+            return
+        self._sync_bg_debounce_pending = True
+        timer = getattr(self, "_sync_bg_debounce_timer", None)
+        if timer is None:
+            timer = QTimer(self if hasattr(self, "thread") else None)
+            timer.setSingleShot(True)
+            timer.timeout.connect(self._finish_sync_bg_debounce)
+            self._sync_bg_debounce_timer = timer
+        timer.start(int(delay_ms))
+
     def _invalidate_after_sync(self) -> None:
+        # Debounce heavy background export rebuilds while immediately refreshing
+        # live preview so rapid sync nudges feel instantaneous and spawn only
+        # one PreparedHUDModel / Compass job after user input settles.
+        self._schedule_sync_bg_debounce(200)
         self._clear_caches(clear_telemetry=True)
         render_tab = getattr(getattr(self, "ui", None), "render_tab", None) or getattr(self, "_render_tab", None)
         if render_tab is not None and hasattr(render_tab, "_hud_prepare_cache"):
@@ -215,6 +255,7 @@ class SyncMixin:
 
     def _reset_telemetry_sync_for_load(self) -> None:
         """New material: start from the file timestamps (no stale offset)."""
+        self._cancel_sync_bg_debounce()
         self._sync_state = TelemetrySyncState()
         self._sync_proposal = None
         self._sync_message = ""
