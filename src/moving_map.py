@@ -739,6 +739,77 @@ class TileCache:
             return None
         return dict(zip(('cached_at','expires_at','etag','last_modified','data','provider','service','version','user_context'), (*row, *key[:4])))
 
+    def get_tiles_metadata_batch(
+        self,
+        keys,
+        style,
+        *,
+        provider=None,
+        service=None,
+        version=None,
+        user_context=None,
+        include_data: bool = True,
+    ) -> dict[tuple[int, int, int], dict]:
+        """Batch-fetch tile metadata for many ``(z, x, y)`` keys over ONE SQLite connection."""
+        key_list = [(int(z), int(x), int(y)) for z, x, y in (keys or ())]
+        if not key_list:
+            return {}
+        base_id = self._identity(0, 0, 0, style, provider, service, version, user_context)
+        prov, svc, ver, uctx, sty = base_id[:5]
+        out: dict[tuple[int, int, int], dict] = {}
+        c = None
+        try:
+            c = sqlite3.connect(str(self._db), timeout=5.0)
+            cols = (
+                "cached_at,expires_at,etag,last_modified,data"
+                if include_data
+                else "cached_at,expires_at,etag,last_modified,LENGTH(data)"
+            )
+            sql = (
+                f"SELECT {cols} FROM tiles "
+                "WHERE provider=? AND service=? AND version=? AND user_context=? AND style=? "
+                "AND z=? AND x=? AND y=?"
+            )
+            cur = c.cursor()
+            for z, x, y in key_list:
+                row = cur.execute(sql, (prov, svc, ver, uctx, sty, z, x, y)).fetchone()
+                if row is None:
+                    continue
+                if include_data:
+                    out[(z, x, y)] = {
+                        "cached_at": row[0],
+                        "expires_at": row[1],
+                        "etag": row[2],
+                        "last_modified": row[3],
+                        "data": row[4],
+                        "provider": prov,
+                        "service": svc,
+                        "version": ver,
+                        "user_context": uctx,
+                    }
+                else:
+                    out[(z, x, y)] = {
+                        "cached_at": row[0],
+                        "expires_at": row[1],
+                        "etag": row[2],
+                        "last_modified": row[3],
+                        "has_data": bool(row[4] and int(row[4]) > 0),
+                        "provider": prov,
+                        "service": svc,
+                        "version": ver,
+                        "user_context": uctx,
+                    }
+        except sqlite3.DatabaseError as exc:
+            if c is not None:
+                c.close()
+                c = None
+            self._handle_db_corruption(exc)
+            return {}
+        finally:
+            if c is not None:
+                c.close()
+        return out
+
     @staticmethod
     def _is_usable(style: str, cached_at: float | None, expires_at: float | None) -> bool:
         """Can a stored tile be drawn (Preview/export) without the network?

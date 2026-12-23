@@ -398,9 +398,17 @@ class MainWindow(QMainWindow):
                 lay = w.layout()
                 if lay is not None:
                     lay.activate()
+                    lay.setGeometry(w.rect())
             self.preview.resize(page.preview_slot.size())
             if self.preview.layout() is not None:
                 self.preview.layout().activate()
+                self.preview.layout().setGeometry(self.preview.rect())
+            stacked = getattr(self.preview, "stacked_widget", None)
+            if stacked is not None and stacked.parentWidget() is not None:
+                p_lay = stacked.parentWidget().layout()
+                if p_lay is not None:
+                    p_lay.activate()
+                    p_lay.setGeometry(stacked.parentWidget().rect())
             self.preview._prep_offscreen = True
             self.preview._notify_controller_preview_size()
             controller = getattr(self, "_controller", None)

@@ -3839,7 +3839,13 @@ class ProjectMixin:
 
                 log_indicator_availability(avail)
 
-
+                # Start map preparation immediately alongside compass calibration:
+                # map tiles depend only on GPS track, layout, and media window — never compass.
+                if _parallel_load() and self._project_map_enabled():
+                    try:
+                        self._schedule_project_map_preparation(reason="early_after_telemetry")
+                    except Exception:
+                        pass
 
                 compass_active = is_compass_active(self.layout)
 
@@ -4699,9 +4705,11 @@ class ProjectMixin:
 
                     populate_telemetry_from_native(video_path, native_data, temp_telem)
 
-                    write_processed_cache(video_path, temp_telem)
+                    processed = write_processed_cache(video_path, temp_telem, return_processed=True)
 
-                    processed = read_processed_cache(video_path)
+                    if not isinstance(processed, dict):
+
+                        processed = read_processed_cache(video_path)
 
                     if processed:
 

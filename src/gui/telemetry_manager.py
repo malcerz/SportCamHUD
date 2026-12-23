@@ -1074,6 +1074,14 @@ class TelemetryDataManager:
         # preparation have all succeeded; failed candidate loads preserve state.
         self._gpx_base = base
         self._commit_gpx_state(state)
+        self._applied_sync_state = (
+            self.sync_signature(
+                self.telemetry_sync_offset_s,
+                self.telemetry_sync_clip_offsets_s,
+                self.telemetry_sync_clip_windows,
+            ),
+            (getattr(self, "_fit_base", None), getattr(self, "_gpx_base", None)),
+        )
 
         if self.start_dt_utc is None and state["speed_raw"]:
             self.start_dt_utc = state["speed_raw"][0][0]
@@ -1239,6 +1247,14 @@ class TelemetryDataManager:
         # Only assign state upon success
         self._fit_base = base
         self._commit_fit_state(state)
+        self._applied_sync_state = (
+            self.sync_signature(
+                self.telemetry_sync_offset_s,
+                self.telemetry_sync_clip_offsets_s,
+                self.telemetry_sync_clip_windows,
+            ),
+            (getattr(self, "_fit_base", None), getattr(self, "_gpx_base", None)),
+        )
         _hp = hud_profile.start("fit.finish_commit")
         self._finish_fit_commit(records)
         hud_profile.stop(_hp)
@@ -1372,11 +1388,24 @@ class TelemetryDataManager:
     def sync_signature(self, offset_s: float, clip_offsets_s: dict, clip_windows) -> tuple:
         """Everything a telemetry sync value depends on: offset, per-clip offsets,
         clip windows and the identity of the FIT/GPX material it is applied to."""
-        windows = tuple((a.isoformat() if hasattr(a, "isoformat") else str(a),
-                         b.isoformat() if hasattr(b, "isoformat") else str(b)) for a, b in (clip_windows or []))
-        return (round(float(offset_s or 0.0), 6),
-                tuple(sorted((int(k), round(float(v), 6)) for k, v in (clip_offsets_s or {}).items())),
-                windows)
+        off = round(float(offset_s or 0.0), 6)
+        clip_offs = tuple(
+            sorted(
+                (int(k), round(float(v), 6))
+                for k, v in (clip_offsets_s or {}).items()
+                if round(float(v), 6) != 0.0
+            )
+        )
+        # Clip windows only affect timestamp shifting when per-clip offsets exist.
+        if clip_offs:
+            windows = tuple(
+                (a.isoformat() if hasattr(a, "isoformat") else str(a),
+                 b.isoformat() if hasattr(b, "isoformat") else str(b))
+                for a, b in (clip_windows or [])
+            )
+        else:
+            windows = ()
+        return (off, clip_offs, windows)
 
     def activity_motion_arrays(self) -> Optional[dict[str, Any]]:
         """Base-aligned (pre-sync) activity motion samples for SmartSync."""

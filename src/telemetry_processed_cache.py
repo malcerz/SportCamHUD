@@ -340,8 +340,15 @@ def _decode(value: Any) -> Any:
     return value
 
 
-def write_processed_cache(source_path: Path, telemetry: Any) -> Path:
-    """Write processed telemetry cache atomically as NumPy binary archive (.npz)."""
+def write_processed_cache(
+    source_path: Path, telemetry: Any, *, return_processed: bool = False
+) -> Path | dict[str, Any]:
+    """Write processed telemetry cache atomically as NumPy binary archive (.npz).
+
+    When ``return_processed=True``, returns the in-memory processed cache dict
+    directly from the arrays that were just written, avoiding an immediate
+    redundant disk read of the same ``telemetry.npz`` file.
+    """
     stat = source_path.stat()
     path = processed_cache_path(source_path)
 
@@ -499,6 +506,11 @@ def write_processed_cache(source_path: Path, telemetry: Any) -> Path:
     if arr_t is not None and len(arr_t) > 0:
         print(f"[TMPC Cache] write_count={len(arr_t)}", flush=True)
 
+    if return_processed:
+        mem_arrays = {k: v for k, v in arrays.items() if k != "__meta__"}
+        built = _build_processed_cache_dict(source_path, mem_arrays, meta)
+        if built is not None:
+            return built
     return path
 
 
@@ -564,21 +576,16 @@ def read_processed_cache_arrays(
         return None, None
 
 
-def read_processed_cache(source_path: Path) -> dict[str, Any] | None:
-    """Read processed telemetry cache from binary archive (.npz).
-
-    Returns a dict with canonical telemetry streams on cache hit, or None on miss/invalidation.
-    High-frequency streams (ACCL, GYRO) use LazySampleList to avoid upfront object creation.
-    """
-    arrays, meta = read_processed_cache_arrays(source_path)
-    if arrays is None or meta is None:
-        return None
-
+def _build_processed_cache_dict(
+    source_path: Path,
+    arrays: dict[str, np.ndarray],
+    meta: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Build canonical lazy-backed processed telemetry dict from arrays + metadata."""
     try:
         tz_aware = meta.get("tz_aware", {})
         utc = timezone.utc
         from_ts = datetime.fromtimestamp
-        isnan = math.isnan
 
         result: dict[str, Any] = {}
 
@@ -667,6 +674,18 @@ def read_processed_cache(source_path: Path) -> dict[str, Any] | None:
         return result
     except Exception:
         return None
+
+
+def read_processed_cache(source_path: Path) -> dict[str, Any] | None:
+    """Read processed telemetry cache from binary archive (.npz).
+
+    Returns a dict with canonical telemetry streams on cache hit, or None on miss/invalidation.
+    High-frequency streams (ACCL, GYRO) use LazySampleList to avoid upfront object creation.
+    """
+    arrays, meta = read_processed_cache_arrays(source_path)
+    if arrays is None or meta is None:
+        return None
+    return _build_processed_cache_dict(source_path, arrays, meta)
 
 
 def apply_processed_cache_arrays(

@@ -222,9 +222,11 @@ class EsriClient:
                     from src.moving_map import get_shared_tile_cache
                     cache = get_shared_tile_cache()
                     uctx = get_esri_user_context()
+                    batch_meta = cache.get_tiles_metadata_batch(
+                        to_check_disk, "satellite", user_context=uctx, include_data=True
+                    )
                     for tk in to_check_disk:
-                        z, x, y = tk
-                        meta = cache.get_tile_metadata(z, x, y, "satellite")
+                        meta = batch_meta.get(tk)
                         if meta and meta.get("user_context") == uctx and meta.get("data"):
                             if fresh_only:
                                 ok = not cache._is_expired("satellite", meta.get("cached_at"), meta.get("expires_at"))
@@ -244,10 +246,11 @@ class EsriClient:
             from src.moving_map import get_shared_tile_cache
             cache = get_shared_tile_cache()
             uctx = get_esri_user_context()
-            for z, x, y in keys:
-                tk = (int(z), int(x), int(y))
-                meta = cache.get_tile_metadata(*tk, "satellite")
-                if (meta and meta.get("user_context") == uctx and meta.get("data")
+            batch_meta = cache.get_tiles_metadata_batch(
+                keys, "satellite", user_context=uctx, include_data=False
+            )
+            for tk, meta in batch_meta.items():
+                if (meta and meta.get("user_context") == uctx and meta.get("has_data")
                         and cache._is_usable("satellite", meta.get("cached_at"), meta.get("expires_at"))):
                     have.add(tk)
         except Exception:

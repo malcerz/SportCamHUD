@@ -643,6 +643,7 @@ class ProjectMapPreparation:
         t_prep_start = time.perf_counter()
         from src.moving_map import is_map_network_allowed
         from src.project_load_log import is_load_logging_active, record_cache_event, record_map_stats
+        missing_per_req: dict[str, list] = {}
         for req in requirements:
             if not current():
                 return False, "anulowano"
@@ -662,9 +663,12 @@ class ProjectMapPreparation:
                 return False, "anulowano"
             with self._lock:
                 self.downloaded += fetched
+            req_missing = missing_tiles([req]).get(req.key, [])
+            if req_missing:
+                missing_per_req[req.key] = req_missing
             if is_load_logging_active():
                 req_n = len(req.tiles)
-                miss_n = len(missing_tiles([req]).get(req.key, ()))
+                miss_n = len(req_missing)
                 cached_n = max(0, req_n - fetched - miss_n)
                 record_map_stats(
                     required=req_n,
@@ -689,7 +693,7 @@ class ProjectMapPreparation:
                 warnings.append(message)
             total_done += len(req.tiles)
             progress(total_done)
-        missing = missing_tiles(requirements)
+        missing = missing_per_req
         absent = sum(len(v) for v in missing.values())
         style_of = {req.key: req.style for req in requirements}
         set_accepted_missing_tiles((style_of[key], *tile) for key, tiles in missing.items() for tile in tiles)
