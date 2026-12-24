@@ -1,6 +1,7 @@
 """Prepare the HUD model outside Qt's interpreter; arrays use mapped/shared storage."""
 from __future__ import annotations
 import copy
+from datetime import datetime
 import io
 import os
 import pickle
@@ -15,6 +16,13 @@ from multiprocessing import shared_memory
 import numpy as np
 
 _SNAPSHOT_MAGIC = b"SHP1"
+_SAMPLE_LIST_MIN = 4096      # plain (datetime, value) lists from here on travel as native pickle chunks
+_SAMPLE_LIST_CHUNK = 2048    # one chunk is what the GUI thread may have to wait for
+
+
+def _is_sample_list(obj) -> bool:
+    return (type(obj) is list and len(obj) >= _SAMPLE_LIST_MIN
+            and type(obj[0]) is tuple and bool(obj[0]) and type(obj[0][0]) is datetime)
 
 
 class InputSnapshot:
@@ -24,8 +32,27 @@ class InputSnapshot:
         staged = []
         cursor = [0]
 
+        def stage(array, order="C"):
+            off = (cursor[0] + 63) & ~63
+            staged.append((array, off, order))
+            cursor[0] = off + int(array.nbytes)
+            return off
+
         class Writer(pickle.Pickler):
             def persistent_id(self, obj):
+                if _is_sample_list(obj):
+                    # DJI and Insta360 keep per-frame channels as plain lists.  This callback runs
+                    # once per pickled object, so descending into them meant over a million Python
+                    # calls that starved the GUI thread for most of a second (P10.61F2).
+                    identity = id(obj)
+                    if identity not in descriptors:
+                        references[identity] = obj
+                        parts = []
+                        for i in range(0, len(obj), _SAMPLE_LIST_CHUNK):
+                            raw = np.frombuffer(pickle.dumps(obj[i:i + _SAMPLE_LIST_CHUNK], protocol=5), dtype=np.uint8)
+                            parts.append((stage(raw), int(raw.nbytes)))
+                        descriptors[identity] = ("samples", None, None, None, tuple(parts), None)
+                    return descriptors[identity]
                 if not isinstance(obj, np.ndarray) or obj.dtype.hasobject:
                     return None
                 identity = id(obj)
@@ -43,10 +70,7 @@ class InputSnapshot:
                     offset = int(mapped.offset) + obj.ctypes.data - mapped.ctypes.data
                     desc = ("file", str(mapped.filename), obj.dtype, obj.shape, offset, order)
                 else:
-                    off = (cursor[0] + 63) & ~63
-                    staged.append((obj, off, order))
-                    cursor[0] = off + int(obj.nbytes)
-                    desc = ("packed", None, obj.dtype, obj.shape, off, order)
+                    desc = ("packed", None, obj.dtype, obj.shape, stage(obj, order), order)
                 descriptors[identity] = desc
                 return desc
 
@@ -117,6 +141,11 @@ def _worker(name, size, output, work_dir=None, capture_profile=False):
                 if desc in arrays:
                     return arrays[desc]
                 kind, location, dtype, shape, offset, order = desc
+                if kind == "samples":
+                    samples = arrays[desc] = []
+                    for off, size in offset:
+                        samples.extend(pickle.loads(packed_block.buf[off:off + size]))
+                    return samples
                 if kind == "file":
                     arr = np.memmap(location, dtype=dtype, shape=shape, offset=offset, order=order, mode="r")
                 elif kind == "packed":
