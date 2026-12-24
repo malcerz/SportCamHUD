@@ -717,6 +717,8 @@ class VideoClip:
     timestamp_quality: str = TIMESTAMP_QUALITY_FALLBACK
     metadata: dict = field(default_factory=dict)
     frame_count: int = 0
+    # Frames an MP4 edit list hides in front of the clip; Media Foundation decoders deliver them.
+    hidden_lead_frames: int = 0
     local_start_s: float = 0.0
     source_duration_s: float = 0.0
     # Position on the original compressed activity axis.  Export subsets keep
@@ -953,6 +955,7 @@ class VideoTimeline:
                 timestamp_quality=source.timestamp_quality,
                 metadata=dict(source.metadata),
                 frame_count=max(0, int(round((end - start) * source.fps))),
+                hidden_lead_frames=source.hidden_lead_frames,
                 local_start_s=start,
                 source_duration_s=(
                     source.source_duration_s or source.local_end_s
@@ -1155,7 +1158,8 @@ def probe_video_info(
 ) -> dict:
     """Probe duration/fps/width/height of one video via ffprobe.
 
-    Returns a dict with keys ``duration_s``, ``fps``, ``width``, ``height``.
+    Returns a dict with keys ``duration_s``, ``fps``, ``width``, ``height``,
+    ``frame_count`` (presented frames) and, for a trimmed file, ``hidden_lead_frames``.
     Never raises: on any failure returns zeros + ``default_fps``.
     """
     from src.media_probe_cache import extract_stream_info_view, is_unpatched_subprocess, probe_media_container
@@ -1208,6 +1212,7 @@ def probe_video_info(
     width = 0
     height = 0
     frame_count = 0
+    hidden_lead_frames = 0
     if streams:
         rate = streams[0].get("avg_frame_rate") or streams[0].get("r_frame_rate")
         fps = _parse_fps(rate, default_fps)
@@ -1231,6 +1236,14 @@ def probe_video_info(
                     flush=True,
                 )
 
+        # nb_frames also counts frames an edit list hides (lossless trims); decoders and
+        # the preview do not show them, so they must not be part of the frame plan.
+        if frame_count > 0:
+            from src.mp4_edit_list import video_edit_frames
+            edit = video_edit_frames(path)
+            if edit is not None and 0 < edit[1] < frame_count:
+                hidden_lead_frames, frame_count = edit
+
         # The visual stream, not container/audio/GPMF duration, owns clip
         # boundaries.  This prevents MF EOS from arriving before a switch.
         if frame_count > 0 and fps > 0:
@@ -1243,6 +1256,7 @@ def probe_video_info(
     return {
         "duration_s": duration_s, "fps": fps, "width": width,
         "height": height, "frame_count": frame_count,
+        "hidden_lead_frames": hidden_lead_frames,
     }
 
 
@@ -1491,6 +1505,7 @@ def build_timeline_from_paths(
                 path=path,
                 duration_s=info["duration_s"],
                 frame_count=info.get("frame_count", 0),
+                hidden_lead_frames=info.get("hidden_lead_frames", 0),
                 source_duration_s=info["duration_s"],
                 fps=info["fps"],
                 width=info["width"],

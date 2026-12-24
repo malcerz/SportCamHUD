@@ -328,6 +328,13 @@ def _write_audio_concat_plan(
     return plan
 
 
+def _decoder_start_s(clip: Any) -> float:
+    """Clip start on the Media Foundation time axis, which also counts the frames an edit list hides."""
+    hidden = int(getattr(clip, "hidden_lead_frames", 0) or 0)
+    lead_s = hidden / float(clip.fps) if hidden else 0.0
+    return float(getattr(clip, "local_start_s", 0.0) or 0.0) + lead_s
+
+
 def _wait_for_process_exit(process: Any, cancel_event: Optional[Any] = None) -> bool:
     """Compatibility helper retained for older tests/tools; unused by mux hot path."""
     cancelled = False
@@ -3354,7 +3361,7 @@ def export_amd_native_d3d11(
         native_switch_source.argtypes = [c_void_p, ctypes.c_wchar_p]
     native_seek_source = getattr(native_dll, "sc_h_amd_seek_source", None)
     range_seek_required = any(
-        float(getattr(clip, "local_start_s", 0.0) or 0.0) > 0.0
+        _decoder_start_s(clip) > 0.0
         for clip in getattr(video_timeline, "clips", [])
     )
     if range_seek_required:
@@ -4429,7 +4436,7 @@ def export_amd_native_d3d11(
 
     if range_seek_required:
         initial_seek = int(round(
-            float(video_timeline.clips[0].local_start_s) * 10_000_000
+            _decoder_start_s(video_timeline.clips[0]) * 10_000_000
         ))
         if not native_seek_source(h_context, initial_seek):
             print("[AMD NATIVE D3D11] Initial source range seek failed.", flush=True)
@@ -6495,9 +6502,7 @@ def export_amd_native_d3d11(
                         print(f"[AMD NATIVE D3D11] Source switch failed at clip {clip_idx + 1}.", flush=True)
                         return False
                     native_clip_idx = clip_idx
-                    local_start = float(getattr(
-                        video_timeline.clips[clip_idx], "local_start_s", 0.0,
-                    ) or 0.0)
+                    local_start = _decoder_start_s(video_timeline.clips[clip_idx])
                     if local_start > 0.0 and not native_seek_source(
                         h_context, int(round(local_start * 10_000_000))
                     ):
@@ -6559,7 +6564,7 @@ def export_amd_native_d3d11(
                                 print(f"[AMD NATIVE D3D11] Source switch failed during EOF recovery.", flush=True)
                                 return False
                             native_clip_idx = next_idx
-                            local_start = float(getattr(video_timeline.clips[next_idx], "local_start_s", 0.0) or 0.0)
+                            local_start = _decoder_start_s(video_timeline.clips[next_idx])
                             if local_start > 0.0 and not native_seek_source(h_context, int(round(local_start * 10_000_000))):
                                 print(f"[AMD NATIVE D3D11] Source range seek failed during EOF recovery.", flush=True)
                                 return False
