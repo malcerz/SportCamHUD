@@ -6,7 +6,7 @@ from __future__ import annotations
 import os
 import re
 from fractions import Fraction
-from typing import Any
+from typing import Any, Sequence
 from src.ffmpeg.detection import _test_encoder
 from src.render_logging import render_print
 
@@ -734,6 +734,7 @@ intel_codec: str = "hevc",
     nvidia_preview_w: int = 960,
     nvidia_preview_h: int = 540,
     cpu_kept_segments: list | None = None,
+    audio_copy_args: Sequence[str] = ("-c:a", "copy"),
     intel_color_tags: list[str] | None = None,
     intel_sdr_source: bool = False,
 ) -> tuple[list[str], str]:
@@ -1258,7 +1259,7 @@ intel_codec: str = "hevc",
         if has_cuts:
             cmd.extend(["-c:a", "aac", "-b:a", "192k"])
         else:
-            cmd.extend(["-c:a", "copy"])
+            cmd.extend(audio_copy_args)
     elif encoder == "amd":
         amf_encoder = "hevc_amf" if _test_encoder("hevc_amf") else "h264_amf"
         cmd.extend([
@@ -1268,7 +1269,7 @@ intel_codec: str = "hevc",
         if has_cuts:
             cmd.extend(["-c:a", "aac", "-b:a", "192k"])
         else:
-            cmd.extend(["-c:a", "copy"])
+            cmd.extend(audio_copy_args)
     elif encoder == "intel":
         codec_name = ("av1_qsv" if str(intel_codec).lower() in ("av1", "av1_qsv")
                       else "h264_qsv" if str(intel_codec).lower() in ("h264", "h264_qsv") else "hevc_qsv")
@@ -1302,7 +1303,7 @@ intel_codec: str = "hevc",
         if has_cuts:
             cmd.extend(["-c:a", "aac", "-b:a", "192k"])
         else:
-            cmd.extend(["-c:a", "copy"])
+            cmd.extend(audio_copy_args)
     else:
         from src.ffmpeg.cpu_x265 import build_cpu_x265_args
         _x265_args, _x265_desc = build_cpu_x265_args(
@@ -1320,7 +1321,7 @@ intel_codec: str = "hevc",
         if has_cuts:
             cmd.extend(["-c:a", "aac", "-b:a", "192k"])
         else:
-            cmd.extend(["-c:a", "copy"])
+            cmd.extend(audio_copy_args)
 
     if encoder not in ("intel", "cpu"):  # CPU rate control is set with the codec args
         cmd = append_bitrate_args(cmd, encoder, video_bitrate)

@@ -502,6 +502,56 @@ def _log_ffmpeg_tail(stdout_lines: list[str], cancel_started: float | None) -> N
             _cancel_log(f"ffmpeg tail: {safe}", cancel_started)
 
 
+def concat_list_text(input_files: list[Any], video_timeline: Any = None) -> str:
+    """Clip list for FFmpeg's concat demuxer.
+
+    Without ``duration`` the demuxer starts the next clip after the container
+    duration, i.e. after the longest track.  A trimmed clip still counts its
+    hidden frames there, which leaves a gap that costs frames.
+    """
+    lengths = {
+        str(Path(clip.path).resolve()): float(clip.source_duration_s or clip.duration_s)
+        for clip in (getattr(video_timeline, "clips", None) or ())
+    }
+    lines = []
+    for item in input_files:
+        path = str(Path(item).resolve())
+        lines.append("file '" + path.replace("'", "'\\''") + "'\n")
+        if lengths.get(path, 0.0) > 0.0:
+            lines.append(f"duration {lengths[path]:.6f}\n")
+    return "".join(lines)
+
+
+def concat_start_args(list_path: Path, ffmpeg_exe: str) -> list[str]:
+    """Input option that keeps the first picture of a clip list at time zero.
+
+    FFmpeg moves the earliest packet of an input to zero.  In a clip cut
+    without re-encoding that is a sound packet in front of the picture (up to a
+    second for hidden frames): every frame would lag behind its HUD frame.
+    """
+    ffprobe = Path(ffmpeg_exe).with_name("ffprobe.exe")
+    try:
+        done = subprocess.run(
+            [str(ffprobe) if ffprobe.is_file() else "ffprobe", "-v", "error", "-f", "concat", "-safe", "0",
+             "-show_entries", "format=start_time", "-of", "csv=p=0", str(list_path)],
+            capture_output=True, text=True, timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        start = float(done.stdout.strip())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    return ["-itsoffset", f"{start:.6f}"] if start < 0.0 else []
+
+
+def cut_select_regions(cut_regions: Any, fps: float) -> Any:
+    """Cut limits moved half a frame early for FFmpeg's ``between(t,a,b)``.
+
+    Both ends of ``between`` are inclusive: a cut ending exactly on a frame
+    would also drop that frame, which the frame plan keeps.
+    """
+    if not cut_regions or not fps:
+        return cut_regions
+    return [tuple((round(float(limit) * fps) - 0.5) / fps for limit in region[:2]) for region in cut_regions]
+
+
 def _snap_nvidia_hud_layout(layout: dict[str, Any], canvas_w: int, canvas_h: int, grid_px: int) -> dict[str, Any]:
     """Return a runtime-only NVIDIA layout with indicator anchors snapped to a safe grid."""
     snapped = copy.deepcopy(layout)
@@ -2246,18 +2296,26 @@ def stream_overlay_to_ffmpeg(
         input_args.extend(["-hwaccel", hwaccel])
         if hwaccel == "cuda" and encoder == "nv" and not needs_cpu_rotation:
             input_args.extend(["-hwaccel_output_format", "cuda"])
+    from src.mp4_edit_list import hides_lead_frames
+    audio_copy_args = ["-c:a", "copy"]
+    concat_directory = None
     if isinstance(input_files, list) and len(input_files) > 1:
-        concat_txt = Path(output_file).parent / "render_concat_list.txt"
-        with open(concat_txt, "w", encoding="utf-8") as f:
-            for p in input_files:
-                escaped_p = str(Path(p).resolve()).replace("'", "'\\''")
-                f.write(f"file '{escaped_p}'\n")
+        import tempfile
+        # Removed when the export returns or fails; FFmpeg reads the list only at start.
+        concat_directory = tempfile.TemporaryDirectory(prefix="telem_concat_")
+        concat_txt = Path(concat_directory.name) / "clips.txt"
+        concat_txt.write_text(concat_list_text(input_files, video_timeline), encoding="utf-8")
+        if any(hides_lead_frames(p) for p in input_files):
+            # The hidden sound of a later clip overlaps the end of the previous one: decode to drop it.
+            audio_copy_args = ["-c:a", "aac", "-b:a", "192k"]
         use_noautorotate = (container_rotation != 0 or cpu_rot180_metadata or effective_rotation in (90, 180, 270)) and not (encoder == "intel" and intel_cpu_software_decode)
         if use_noautorotate:
             input_args.append("-noautorotate")
-        input_args.extend(["-f", "concat", "-safe", "0", "-i", str(concat_txt)])
+        input_args.extend([*concat_start_args(concat_txt, ffmpeg_exe), "-f", "concat", "-safe", "0", "-i", str(concat_txt)])
     else:
         input_file = input_files[0] if isinstance(input_files, list) else input_files
+        if hides_lead_frames(input_file):
+            audio_copy_args += ["-copypriorss:a", "0"]
         if cpu_start_frame:
             input_args.extend(["-ss", f"{cpu_start_frame / target_fps:.9f}"])
         use_noautorotate = (container_rotation != 0 or cpu_rot180_metadata or effective_rotation in (90, 180, 270)) and not (encoder == "intel" and intel_cpu_software_decode)
@@ -2346,9 +2404,10 @@ def stream_overlay_to_ffmpeg(
         render_w, render_h, resolution_name,
         container_rotation, rotation_degrees,
         hwaccel=hwaccel,
-        cut_regions=cut_regions,
+        cut_regions=cut_select_regions(cut_regions, target_fps),
         cpu_kept_segments=cpu_kept_segments,
         audio_input_args=audio_input_args,
+        audio_copy_args=audio_copy_args,
         inline_gpmf_plan=inline_gpmf_plan,
         hud_x=hud_x,
         hud_y=hud_y,
@@ -3324,10 +3383,8 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
         os.replace(generic_work_path, str(output_file))
         print(f"[GENERIC D3D11] Promoted verified output: {output_file}", flush=True)
 
-    if isinstance(input_files, list) and len(input_files) > 1:
-        concat_txt = Path(output_file).parent / "render_concat_list.txt"
-        if concat_txt.exists():
-            concat_txt.unlink()
+    if concat_directory is not None:
+        concat_directory.cleanup()
 
     t_postprocess_start = time.perf_counter()
     det_out_rot = 0

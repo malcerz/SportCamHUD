@@ -9,7 +9,8 @@ import pytest
 
 from src.ffmpeg.kept_segments import segment_inputs
 from src.ffmpeg.live_av_mux import AudioSegment, build_live_audio_inputs
-from src.mp4_edit_list import hides_lead_frames
+from src.ffmpeg.streaming import concat_list_text, concat_start_args, cut_select_regions
+from src.mp4_edit_list import hides_lead_frames, video_edit_frames
 
 FFMPEG = Path(__file__).resolve().parents[1] / "runtime/common/ffmpeg/ffmpeg.exe"
 FFPROBE = FFMPEG.with_name("ffprobe.exe")
@@ -37,6 +38,24 @@ def test_generic_opens_a_whole_clip_without_a_seek(monkeypatch):
     command, _mode = generic.build_mux_cmd("ffmpeg.exe", plan, "out.mp4", 4.0)
     assert command.count("-ss") == 1
     assert command[command.index("-ss") + 1].startswith("3.0")
+
+
+def test_cut_limits_on_a_frame_keep_the_planned_frames():
+    cuts = [(90 / FPS, 150 / FPS), (255 / FPS, 300 / FPS)]
+    limits = cut_select_regions(cuts, FPS)
+    kept = [n for n in range(466) if not any(a <= n / FPS <= b for a, b in limits)]       # FFmpeg between()
+    assert kept == [n for n in range(466) if not (90 <= n < 150 or 255 <= n < 300)]
+    assert cut_select_regions([], FPS) == [] and cut_select_regions(None, FPS) is None
+
+
+def test_joined_clips_carry_their_picture_length(tmp_path):
+    first, second = tmp_path / "it's.mp4", tmp_path / "b.mp4"
+    timeline = SimpleNamespace(clips=[SimpleNamespace(path=first, source_duration_s=3.7037, duration_s=1.0),
+                                      SimpleNamespace(path=second, source_duration_s=0.0, duration_s=6.006)])
+    text = concat_list_text([first, second], timeline).splitlines()
+    assert text[1::2] == ["duration 3.703700", "duration 6.006000"]
+    assert text[0].endswith("it'\\''s.mp4'")
+    assert "duration" not in concat_list_text([first, second], None)
 
 
 def _run(*args):
@@ -77,3 +96,33 @@ def test_sound_of_hidden_frames_is_not_muxed(clips, tmp_path):
             assert before[0][0] < -0.9                               # precondition: a second of hidden sound
             assert 0.0 <= after[0][0] < 0.03
             assert after == [packet for packet in before if packet[0] >= 0.0]    # same bytes, same times
+
+
+@real_ffmpeg
+def test_joined_clips_leave_no_gap_when_another_track_is_longer(clips, tmp_path):
+    overhang = tmp_path / "overhang.mp4"                            # e.g. the time code track of a trimmed GoPro file
+    _run("-i", clips[0], "-f", "lavfi", "-t", 5, "-i", "sine=r=48000", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", overhang)
+    order = [overhang, clips[1], clips[0]]
+    shown = [120, video_edit_frames(clips[1])[1], 120]
+    timeline = SimpleNamespace(clips=[SimpleNamespace(path=p, source_duration_s=n / FPS, duration_s=n / FPS)
+                                      for p, n in zip(order, shown)])
+    listing = tmp_path / "clips.txt"
+
+    def times(text, options=()):
+        listing.write_text(text, encoding="utf-8")
+        done = subprocess.run([str(FFMPEG), "-v", "info", *options, "-f", "concat", "-safe", "0", "-i", str(listing), "-vf",
+                               "showinfo", "-fps_mode", "passthrough", "-f", "null", "-"], capture_output=True, text=True)
+        return [float(line.split("pts_time:")[1].split()[0]) for line in done.stderr.splitlines() if "pts_time:" in line]
+    exact = times(concat_list_text(order, timeline))
+    assert len(exact) == sum(shown)
+    assert max(b - a for a, b in zip(exact, exact[1:])) == pytest.approx(1 / FPS, abs=0.001)
+    loose = times(concat_list_text(order, None))
+    assert max(b - a for a, b in zip(loose, loose[1:])) > 0.5       # what the list did without lengths
+
+    # Hidden sound in front of the first clip must not delay the picture against the HUD.
+    text = concat_list_text(order[1:], timeline)
+    assert times(text)[0] > 0.9
+    start = concat_start_args(listing, str(FFMPEG))
+    assert times(text, start)[0] == pytest.approx(0.0, abs=0.0001)
+    listing.write_text(concat_list_text([tmp_path / "missing.mp4"]), encoding="utf-8")
+    assert concat_start_args(listing, str(FFMPEG)) == []
