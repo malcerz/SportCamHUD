@@ -13,6 +13,7 @@ import json
 import math
 from pathlib import Path
 import time
+import zipfile
 
 import numpy as np
 
@@ -743,8 +744,8 @@ def _load_result(path):
         try:
             with np.load(path, allow_pickle=False) as data:
                 return HybridResult(data["axis"], json.loads(str(data["diagnostics"])))
-        except (OSError, ValueError, KeyError):
-            pass
+        except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile):
+            pass  # damaged file: prepare again and overwrite it
     return None
 
 
@@ -852,6 +853,10 @@ def prepare_manager_compass(manager, cfg, *, cache_dir=None):
         if len(own_quat):
             signature["quat"] = _array_hash(own_quat)
             signature["quat_frame"] = quat_frame
+        # Results calibrated from GPMF used to depend on whether the attitude was already cached (the
+        # GPS fix/DOP filter was skipped then).  Only their key changes; FIT/GPX results stay valid.
+        if source == "gpmf":
+            signature["gps_quality_filter"] = 1
         key = hashlib.sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
         final_path = cache_dir / f"{key}.npz"
         from src import hud_profile
@@ -907,6 +912,11 @@ def prepare_manager_compass(manager, cfg, *, cache_dir=None):
                     _save_result(attitude_path, attitude)
                 hud_profile.stop(_hp_att, hit=_attitude_hit, method=attitude.diagnostics.get("method"),
                                  samples=len(attitude.axis))
+                if (source == "gpmf" and _attitude_hit
+                        and cfg["compass_imu_method"] in ("auto", "cori")):
+                    # A cached attitude carries no GPS quality; the reader has it cached as well.
+                    orientation, orientation_meta = read_orientation(clip.path, base)
+                    orientation_reader_cache_hit = orientation_meta.get("cache_hit", False)
                 quality = orientation.get("GPS_QUALITY") if (source == "gpmf" and orientation) else None
                 _hp = hud_profile.start("compass.observations", track=len(own_track))
                 observations, gps_diag = reference_observations(own_track, own_speed, quality)

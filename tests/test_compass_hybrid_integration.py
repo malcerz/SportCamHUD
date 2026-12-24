@@ -274,3 +274,27 @@ def test_holdout_backward_reconstruction_accuracy(tmp_path, monkeypatch):
     assert len(errors) > 20
     assert float(np.median(errors)) < 1.0
 
+
+
+def test_gpmf_reference_uses_gps_quality_also_when_the_attitude_is_cached(tmp_path, monkeypatch):
+    """The result must not depend on which source was prepared first (the fix/DOP filter was lost on a hit)."""
+    from src import telemetry_compass_orientation as reader
+    tm, _calls, start = _realistic_fixture(tmp_path, monkeypatch)
+    plain = reader.read_orientation
+    seconds = np.arange(0, 200, .1)
+    fix = np.where((seconds >= 60) & (seconds < 120), 0., 3.)
+
+    def read(path, base_ts):
+        orientation, meta = plain(path, base_ts)
+        orientation["GPS_QUALITY"] = np.column_stack((base_ts+seconds, np.ones(len(seconds)), fix))
+        return orientation, meta
+    monkeypatch.setattr(reader, "read_orientation", read)
+
+    gpmf = _cfg(compass_reference_source="gpmf")
+    cold = prepare_manager_compass(tm, gpmf, cache_dir=tmp_path / "cold")
+    prepare_manager_compass(tm, _cfg(), cache_dir=tmp_path / "warm")          # FIT first: fills the attitude cache
+    warm = prepare_manager_compass(tm, gpmf, cache_dir=tmp_path / "warm")
+    assert not warm.diagnostics["clips"][0]["cache_hit"]
+    assert cold.diagnostics["clips"][0]["gps_rejected"] >= 55                  # the filter really worked
+    assert warm.diagnostics["clips"][0]["gps_rejected"] == cold.diagnostics["clips"][0]["gps_rejected"]
+    assert np.array_equal(cold.axis, warm.axis, equal_nan=True)

@@ -21,6 +21,7 @@ import subprocess
 import sys
 import threading
 import time
+import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -274,8 +275,8 @@ def _read_cache(source: Path) -> dict[str, Any] | None:
                 "has_useful_telemetry": meta.get("has_useful_telemetry"),
                 "cache_hit": True,
             }
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
+    except (OSError, ValueError, KeyError, TypeError, EOFError, zipfile.BadZipFile):
+        return None  # damaged cache: decode the file again
 
 
 def _write_cache(source: Path, data: dict[str, Any], cache_path: Path | None = None) -> Path:

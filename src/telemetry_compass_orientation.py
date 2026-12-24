@@ -12,6 +12,7 @@ import struct
 import subprocess
 import tempfile
 import threading
+import zipfile
 from collections import OrderedDict
 from datetime import timezone
 from pathlib import Path
@@ -309,7 +310,7 @@ def read_orientation(path, start_ts, *, cache_dir=None, ffmpeg=None, ffprobe=Non
                     wall_ms=(_t.perf_counter() - _t0) * 1000.0, detail="relative_v2",
                 )
             return result, meta
-        except (OSError, ValueError, KeyError):
+        except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile):
             if _active:
                 record_cache_event("compass_orientation", "INVALIDATED", source=str(path), detail="corrupt_v2")
             pass
@@ -328,7 +329,7 @@ def read_orientation(path, start_ts, *, cache_dir=None, ffmpeg=None, ffprobe=Non
                     wall_ms=(_t.perf_counter() - _t0) * 1000.0, detail="legacy",
                 )
             return result, meta
-        except (OSError, ValueError, KeyError):
+        except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile):
             pass
 
     if _active:
