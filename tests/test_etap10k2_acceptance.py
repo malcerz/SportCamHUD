@@ -23,8 +23,9 @@ from src.indicators.bar import _render_bar_indicator, _render_ruler
 from src.indicators.gauge import _render_gauge_indicator, _render_compass_indicator
 from src.indicators.text import _render_text_indicator
 from src.indicators.chart import _render_chart_indicator
+from tests.fit_fixture import developer_fit
 
-FIT_PATH = Path("Video/Jazda_na_rowerze_w_porze_lunchu.fit")
+FIT_PATH = developer_fit(Path("Video/Jazda_na_rowerze_w_porze_lunchu.fit"))
 VIDEO_PATH = Path("Video/GX010115.MP4")
 
 
@@ -54,6 +55,9 @@ class FullSimController(IndicatorMixin):
         self._chart_data_cache = None
         self.indicator_bboxes = {}
         self._playing = False
+
+    def _save_session_layout(self):
+        pass
 
     def _render_preview(self):
         t0 = self.telemetry.start_dt_utc or datetime(2026, 8, 14, 9, 40, 16)

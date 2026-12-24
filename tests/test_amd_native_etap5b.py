@@ -34,8 +34,12 @@ def _frame(plan: dict[str, list[str]], layout: dict, resolver, stats=None):
     )
 
 
-def test_current_layout_uses_only_four_dynamic_fit_fields() -> None:
-    layout = json.loads((ROOT / "def_layout.json").read_text(encoding="utf-8"))
+def test_layout_uses_only_its_enabled_dynamic_fit_fields() -> None:
+    enabled = ("cadence", "enhanced_speed", "heart_rate", "temperature")
+    layout = {"indicators": {
+        f"fit_{name}_text": {"enabled": name in enabled, "form": "text", "source": "fit"}
+        for name in (*enabled, "K1", "K2", "curVpower")
+    }}
     plan = build_active_fit_field_plan(layout, DISCOVERED)
 
     assert plan["active_fit_fields"] == [
@@ -68,7 +72,7 @@ def test_alternative_layout_automatically_activates_new_fit_field() -> None:
     )
 
     assert plan["active_fit_fields"] == [field_name]
-    assert calls == [field_name]
+    assert calls == ["distance", field_name]  # activity distance (elapsed position), then the field once
     assert data["extra_indicators"][f"fit_{field_name}_text"][0] == 12.5
 
 
@@ -94,7 +98,7 @@ def test_duplicate_consumers_resolve_exact_field_once_per_frame() -> None:
     # The two indicators explicitly select different sources (default GPX
     # for power_text and FIT for fit_power_text), so they are distinct
     # resolver requests even though the logical field name is the same.
-    assert calls == ["power", "power"]
+    assert calls == ["distance", "power", "power"]
     assert stats == {"calls": 2, "per_field": {"power": 2}}
     assert data["power_value"] == 321.0
     assert data["extra_indicators"]["fit_power_text"][0] == 321.0
@@ -113,6 +117,6 @@ def test_disabled_fit_indicator_is_not_resolved() -> None:
 
     assert plan["active_fit_fields"] == []
     assert plan["inactive_fit_fields"] == ["K1"]
-    assert calls == []
+    assert calls == ["distance"]
     # Disabled/missing dynamic fields do not become synthetic zeroes.
     assert data["extra_indicators"]["fit_K1_text"][0] is None

@@ -11,13 +11,17 @@ import json
 from unittest.mock import patch
 import src.indicators.bar as bar_mod
 
+# def_layout.json is a user-editable look (its solar title is moved 50 px down and units are off), so the options
+# this test is about are set explicitly.
+TITLE_AT_TOP = {"label_offset_y": 0.0}
+
 
 def test_solar_bar_title_clean_at_all_values():
     """Verify Solar BAR renders clean title 'SOLAR' and correct marker value at 1%, 5%, 11%, 15%."""
     with open("def_layout.json", "r", encoding="utf-8") as f:
         layout = json.load(f)
 
-    cfg = dict(layout["indicators"]["fit_solar_text"])
+    cfg = {**layout["indicators"]["fit_solar_text"], **TITLE_AT_TOP}
 
     drawn_texts = []
     orig_draw_text = bar_mod._draw_text_bounded
@@ -59,7 +63,7 @@ def test_title_with_unit_true_does_not_corrupt_percentage_bar():
     with open("def_layout.json", "r", encoding="utf-8") as f:
         layout = json.load(f)
 
-    cfg = dict(layout["indicators"]["fit_solar_text"])
+    cfg = {**layout["indicators"]["fit_solar_text"], **TITLE_AT_TOP}
     cfg["title_with_unit"] = True
 
     drawn_texts = []
@@ -89,7 +93,7 @@ def test_distance_retains_title_with_unit_km():
     with open("def_layout.json", "r", encoding="utf-8") as f:
         layout = json.load(f)
 
-    cfg = dict(layout["indicators"]["fit_distance_text"])
+    cfg = {**layout["indicators"]["fit_distance_text"], "title_with_unit": True}
 
     drawn_texts = []
     orig_draw_text = bar_mod._draw_text_bounded

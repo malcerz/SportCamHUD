@@ -402,6 +402,7 @@ class TestProjectMixinFitResolution(unittest.TestCase):
             sig_data_streams_ready = DummySignal()
             sig_default_export_name_ready = DummySignal()
             sig_schedule_mpv_hwdec_check = DummySignal()
+            sig_project_load_state = DummySignal()
 
         class DummyController(ProjectMixin):
             def __init__(self):
@@ -414,7 +415,7 @@ class TestProjectMixinFitResolution(unittest.TestCase):
                 self._startup_preset_path = None
                 self.fit_path = None
                 self.gpx_path = None
-            def _clear_caches(self): pass
+            def _clear_caches(self, clear_telemetry=False): pass
             def is_using_mpv(self): return False
 
         ctrl = DummyController()
@@ -423,14 +424,16 @@ class TestProjectMixinFitResolution(unittest.TestCase):
         threading.Thread.start = lambda t: executed_threads.append(t)
         try:
             ctrl._on_files_selected(["dummy.mp4"], "", "")
-            self.assertEqual(len(executed_threads), 1)
-            target_fn = executed_threads[0]._target
+            # Exactly one loader; other modules may start service threads of their own.
+            loaders = [t for t in executed_threads if getattr(t._target, "__name__", "") == "bg_load"]
+            self.assertEqual(len(loaders), 1)
+            target_fn = loaders[0]._target
             # Python's symbol table: local variable assignment creates a slot in co_varnames.
             # If fit_path was assigned, it would be in co_varnames, triggering UnboundLocalError
             # when read before assignment.
             self.assertNotIn("fit_path", target_fn.__code__.co_varnames,
                              "fit_path must NOT be in bg_load.co_varnames (would trigger UnboundLocalError)")
-            self.assertIn("effective_fit_path", target_fn.__code__.co_varnames,
+            self.assertIn("effective_fit_path", target_fn.__code__.co_varnames + target_fn.__code__.co_cellvars,
                           "effective_fit_path must be the local variable in bg_load")
             self.assertIn("effective_gpx_path", target_fn.__code__.co_varnames,
                           "effective_gpx_path must be the local variable in bg_load")

@@ -104,7 +104,7 @@ def test_failed_candidate_keeps_previous_valid_project_and_clear_cancels_pending
     owner._on_playback_stop = lambda: None
     owner.is_using_mpv = lambda: False
     owner.telemetry = SimpleNamespace(clear_all=lambda: None)
-    owner._clear_caches = lambda: None
+    owner._clear_caches = lambda clear_telemetry=False: None
     win._controller = owner
     # MainWindow normally reports this modal error; it is expected here.
     monkeypatch.setattr(module, "find_executable", lambda *a, **k: "tool")

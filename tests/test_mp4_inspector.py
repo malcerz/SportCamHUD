@@ -271,10 +271,10 @@ class TestFormatText:
         assert "FPS: 59.94" in text
         assert "Kodek: HEVC / H.265" in text
         assert "Profil: Main 10" in text
-        assert "Bit depth: 10 bit" in text
-        assert "Bitrate: 92.4 Mb/s" in text
+        assert "Głębia bitowa: 10 bit" in text
+        assert "Przepływność: 92.4 Mb/s" in text
         assert "BT.2020 / HLG" in text
-        assert "Range: Limited" in text
+        assert "Zakres: Limited" in text
         assert "Audio:" in text
         assert "AAC" in text
         assert "48 kHz" in text

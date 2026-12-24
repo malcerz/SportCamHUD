@@ -7,6 +7,7 @@ from src.telemetry_extract import (
     interpolate_iso,
     interpolate_temperature,
     interpolate_value,
+    interpolate_gpmf_step,
 )
 
 
@@ -23,7 +24,12 @@ def samples():
 
 def test_step_boundaries_previous_or_equal():
     s = samples()
-    assert interpolate_value(s, BASE - timedelta(microseconds=1)) is None
+    # FIT/GPX: the first sample is held back over the short start gap (<= 120 s), never further.
+    assert interpolate_value(s, BASE - timedelta(microseconds=1)) == 100.0
+    assert interpolate_value(s, BASE - timedelta(seconds=120)) == 100.0
+    assert interpolate_value(s, BASE - timedelta(seconds=120, microseconds=1)) is None
+    # GPMF camera streams: nothing before the first sample.
+    assert interpolate_gpmf_step(s, BASE - timedelta(microseconds=1)) is None
     assert interpolate_value(s, BASE) == 100.0
     assert interpolate_value(s, BASE + timedelta(milliseconds=500)) == 100.0
     assert interpolate_value(s, BASE + timedelta(seconds=1)) == 200.0

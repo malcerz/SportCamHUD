@@ -31,6 +31,9 @@ from PySide6.QtGui import QMouseEvent
 from PySide6.QtCore import QPointF, Qt, QEvent
 
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from tests.fit_fixture import developer_fit
 
 
 @pytest.fixture(scope="module")
@@ -51,6 +54,7 @@ def _make_vp(qapp, layout, bboxes, orig_w=1920, orig_h=1080, label_w=960, label_
     from src.gui.qt.widgets.video_preview import VideoPreview
     vp = VideoPreview()
     vp.set_controller(_MockCtrl(layout))
+    vp.stacked_widget.resize(label_w, label_h)  # the picture area used by the hit test
     vp.image_label.resize(label_w, label_h)
     vp.set_bboxes(bboxes, orig_w, orig_h)
     clicked: list[str] = []
@@ -168,8 +172,9 @@ def _fit_manager():
     tm = TelemetryDataManager(interpolate_fn=interpolate_value)
     tm.load_fit(
         "Video/GX010115.MP4",
-        manual_path="Video/Jazda_na_rowerze_w_porze_lunchu.fit",
+        manual_path=str(developer_fit(Path("Video/Jazda_na_rowerze_w_porze_lunchu.fit"))),
     )
+    assert tm.start_dt_utc is not None
     return tm
 
 

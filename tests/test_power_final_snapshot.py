@@ -64,12 +64,12 @@ def test_terminal_state_preserves_power_fps_qp_and_popup(app, monkeypatch):
     final = freeze_power_stats(monitor)
     monkeypatch.setattr(tab, '_end_render', lambda: setattr(tab, '_power_monitor', None))
     tab._on_render_state(RenderProgressState(generation_id=123, state='rendering', frame=8,
-                         total_frames=10, fps=40, qp=23))
+                         total_frames=10, fps=40, qp=23, rate_control='VBR'))
     assert 'pomiar bieżący' in tab.lbl_stats.text()
     tab._on_render_state(RenderProgressState(generation_id=123, state='finalizing', phase='finalize'))
     assert 'pomiar bieżący' in tab.lbl_stats.text()
     tab._on_render_state(RenderProgressState(generation_id=123, state='completed', phase='complete',
-                         completed=True, frame=10, total_frames=10, fps=41.3, qp=23,
+                         completed=True, frame=10, total_frames=10, fps=41.3, qp=23, rate_control='VBR',
                          power_snapshot=final))
     text = tab.lbl_stats.text()
     assert '41.3' in text and 'QP: 23.0' in text and '0.123 Wh' in text

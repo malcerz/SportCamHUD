@@ -323,11 +323,9 @@ def test_checkbox_default_off_row_and_persistence(qapp):
     chk = rt.chk_qp_analysis
     assert chk.text() == "Analiza QP po eksporcie"
     assert chk.isChecked() is False
-    # Same row, directly to the right of the HUD-preview checkbox.
-    lay = chk.parentWidget().layout()
-    row = next(lay.itemAt(i).layout() for i in range(lay.count())
-               if lay.itemAt(i).layout() is not None and lay.itemAt(i).layout().indexOf(chk) >= 0)
-    assert row.indexOf(rt.chk_hud_preview) + 1 == row.indexOf(chk)
+    # Own row of the settings form, directly below the HUD-preview checkbox.
+    form = chk.parentWidget().layout()
+    assert form.getWidgetPosition(chk)[0] == form.getWidgetPosition(rt.chk_hud_preview)[0] + 1
     assert rt._build_options_from_gui().get("qp_analysis_after_export") is False
 
     chk.setChecked(True)

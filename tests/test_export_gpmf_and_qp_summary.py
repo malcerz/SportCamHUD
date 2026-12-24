@@ -25,9 +25,9 @@ def qapp():
     return QApplication.instance() or QApplication(sys.argv)
 
 
-# QP/quantizer diagnostics were removed from production (98848d7): the export
-# summary must not show QP even when a stale live value or terminal field exists.
-def test_finish_popup_never_shows_qp_even_with_live_value(qapp, monkeypatch):
+# P10.59E4: the popup shows the average QP the encoder reported for THIS export, and only that;
+# a live value left in the tab never appears.
+def test_finish_popup_shows_only_the_reported_average_qp(qapp, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
     from src.gui.qt.tabs.render_tab import RenderTab
     from src.render_progress import RenderProgressState
@@ -44,9 +44,18 @@ def test_finish_popup_never_shows_qp_even_with_live_value(qapp, monkeypatch):
     tab._last_export_qp_generation_id = 14
     tab._render_state = RenderProgressState(generation_id=14, state="completed", completed=True)
 
-    tab._on_finished({"generation_id": 14, "avg_qp": 27.6, "codec": "hevc"}, "out.mp4")
+    tab._on_finished({"generation_id": 14, "avg_qp": 25.4, "codec": "hevc"}, "out.mp4")
     assert "Plik zapisany" in captured[0]
-    assert "QP" not in captured[0]
+    assert "Średnie QP: 25.4" in captured[0]
+    assert "27.6" not in captured[0]
+    # The live value alone, or the AV1 base_q_idx scale, is never presented as QP.
+    for stats in ({"generation_id": 14, "avg_qp": None, "codec": "hevc"},
+                  {"generation_id": 14, "avg_qp": 27.6, "codec": "av1", "quant_metric": "base_q_idx"}):
+        captured.clear()
+        tab._render_state = RenderProgressState(generation_id=14, state="completed", completed=True)
+        tab._on_finished(stats, "out.mp4")
+        assert "Plik zapisany" in captured[0]
+        assert "QP" not in captured[0]
     # The legacy helper keeps its semantics for old queue/stat files.
     assert resolve_render_avg_qp(
         {"avg_qp": None}, generation_id=14, live_qp=27.6, live_generation_id=14,
@@ -183,6 +192,7 @@ def test_direct_finalization_off_keeps_output_and_on_reaches_mux(monkeypatch, tm
 
     harness = Harness()
     harness.video_path = tmp_path / "source.mp4"
+    harness.video_paths = [str(harness.video_path)]
     off_stats = {"marker": True}
     assert harness._finalize_requested_gpmf(
         {"preserve_original_gpmf": False}, off_stats,
@@ -204,24 +214,33 @@ def test_direct_finalization_off_keeps_output_and_on_reaches_mux(monkeypatch, tm
         {},
     )
     assert stats["gpmf_status"] == "attached"
-    assert calls[0]["source_paths"] == ["source.mp4"]
+    assert calls[0]["source_paths"] == [str(tmp_path / "source.mp4")]
     assert calls[0]["output_path"] == resolved_output
     assert calls[0]["output_path"] == harness._resolve_render_output_path(raw_output)
 
 
-def test_render_output_path_resolves_relative_direct_export_to_source_directory():
+def test_render_output_path_resolves_relative_direct_export_to_source_directory(tmp_path):
+    source_dir = tmp_path / "Video"
+    source_dir.mkdir()
+
     class Harness(RenderMixin):
-        video_path = Path(r"D:\Video\GX010298.MP4")
+        video_path = source_dir / "GX010298.MP4"
 
-    assert Harness()._resolve_render_output_path("test.mp4") == Path(r"D:\Video\test.mp4")
+    assert Harness()._resolve_render_output_path("test.mp4") == source_dir / "test.mp4"
 
 
-def test_render_output_path_preserves_absolute_export_path():
+def test_render_output_path_preserves_absolute_export_path(tmp_path):
+    source_dir, exports = tmp_path / "Video", tmp_path / "Exports"
+    source_dir.mkdir()
+    exports.mkdir()
+
     class Harness(RenderMixin):
-        video_path = Path(r"D:\Video\GX010298.MP4")
+        video_path = source_dir / "GX010298.MP4"
 
-    absolute = Path(r"E:\Exports\test.mp4")
-    assert Harness()._resolve_render_output_path(str(absolute)) == absolute
+    assert Harness()._resolve_render_output_path(str(exports / "test.mp4")) == exports / "test.mp4"
+    # A missing folder is reported, never silently replaced by the source folder.
+    with pytest.raises(RuntimeError, match="Wybrany katalog eksportu"):
+        Harness()._resolve_render_output_path(str(tmp_path / "missing" / "test.mp4"))
 
 
 def test_queue_relative_output_uses_same_resolved_path_for_render_and_gpmf(monkeypatch, tmp_path):
@@ -237,6 +256,8 @@ def test_queue_relative_output_uses_same_resolved_path_for_render_and_gpmf(monke
 
     harness = Harness()
     harness.video_path = tmp_path / "source folder" / "source.mp4"
+    harness.video_path.parent.mkdir()
+    harness.video_paths = [str(harness.video_path)]
     raw_output = "queue result.mp4"
     resolved_by_render = harness._resolve_render_output_path(raw_output)
     resolved_by_render.parent.mkdir(parents=True, exist_ok=True)
@@ -268,6 +289,7 @@ def test_render_output_path_supports_spaces_and_unicode(directory, tmp_path):
         pass
 
     source = tmp_path / directory / "GX010298.MP4"
+    source.parent.mkdir()
     harness = Harness()
     harness.video_path = source
     assert harness._resolve_render_output_path("test output.mp4") == source.parent / "test output.mp4"
@@ -286,6 +308,7 @@ def test_gpmf_finalizer_refuses_missing_resolved_output_with_full_path(monkeypat
 
     harness = Harness()
     harness.video_path = tmp_path / "source.mp4"
+    harness.video_paths = [str(harness.video_path)]
     called = []
     monkeypatch.setattr(gpmf_export, "attach_original_gpmf", lambda **kwargs: called.append(kwargs))
     resolved = harness._resolve_render_output_path("missing.mp4")

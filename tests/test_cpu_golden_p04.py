@@ -16,7 +16,8 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 GOLD = ROOT / "Raporty" / "CPU_P04_GUI_GOLDEN_OVERLAY" / "golden"
-pytestmark = pytest.mark.skipif(not (GOLD / "manifest.json").exists(), reason="golden not present")
+_FILES = ("manifest.json", "hud_f1050_precompression_stored_rot180.png", "hud_f1050_precompression_upright.png")
+pytestmark = pytest.mark.skipif(not all((GOLD / f).exists() for f in _FILES), reason="golden images not present")
 
 
 def _load(name):

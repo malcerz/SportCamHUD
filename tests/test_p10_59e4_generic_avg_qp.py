@@ -295,6 +295,8 @@ def test_render_mixin_and_generic_exporter_finish_pipeline_populate_avg_qp():
     proc.producer_gap_ms = []
     proc.step_ms = []
     proc._failed = ""
+    proc._resolved_scaler = "bilinear"
+    proc._resolved_scaler_detail = {}
     assert proc._finish_pipeline() == 0
     assert proc.stats["avg_qp"] == pytest.approx(23.4)
     assert proc.stats["qp_min"] == 13

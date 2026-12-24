@@ -138,10 +138,10 @@ def test_project_mixin_progress_label_dji_not_gpmf(monkeypatch, tmp_path):
     monkeypatch.setattr(telemetry_dji, "detect_camera_telemetry", lambda p, exe: "dji_djmd")
 
     # Mock ffprobe subprocess
-    class FakeProc:
-        returncode = 0
-        stdout = json.dumps({"format": {"tags": {"creation_time": "2026-09-28T06:42:17Z"}}})
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: FakeProc())
+    monkeypatch.setattr(
+        "src.media_probe_cache.probe_media_container",
+        lambda *a, **k: {"format": {"tags": {"creation_time": "2026-09-28T06:42:17Z"}}},
+    )
 
     # Mock load_dji_telemetry to verify progress calls
     def fake_load(path, anchor, progress_cb=None, cancel_event=None, use_worker=None):
@@ -192,10 +192,10 @@ def test_dji_error_does_not_fallback_to_gpmf(monkeypatch, tmp_path):
     monkeypatch.setattr(telemetry_dji, "load_dji_telemetry", failing_load)
 
     # Mock creation_time extraction
-    class FakeProc:
-        returncode = 0
-        stdout = json.dumps({"format": {"tags": {"creation_time": "2026-09-28T06:42:17Z"}}})
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: FakeProc())
+    monkeypatch.setattr(
+        "src.media_probe_cache.probe_media_container",
+        lambda *a, **k: {"format": {"tags": {"creation_time": "2026-09-28T06:42:17Z"}}},
+    )
 
     # Must raise RuntimeError, must NOT continue to read_processed_cache / GPMF
     with pytest.raises(RuntimeError, match="DJI parser crashed"):

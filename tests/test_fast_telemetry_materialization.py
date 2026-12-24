@@ -26,14 +26,17 @@ def test_lazy_sample_list_semantics():
     assert bool(lazy) is True
     assert not lazy._materialized
 
-    # 2. Accessing item materializes on demand
+    # 2. A single index returns the exact sample without building the whole list (P10.61E1)
     item0 = lazy[0]
-    assert lazy._materialized
+    assert not lazy._materialized
     assert item0[0] == dt
     assert item0[1] == (1.0, 2.0, 3.0)
 
-    # 3. Equality with normal Python list of tuples
+    # 3. Whole-list use materializes on demand and equals the plain Python list of tuples
+    assert list(lazy) == [(dt, (1.0, 2.0, 3.0))]
+    assert lazy._materialized
     assert lazy == [(dt, (1.0, 2.0, 3.0))]
+    assert lazy[0] == item0
 
 
 def test_lazy_sample_list_bool_truthiness():

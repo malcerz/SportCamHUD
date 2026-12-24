@@ -46,7 +46,8 @@ def test_status_transition_to_found(tmp_path, monkeypatch):
     
     def mock_probe(*args, **kwargs):
         now = datetime.now(timezone.utc)
-        return now, now + timedelta(seconds=600), 600.0, "mock"
+        # Only a trustworthy clip time may be matched without asking the user.
+        return now, now + timedelta(seconds=600), 600.0, "exact"
     monkeypatch.setattr("src.multifile.probe_clip_time_interval", mock_probe)
     
     statuses = []

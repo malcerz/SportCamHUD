@@ -20,6 +20,9 @@ def benchmark_data():
     v2 = str(BASE_DIR / "Video" / "GX010291.mp4")
     v3 = str(BASE_DIR / "Video" / "GX020291.mp4")
     layout_path = str(BASE_DIR / "def_layout.json")
+    missing = [Path(p).name for p in (fit_path, v1, v2, v3) if not Path(p).is_file()]
+    if missing:
+        pytest.skip(f"benchmark ride not on this machine: {', '.join(missing)}")
 
     tm = TelemetryDataManager()
     tm.load_fit(fit_path)

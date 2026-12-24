@@ -14,11 +14,15 @@ def _samples(first=BASE):
     ]
 
 
-def test_gopro_plan_is_available_at_video_start_and_not_before_first_sample():
+def test_gopro_plan_is_available_at_video_start():
     samples = _samples(BASE + timedelta(seconds=3))
+    # The depletion plan starts at its first recorded value: a video that starts before
+    # the activity shows that value from its first frame.
     assert presentation_value(
         samples, BASE, "gopro_battery", effective_precision=2,
-    ) is None
+    ) == 53.0
+    # Without any sample there is nothing to show.
+    assert presentation_value([], BASE, "gopro_battery", effective_precision=2) is None
     assert presentation_value(
         samples, BASE + timedelta(seconds=3), "gopro_battery", effective_precision=2,
     ) == 53.0

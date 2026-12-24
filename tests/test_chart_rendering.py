@@ -88,10 +88,11 @@ def test_chart_schema_has_no_dead_fields():
     """Chart Właściwości must not expose controls the renderer ignores."""
     from src.gui.qt.models import chart_indicator_fields
     names = {f.name for f in chart_indicator_fields()}
-    for dead in ("ticks",):
+    # ``thickness`` is the gauge tick thickness; the chart renderer draws with ``line_width``.
+    for dead in ("ticks", "thickness"):
         assert dead not in names
     for used in ("label_count", "label_font_size", "label_units", "show_average",
-                 "thickness", "min_val", "max_val", "line_width", "fill_alpha",
+                 "min_val", "max_val", "line_width", "fill_alpha",
                  "show_grid", "chart_color", "fill_color", "grid_color",
                  "show_value", "show_units", "text_color"):
         assert used in names

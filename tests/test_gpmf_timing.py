@@ -59,8 +59,8 @@ def test_gps9_invalid_time_keeps_creation_time_fallback() -> None:
     assert data["Doc1:GPSDateTime"] == "2026:08:05 04:28:04.000"
 
 
-def test_iso_and_shut_use_stream_timing_without_deduplication() -> None:
-    record = {
+def _iso_shut_record(doc2_gps: str) -> dict:
+    return {
         "Doc1:GPSDateTime": "2026:08:05 04:55:50.800",
         "Doc1:ISO": [100, 101],
         "Doc1:ISO_STMP": 1_000_000,
@@ -68,7 +68,7 @@ def test_iso_and_shut_use_stream_timing_without_deduplication() -> None:
         "Doc1:ExposureTimes": "1/100 1/101",
         "Doc1:SHUT_STMP": 1_000_000,
         "Doc1:SHUT_TSMP": 0,
-        "Doc2:GPSDateTime": "2026:08:05 04:55:51.800",
+        "Doc2:GPSDateTime": doc2_gps,
         "Doc2:ISO": [102, 103],
         "Doc2:ISO_STMP": 2_001_000,
         "Doc2:ISO_TSMP": 30,
@@ -76,6 +76,19 @@ def test_iso_and_shut_use_stream_timing_without_deduplication() -> None:
         "Doc2:SHUT_STMP": 2_001_000,
         "Doc2:SHUT_TSMP": 30,
     }
+
+
+def test_iso_and_shut_anchor_is_the_earliest_gps_minus_stream_time() -> None:
+    """A GPS clock that lags the stream clock (here by 1 ms in Doc2) moves the whole stream to the earliest anchor."""
+    record = _iso_shut_record("2026:08:05 04:55:51.800")
+    for samples in (extract_iso_samples([record]), extract_exposure_samples([record])):
+        assert samples[0][0].microsecond == 799000
+        assert (samples[2][0] - samples[0][0]).total_seconds() == pytest.approx(1.001)
+
+
+def test_iso_and_shut_use_stream_timing_without_deduplication() -> None:
+    # Both clocks advance by 1.001 s, so Doc1 and Doc2 give the same stream start.
+    record = _iso_shut_record("2026:08:05 04:55:51.801")
 
     iso = extract_iso_samples([record])
     shut = extract_exposure_samples([record])

@@ -120,7 +120,9 @@ def test_bug3_gauge_needle_thickness_cache_reactivity():
     
     # 1. Render with needle_width = 2
     img1, x1, y1, _ = _call_gauge(cfg_base, 50.0)
-    assert len(_GAUGE_RASTER_CACHE) == 1
+    # Frames with a needle are redrawn on the shared canvas, never stored as finished rasters.
+    assert len(_GAUGE_RASTER_CACHE) == 0
+    img1 = img1.copy()
     
     # 2. Render with needle_width = 10 -> MUST NOT HIT OLD CACHE
     cfg_thick = dict(cfg_base)
@@ -133,8 +135,13 @@ def test_bug3_gauge_needle_thickness_cache_reactivity():
     diff = np.sum(np.abs(arr1.astype(int) - arr2.astype(int)))
     assert diff > 0, "Changing needle_width MUST change rendered output without caching stale needle!"
     
-    # Both entries should be cached separately
-    assert len(_GAUGE_RASTER_CACHE) == 2
+    # Back to the first geometry: identical to the first frame, nothing of the thick needle is left
+    img3, _, _, _ = _call_gauge(cfg_base, 50.0)
+    assert np.array_equal(np.array(img3.convert("RGBA")), arr1)
+
+    # A gauge without a value has no needle: that raster is cached
+    _call_gauge(cfg_base, None)
+    assert len(_GAUGE_RASTER_CACHE) == 1
     
     # 3. clear_gauge_cache must reset both caches
     clear_gauge_cache()

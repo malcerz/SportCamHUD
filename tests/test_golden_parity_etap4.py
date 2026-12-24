@@ -77,7 +77,15 @@ def frame_150_context():
     }
 
 
+def _require_golden_ride():
+    """The golden frame belongs to one private ride; its video, FIT and image are not in the repository."""
+    missing = [p.name for p in (VIDEO, FIT) if not p.is_file()]
+    if missing:
+        pytest.skip(f"golden ride not on this machine: {', '.join(missing)}")
+
+
 def test_golden_elements_presence_and_bboxes(frame_150_context):
+    _require_golden_ride()
     assert MANIFEST_PATH.exists(), f"Golden manifest not found at {MANIFEST_PATH}"
     manifest = json.load(open(MANIFEST_PATH, encoding="utf-8"))
     ref_bboxes = frame_150_context["ref_bboxes"]
@@ -183,6 +191,7 @@ def test_lean_gpu_pivot_exact_match(frame_150_context):
 
 
 def test_golden_pixel_parity(frame_150_context):
+    _require_golden_ride()
     manifest = json.load(open(MANIFEST_PATH, encoding="utf-8"))
     ref_overlay = frame_150_context["ref_overlay"]
 

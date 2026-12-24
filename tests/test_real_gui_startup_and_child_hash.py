@@ -202,7 +202,7 @@ def test_ensure_map_tiles_cached_no_network_on_render(tmp_path):
                 "enabled": True,
                 "size": 0.2,
                 "zoom": 14,
-                "map_style": "light_all",
+                "map_style": "custom",  # the user's own server: the provider that allows prefetch
             }
         }
     }
@@ -225,3 +225,10 @@ def test_ensure_map_tiles_cached_no_network_on_render(tmp_path):
             warm = ensure_map_tiles_cached(1920, 1080, layout, "track_map", gps_track)
         assert warm["cached"] == warm["required"]
         assert warm["downloaded"] == 0 and warm["missing"] == 0
+
+        # A provider whose policy prohibits prefetch gets no request even with a cold cache.
+        layout["indicators"]["track_map"]["map_style"] = "light_all"
+        with patch("src.moving_map._download_tile_raw", side_effect=AssertionError("prohibited prefetch")):
+            denied = ensure_map_tiles_cached(1920, 1080, layout, "track_map", gps_track)
+        assert denied["prefetch_allowed"] is False and denied["prefetcher"] is None
+        assert denied["downloaded"] == 0 and denied["missing"] == denied["required"] > 0

@@ -80,7 +80,9 @@ def test_tile_cache_stats_distinguish_hit_miss_and_timings(tmp_path):
     stats = MapTileStats.get_stats()
     assert stats["map_cache_hits"] >= 1
     assert stats["map_cache_misses"] >= 1
-    assert stats["disk_hits"] == 0  # the shared class LRU serves this lookup
+    # TileCache reads SQLite on every lookup: the hit is a disk hit and must be reported as one.
+    assert stats["disk_hits"] == 1
+    assert stats["memory_hits"] == 0
     assert stats["tile_lookup_ms"] >= 0.0
 
 

@@ -22,6 +22,8 @@ from typing import Any
 import pytest
 import numpy as np
 
+from src.telemetry_extract import interpolate_value
+
 from src.telemetry_precompute import (
     build_telemetry_cache,
     _vectorize_step,
@@ -158,7 +160,7 @@ def test_fast_builder_duplicate_timestamp():
 
 
 def test_fast_builder_before_first():
-    """Before first timestamp contract: STEP returns None, linear clamped according to contract."""
+    """Before the first sample STEP holds it for up to 120 s (like interpolate_value), then None."""
     base_dt = datetime(2026, 8, 19, 10, 0, 0)
     samples = [(base_dt + timedelta(seconds=5), 100.0)]
     
@@ -166,7 +168,9 @@ def test_fast_builder_before_first():
     target_ts = np.array([1.0], dtype=np.float64)
     
     step_res = _vectorize_step(samples, target_dts, target_ts, base_dt)
-    assert step_res == [None], "Before first for STEP must be None!"
+    assert step_res == [100.0] == [interpolate_value(samples, target_dts[0])]
+    far = [(base_dt + timedelta(seconds=200), 100.0)]
+    assert _vectorize_step(far, target_dts, target_ts, base_dt) == [None] == [interpolate_value(far, target_dts[0])]
     
     spd_res = _vectorize_linear_speed(samples, target_dts, target_ts, base_dt)
     assert spd_res == [0.0], "Before first for speed must be 0.0!"
@@ -210,7 +214,7 @@ def test_fast_builder_none_zero():
 
 
 def test_fast_builder_strict_source():
-    """Strict source isolation: missing source data yields None without fallback."""
+    """A missing source falls back per metric (FIT -> GPX -> GPMF, P10.52B); the switch is recorded."""
     ds = _create_sample_dataset()
     base_dt = ds["base_dt"]
     
@@ -238,9 +242,11 @@ def test_fast_builder_strict_source():
         fit_field_plan=fit_field_plan, total_frames=10, target_fps=10.0,
     )
     
-    # GPX speed was requested but empty -> must be None!
+    # GPX speed was requested but the project has none: the camera (GPMF) speed is used and marked.
     rec = cache.lookup(0)
-    assert rec["speed_value"] is None, "GPX speed must be None when no GPX data is present!"
+    assert rec["speed_value"] == ds["speed_samples"][0][1]
+    assert layout["indicators"]["speed_visual"]["_resolved_source"] == "gpmf"
+    assert layout["indicators"]["speed_visual"]["_source_fallback"] is True
 
 
 def test_fast_builder_dynamic_fit():

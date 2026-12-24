@@ -81,7 +81,7 @@ def render_frame(layout: dict, value_map: dict = None) -> np.ndarray:
     )
     return np.array(overlay)
 
-def test_ab_change(name: str, base_layout: dict, stream_key: str, prop: str, val_a, val_b):
+def _ab_change(name: str, base_layout: dict, stream_key: str, prop: str, val_a, val_b):
     layout = copy.deepcopy(base_layout)
     layout["indicators"][stream_key][prop] = val_a
     img_a = render_frame(layout)
@@ -116,11 +116,11 @@ def run_suite():
             }
         }
     }
-    test_ab_change("MAP", map_layout, "track_map", "opacity", 1.0, 0.4)
-    test_ab_change("MAP", map_layout, "track_map", "pitch", 0.0, 30.0)
-    test_ab_change("MAP", map_layout, "track_map", "track_color", "#FF0000", "#00FF00")
-    test_ab_change("MAP", map_layout, "track_map", "track_width", 3, 8)
-    test_ab_change("MAP", map_layout, "track_map", "map_marker_style", "dot", "directional")
+    _ab_change("MAP", map_layout, "track_map", "opacity", 1.0, 0.4)
+    _ab_change("MAP", map_layout, "track_map", "pitch", 0.0, 30.0)
+    _ab_change("MAP", map_layout, "track_map", "track_color", "#FF0000", "#00FF00")
+    _ab_change("MAP", map_layout, "track_map", "track_width", 3, 8)
+    _ab_change("MAP", map_layout, "track_map", "map_marker_style", "dot", "directional")
 
     # 2. BAR (Ruler)
     print("\n--- Testing BAR (Ruler) ---")
@@ -133,12 +133,12 @@ def run_suite():
             }
         }
     }
-    test_ab_change("BAR_RULER", ruler_layout, "dist_visual", "track_color", "#F4F4F4", "#FF0000")
-    test_ab_change("BAR_RULER", ruler_layout, "dist_visual", "tick_color", "#F6F6F6", "#0000FF")
-    test_ab_change("BAR_RULER", ruler_layout, "dist_visual", "marker_color", "#159FA5", "#FFAA00")
-    test_ab_change("BAR_RULER", ruler_layout, "dist_visual", "major_ticks", 8, 4)
-    test_ab_change("BAR_RULER", ruler_layout, "dist_visual", "orientation", "horizontal", "vertical")
-    test_ab_change("BAR_RULER", ruler_layout, "dist_visual", "title_text", "RULER", "CUSTOM TITLE")
+    _ab_change("BAR_RULER", ruler_layout, "dist_visual", "track_color", "#F4F4F4", "#FF0000")
+    _ab_change("BAR_RULER", ruler_layout, "dist_visual", "tick_color", "#F6F6F6", "#0000FF")
+    _ab_change("BAR_RULER", ruler_layout, "dist_visual", "marker_color", "#159FA5", "#FFAA00")
+    _ab_change("BAR_RULER", ruler_layout, "dist_visual", "major_ticks", 8, 4)
+    _ab_change("BAR_RULER", ruler_layout, "dist_visual", "orientation", "horizontal", "vertical")
+    _ab_change("BAR_RULER", ruler_layout, "dist_visual", "title_text", "RULER", "CUSTOM TITLE")
 
     # 3. BAR (Segments)
     print("\n--- Testing BAR (Segments) ---")
@@ -151,9 +151,9 @@ def run_suite():
             }
         }
     }
-    test_ab_change("BAR_SEGMENTS", seg_layout, "bat_bar", "segment_color", "#16A7AF", "#FF3300")
-    test_ab_change("BAR_SEGMENTS", seg_layout, "bat_bar", "segment_shape", "rounded", "rectangle")
-    test_ab_change("BAR_SEGMENTS", seg_layout, "bat_bar", "segments", 20, 8)
+    _ab_change("BAR_SEGMENTS", seg_layout, "bat_bar", "segment_color", "#16A7AF", "#FF3300")
+    _ab_change("BAR_SEGMENTS", seg_layout, "bat_bar", "segment_shape", "rounded", "rectangle")
+    _ab_change("BAR_SEGMENTS", seg_layout, "bat_bar", "segments", 20, 8)
 
     # 4. GAUGE
     print("\n--- Testing GAUGE ---")
@@ -165,9 +165,9 @@ def run_suite():
             }
         }
     }
-    test_ab_change("GAUGE", gauge_layout, "speed_visual", "needle_color", "#DC3232", "#00FF00")
-    test_ab_change("GAUGE", gauge_layout, "speed_visual", "opacity", 1.0, 0.4)
-    test_ab_change("GAUGE", gauge_layout, "speed_visual", "sweep_angle", 180, 270)
+    _ab_change("GAUGE", gauge_layout, "speed_visual", "needle_color", "#DC3232", "#00FF00")
+    _ab_change("GAUGE", gauge_layout, "speed_visual", "opacity", 1.0, 0.4)
+    _ab_change("GAUGE", gauge_layout, "speed_visual", "sweep_angle", 180, 270)
 
     # 5. COMPASS
     print("\n--- Testing COMPASS ---")
@@ -180,9 +180,9 @@ def run_suite():
             }
         }
     }
-    test_ab_change("COMPASS", compass_layout, "compass", "compass_needle_color", "#FFD42A", "#FF0000")
-    test_ab_change("COMPASS", compass_layout, "compass", "compass_ring_color", "#B8C7D9", "#00FF00")
-    test_ab_change("COMPASS", compass_layout, "compass", "compass_marker_size", 4.0, 10.0)
+    _ab_change("COMPASS", compass_layout, "compass", "compass_needle_color", "#FFD42A", "#FF0000")
+    _ab_change("COMPASS", compass_layout, "compass", "compass_ring_color", "#B8C7D9", "#00FF00")
+    _ab_change("COMPASS", compass_layout, "compass", "compass_marker_size", 4.0, 10.0)
 
     # 6. CHART
     print("\n--- Testing CHART ---")
@@ -194,9 +194,9 @@ def run_suite():
             }
         }
     }
-    test_ab_change("CHART", chart_layout, "alt_chart", "chart_color", "#00AAFF", "#FF5500")
-    test_ab_change("CHART", chart_layout, "alt_chart", "fill_alpha", 80, 200)
-    test_ab_change("CHART", chart_layout, "alt_chart", "show_grid", True, False)
+    _ab_change("CHART", chart_layout, "alt_chart", "chart_color", "#00AAFF", "#FF5500")
+    _ab_change("CHART", chart_layout, "alt_chart", "fill_alpha", 80, 200)
+    _ab_change("CHART", chart_layout, "alt_chart", "show_grid", True, False)
 
     # 7. LEAN
     print("\n--- Testing LEAN ---")
@@ -208,9 +208,9 @@ def run_suite():
             }
         }
     }
-    test_ab_change("LEAN", lean_layout, "lean_indicator", "graphic", "bike", "beam")
-    test_ab_change("LEAN", lean_layout, "lean_indicator", "track_color", "#FFFFFF", "#FF0000")
-    test_ab_change("LEAN", lean_layout, "lean_indicator", "tick_color", "#F6F6F6", "#00FF00")
+    _ab_change("LEAN", lean_layout, "lean_indicator", "graphic", "bike", "beam")
+    _ab_change("LEAN", lean_layout, "lean_indicator", "track_color", "#FFFFFF", "#FF0000")
+    _ab_change("LEAN", lean_layout, "lean_indicator", "tick_color", "#F6F6F6", "#00FF00")
 
     # 8. TIME DISPLAY
     print("\n--- Testing TIME DISPLAY ---")
@@ -222,9 +222,9 @@ def run_suite():
             }
         }
     }
-    test_ab_change("TIME", time_layout, "time_display", "date_color", "#D2D2D2", "#FF00FF")
-    test_ab_change("TIME", time_layout, "time_display", "show_date", True, False)
-    test_ab_change("TIME", time_layout, "time_display", "time_font_size", 1.9, 3.5)
+    _ab_change("TIME", time_layout, "time_display", "date_color", "#D2D2D2", "#FF00FF")
+    _ab_change("TIME", time_layout, "time_display", "show_date", True, False)
+    _ab_change("TIME", time_layout, "time_display", "time_font_size", 1.9, 3.5)
 
     # 9. TEXT
     print("\n--- Testing TEXT ---")
@@ -236,8 +236,8 @@ def run_suite():
             }
         }
     }
-    test_ab_change("TEXT", text_layout, "speed_text", "text_color", "#FFFFFF", "#FF3300")
-    test_ab_change("TEXT", text_layout, "speed_text", "font_size", 2.0, 4.0)
+    _ab_change("TEXT", text_layout, "speed_text", "text_color", "#FFFFFF", "#FF3300")
+    _ab_change("TEXT", text_layout, "speed_text", "font_size", 2.0, 4.0)
 
     print("\n====================================================================")
     print("ALL A/B REGRESSION TESTS PASSED (100% REVERSIBLE & VISUALLY REACTIVE)")

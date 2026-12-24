@@ -47,10 +47,11 @@ class TestInterpolateValueStep:
         samples = _samples(BASE, [100.0, 120.0, 140.0])
         assert interpolate_value(samples, BASE + timedelta(seconds=0.99)) == 100.0
 
-    def test_before_first_returns_none(self):
-        """Przed pierwszą próbką → brak wartości."""
+    def test_before_first_holds_first_sample_only_over_a_short_gap(self):
+        """Przed pierwszą próbką FIT/GPX → jej wartość do 120 s wstecz, dalej brak wartości."""
         samples = _samples(BASE, [100.0, 120.0])
-        assert interpolate_value(samples, BASE - timedelta(seconds=5)) is None
+        assert interpolate_value(samples, BASE - timedelta(seconds=5)) == 100.0
+        assert interpolate_value(samples, BASE - timedelta(seconds=121)) is None
 
     def test_after_last_clamps_to_last(self):
         """Po ostatniej próbce → wartość ostatniej próbki."""

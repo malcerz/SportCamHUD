@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
+from PySide6.QtCore import QSignalBlocker
 from PySide6.QtWidgets import QApplication
 
 from src.indicators.helpers import (
@@ -74,15 +75,36 @@ def test_settings_tab_no_thread_spin_and_dash_source(qapp):
 
 def test_settings_persistence_auto_source(qapp, tmp_path):
     """Weryfikuje persystencję auto_activity_source w def_layout.json."""
+    from src.gui.qt._mixins.preset_mixin import PresetMixin
     from src.gui.qt.tabs.settings_tab import SettingsTab
     tab = SettingsTab()
     tab.base_dir = tmp_path
 
+    # Zapis wykonuje kontroler po sygnale zakładki (sig_settings_changed).
+    class Controller(PresetMixin):
+        base_dir = tmp_path
+        layout: dict = {}
+
+    controller = Controller()
+    changes = []
+    with QSignalBlocker(tab.cmb_auto_source):  # known starting point, whatever the startup layout says
+        tab.cmb_auto_source.setCurrentIndex(tab.cmb_auto_source.findData("none"))
+
+    def on_change(name, value):
+        changes.append((name, value))
+        controller._on_settings_changed(name, value)
+
+    tab.signals.sig_settings_changed.connect(on_change)
+
     # Zmiana źródła na garmin
     idx = tab.cmb_auto_source.findData("garmin")
     assert idx >= 0
-    tab.cmb_auto_source.setCurrentIndex(idx)
-    tab._ensure_disk_persistence()
+    try:
+        tab.cmb_auto_source.setCurrentIndex(idx)
+    finally:
+        tab.signals.sig_settings_changed.disconnect(on_change)
+    assert ("auto_activity_source", "garmin") in changes
+    assert controller.layout["integrations"]["auto_activity_source"] == "garmin"
 
     def_layout_path = tmp_path / "def_layout.json"
     assert def_layout_path.exists()
@@ -90,10 +112,11 @@ def test_settings_persistence_auto_source(qapp, tmp_path):
     data = json.loads(def_layout_path.read_text(encoding="utf-8"))
     assert data.get("integrations", {}).get("auto_activity_source") == "garmin"
 
-    # Przywrócenie ustawień
-    tab.cmb_auto_source.setCurrentIndex(0)  # reset do '--'
-    tab._load_settings()
-    assert tab.cmb_auto_source.currentData() == "garmin"
+    # Przywrócenie ustawień w nowej sesji
+    restored = SettingsTab()
+    restored.base_dir = tmp_path
+    restored._load_integration_settings()
+    assert restored.cmb_auto_source.currentData() == "garmin"
 
 
 def test_main_tabs_state_lock_and_unlock(qapp):
@@ -131,8 +154,8 @@ def test_main_tabs_state_lock_and_unlock(qapp):
     assert win.tabs.currentWidget() == win._load_tab
 
 
-def test_default_export_dir_resolution(qapp, tmp_path):
-    """Weryfikuje wyznaczanie domyślnego katalogu eksportu: wideo parent, last_export_dir, brak CWD."""
+def test_default_export_dir_resolution(qapp, tmp_path, monkeypatch):
+    """Weryfikuje domyślny katalog eksportu: folder wideo, zapisany default_export_dir, brak CWD."""
     from src.gui.qt.tabs.render_tab import RenderTab
 
     tab = RenderTab()
@@ -146,39 +169,44 @@ def test_default_export_dir_resolution(qapp, tmp_path):
         video_paths = [str(dummy_video)]
         video_path = str(dummy_video)
         layout = {}
+        base_dir = tmp_path
 
     tab._controller = DummyCtrl()
     resolved = tab.resolve_default_export_dir()
     assert resolved == video_dir
     assert resolved != Path.cwd()
 
-    # 2. Na podstawie zapisanego last_export_dir
+    # 2. Na podstawie zapisanego global.default_export_dir
     custom_dir = tmp_path / "custom_exports"
     custom_dir.mkdir(parents=True)
-    tab._controller.layout = {"global": {"last_export_dir": str(custom_dir)}}
+    tab._controller.layout = {"global": {"default_export_dir": str(custom_dir)}}
     resolved_custom = tab.resolve_default_export_dir()
     assert resolved_custom == custom_dir
 
-    # 3. Jeśli custom_dir nie istnieje -> fallback do video_dir
-    tab._controller.layout = {"global": {"last_export_dir": str(tmp_path / "non_existent_dir")}}
+    # 3. Jeśli custom_dir nie istnieje -> fallback do video_dir, z ostrzeżeniem (okno modalne)
+    warnings = []
+    monkeypatch.setattr("src.gui.qt.tabs.render_tab.QMessageBox.warning", lambda *a, **k: warnings.append(a))
+    tab._controller.layout = {"global": {"default_export_dir": str(tmp_path / "non_existent_dir")}}
     resolved_fallback = tab.resolve_default_export_dir()
     assert resolved_fallback == video_dir
+    assert len(warnings) == 1
 
 
 def test_instant_hud_request_refresh():
-    """Weryfikuje, że request_preview_refresh wymusza reset _preview_telemetry_loading i wywołanie _render_preview."""
+    """refresh_preview_geometry_and_hud renderuje podgląd od razu, gdy jest wideo i znany rozmiar."""
     from src.gui.qt._mixins.preview_mixin import PreviewMixin
 
     class DummyPreviewController(PreviewMixin):
         def __init__(self):
-            self._preview_telemetry_loading = True
-            self.video_path = "C:/dummy/video.mp4"
-            self.rendered_ts = None
+            self.video_path = None
+            self._preview_target_w, self._preview_target_h = 960, 540
+            self.renders = 0
         def _render_preview(self, seek_seconds=None):
-            self.rendered_ts = seek_seconds
+            self.renders += 1
 
     ctrl = DummyPreviewController()
-    assert ctrl._preview_telemetry_loading is True
-    ctrl.request_preview_refresh(0.0)
-    assert ctrl._preview_telemetry_loading is False
-    assert ctrl.rendered_ts == 0.0
+    ctrl.refresh_preview_geometry_and_hud()
+    assert ctrl.renders == 0  # brak projektu: nie ma czego renderować
+    ctrl.video_path = "C:/dummy/video.mp4"
+    ctrl.refresh_preview_geometry_and_hud()
+    assert ctrl.renders == 1

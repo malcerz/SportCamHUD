@@ -122,6 +122,7 @@ def test_render_prep_cache_key_invalidates_pre_fix_step_caches():
     legacy["map_gps_contract"] = "fit_gpx_gpmf_validated_v2_external_first:auto"
     from src.local_time import cache_token, resolve_display_timezone   # P10.50 display zone
     legacy["display_tz"] = cache_token(resolve_display_timezone(_layout()))
+    legacy["chart_range_contract"] = "per_field_trailing_bound_v1"   # P10.54H chart ranges
     assert key == hashlib.sha256(json.dumps(legacy, sort_keys=True).encode("utf-8")).hexdigest()
     assert key != legacy_key
 

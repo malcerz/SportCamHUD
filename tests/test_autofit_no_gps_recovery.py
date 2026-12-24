@@ -144,7 +144,8 @@ def test_trustworthy_video_gps_fallback_ranks_fit_coordinates(tmp_path, monkeypa
     assert diag["status"] == "matched"
 
 
-def test_candidates_from_multiple_local_directories_are_ambiguous(tmp_path, monkeypatch):
+def test_two_equal_candidates_beside_the_video_are_ambiguous(tmp_path, monkeypatch):
+    """Only the folder of the MP4 is searched; two equally good files there are never picked silently."""
     video_dir = tmp_path / "video"
     configured_dir = tmp_path / "configured"
     video_dir.mkdir()
@@ -152,7 +153,7 @@ def test_candidates_from_multiple_local_directories_are_ambiguous(tmp_path, monk
     video = video_dir / "clip.mp4"
     video.write_bytes(b"video")
     (video_dir / "first.fit").write_bytes(b"fit")
-    (configured_dir / "second.fit").write_bytes(b"fit")
+    (configured_dir / "second.fit").write_bytes(b"fit")  # not searched: another folder
     monkeypatch.setattr("psutil.disk_partitions", lambda **_kwargs: [])
     monkeypatch.setattr(
         "src.multifile.probe_clip_time_interval",
@@ -167,11 +168,20 @@ def test_candidates_from_multiple_local_directories_are_ambiguous(tmp_path, monk
         [video], {"telemetry_dir": str(configured_dir), "auto_activity_source": "none"},
         lambda *status: statuses.append(status),
     )
+    assert result == video_dir / "first.fit"
+    assert not any("Wymaga wyboru" in str(status) for status in statuses)
+
+    (video_dir / "third.fit").write_bytes(b"fit, other content")
+    statuses.clear()
+    result = run_auto_telemetry_preflight(
+        [video], {"telemetry_dir": str(configured_dir), "auto_activity_source": "none"},
+        lambda *status: statuses.append(status),
+    )
     assert result is None
     assert any("Wymaga wyboru" in str(status) for status in statuses)
 
 
-def test_unassociated_downloaded_fit_cache_is_searched(tmp_path, monkeypatch):
+def test_unassociated_downloaded_fit_cache_is_not_an_independent_source(tmp_path, monkeypatch):
     video_dir = tmp_path / "video"
     garmin_cache = tmp_path / "cache" / "garmin"
     strava_cache = tmp_path / "cache" / "strava"
@@ -198,7 +208,8 @@ def test_unassociated_downloaded_fit_cache_is_searched(tmp_path, monkeypatch):
     result = run_auto_telemetry_preflight(
         [video], {"auto_activity_source": "none"}, lambda *_status: None,
     )
-    assert result == cached_fit
+    assert result is None
+    assert cached_fit.is_file()
 
 
 def test_strava_ambiguous_candidates_are_not_downloaded_without_selection(tmp_path, monkeypatch):

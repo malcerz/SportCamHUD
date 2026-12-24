@@ -198,13 +198,23 @@ def test_preview_alignment_project_vs_render(qapp):
     pt = ProjectTab()
     rt = RenderTab()
 
-    # Resize both tabs to typical window size
+    # Small window: the Render preview may be narrower than the Project one, because the export
+    # settings keep their minimum width first (P10.56F); it never exceeds it and stays 16:9.
     test_w, test_h = 1280, 720
-    pt.resize(test_w, test_h)
-    rt.resize(test_w, test_h)
+    for tab in (pt, rt):
+        tab.resize(test_w, test_h)
+        tab._update_preview_width()
+    settings_w = max(376, rt.right_panel.minimumSizeHint().width(),
+                     rt._settings_scroll.widget().minimumSizeHint().width() + 28)
+    settings_w = min(settings_w, max(376, int(test_w * 0.44)))
+    assert rt.preview_slot.width() == min(pt.preview_slot.width(), test_w - settings_w - 16)
+    assert rt.hud_preview_label.height() == int(rt.preview_slot.width() * 9.0 / 16.0)
 
-    pt._update_preview_width()
-    rt._update_preview_width()
+    # A window with room for the settings: both tabs show the same preview.
+    test_w, test_h = 2560, 1440
+    for tab in (pt, rt):
+        tab.resize(test_w, test_h)
+        tab._update_preview_width()
 
     # Geometry checks
     assert pt.preview_slot.width() == rt.preview_slot.width()

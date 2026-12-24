@@ -385,7 +385,7 @@ def _owner(monkeypatch, tmp_path, videos):
     owner._probe_candidate_video_state = lambda *a, **k: {
         "width": 1920, "height": 1080, "video_info": {}, "rotation": 0, "fps": 30.0}
     owner._load_or_generate_telemetry = lambda: None
-    owner._clear_caches = lambda: None
+    owner._clear_caches = lambda clear_telemetry=False: None
     owner.is_using_mpv = lambda: False
     owner._discover_data_streams = lambda: []
     owner.refresh_preview_geometry_and_hud = lambda: None

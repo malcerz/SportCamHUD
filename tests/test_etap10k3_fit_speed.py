@@ -20,6 +20,10 @@ root = Path(__file__).resolve().parents[1]
 video_path = root / "Video" / "GX010115.MP4"
 json_path = root / "Video" / "GX010115.json"
 fit_path = root / "Video" / "Jazda_na_rowerze_w_porze_lunchu.fit"
+pytestmark = pytest.mark.skipif(
+    not (json_path.is_file() and fit_path.is_file()),
+    reason="private ride GX010115 (GPMF JSON + FIT) is not on this machine",
+)
 
 
 class DummyGUI(IndicatorMixin):

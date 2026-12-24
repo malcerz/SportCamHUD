@@ -11,8 +11,9 @@ from src.gui.qt._mixins.indicator_mixin import IndicatorMixin, DataStream
 from src.indicators.frame_data import prepare_overlay_frame_data
 from src.indicators.compositor import compose_overlay
 from src.indicators.bar import _render_ruler
+from tests.fit_fixture import developer_fit
 
-FIT_PATH = Path("Video/Jazda_na_rowerze_w_porze_lunchu.fit")
+FIT_PATH = developer_fit(Path("Video/Jazda_na_rowerze_w_porze_lunchu.fit"))
 VIDEO_PATH = Path("Video/GX010115.MP4")
 
 
@@ -31,9 +32,13 @@ class MockController(IndicatorMixin):
         self.signals.sig_error = self.signals
         self.telemetry = tm
         self.layout = {"version": 10, "indicators": {}}
+        self.layout_mgr = None
         self.font_path = ""
         self._prepare_cache = {}
         self._chart_data_cache = None
+
+    def _save_session_layout(self):
+        pass
 
     def _render_preview(self):
         pass

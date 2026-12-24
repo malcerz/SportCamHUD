@@ -93,7 +93,7 @@ def test_actual_gui_pipeline_blocks_before_render_initialization(tmp_path, monke
     if queued:
         options['_queue_job_id']='job'
     with pytest.raises(StorageError) as error:
-        RenderMixin._render_pipeline(owner,options)
+        RenderMixin._render_pipeline_body(owner,options)
     assert error.value.code=='ENOSPC'
     assert not hasattr(owner,'_active_storage_monitor')
 

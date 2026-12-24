@@ -390,6 +390,7 @@ def test_multifile_resolver_uses_light_metadata(tmp_path):
         "success": True,
         "start_dt_utc": 1791520075.839021,
         "start_dt_str": "2026-10-09 04:27:55.839",
+        "anchor_method": "gps9_stmp_v2",  # chapter-aware anchor (P10.51); older modules are not trusted
     }
 
     with patch("src.telemetry_native_gpmf.get_gpmf_light_metadata", return_value=mock_light), \

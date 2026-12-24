@@ -115,6 +115,13 @@ def test_lazy_telemetry_values_after_worker_startup():
     assert lazy_list._materialized is False
     assert len(lazy_list) == n
     
+    # P10.61E1: one index does not build the other 999 samples ...
     sample_0 = lazy_list[0]
-    assert lazy_list._materialized is True
+    assert lazy_list._materialized is False
     assert abs(sample_0[1] - vals[0]) < 1e-6
+    # ... and full iteration still yields every sample, identical to the indexed one.
+    full = list(lazy_list)
+    assert lazy_list._materialized is True
+    assert len(full) == n
+    assert full[0] == sample_0
+    assert max(abs(s[1] - v) for s, v in zip(full, vals)) < 1e-6

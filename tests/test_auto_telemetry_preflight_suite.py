@@ -56,6 +56,12 @@ def setup_tmp_cache(tmp_path, monkeypatch):
     credential_store.clear_all_credentials()
     credential_store.set_mock_mode(False)
 
+def _local_name(start_utc, ext):
+    """Downloaded activities are named after their start in the display time zone (P10.50)."""
+    from src.local_time import resolve_display_timezone, to_local
+    return to_local(start_utc, resolve_display_timezone()).strftime("%Y-%m-%d_%H-%M-%S") + ext
+
+
 
 def _wait_for_condition(cond_fn, timeout=3.0, step=0.01):
     app = QApplication.instance()
@@ -234,8 +240,8 @@ def test_garmin_starts_after_local_miss(qapp, tmp_path):
         tab.set_video_paths([str(video)], start_search=True)
         assert _wait_for_condition(lambda: bool(tab._fit_path))
 
-        assert tab._fit_path == str((tmp_path / "2026-10-02_08-00-00.fit").resolve())
-        assert "2026-10-02_08-00-00.fit" in tab.btn_telemetry.text()
+        assert tab._fit_path == str((tmp_path / _local_name(now, ".fit")).resolve())
+        assert _local_name(now, ".fit") in tab.btn_telemetry.text()
         assert tab.btn_telemetry.text().endswith("✓")
     tab.close()
 
@@ -276,7 +282,7 @@ def test_strava_starts_after_local_miss(qapp, tmp_path):
         tab.set_video_paths([str(video)], start_search=True)
         assert _wait_for_condition(lambda: bool(tab._gpx_path))
 
-        assert tab._gpx_path == str((tmp_path / "2026-10-02_08-00-00.gpx").resolve())
+        assert tab._gpx_path == str((tmp_path / _local_name(now, ".gpx")).resolve())
         assert tab.btn_telemetry.text().endswith("✓")
     tab.close()
 
@@ -407,7 +413,7 @@ def test_multifile_one_search(qapp, tmp_path):
             provider_override=provider_mock,
         )
 
-        assert result == tmp_path / "2026-10-02_08-00-00.fit"
+        assert result == tmp_path / _local_name(now, ".fit")
         # Exactly one query for the entire multi-file project timeline
         assert provider_mock.list_activities.call_count == 1
 

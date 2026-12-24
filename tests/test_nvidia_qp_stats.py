@@ -12,6 +12,7 @@ os.chdir(_REPO_ROOT)
 sys.path.insert(0, _REPO_ROOT)
 
 from src.export_log import export_log_path  # noqa: E402
+from src.ffmpeg.backend_capabilities import validate_backend_available  # noqa: E402
 from src.runtime_paths import get_nvidia_native_dll, is_nvidia_p400_detected  # noqa: E402
 from src.ffmpeg.nvidia_config import (  # noqa: E402
     ScHCompressionStats,
@@ -34,6 +35,9 @@ def _clear_nvenc_env() -> None:
 
 def test_qp_struct_abi_and_zero_state():
     """Verify ctypes struct ABI compatibility and distinct zero/uninitialized state."""
+    available, reason = validate_backend_available("nvidia")
+    if not available:  # the pipeline library is chosen for the detected card
+        pytest.skip(f"NVIDIA hardware required: {reason}")
     dll_path = get_nvidia_native_dll()
     assert dll_path.exists(), f"DLL not found: {dll_path}"
     dll = load_native_pipeline(dll_path)
@@ -104,6 +108,9 @@ def test_qp_struct_abi_and_zero_state():
 
 def _run_pascal_4k_export(work_dir: Path, *, max_frames: int) -> dict:
     """Run one real 4K HEVC NVENC native export and return separated stage timings + artifacts."""
+    available, reason = validate_backend_available("nvidia")
+    if not available:  # the GUI would offer another encoder and this test would measure that one
+        pytest.skip(f"NVIDIA hardware required: {reason}")
     _clear_nvenc_env()
     video_path, fit_path = media_paths.require(media_paths.hlg(need_fit=True))
     assert fit_path is not None

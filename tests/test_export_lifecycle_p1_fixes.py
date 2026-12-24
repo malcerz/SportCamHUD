@@ -40,6 +40,17 @@ def prepared_hud():
 
 
 @pytest.fixture()
+def amd_real_hud():
+    """AMD hardware and a prepared HUD model at the 29.97 fps of the real smoke exports."""
+    from src.ffmpeg.backend_capabilities import validate_backend_available
+    available, reason = validate_backend_available("amd")
+    if not available:
+        pytest.skip(f"AMD hardware required: {reason}")
+    from tests.test_amd_direct_mp4_mux import _yield_prepared_hud
+    yield from _yield_prepared_hud(29.97, 90)
+
+
+@pytest.fixture()
 def amd_fake_media(monkeypatch):
     """Fake 'in.mp4' platform for the mocked-DLL lifecycle tests (same mocks as test_amd_direct_mp4_mux).
 
@@ -326,7 +337,7 @@ def test_cancel_event_closes_context_and_kills_proc_dec(prepared_hud, monkeypatc
 # TEST 5 â€” NORMAL EXPORT REAL SMOKE (1 SECOND / 30 FRAMES)
 # ===========================================================================
 
-def test_real_smoke_normal_export(tmp_path):
+def test_real_smoke_normal_export(tmp_path, amd_real_hud):
     root = Path(__file__).parents[1]
     v_file = root / "Video" / "GX020079.mp4"
     if not v_file.exists():
@@ -353,6 +364,7 @@ def test_real_smoke_normal_export(tmp_path):
         layout=layout,
         field_samples={},
         target_fps=29.97,
+        prepared_hud_provider=amd_real_hud,
     )
 
     assert result is True
@@ -364,7 +376,7 @@ def test_real_smoke_normal_export(tmp_path):
 # TEST 6 â€” CANCEL + RESTART REAL SMOKE
 # ===========================================================================
 
-def test_real_smoke_cancel_and_restart(tmp_path):
+def test_real_smoke_cancel_and_restart(tmp_path, amd_real_hud):
     root = Path(__file__).parents[1]
     v_file = root / "Video" / "GX020079.mp4"
     if not v_file.exists():
@@ -402,6 +414,7 @@ def test_real_smoke_cancel_and_restart(tmp_path):
         layout=layout,
         field_samples={},
         target_fps=29.97,
+        prepared_hud_provider=amd_real_hud,
         on_render_progress=on_progress,
         cancel_event=cancel_evt,
     )
@@ -425,6 +438,7 @@ def test_real_smoke_cancel_and_restart(tmp_path):
         layout=layout,
         field_samples={},
         target_fps=29.97,
+        prepared_hud_provider=amd_real_hud,
     )
 
     assert res_b is True

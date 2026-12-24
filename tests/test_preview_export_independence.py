@@ -27,6 +27,7 @@ class _DummySignals:
         self.sig_map_ready = self._DummySig()
         self.sig_export_readiness_changed = self._DummySig()
         self.sig_progress = self._DummySig()
+        self.sig_map_consent_requested = self._DummySig()
 
 
 class _TestController(ProjectMixin):
@@ -125,7 +126,16 @@ def test_export_readiness_independent_from_preview_resize(tmp_path, monkeypatch)
     ctrl._hud_status = ("ready", "")
 
     # 5. Missing export tiles correctly reports failure/preparing
+    deadline = time.monotonic() + 10.0  # the preparation started by the resize in step 2 must not
+    while mgr.is_busy() and time.monotonic() < deadline:  # overwrite the state set below
+        time.sleep(0.01)
+    assert not mgr.is_busy()
     cache.clear()
+    gate_ok, message, _ = map_export_gate(ctrl.layout, ctrl.track, "intel", 3840, hud_w=2560)
+    assert gate_ok is False
+    assert f"brak {len(export_tiles)} kafelków mapy" in message
+    mgr.signature = ctrl._project_map_signature()
+    mgr.state, mgr.error = "error", "Preview network error"
     state, reason = ctrl.export_readiness_state()
     assert state == "failed"
     assert "mapa" in reason

@@ -55,6 +55,10 @@ def test_p400_auto_detection_and_paths():
 
 def test_cuda_fallback_selectable():
     """Verify that NVIDIA CUDA remains accessible as fallback option in GUI."""
+    from src.ffmpeg.backend_capabilities import validate_backend_available
+    available, reason = validate_backend_available("nvidia")
+    if not available:
+        pytest.skip(f"NVIDIA hardware required: {reason}")
     from PySide6.QtWidgets import QApplication
     from src.gui.qt.tabs.render_tab import RenderTab
 

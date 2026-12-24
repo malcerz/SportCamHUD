@@ -41,7 +41,8 @@ def _make_vp(qapp, layout, bboxes, orig_w=1920, orig_h=1080):
     vp = VideoPreview()
     ctrl = MockController(layout)
     vp.set_controller(ctrl)
-    vp.image_label.resize(960, 540)  # skala 0.5 względem 1920x1080
+    vp.stacked_widget.resize(960, 540)  # obszar obrazu: skala 0.5 względem 1920x1080
+    vp.image_label.resize(960, 540)
     vp.set_bboxes(bboxes, orig_w, orig_h)
     moved: list[tuple[str, float, float]] = []
     clicked: list[str] = []
@@ -143,7 +144,7 @@ class TestDragAnchor:
         assert vp._dragging_key is None
 
     def test_uses_topleft_anchor_forms(self, qapp):
-        """_uses_topleft_anchor: text i time_* → True; reszta → False."""
+        """_uses_topleft_anchor: text, time_* i mapy (geometria v2) → True; reszta → False."""
         from src.gui.qt.widgets.video_preview import VideoPreview
 
         vp = VideoPreview()
@@ -164,7 +165,7 @@ class TestDragAnchor:
         assert vp._uses_topleft_anchor("g") is True
         assert vp._uses_topleft_anchor("b") is False
         assert vp._uses_topleft_anchor("c") is False
-        assert vp._uses_topleft_anchor("d") is False
+        assert vp._uses_topleft_anchor("d") is True
         assert vp._uses_topleft_anchor("e") is False
         assert vp._uses_topleft_anchor("f") is False
 
@@ -203,15 +204,18 @@ class TestPropertiesXYUpdate:
         x_w = editor._field_widgets.get("x")
         y_w = editor._field_widgets.get("y")
         assert x_w is not None and y_w is not None
-        assert x_w.value() == pytest.approx(20.83, abs=1e-3)
-        assert y_w.value() == pytest.approx(27.78, abs=1e-3)
+        # The editor shows the position to 0.1 % (its step); the layout keeps the exact value.
+        assert x_w.value() == pytest.approx(20.8, abs=1e-3)
+        assert y_w.value() == pytest.approx(27.8, abs=1e-3)
+        assert (values["x"], values["y"]) == (20.83, 27.78)
 
         # przesunięcie → nowe x/y
         values["x"] = 35.0
         values["y"] = 12.5
         editor.on_properties_ready("hr_text", schema, dict(values))
-        assert x_w.value() == pytest.approx(35.0, abs=1e-3)
-        assert y_w.value() == pytest.approx(12.5, abs=1e-3)
+        # The refresh may rebuild the form: read the fields the user sees now.
+        assert editor._field_widgets["x"].value() == pytest.approx(35.0, abs=1e-3)
+        assert editor._field_widgets["y"].value() == pytest.approx(12.5, abs=1e-3)
 
     def test_xy_spinbox_ranges(self, qapp):
         """Pola X/Y mają zakres 0..100."""

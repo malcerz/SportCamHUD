@@ -4,6 +4,7 @@ from pathlib import Path
 from statistics import median
 
 from telemetry_fit import parse_fit
+from tests.fit_fixture import developer_fit
 from src.indicators.frame_data import build_active_fit_field_plan, prepare_overlay_frame_data
 from src.telemetry_extract import interpolate_value
 from src.telemetry_precompute import build_telemetry_cache
@@ -11,7 +12,7 @@ from src.telemetry_resolver import resolve_samples_from_sources
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FIT_PATH = ROOT / "Video" / "Jazda_na_rowerze_w_porze_lunchu.fit"
+FIT_PATH = developer_fit(ROOT / "Video" / "Jazda_na_rowerze_w_porze_lunchu.fit")
 
 
 def _dataset():

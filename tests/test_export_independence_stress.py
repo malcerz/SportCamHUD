@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import subprocess
 import time
 from datetime import datetime, timedelta, timezone
 from PIL import Image
@@ -28,6 +29,7 @@ class _DummySignals:
         self.sig_export_readiness_changed = self._DummySig()
         self.sig_progress = self._DummySig()
         self.sig_compass_prepared = self._DummySig()
+        self.sig_map_consent_requested = self._DummySig()
 
 
 class _TestController(ProjectMixin):
@@ -218,7 +220,14 @@ def test_export_executes_while_preview_thread_fetching(tmp_path, monkeypatch):
     import numpy as np
 
     ffmpeg_exe = get_ffmpeg_exe()
-    source_video = Path("C:/_DEV/SportCamHUD-generic/test_qsv_live_mux.mp4")
+    # A short 1080p30 clip with sound, made by the bundled FFmpeg.
+    source_video = tmp_path / "source.mp4"
+    subprocess.run(
+        [str(ffmpeg_exe), "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=30:duration=1",
+         "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1",
+         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(source_video)],
+        check=True, timeout=60,
+    )
     assert source_video.is_file(), f"Source video missing: {source_video}"
 
     out_file = tmp_path / "export_while_preview_active.mp4"
@@ -232,7 +241,7 @@ def test_export_executes_while_preview_thread_fetching(tmp_path, monkeypatch):
             "track_map": {
                 "form": "map",
                 "enabled": True,
-                "map_style": "satellite",
+                "map_style": "custom",
                 "map_shape": "rectangle",
                 "map_orientation": "north_up",
                 "zoom": 13,
@@ -245,16 +254,8 @@ def test_export_executes_while_preview_thread_fetching(tmp_path, monkeypatch):
         "_indicator_availability": {"track_map": True},
     }
 
-    # Prepare export map tiles
-    from src import export_paths as ep
-    monkeypatch.setattr(ep, "load_map_tile_cache_dir", lambda: tmp_path / "cache")
-    from src.integrations import credential_store as creds
-    monkeypatch.setattr(creds, "get_map_api_key", lambda name: "fake_esri_key")
-    from src.integrations import esri as esri_module
-    monkeypatch.setattr(esri_module, "get_map_api_key", lambda name: "fake_esri_key")
-    from src.integrations.esri import esri_client, get_esri_user_context
-    esri_client._validated_key = "fake_esri_key"
-
+    # Prepare export map tiles.  They go to the (isolated) disk cache that the HUD processes read
+    # themselves; Esri imagery is bound to a key from the Credential Manager, which a test never has.
     from src.project_preparation import (
         map_consumers,
         map_requirements,
@@ -264,18 +265,17 @@ def test_export_executes_while_preview_thread_fetching(tmp_path, monkeypatch):
     )
     from src.moving_map import get_shared_tile_cache
     cache = get_shared_tile_cache()
-    uctx = get_esri_user_context()
     t_now = time.time()
 
-    # Pre-populate export tiles (consumer "export:intel")
-    reqs_export = map_requirements(layout, track, [MapConsumer("export:intel", 1920)])
+    # Pre-populate export tiles (consumer "export:cpu")
+    reqs_export = map_requirements(layout, track, [MapConsumer("export:cpu", 1920)])
     buf = io.BytesIO()
-    Image.new("RGB", (1, 1), color=(80, 120, 160)).save(buf, "PNG")
+    Image.new("RGB", (256, 256), color=(80, 120, 160)).save(buf, "PNG")
     valid_png = buf.getvalue()
     for z, x, y in reqs_export[0].tiles:
-        cache.put(z, x, y, "satellite", valid_png, user_context=uctx, cached_at=t_now, expires_at=t_now + 3600)
+        cache.put(z, x, y, "custom", valid_png, cached_at=t_now, expires_at=t_now + 3600)
 
-    gate_ok, gate_msg, _ = map_export_gate(layout, track, "intel", 1920, hud_w=1920)
+    gate_ok, gate_msg, _ = map_export_gate(layout, track, "cpu", 1920, hud_w=1920)
     assert gate_ok is True, f"Gate failed: {gate_msg}"
 
     # Build prepared HUD data provider

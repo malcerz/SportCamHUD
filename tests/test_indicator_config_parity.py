@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 
 from src.gui.qt.models import (
     get_schema_for_form,
+    get_schema_for_indicator,
     compass_indicator_fields,
     canonical_defaults,
 )
@@ -86,10 +87,9 @@ INDICATOR_KEYS = [
 
 
 def _schema_for(key: str, cfg: dict):
-    if key == "compass":
-        return compass_indicator_fields()
-    return get_schema_for_form(
-        cfg.get("form", "text"),
+    # The schema the GUI really asks for: integer-only fields (HR, ISO, ...) have no decimals.
+    return get_schema_for_indicator(
+        key, cfg.get("form", "text"), cfg=cfg,
         bar_style=cfg.get("bar_style", "ruler"),
         chart_time_scope=cfg.get("chart_time_scope", "activity"),
     )
@@ -117,8 +117,11 @@ def _read_widget(w):
     return None
 
 
-def _values_match(field, model_value, widget_value) -> bool:
-    """Porównanie wartości modelu z wartością widgetu (typ-świadome)."""
+def _values_match(field, model_value, widget_value, decimals=None) -> bool:
+    """Porównanie wartości modelu z wartością widgetu (typ-świadome).
+
+    ``decimals``: liczba miejsc pokazywana przez pole; model zachowuje pełną dokładność (test C).
+    """
     if model_value is None:
         return True  # nie ma wartości w modelu — widget pokazuje default
     if field.field_type == "choice":
@@ -128,7 +131,8 @@ def _values_match(field, model_value, widget_value) -> bool:
         return bool(model_value) == bool(widget_value)
     if isinstance(model_value, (int, float)):
         try:
-            return abs(float(model_value) - float(widget_value)) < 1e-3
+            shown = float(model_value) if decimals is None else round(float(model_value), decimals)
+            return abs(shown - float(widget_value)) < 1e-3
         except (TypeError, ValueError):
             return str(model_value) == str(widget_value)
     return str(model_value) == str(widget_value)
@@ -175,7 +179,8 @@ def test_b_properties_parity(qapp, key):
         w = editor._field_widgets.get(field.name)
         assert w is not None, f"{key}: brak widgetu dla pola {field.name}"
         widget_value = _read_widget(w)
-        assert _values_match(field, cfg.get(field.name), widget_value), (
+        decimals = w.decimals() if isinstance(w, QDoubleSpinBox) else None
+        assert _values_match(field, cfg.get(field.name), widget_value, decimals), (
             f"{key}: pole {field.name}: model={cfg.get(field.name)!r} "
             f"!= editor={widget_value!r}"
         )

@@ -17,7 +17,7 @@ Validates:
 from __future__ import annotations
 
 from datetime import datetime
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 import pytest
 
 from src.indicators.text_cache import (
@@ -73,7 +73,7 @@ def test_above_text_cache_changed_text_miss():
 
 
 def test_above_text_cache_none_visibility():
-    """None value is invisible with 0 ghosting."""
+    """A missing value draws the "--" placeholder with 0 ghosting of the previous value."""
     layout = {
         "indicators": {
             "fit_battery_pct_text": {"enabled": True, "form": "text", "source": "fit", "x": 0.5, "y": 0.5}
@@ -85,11 +85,13 @@ def test_above_text_cache_none_visibility():
     bbox1 = img1.getbbox()
     assert bbox1 is not None
     
-    # Frame 2: None (missing) -> must clear previous region and be completely transparent
+    # Frame 2: None (missing) -> only the placeholder; the previous value is fully cleared
     f2 = {"extra_indicators": {"fit_battery_pct_text": None}}
     img2 = compose_overlay(3840, 2160, layout, "assets/Roboto-Bold.ttf", "2026-08-19", "10:00:00", 0.0, 0.0, reuse_canvas="above", **f2)
-    bbox2 = img2.getbbox()
-    assert bbox2 is None, "Frame with None must be completely transparent without ghosting!"
+    img2 = img2.copy()
+    clean = compose_overlay(3840, 2160, layout, "assets/Roboto-Bold.ttf", "2026-08-19", "10:00:00", 0.0, 0.0, reuse_canvas=False, **f2)
+    assert ImageChops.difference(img2, clean).getbbox() is None, "ghosting of the previous value"
+    assert img2.getbbox() != bbox1
 
 
 def test_above_text_cache_zero_visible():

@@ -31,6 +31,7 @@ class _DummySignals:
         self.sig_export_readiness_changed = self._DummySig()
         self.sig_progress = self._DummySig()
         self.sig_compass_prepared = self._DummySig()
+        self.sig_map_consent_requested = self._DummySig()
 
 
 class _MockController(ProjectMixin):

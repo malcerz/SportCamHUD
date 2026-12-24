@@ -140,14 +140,16 @@ def test_gui_change_cpu_with_save_persists_across_restart(tmp_path, qapp):
     assert not tab.lbl_cpu_warning.isHidden()
 
 
-def test_options_pipeline_passes_amd_decode_mode():
-    """Weryfikacja przekazywania parametru z kontrolera do stream_overlay_to_ffmpeg."""
+def test_options_pipeline_passes_amd_decode_mode(tmp_path):
+    """Weryfikacja przekazywania parametru z kontrolera do procesu eksportu AMD."""
+    source = tmp_path / "fake.mp4"
+    source.write_bytes(b"mp4")
     from src.gui.qt._mixins.render_mixin import RenderMixin
 
     class DummyRenderController(RenderMixin):
         def __init__(self, mode):
             self.amd_decode_mode = mode
-            self.video_path = Path("fake.mp4")
+            self.video_path = source
             self.video_paths = [str(self.video_path)]
             self.video_duration_s = 10.0
             self.render_threads = 4
@@ -176,27 +178,31 @@ def test_options_pipeline_passes_amd_decode_mode():
 
     # Sprawdź czy options.get('amd_decode_mode', self.amd_decode_mode) działa
     ctrl_cpu = DummyRenderController("cpu")
-    with patch("src.gui.qt._mixins.render_mixin.stream_overlay_to_ffmpeg") as mock_stream, \
+    with patch("src.ffmpeg.amd_child_process.run_amd_render_child", return_value={"success": True}) as mock_child, \
          patch("src.gui.qt._mixins.render_mixin.ffprobe_stream_info", return_value={"streams": [{"width": 1920, "height": 1080, "avg_frame_rate": "30/1"}]}), \
          patch("src.gui.qt._mixins.render_mixin.load_json_with_fallback", return_value=[]), \
          patch("src.gui.qt._mixins.render_mixin._test_encoder", return_value=True), \
          patch("src.ffmpeg.detection.is_resolution_supported_by_encoder", return_value=(True, "", None)), \
+         patch("src.ffmpeg.backend_capabilities.validate_backend_available", return_value=(True, "")), \
+         patch("src.ffmpeg.render_errors.preflight_export_storage", return_value={"finalization_reserve_bytes": 0, "probes": {}}), \
          patch("pathlib.Path.exists", return_value=True):
-        ctrl_cpu._render_pipeline({"encoder": "amd"})
-        assert mock_stream.call_count == 1
-        _, kwargs = mock_stream.call_args
+        ctrl_cpu._render_pipeline({"encoder": "amd", "output": str(tmp_path / "out.mp4")})
+        assert mock_child.call_count == 1
+        kwargs = mock_child.call_args.kwargs["render_kwargs"]
         assert kwargs.get("amd_decode_mode") == "cpu"
 
     ctrl_gpu = DummyRenderController("gpu")
-    with patch("src.gui.qt._mixins.render_mixin.stream_overlay_to_ffmpeg") as mock_stream, \
+    with patch("src.ffmpeg.amd_child_process.run_amd_render_child", return_value={"success": True}) as mock_child, \
          patch("src.gui.qt._mixins.render_mixin.ffprobe_stream_info", return_value={"streams": [{"width": 1920, "height": 1080, "avg_frame_rate": "30/1"}]}), \
          patch("src.gui.qt._mixins.render_mixin.load_json_with_fallback", return_value=[]), \
          patch("src.gui.qt._mixins.render_mixin._test_encoder", return_value=True), \
          patch("src.ffmpeg.detection.is_resolution_supported_by_encoder", return_value=(True, "", None)), \
+         patch("src.ffmpeg.backend_capabilities.validate_backend_available", return_value=(True, "")), \
+         patch("src.ffmpeg.render_errors.preflight_export_storage", return_value={"finalization_reserve_bytes": 0, "probes": {}}), \
          patch("pathlib.Path.exists", return_value=True):
-        ctrl_gpu._render_pipeline({"encoder": "amd"})
-        assert mock_stream.call_count == 1
-        _, kwargs = mock_stream.call_args
+        ctrl_gpu._render_pipeline({"encoder": "amd", "output": str(tmp_path / "out.mp4")})
+        assert mock_child.call_count == 1
+        kwargs = mock_child.call_args.kwargs["render_kwargs"]
         assert kwargs.get("amd_decode_mode") == "gpu"
 
 

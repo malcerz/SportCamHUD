@@ -7,6 +7,19 @@ import pytest
 
 from src.gui.qt._mixins.render_mixin import RenderMixin
 from src.gui.telemetry_manager import TelemetryDataManager
+from src.multifile import VideoClip, VideoTimeline
+
+
+@pytest.fixture(autouse=True)
+def _probed_clip(monkeypatch):
+    """The storage preflight reads duration/fps of the source; these clips are dummies."""
+    monkeypatch.setattr(
+        "src.ffmpeg.render_errors.probe_export_storage_media",
+        lambda _ffprobe, _path: {
+            "streams": [{"codec_type": "video", "duration": "10.0", "avg_frame_rate": "30/1", "nb_frames": "300"}],
+            "format": {"duration": "10.0"},
+        },
+    )
 
 
 class DummySignals:
@@ -72,7 +85,7 @@ def test_render_preparation_without_legacy_json(
     ctrl.telemetry.alt_samples = [(dt0, 50.0)]
 
     options = {
-        "encoder": "cpu",
+        "encoder": "cpu", "bitrate": "40M",
         "resolution": "source",
         "output": str(tmp_path / "out.mp4"),
     }
@@ -118,7 +131,7 @@ def test_render_preparation_with_legacy_json_compatibility(
 
     ctrl = DummyRenderController(dummy_video)
     options = {
-        "encoder": "cpu",
+        "encoder": "cpu", "bitrate": "40M",
         "resolution": "source",
         "output": str(tmp_path / "out.mp4"),
     }
@@ -155,11 +168,11 @@ def test_render_preparation_multifile_without_json(
     clip2.write_bytes(b"dummy 2")
 
     ctrl = DummyRenderController(clip1, video_paths=[clip1, clip2])
-    ctrl.video_timeline = MagicMock()
+    ctrl.video_timeline = VideoTimeline([VideoClip(clip1, duration_s=60.0, fps=60.0), VideoClip(clip2, duration_s=60.0, fps=60.0)])
     ctrl.video_duration_s = 120.0
 
     options = {
-        "encoder": "cpu",
+        "encoder": "cpu", "bitrate": "40M",
         "resolution": "source",
         "output": str(tmp_path / "multi_out.mp4"),
     }

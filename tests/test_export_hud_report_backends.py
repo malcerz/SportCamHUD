@@ -255,7 +255,8 @@ def test_generic_fallback_to_cpu_path(capture_section, tmp_path, monkeypatch):
 def test_generic_d3d11_path(capture_section, tmp_path, monkeypatch):
     import src.ffmpeg.generic_d3d11_exporter as gx
     import src.ffmpeg.generic_d3d11 as gd
-    plan = types.SimpleNamespace(adapter_name="Mock Adapter", encoder="hevc_nvenc", main10=True, selection={"adapter": {}})
+    plan = types.SimpleNamespace(adapter_name="Mock Adapter", encoder="hevc_nvenc", main10=True, selection={"adapter": {}},
+                                 signal="hlg_bt2020", format_label="Main10/HLG")
     monkeypatch.setattr(gx, "plan_generic_export", lambda *a, **k: plan)
     monkeypatch.setattr(gd, "resolve_generic_encoder_preset", lambda enc, prof: "medium")
     _stream("generic", tmp_path)
