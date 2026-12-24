@@ -388,6 +388,12 @@ def _stop_ffmpeg_process(
     if cancel_started is None:
         cancel_started = time.perf_counter()
     def _finish(rc: int | None) -> int | None:
+        release = getattr(process, "release_native_pipeline", None)
+        if release is not None:
+            try:
+                release()
+            except Exception as exc:
+                print(f"[PROC] native pipeline release failed: {exc!r}", flush=True)
         print("[PROC] ffmpeg exit", flush=True)
         try:
             from src.process_lifecycle import RenderProcessRegistry

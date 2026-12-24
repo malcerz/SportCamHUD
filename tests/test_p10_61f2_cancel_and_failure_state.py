@@ -76,3 +76,21 @@ def test_finalization_is_shown_at_100_percent(modal_spy, render_ready_controller
     tab._on_render_state(RenderProgressState(state="finalizing", phase="finalize", frame=1000, global_percent=100.0, **state))
     assert tab.progress.value() == 100
     app.processEvents()
+
+
+@pytest.mark.parametrize("already_closed", [False, True])
+def test_a_generic_export_whose_ffmpeg_died_frees_the_native_pipeline(already_closed):
+    """The DLL has one pipeline per process: left open, it blocked every later Generic export."""
+    import threading
+    from types import SimpleNamespace
+    from src.ffmpeg.generic_d3d11_exporter import GenericD3D11Process
+    from src.ffmpeg.streaming import _stop_ffmpeg_process
+    calls = []
+    process = object.__new__(GenericD3D11Process)
+    process._mux = SimpleNamespace(poll=lambda: 15, returncode=15, pid=0)
+    process._failed = "sc_h_generic_pipeline_step failed (-52)"
+    process._lock, process._closed = threading.Lock(), already_closed
+    process._lib = SimpleNamespace(sc_h_generic_pipeline_cancel=lambda: calls.append("cancel"))
+    process._finish_pipeline = lambda: calls.append("finish")
+    assert _stop_ffmpeg_process(process, graceful_timeout=0.0) == 15
+    assert calls == ([] if already_closed else ["cancel", "finish"])

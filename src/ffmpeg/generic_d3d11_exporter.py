@@ -2095,6 +2095,17 @@ class GenericD3D11Process:
         except Exception:
             pass
 
+    def release_native_pipeline(self) -> None:
+        """Free the native pipeline when the mux exited on its own (P10.61F2).
+
+        The DLL holds one pipeline per process.  terminate()/kill() are skipped for an FFmpeg
+        that is already gone, and an unreleased pipeline made every later Generic export of the
+        session fail with "pipeline already open".
+        """
+        if not self._closed:
+            self._lib.sc_h_generic_pipeline_cancel()
+            self._finish_pipeline()
+
     def kill(self) -> None:
         self._lib.sc_h_generic_pipeline_cancel()
         self._finish_pipeline()
