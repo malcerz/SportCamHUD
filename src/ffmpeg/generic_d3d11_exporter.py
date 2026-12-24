@@ -985,6 +985,7 @@ def lookup_cached_generic_hud_rects(
 
 _AMD_PREVAL_LOCK = threading.Lock()
 _AMD_PREVAL_ELIGIBLE: Optional[bool] = None
+_INTEL_PREVAL_ELIGIBLE: Optional[bool] = None
 
 
 def _is_amd_amf_native_eligible() -> bool:
@@ -1013,11 +1014,17 @@ def _is_amd_amf_native_eligible() -> bool:
 
 def _is_intel_qsv_eligible() -> bool:
     """Check prevalidation eligibility in the worker, without probing on the GUI thread."""
+    global _INTEL_PREVAL_ELIGIBLE
+    if _INTEL_PREVAL_ELIGIBLE is not None:
+        return _INTEL_PREVAL_ELIGIBLE
     try:
         from src.ffmpeg.generic_d3d11 import candidate_encoders, enumerate_adapters, select_adapter
         adapter = select_adapter(enumerate_adapters())
-        return bool(adapter is not None and int(adapter.vendor_id) == 0x8086
-                    and adapter.compositor_ok and "hevc_qsv" in candidate_encoders(adapter))
+        # The adapter does not change within a session; without this every readiness event on an
+        # NVIDIA host created D3D11 devices again (~280 ms in the driver, P10.61F2).
+        _INTEL_PREVAL_ELIGIBLE = bool(adapter is not None and int(adapter.vendor_id) == 0x8086
+                                      and adapter.compositor_ok and "hevc_qsv" in candidate_encoders(adapter))
+        return _INTEL_PREVAL_ELIGIBLE
     except Exception:
         return False
 
@@ -1044,6 +1051,8 @@ def prevalidate_generic_hud_rects_async(
     if not isinstance(layout, dict) or width <= 0 or height <= 0:
         return False
     if require_amd and _AMD_PREVAL_ELIGIBLE is False:
+        return False
+    if require_auto and _AMD_PREVAL_ELIGIBLE is False and _INTEL_PREVAL_ELIGIBLE is False:
         return False
     hit, _, _ = lookup_cached_generic_hud_rects(
         layout, width, height, rot180=rot180, font_path=font_path,
