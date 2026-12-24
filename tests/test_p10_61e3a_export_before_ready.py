@@ -103,7 +103,13 @@ def pipeline(monkeypatch, tmp_path):
     telemetry = _Telemetry()
     controller = _Controller(video, telemetry)
     options = {"encoder": "cpu", "resolution": "source", "bitrate": "40M", "output": str(tmp_path / "out.mp4")}
-    return SimpleNamespace(controller=controller, telemetry=telemetry, options=options, encoded=encoded)
+    yield SimpleNamespace(controller=controller, telemetry=telemetry, options=options, encoded=encoded)
+    # The export thread of the application stops this monitor after _render_pipeline returns.
+    monitor = getattr(controller, "_active_storage_monitor", None)
+    if monitor is not None:
+        thread = monitor._thread
+        monitor.stop()
+        assert not thread.is_alive()
 
 
 def _labels(controller):
