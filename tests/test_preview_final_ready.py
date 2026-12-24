@@ -178,8 +178,6 @@ def test_mapped_compass_falls_back_to_gps_and_preserves_zero_degrees():
         assert worker.lookup(index) == legacy.lookup(index)
 
 
-@pytest.mark.xfail(strict=True, reason="KNOWN PRODUCT INCONSISTENCY: TelemetryFrameCache.lookup (telemetry_precompute.py:211) still "
-                   "substitutes GPS heading for a missing heading_compass, while RenderTelemetryCache keeps the gap (None).")
 def test_worker_view_keeps_compass_gap_like_main_cache():
     from src.render_telemetry_cache import RenderTelemetryCache, RenderTelemetryStatic
     static = RenderTelemetryStatic(heading_keys=("compass",), heading_units={"compass":"deg"},
