@@ -36,6 +36,7 @@ from src.ffmpeg.live_mux_common import (  # noqa: F401
     ffmpeg_supports_input_bsf,
     raw_video_timestamp_args,
 )
+from src.mp4_edit_list import hides_lead_frames
 
 # Re-encode bitrate for joined multi-segment audio (GoPro sources are
 # ~256 kb/s AAC).  Single-segment audio is still stream-copied.
@@ -187,10 +188,13 @@ def build_live_audio_inputs(
     if len(segments) == 1:
         # One source range: keep the original AAC bit-exact.  The optional
         # map makes a source without audio produce a video-only file.
+        # A trimmed source also holds the sound of its hidden lead frames; a
+        # stream copy would keep it in front of time zero, where only players
+        # that apply edit lists skip it.
         return LiveAudioInputs(
             input_args=_source_input(segments[0]),
             map_args=["-map", f"{first_input_index}:a:0?"],
-            codec_args=["-c:a", "copy"],
+            codec_args=["-c:a", "copy", *(["-copypriorss:a", "0"] if hides_lead_frames(segments[0].path) else [])],
             input_count=1,
             mode="copy",
         )

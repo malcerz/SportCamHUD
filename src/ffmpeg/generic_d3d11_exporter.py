@@ -572,7 +572,10 @@ def build_mux_cmd(ffmpeg_exe: str, plan: GenericPlan, output_file: str, duration
             for i, s in enumerate(plan.segments):
                 samples = round((s.output_first+s.frames)*48000/rate) - round(s.output_first*48000/rate)
                 if s.has_audio:
-                    args += ['-ss', f'{s.start:.9f}', '-t', f'{s.duration:.9f}', '-i', s.path]
+                    # Seeking to 0 skips the AAC priming packet in front of a clip cut or encoded by
+                    # FFmpeg; the sound of the whole clip would then start one packet (21 ms) early.
+                    seek = ['-ss', f'{s.start:.9f}'] if s.start > 0 else []
+                    args += [*seek, '-t', f'{s.duration:.9f}', '-i', s.path]
                 else:
                     args += ['-f', 'lavfi', '-t', f'{s.duration:.9f}', '-i', 'anullsrc=r=48000:cl=stereo']
                 graphs.append(f'[{i+1}:a]aresample=48000,aformat=channel_layouts=stereo,'

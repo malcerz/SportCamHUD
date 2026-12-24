@@ -81,7 +81,8 @@ def segment_inputs(segments, noautorotate=False):
         # Accurate input seek discards only the GOP preroll. A half-frame guard
         # avoids rounding a rational frame timestamp above its actual PTS.
         seek = max(0.0, segment.start - 0.25 / segment.fps)
-        args += ['-threads', str(dec_threads), '-ss', f'{seek:.9f}',
+        # Seeking to 0 would skip an AAC priming packet: the sound then starts 21 ms early.
+        args += ['-threads', str(dec_threads), *(['-ss', f'{seek:.9f}'] if seek > 0 else []),
                  '-t', f'{segment.duration + 0.5 / segment.fps:.9f}']
         if noautorotate:
             args += ['-noautorotate']
