@@ -24,7 +24,7 @@ import threading
 
 import time as _time
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from pathlib import Path
 
@@ -4627,7 +4627,9 @@ class ProjectMixin:
 
                 fields["_dji"] = True
 
-                fields["start_dt_utc"] = anchor.astimezone(timezone.utc).replace(tzinfo=None)
+                from src.mp4_edit_list import telemetry_lead_s
+                first_frame = anchor + timedelta(seconds=telemetry_lead_s(video_path))
+                fields["start_dt_utc"] = first_frame.astimezone(timezone.utc).replace(tzinfo=None)
 
                 _profile_load_stage("dji_decode_ms", t0, video_path, len(fields["gyroscope_samples"]))
 

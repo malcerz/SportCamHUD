@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import json
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from src.render_logging import render_print
@@ -598,7 +598,35 @@ def resolve_clip_timestamp(
     use_cache: bool = True,
     duration_s: Optional[float] = None,
 ) -> ClipTimestampResolution:
-    """Resolve one clip's absolute start (single logical layer).
+    """Absolute time of the first frame a clip shows.
+
+    ``_resolve_recording_start`` anchors the first telemetry sample.  In a
+    losslessly trimmed file that sample precedes the first frame on screen.
+    """
+    from src.mp4_edit_list import telemetry_lead_s
+    lead_s = telemetry_lead_s(path)
+    res = _resolve_recording_start(
+        path, ffmpeg_exe=ffmpeg_exe, ffprobe_exe=ffprobe_exe,
+        use_cache=use_cache, duration_s=duration_s, trimmed=lead_s != 0.0,
+    )
+    if lead_s == 0.0 or res.absolute_start_dt is None:
+        return res
+    return replace(
+        res,
+        absolute_start_dt=res.absolute_start_dt + timedelta(seconds=lead_s),
+        timestamp_detail=f"{res.timestamp_detail} | trimmed file: first frame at +{lead_s:.3f}s",
+    )
+
+
+def _resolve_recording_start(
+    path: Path | str,
+    ffmpeg_exe: str = "ffmpeg",
+    ffprobe_exe: str = "ffprobe",
+    use_cache: bool = True,
+    duration_s: Optional[float] = None,
+    trimmed: bool = False,
+) -> ClipTimestampResolution:
+    """Resolve the absolute time of a clip's first telemetry sample (single logical layer).
 
     Priority (see report):
         1. GPMF GPS9 (embedded real GPS time, with STMP local-offset correction
@@ -625,7 +653,8 @@ def resolve_clip_timestamp(
             return cached
         try:
             from src.telemetry_processed_cache import read_processed_cache, PROCESSED_CACHE_SUFFIX
-            proc = read_processed_cache(Path(path))
+            # The processed cache of a trimmed file holds the first frame's time, not the sample's.
+            proc = None if trimmed else read_processed_cache(Path(path))
             if proc is not None and _is_plausible_absolute_time(proc.get("start_dt_utc")):
                 start_dt = proc["start_dt_utc"]
                 suffix = proc.get("_cache_suffix", PROCESSED_CACHE_SUFFIX)
