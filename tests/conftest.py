@@ -70,6 +70,10 @@ def pytest_unconfigure(config):
 
 import pytest  # noqa: E402
 
+# Module-scoped fixtures run before the per-test tile cache below; they must not reach the user's cache either.
+if (os.environ.get("SC_H_TESTS_USE_REAL_TILE_CACHE") or os.environ.get("TELEM_TESTS_USE_REAL_TILE_CACHE")) != "1":
+    os.environ["SC_H_TILE_CACHE_DIR"] = str(Path(os.environ["LOCALAPPDATA"]) / "session_tile_cache")
+
 _REPO_DEF_LAYOUT = Path(__file__).resolve().parents[1] / "def_layout.json"
 _REPO_DEF_LAYOUT_BYTES = _REPO_DEF_LAYOUT.read_bytes() if _REPO_DEF_LAYOUT.is_file() else None
 _SESSION_FONTS = Path(os.environ["LOCALAPPDATA"]) / "Microsoft" / "Windows" / "Fonts"
@@ -227,6 +231,8 @@ def _isolate_production_tile_cache(tmp_path, monkeypatch):
     isolated = tmp_path / "isolated_tile_cache"
     isolated.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(export_paths, "load_map_tile_cache_dir", lambda: isolated)
+    # HUD/export processes import the real function: only the environment reaches them.
+    monkeypatch.setenv("SC_H_TILE_CACHE_DIR", str(isolated))
     monkeypatch.setattr(moving_map, "_shared_cache", None)
     monkeypatch.setattr(moving_map.TileCache, "_mem", {})
     monkeypatch.setattr(moving_map.TileCache, "_mem_uctx", {})
