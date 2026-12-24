@@ -34,12 +34,15 @@
     },
     {
       "path": "common/telemetry/gpmf/sc_h_gpmf_native.pyd",
-      "sha256": "b22f539d96a361a4be2f990ca0839074ff7e84362fc8f0dd57f56b668f4f39d1",
-      "size": 685568,
-      "purpose": "GPMF parser binary, Python 3.14 ABI; P10.59D1 build (tools/build_gpmf_native.py, pinned WinLibs UCRT g++ 16.2.0 r1, pybind11 3.1.0, static libgcc/libstdc++/pthread): sc_h_gpmf_native module preserving P10.53C unified GPS9/GPS5/GPSF/GPSP fix/DOP validation (gps_filter_version=p10_53c_v1) and P10.51 GoPro chapter anchors. Previous telem_gpmf_native.pyd 178ad2de stays in release gpmf-native-238384f",
+      "sha256": "d5841598a9331a40a2be8a8e72b310b5d6c6097e2a3b217fe2517e7fd06d5df9",
+      "size": 731136,
+      "purpose": "GPMF parser binary, Python 3.14 ABI; P10.61E3a build (tools/build_gpmf_native.py, pinned WinLibs UCRT g++ 16.2.0 r1, pybind11 3.1.0, static libgcc/libstdc++/pthread): sc_h_gpmf_native module with the P10.61E3 compass API 1 (single-pass CORI/GRAV, native attitude integration and reference correction), preserving P10.53C unified GPS9/GPS5/GPSF/GPSP fix/DOP validation (gps_filter_version=p10_53c_v1) and P10.51 GoPro chapter anchors. Supersedes b22f539d (P10.59D1); telem_gpmf_native.pyd 178ad2de stays in release gpmf-native-238384f",
+      "source_commit": "3b40c81833bfcee0f7a090529c9e491c670945ae",
       "vendor": "common",
       "required": true,
-      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/gpmf-native-p10-59d1-b22f539d/sc-h-gpmf-native-win-x64.zip"
+      "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/gpmf-native-p10-61e3a-d5841598/sc-h-gpmf-native-win-x64.zip",
+      "release_status": "prepared_not_published",
+      "supersedes_download_url": "https://github.com/malcerz/SportCamHUD/releases/download/gpmf-native-p10-59d1-b22f539d/sc-h-gpmf-native-win-x64.zip"
     }
   ],
   "amd": [

@@ -61,7 +61,7 @@ def test_source_provenance_manifest_pins_and_no_private_data() -> None:
 
     expected_pins = {
         "runtime/amd/bin/sc_h_amd_native.dll": "976dbb90",
-        "runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd": "b22f539d",
+        "runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd": "d5841598",
         "runtime/generic/bin/sc_h_trackup_rotate.dll": "9a521957",
         "runtime/nvidia/bin/sc_h_nvenc_native.dll": "13b67e50",
         "runtime/nvidia/bin/sc_h_nvenc_p400.dll": "f0ff449e",
@@ -81,6 +81,11 @@ def test_source_provenance_manifest_pins_and_no_private_data() -> None:
     assert "src/native/amd/d3d11_amf_pipeline/include/AMF" in generic_inputs
     assert by_path["runtime/generic/bin/sc_h_d3d11_generic.dll"]["planned_runtime_package"]["status"] == "PUBLISHED"
     assert "p10-59l10b-8cd36776" in by_path["runtime/generic/bin/sc_h_d3d11_generic.dll"]["planned_runtime_package"]["download_url"]
+
+    gpmf = by_path["runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd"]
+    assert gpmf["native_source_snapshot"] == "3b40c81833bfcee0f7a090529c9e491c670945ae"
+    assert gpmf["size"] == 731136
+    assert "p10-61e3a-d5841598" in gpmf["planned_runtime_package"]["download_url"]
 
     assert by_path["runtime/generic/bin_pascal/*"]["corresponding_source_status"] == "PINNED_REPRODUCIBLE_IN_REPO"
     assert by_path["runtime/common/ffmpeg/*"]["corresponding_source_status"] == "PINNED_REPRODUCIBLE_IN_REPO"

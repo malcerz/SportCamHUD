@@ -1,6 +1,7 @@
 """P10.48: every runtime component has a durable, pinned GitHub Release source; packages are verified."""
 import hashlib
 import json
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -77,6 +78,30 @@ def test_generic_dll_pin_is_the_verified_build():
     assert artifact.is_file(), f"Missing verified Generic D3D11 artifact: {artifact}"
     assert artifact.stat().st_size == GENERIC_DLL_SIZE
     assert hashlib.sha256(artifact.read_bytes()).hexdigest() == GENERIC_DLL_SHA
+
+
+def test_gpmf_pin_is_the_verified_build_with_the_compass_api():
+    """P10.61E3a: manifest, provenance and the local module name one build, and it has the compass API."""
+    rel = "runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd"
+    sha, size = "d5841598a9331a40a2be8a8e72b310b5d6c6097e2a3b217fe2517e7fd06d5df9", 731136
+    source_commit = "3b40c81833bfcee0f7a090529c9e491c670945ae"
+    entry = next(e for e in pr.entries() if e["path"] == rel)
+    assert (entry["sha256"], entry["size"], entry["source_commit"]) == (sha, size, source_commit)
+    assert "p10-61e3a-d5841598" in entry["download_url"]
+    provenance = json.loads((pr.ROOT / "SOURCE_PROVENANCE_MANIFEST.json").read_text(encoding="utf-8"))
+    binary = next(b for b in provenance["binaries"] if b["path"] == rel)
+    assert (binary["sha256"], binary["size"], binary["native_source_snapshot"]) == (sha, size, source_commit)
+    assert bpr.RUNTIME_MANIFEST_SHA256[rel] == sha
+
+    module = pr.ROOT / rel
+    assert module.is_file(), f"Missing verified GPMF module: {module}"
+    assert hashlib.sha256(module.read_bytes()).hexdigest() == sha
+    from src.telemetry_native_gpmf import COMPASS_API_VERSION
+    child = ("import sys; sys.path.insert(0, sys.argv[1]); import sc_h_gpmf_native as m; "
+             "print(m.COMPASS_API_VERSION, all(hasattr(m, n) for n in ('extract_gpmf_dict', 'extract_orientation', "
+             "'integrate_gyro_attitude', 'apply_reference_correction')))")
+    out = subprocess.run([sys.executable, "-c", child, str(module.parent)], capture_output=True, text=True, timeout=60)
+    assert out.stdout.split() == [str(COMPASS_API_VERSION), "True"], out.stderr
 
 
 def test_extract_verifies_members_and_pins(tmp_path):

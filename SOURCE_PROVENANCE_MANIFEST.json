@@ -31,12 +31,12 @@
     },
     {
       "path": "runtime/common/telemetry/gpmf/sc_h_gpmf_native.pyd",
-      "native_source_snapshot": "3cea2353ce0bce37c82096beadc5df36ff7e8f7c",
-      "native_source_evidence": "P10.59D1 build report and source change. Historical release manifest confirms the binary hash but does not embed the build commit.",
+      "native_source_snapshot": "3b40c81833bfcee0f7a090529c9e491c670945ae",
+      "native_source_evidence": "Built from commit 3b40c81833bfcee0f7a090529c9e491c670945ae (P10.61E3 compass API 1) with tools/build_gpmf_native.py; two builds from different checkouts are byte-identical and the package manifest embeds the source commit. Supersedes the P10.59D1 build b22f539d (snapshot 3cea2353ce0bce37c82096beadc5df36ff7e8f7c).",
       "component": "SportCamHUD Native GPMF Parser",
-      "sha256": "b22f539d96a361a4be2f990ca0839074ff7e84362fc8f0dd57f56b668f4f39d1",
-      "size": 685568,
-      "pin_prefix": "b22f539d",
+      "sha256": "d5841598a9331a40a2be8a8e72b310b5d6c6097e2a3b217fe2517e7fd06d5df9",
+      "size": 731136,
+      "pin_prefix": "d5841598",
       "license": "GPL-3.0-or-later (with Apache-2.0 OR MIT upstream gpmf-parser)",
       "third_party_inputs": [
         {
@@ -50,6 +50,12 @@
       "build_script": "tools/build_gpmf_native.py",
       "build_config": "WinLibs UCRT g++ 16.2.0 r1, static libgcc/libstdc++/pthread, Python 3.14 ABI",
       "source_location": "src/native/common/gpmf + third_party/gpmf-parser",
+      "planned_runtime_package": {
+        "tag": "gpmf-native-p10-61e3a-d5841598",
+        "asset": "sc-h-gpmf-native-win-x64.zip",
+        "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/gpmf-native-p10-61e3a-d5841598/sc-h-gpmf-native-win-x64.zip",
+        "status": "PREPARED_NOT_PUBLISHED"
+      },
       "corresponding_source_status": "COMPLETE_IN_REPO"
     },
     {
