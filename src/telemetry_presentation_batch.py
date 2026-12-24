@@ -67,6 +67,9 @@ def batch_enabled() -> bool:
     )
 
 
+_DATETIME_SLICE = 2048
+
+
 def _datetimes_to_us(values) -> np.ndarray:
     """Naive-UTC datetimes -> int64 microseconds; anything else is unsupported."""
     seq = list(values)
@@ -75,7 +78,12 @@ def _datetimes_to_us(values) -> np.ndarray:
             raise _Unsupported("non-datetime timestamp")
         if value.tzinfo is not None:
             seq[i] = _normalize_datetime(value)
-    return np.array(seq, dtype="datetime64[us]").astype(np.int64)
+    # In slices: one conversion of the 64 thousand DJI samples kept the interpreter for ~90 ms per
+    # series and the GUI stood still while the first preview was prepared (P10.61F2).
+    out = np.empty(len(seq), dtype="datetime64[us]")
+    for i in range(0, len(seq), _DATETIME_SLICE):
+        out[i:i + _DATETIME_SLICE] = np.array(seq[i:i + _DATETIME_SLICE], dtype="datetime64[us]")
+    return out.astype(np.int64)
 
 
 def _one_us(value) -> int:
