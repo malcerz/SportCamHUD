@@ -20,13 +20,14 @@ def qapp():
     return QApplication.instance() or QApplication([])
 
 
-def test_app_version_bumped_to_1_16():
-    assert APP_VERSION == "1.16"
+def test_app_version_is_consistent_and_not_older_than_1_16():
+    major, minor = (int(p) for p in APP_VERSION.split(".")[:2])
+    assert (major, minor) >= (1, 16)
     pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "1.16"' in pyproject
+    assert f'version = "{APP_VERSION}"' in pyproject
     sfx_script = (REPO / "tools" / "build_sfx_exe.py").read_text(encoding="utf-8")
-    assert "SportCamHUD-1.16-win64.exe" in sfx_script
-    assert "1.16.54.0" in sfx_script
+    assert f"SportCamHUD-{major}.{minor}." in sfx_script
+    assert f'"{major}.{minor}.' in sfx_script
 
 
 def test_cuda_main10_and_av1_still_composite_in_8bit_overlay_cuda():
