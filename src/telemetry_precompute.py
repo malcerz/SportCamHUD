@@ -137,6 +137,11 @@ class TelemetryFrameCache:
         ``prepare_overlay_frame_data``).  No interpolation / resolver work."""
         rec = self.records[frame_idx]
         st = self.static
+        # A compass on screen shows its own gaps.  The GPS course of another
+        # indicator is not its value (same rule as RenderTelemetryCache.lookup).
+        compass_value = rec.compass_heading_value
+        if compass_value is None and "compass" not in st.heading_keys:
+            compass_value = rec.heading_value
         extra_indicators: dict[str, tuple] = {}
         fit_vals = rec.fit_vals
         for i, key in enumerate(st.fit_keys):
@@ -158,9 +163,7 @@ class TelemetryFrameCache:
             if key == "track_map":
                 h_val = rec.map_heading_value
             elif key == "compass":
-                h_val = getattr(rec, "compass_heading_value", None)
-                if h_val is None:
-                    h_val = rec.heading_value
+                h_val = compass_value
             else:
                 h_val = rec.heading_value
             extra_indicators[key] = (
@@ -174,12 +177,8 @@ class TelemetryFrameCache:
                 st.slope_units[key],
                 st.slope_labels[key],
             )
-        if "compass" not in extra_indicators:
-            h_val = getattr(rec, "compass_heading_value", None)
-            if h_val is None:
-                h_val = rec.heading_value
-            if h_val is not None:
-                extra_indicators["compass"] = (h_val, "°", "Compass")
+        if "compass" not in extra_indicators and compass_value is not None:
+            extra_indicators["compass"] = (compass_value, "°", "Compass")
         if "slope_text" not in extra_indicators and rec.slope_value is not None:
             extra_indicators["slope_text"] = (rec.slope_value, "%", "Slope")
         if "slope" not in extra_indicators and rec.slope_value is not None:
@@ -209,7 +208,7 @@ class TelemetryFrameCache:
             "extra_indicators": extra_indicators,
             "gps_track": st.gps_track,
             "map_heading": rec.map_heading_value,
-            "heading_compass": (rec.compass_heading_value if rec.compass_heading_value is not None else rec.heading_value),
+            "heading_compass": compass_value,
             "target_dt": rec.target_dt,
             "start_dt_utc": st.start_dt_utc,
             "elapsed_seconds": rec.elapsed_seconds,
