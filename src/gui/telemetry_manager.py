@@ -2273,7 +2273,7 @@ class TelemetryDataManager:
             if token != getattr(self, "_compass_running_token", None):
                 self._compass_pending = (dict(cfg), on_ready)
             return None
-        snapshot = snapshot_manager(self)
+        snapshot = snapshot_manager(self, defer_lists=True)
         self._compass_running_token = token
 
         def work():

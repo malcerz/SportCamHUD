@@ -189,7 +189,7 @@ def test_late_background_project_result_cannot_replace_new_project(monkeypatch):
         entered.set()
         assert release.wait(5)
         return HybridResult(np.array([[0., 123.]]), {"status": "ok"})
-    monkeypatch.setattr(module, "snapshot_manager", lambda _tm: object())
+    monkeypatch.setattr(module, "snapshot_manager", lambda _tm, **_kw: object())
     monkeypatch.setattr(module, "prepare_manager_compass", build)
     tm.request_compass_preparation(_cfg(), lambda _token: ready.set())
     assert entered.wait(5)
