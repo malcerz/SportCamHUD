@@ -307,6 +307,20 @@ class _Clip:
         self.duration_sec = count / FPS
 
 
+def test_hidden_edit_list_frames_are_skipped_by_the_decoder_plan():
+    # clip a: 30 hidden + 111 presented, clip b: 180 presented; the HUD model has the presented frames only
+    from src.ffmpeg.nvidia_cut_plan import decoder_index_map
+    clips = [_Clip("a.mp4", 0, 141), _Clip("b.mp4", 141, 180)]
+    plan = plan_native_export(provider_frames=291, source_frames=321, index_map=decoder_index_map(None, [111, 180], [30, 0]))
+    assert plan.segments == (NativeSegment(0, 30, 291),)
+    audio = plan_audio_segments(plan, clips, FPS, [30, 0])
+    assert [(s.path, round(s.start_s * FPS), s.duration_s) for s in audio] == [("a.mp4", 0, None), ("b.mp4", 0, None)]
+    # the second clip hides frames and presented frames 100..120 are cut out
+    view = np.r_[0:100, 121:291]
+    plan = plan_native_export(provider_frames=270, source_frames=300, index_map=decoder_index_map(view, [180, 111], [0, 9]))
+    assert [(s.out_start, s.src_start, s.count) for s in plan.segments] == [(0, 0, 100), (100, 121, 59), (159, 189, 111)]
+
+
 def test_audio_segments_cover_exactly_the_exported_source_frames():
     mapping = _oracle_map([(1500, 4200)], TOTAL)
     plan = plan_native_export(provider_frames=len(mapping), source_frames=TOTAL, index_map=mapping)

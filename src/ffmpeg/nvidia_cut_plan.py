@@ -73,6 +73,17 @@ def provider_source_frames(provider: Any) -> Optional[int]:
     return int(frames) if frames else None
 
 
+def decoder_index_map(index_map: Optional[Sequence[int]], clip_frames: Sequence[int],
+                      hidden_leads: Sequence[int]) -> np.ndarray:
+    """OUTPUT -> decoder frame map for clips whose MP4 edit list hides leading frames.
+
+    The timeline counts presented frames; Media Foundation also delivers the hidden ones.
+    """
+    frames = np.asarray(clip_frames, dtype=np.int64)
+    decoded = np.arange(int(frames.sum()), dtype=np.int64) + np.repeat(np.cumsum(hidden_leads), frames)
+    return decoded if index_map is None else decoded[np.asarray(index_map, dtype=np.int64)]
+
+
 def plan_native_export(*, provider_frames: int, source_frames: int, index_map: Optional[Sequence[int]] = None,
                        start_frame: int = 0, max_frames: Optional[int] = None) -> NativeExportPlan:
     """Resolve ``start_frame``/``max_frames`` to contiguous SOURCE segments.
@@ -152,18 +163,20 @@ def build_state_table(plan: NativeExportPlan, output_states: Any, state_type: An
     return (state_type * plan.table_rows).from_buffer_copy(table.tobytes())
 
 
-def plan_audio_segments(plan: NativeExportPlan, clips: Sequence[Any], fps: float) -> list:
+def plan_audio_segments(plan: NativeExportPlan, clips: Sequence[Any], fps: float,
+                        hidden_leads: Optional[Sequence[int]] = None) -> list:
     """Source-local audio ranges of exactly the frames in ``plan`` (frame domain, like the video).
 
     ``clips`` are the SOURCE clip descriptors (``path``, ``global_start_frame``, ``frame_count``,
-    ``duration_sec``) the DLL decodes.
+    ``duration_sec``) the DLL decodes. ``hidden_leads`` are frames the DLL decodes but the
+    audio time axis does not contain (MP4 edit lists).
     """
     from src.ffmpeg.live_mux_common import AudioSegment
 
     out: list = []
     for seg in plan.segments:
         seg_end = seg.src_start + seg.count
-        for clip in clips:
+        for clip, hidden in zip(clips, hidden_leads or [0] * len(clips)):
             clip_start = int(clip.global_start_frame)
             clip_end = clip_start + int(clip.frame_count)
             first, last = max(seg.src_start, clip_start), min(seg_end, clip_end)
@@ -172,6 +185,6 @@ def plan_audio_segments(plan: NativeExportPlan, clips: Sequence[Any], fps: float
             local_start_s = (first - clip_start) / fps
             local_end_s = (last - clip_start) / fps
             reaches_end = last == clip_end and local_end_s >= float(clip.duration_sec) - 1e-6
-            out.append(AudioSegment(path=str(clip.path), start_s=local_start_s,
+            out.append(AudioSegment(path=str(clip.path), start_s=local_start_s - hidden / fps,
                                     duration_s=None if reaches_end else local_end_s - local_start_s))
     return out

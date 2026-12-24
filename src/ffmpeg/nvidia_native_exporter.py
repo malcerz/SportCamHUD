@@ -2661,7 +2661,8 @@ def export_nvidia_native_d3d11(
     # of the retained fragment, or demand HUD states for the whole uncut film.
     provider = kwargs.get("prepared_hud_provider")
     from src.ffmpeg.nvidia_cut_plan import (
-        build_state_table, plan_audio_segments, plan_native_export, provider_index_map, provider_source_frames,
+        build_state_table, decoder_index_map, plan_audio_segments, plan_native_export, provider_index_map,
+        provider_source_frames,
     )
     cut_index_map = provider_index_map(provider)
     source_timeline = kwargs.get("source_video_timeline") if cut_index_map is not None else video_timeline
@@ -2691,6 +2692,17 @@ def export_nvidia_native_d3d11(
     ):
         probed_clips_info[0]["nb_frames"] = hud_source_frames
         probed_clips_info[0]["dur_s"] = hud_source_frames / effective_target_fps
+
+    # The DLL (Media Foundation) also decodes frames an MP4 edit list hides: address it on that axis.
+    hidden_leads = [int(getattr(c, "hidden_lead_frames", 0) or 0) for c in getattr(source_timeline, "clips", ()) or ()]
+    if any(hidden_leads) and len(hidden_leads) == len(probed_clips_info):
+        cut_index_map = decoder_index_map(cut_index_map, [c["nb_frames"] for c in probed_clips_info], hidden_leads)
+        hud_source_frames += sum(hidden_leads) if hud_source_frames else 0
+        for c_info, hidden in zip(probed_clips_info, hidden_leads):
+            c_info["nb_frames"] += hidden
+            c_info["dur_s"] += hidden / effective_target_fps
+    else:
+        hidden_leads = None
 
     clips_desc: List[ScHVideoClipDesc] = []
     global_frame_cursor = 0
@@ -2891,7 +2903,7 @@ def export_nvidia_native_d3d11(
     vt_clips = list(getattr(video_timeline, "clips", ()) or ())
     if export_plan.cut:
         # Same frame plan as the video: exactly the exported source frames, per source clip.
-        audio_segments = plan_audio_segments(export_plan, clips_desc, target_fps_num / float(target_fps_den))
+        audio_segments = plan_audio_segments(export_plan, clips_desc, target_fps_num / float(target_fps_den), hidden_leads)
     elif vt_clips:
         audio_segments = audio_segments_from_timeline(video_timeline)
     else:
