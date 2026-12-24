@@ -120,6 +120,34 @@ def probe_duration(ffprobe_exe: str, media_path: str | Path) -> float:
     return 0.0
 
 
+def audio_stream_duration_s(ffprobe_exe: str, media_path: str | Path) -> Optional[float]:
+    """Duration of the first audio stream, None when there is none or it cannot be read."""
+    try:
+        result = subprocess.run([ffprobe_exe, "-v", "error", "-select_streams", "a:0", "-show_entries",
+                                 "stream=duration", "-of", "csv=p=0", str(media_path)],
+                                capture_output=True, text=True, timeout=30,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return float(result.stdout.strip().splitlines()[0])
+    except Exception:
+        return None
+
+
+def last_frame_ts_args(ts_args: list[str], fps_num: int, fps_den: int, total_frames: int,
+                       audio_dur: Optional[float]) -> list[str]:
+    """P2.G: ``-shortest`` drops the last video frame when the source audio ends inside that frame (GoPro audio is
+    typically ~1 frame shorter than the video: the whole film then lost its final frame).  ``-shortest`` is kept
+    (it trims the audio of cancelled exports); only the last frame's duration is shortened so it ends with the audio."""
+    if not total_frames or audio_dur is None or len(ts_args) != 2:
+        return ts_args
+    frame_s = fps_den / fps_num
+    d_last = audio_dur - (total_frames - 1) * frame_s
+    if d_last >= frame_s or d_last <= 0:
+        return ts_args
+    frame = f"{int(fps_den)}/{int(fps_num)}/TB"
+    comma = "\\,"  # filter-graph escape for the commas inside the expression
+    return [ts_args[0], f"setts=ts=N*{frame}:duration=if(eq(N{comma}{total_frames - 1}){comma}{d_last:.9f}/TB{comma}{frame})"]
+
+
 def build_live_audio_inputs(
     segments: Sequence[AudioSegment],
     first_input_index: int,
@@ -128,6 +156,7 @@ def build_live_audio_inputs(
     has_audio: Optional[Callable[[str], bool]] = None,
     thread_queue_size: Optional[int] = None,
     strict: bool = False,
+    pad_end: bool = False,
 ) -> LiveAudioInputs:
     """Audio inputs, mapping and codec args for a single-pass live mux.
 
@@ -137,6 +166,9 @@ def build_live_audio_inputs(
 
     With ``strict=True`` a failed ffprobe raises ``LiveMuxConfigError`` instead
     of being treated as a clip without audio.
+
+    ``pad_end=True`` (joined clips only) continues the audio with silence; the caller must
+    end the output with ``-shortest``, which then no longer cuts the last video frames.
     """
     segments = [segment for segment in segments if segment.path]
     if not segments:
@@ -192,7 +224,7 @@ def build_live_audio_inputs(
                 "-i", "anullsrc=r=48000:cl=stereo",
             ]
         labels.append(f"[{index}:a:0]")
-    graph = "".join(labels) + f"concat=n={len(segments)}:v=0:a=1[aout]"
+    graph = "".join(labels) + f"concat=n={len(segments)}:v=0:a=1{',apad' if pad_end else ''}[aout]"
     return LiveAudioInputs(
         input_args=input_args,
         map_args=["-filter_complex", graph, "-map", "[aout]"],

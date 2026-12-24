@@ -542,28 +542,14 @@ def plan_generic_export(
 
 
 def _audio_duration_s(ffprobe: str, path: str) -> Optional[float]:
-    try:
-        r = subprocess.run([ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=duration",
-                            "-of", "csv=p=0", path], capture_output=True, text=True, timeout=30,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        return float(r.stdout.strip().splitlines()[0])
-    except Exception:
-        return None
+    from src.ffmpeg.live_av_mux import audio_stream_duration_s
+    return audio_stream_duration_s(ffprobe, path)
 
 
 def _last_frame_ts_args(ts_args: list[str], plan: GenericPlan, total_frames: int, audio_dur: Optional[float]) -> list[str]:
-    """P2.G: ``-shortest`` drops the last video frame when the source audio ends inside that frame (GoPro audio is
-    typically ~1 frame shorter than the video: the whole film then lost its final frame).  ``-shortest`` is kept
-    (it trims the audio of cancelled exports); only the last frame's duration is shortened so it ends with the audio."""
-    if not total_frames or audio_dur is None or len(ts_args) != 2:
-        return ts_args
-    frame_s = plan.fps_den / plan.fps_num
-    d_last = audio_dur - (total_frames - 1) * frame_s
-    if d_last >= frame_s or d_last <= 0:
-        return ts_args
-    frame = f"{int(plan.fps_den)}/{int(plan.fps_num)}/TB"
-    comma = "\\,"  # filter-graph escape for the commas inside the expression
-    return [ts_args[0], f"setts=ts=N*{frame}:duration=if(eq(N{comma}{total_frames - 1}){comma}{d_last:.9f}/TB{comma}{frame})"]
+    """Keep the final frame of a film whose audio ends inside it (see live_av_mux.last_frame_ts_args)."""
+    from src.ffmpeg.live_av_mux import last_frame_ts_args
+    return last_frame_ts_args(ts_args, plan.fps_num, plan.fps_den, total_frames, audio_dur)
 
 
 def build_mux_cmd(ffmpeg_exe: str, plan: GenericPlan, output_file: str, duration_s: float,
