@@ -7337,6 +7337,10 @@ def export_intel_native_d3d11(
 
     _last_intel_export_stats.update({
 
+        # Frames really exported: a source may declare more frames than it can deliver.
+        "frames_rendered": int(frames_rendered),
+        "total_overlay_frames": int(frames_rendered),
+
         "first_frame_latency_s": round(first_frame_latency, 4),
 
         "avg_hud_wait_ms": round((total_hud_wait_s / max(1, frames_rendered)) * 1000.0, 3),
