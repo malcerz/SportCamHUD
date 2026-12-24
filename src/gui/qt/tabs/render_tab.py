@@ -6877,6 +6877,11 @@ class RenderTab(QWidget):
 
                 self.progress.setValue(int(round(self._render_display)))
 
+            if snapshot.phase == "finalize" and self._render_target >= 100.0:
+                # Every frame is encoded: finalization is shown at 100%, not while the bar animation catches up.
+                self._render_display = 100.0
+                self.progress.setValue(100)
+
         # Section 7: Routing postępu do kolejki z jedynego kanonicznego źródła (sig_render_state)
 
         if self._export_queue and getattr(self, "_active_queue_job_id", None):

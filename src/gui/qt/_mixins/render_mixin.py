@@ -569,6 +569,19 @@ class RenderMixin:
                 if isinstance(hud_state, dict) and hud_state.get("avg_qp") is not None:
                     self._last_export_qp = float(hud_state["avg_qp"])
                     self._last_export_qp_generation_id = generation_id
+            elif self.render_cancel_event.is_set() and phase in ("finalize", "complete", "completed"):
+                # Closing the pipeline after a cancel is not a finished encode: the bar
+                # stays at the last encoded frame and the status keeps "Anulowanie...".
+                snapshot = replace(
+                    latest,
+                    state="cancelling",
+                    elapsed_s=now_elapsed,
+                    eta_s=None,
+                    cancel_requested=True,
+                    cancel_reason=getattr(self, "_render_cancel_reason", RenderCancelReason.NONE),
+                    cancel_source=getattr(self, "_render_cancel_source", ""),
+                )
+
             elif phase == "finalize":
                 # Finalizacja zaczyna się po zakodowaniu wszystkich klatek: pasek = 100%.
                 # Zadanie nie jest jednak "Zakończone" przed sukcesem finalizacji

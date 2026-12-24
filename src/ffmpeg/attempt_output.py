@@ -93,6 +93,19 @@ def discard_cancelled_attempt(work_path: str | Path, final_path: str | Path, log
     return "locked"
 
 
+def discard_unplayable_attempt(work_path: str | Path, final_path: str | Path, ffprobe: str | Path, log=print) -> str:
+    """After a failed attempt: keep its work file when it plays, otherwise delete it (P10.61F2).
+
+    An MP4 without its index (FFmpeg died before writing ``moov``) holds nothing the user can open.
+    Returns ``kept`` or the result of :func:`discard_cancelled_attempt`.
+    """
+    from src.ffmpeg.render_errors import validate_partial_output
+    if validate_partial_output(ffprobe, work_path)[0]:
+        log(f"[PARTIAL KEPT] playable part of the failed attempt: {work_path}", flush=True)
+        return "kept"
+    return discard_cancelled_attempt(work_path, final_path, log)
+
+
 def orient_partial(path: str | Path, width: int, height: int, rot180: bool) -> str:
     """Best-effort: write the 180° display matrix into a finalized (moov present) partial MP4.
 

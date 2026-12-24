@@ -3812,6 +3812,8 @@ def export_nvidia_native_d3d11(
             )
         render_error.stage = "live_mux"
         render_error.output_path = str(output_tmp_path)
+        from src.ffmpeg.attempt_output import discard_unplayable_attempt
+        discard_unplayable_attempt(output_tmp_path, output_final_path, ffprobe_exe)
         render_error.partial_output_possible = output_tmp_path.exists()
         if output_tmp_path.exists():
             render_error.details["partial_orientation"] = orient_partial(

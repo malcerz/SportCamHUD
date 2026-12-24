@@ -2704,6 +2704,11 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
         generic_work_path = new_attempt_path(output_file, ".tmp.mp4")
         log_prior_partials(output_file)
         print(f"[GENERIC D3D11] attempt work file: {Path(generic_work_path).name}", flush=True)
+
+        def _discard_failed_generic_output() -> None:
+            from src.ffmpeg.attempt_output import discard_unplayable_attempt
+            discard_unplayable_attempt(generic_work_path, output_file, Path(ffmpeg_exe).with_name("ffprobe.exe"))
+
         process = GenericD3D11Process(
             generic_plan, ffmpeg_exe, generic_work_path, total_overlay_frames / generation_fps,
             total_overlay_frames, stream_w, stream_h, inline_gpmf_plan, hud_rects=generic_rects,
@@ -2720,6 +2725,7 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
             except BaseException:
                 process.terminate()
                 process.wait()
+                _discard_failed_generic_output()
                 raise
         from src.ffmpeg.generic_stage_timing import (
             GenericStageTimer,
@@ -3274,6 +3280,8 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
         if generic_plan is not None and cancel_event is not None and cancel_event.is_set():
             from src.ffmpeg.attempt_output import discard_cancelled_attempt
             discard_cancelled_attempt(generic_work_path, output_file)
+        elif generic_plan is not None:
+            _discard_failed_generic_output()
         raise
     finally:
         # Never release SHM while its writer can still be reading it. Abort
@@ -3338,6 +3346,8 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
         except TimeoutError:
             _stop_ffmpeg_process(process, cancel_started, graceful_timeout=0.0)
             stdout_t.join(timeout=2.0)
+            if generic_plan is not None:
+                _discard_failed_generic_output()
             raise
         if cancel_event is not None and cancel_event.is_set():
             _stop_ffmpeg_process(process, cancel_started)
@@ -3361,6 +3371,8 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
         from src.export_log import append_export_log
         append_export_log(export_log_path, f"[LIVE MUX] exit={rc}\n" + "\n".join(stdout_lines[-80:]))
     if rc != 0 and not is_cancelled:
+        if generic_plan is not None:
+            _discard_failed_generic_output()
         extra = "\n".join(stdout_lines).strip()
         raise RuntimeError(f"FFmpeg failed with exit code {rc}\n{extra}")
 
@@ -3379,6 +3391,7 @@ intel_codec=(intel_resolution.selected_codec if encoder == "intel" else "hevc"),
             _ffprobe = shutil.which("ffprobe") or "ffprobe"
         _ok, _dur, _info = validate_partial_output(_ffprobe, generic_work_path, min_duration_s=0.0)
         if not _ok:
+            _discard_failed_generic_output()
             raise RuntimeError(f"Generic D3D11: sfinalizowany plik nie przeszedł weryfikacji ffprobe: {generic_work_path} ({_info})")
         os.replace(generic_work_path, str(output_file))
         print(f"[GENERIC D3D11] Promoted verified output: {output_file}", flush=True)
