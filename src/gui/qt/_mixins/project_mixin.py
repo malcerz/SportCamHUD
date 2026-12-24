@@ -5376,6 +5376,14 @@ class ProjectMixin:
 
                 self.telemetry._set_vector_series(self.telemetry.gyroscope_samples, "gyro")
 
+        # Camera attitude (DJI Action 4/5/6, Insta360): lean prefers this array over the samples.
+
+        if fields.get("quaternion_samples") and hasattr(self.telemetry, "_rebuild_quaternion_array"):
+
+            self.telemetry._rebuild_quaternion_array(fields.get("quaternion_array"))
+
+
+
         if hasattr(self.telemetry, "_lean_roll_cache"):
 
             self.telemetry._lean_roll_cache.clear()

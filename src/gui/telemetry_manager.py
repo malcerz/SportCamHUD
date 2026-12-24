@@ -711,6 +711,30 @@ class TelemetryDataManager:
             else:
                 self.alt_samples = []
 
+    def _rebuild_quaternion_array(self, clip_array=None) -> None:
+        """Derive ``quaternion_array`` from all ``quaternion_samples`` (also after merging clips).
+
+        ``clip_array`` is the decoded array of the clip that was just merged: when the previous
+        clips have theirs too, both are joined without going through the sample tuples.
+        """
+        previous, self.quaternion_array = self.quaternion_array, None
+        if not self.quaternion_samples:
+            return
+        try:
+            import numpy as np
+            if (clip_array is not None and previous is not None
+                    and len(previous) + len(clip_array) == len(self.quaternion_samples)):
+                merged = np.concatenate([previous, clip_array])
+                self.quaternion_array = merged[np.argsort(merged[:, 0], kind="stable")]
+                return
+            self.quaternion_array = np.asarray(
+                [(_epoch_utc(dt), float(q[0]), float(q[1]), float(q[2]), float(q[3]))
+                 for dt, q in self.quaternion_samples],
+                dtype=np.float64,
+            ).reshape(-1, 5)
+        except Exception:
+            self.quaternion_array = None
+
     def load_dji_telemetry(self, camera_data: dict) -> None:
         """Apply camera-only canonical data; never clear FIT/GPX or GPS fields.
 
@@ -725,16 +749,8 @@ class TelemetryDataManager:
         self.camera_make = camera_data.get("camera")
         self.camera_model = camera_data.get("model")
         self.quaternion_array = camera_data.get("quaternion_array")
-        if self.quaternion_array is None and self.quaternion_samples:
-            try:
-                import numpy as np
-                self.quaternion_array = np.asarray(
-                    [(_epoch_utc(dt), float(q[0]), float(q[1]), float(q[2]), float(q[3]))
-                     for dt, q in self.quaternion_samples],
-                    dtype=np.float64,
-                ).reshape(-1, 5)
-            except Exception:
-                self.quaternion_array = None
+        if self.quaternion_array is None:
+            self._rebuild_quaternion_array()
         self.iso_samples = camera_data.get("iso_samples") or []
         self.exposure_samples = camera_data.get("exposure_samples") or []
         self.color_temperature_samples = camera_data.get("color_temperature_samples") or []
