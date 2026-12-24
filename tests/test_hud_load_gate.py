@@ -119,3 +119,18 @@ def test_hud_prep_on_frame_waits_for_map_and_emits_clean_inactive():
     inactive = [s for s in snaps if not s.get("active") and not s.get("cancelled")]
     assert len(inactive) == 1
     assert not any(s.get("cancelled") for s in snaps)
+
+
+def test_interactive_opening_does_not_wait_for_map_tiles(monkeypatch):
+    """P10.61F2: tiles download behind the open editor; only the export waits for them."""
+    from src.gui.hud_preparation import HudPreparation
+    from src.project_preparation import ProjectMapPreparation
+    monkeypatch.setattr(ProjectMapPreparation, "instance", classmethod(lambda cls: SimpleNamespace(
+        snapshot=lambda: {"state": "preparing", "prepared": 3, "required": 74, "error": ""}, signature="x")))
+    for interactive, expected in ((True, None), (False, "active")):
+        prep = HudPreparation(1, lambda _snapshot: None)
+        prep.add("hud_frame")
+        owner = SimpleNamespace(_interactive_ui_ready_mode=interactive, _project_map_enabled=lambda: True,
+                                _project_map_signature=lambda: "x")
+        ProjectMixin._hud_prep_watch_map(owner, prep)
+        assert prep.state_of("map") == expected

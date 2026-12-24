@@ -1539,6 +1539,11 @@ class ProjectMixin:
 
         from src.project_preparation import ProjectMapPreparation
 
+        if getattr(self, "_interactive_ui_ready_mode", False):
+            # The editor opens with telemetry and preview; tiles still download
+            # behind it and only the export waits for them (export_readiness_state).
+            return
+
         if not self._project_map_enabled():
 
             return
@@ -1844,7 +1849,7 @@ class ProjectMixin:
 
         prep = self._hud_prep_current()
 
-        if prep is not None:
+        if prep is not None and not getattr(self, "_interactive_ui_ready_mode", False):
 
             prep.start("map")
 
