@@ -1385,6 +1385,9 @@ class TelemetryDataManager:
             )
         if gpx_state is not None:
             self._commit_gpx_state(gpx_state)
+        # A compass request made while the streams were re-derived took the old ones
+        # under the new token; only a second invalidation keeps its result out.
+        self.invalidate_compass()
         self._alt_cache.clear()
         if hasattr(self, "_smoothed_heading_cache"):
             self._smoothed_heading_cache.clear()
