@@ -962,6 +962,15 @@ def _quaternion_array(samples):
     return np.asarray([(timestamp(dt), *value) for dt, value in samples], dtype=np.float64).reshape(-1, 5)
 
 
+def _detached(samples, convert):
+    """A plain list of immutable samples is detached by a shallow copy.
+
+    ``convert`` then runs where the data is used (the calibration thread): for the 64 thousand
+    DJI samples it took about 200 ms on the GUI thread (P10.61F2).
+    """
+    return list(samples) if type(samples) is list else convert(samples).copy()
+
+
 def snapshot_manager(manager):
     """Detach worker inputs so a different project cannot mutate a running job."""
     from types import SimpleNamespace
@@ -984,9 +993,9 @@ def snapshot_manager(manager):
         gpx_path=getattr(manager, "gpx_path", None),
         speed_samples=sample_array(manager.speed_samples).copy(),
         fit_data={"speed": sample_array(fit_speed).copy()},
-        gyroscope_samples=sample_array(manager.gyroscope_samples, vector=True).copy(),
-        accelerometer_samples=sample_array(manager.accelerometer_samples, vector=True).copy(),
-        quaternion_samples=_quaternion_array(getattr(manager, "quaternion_samples", None)).copy(),
+        gyroscope_samples=_detached(manager.gyroscope_samples, lambda s: sample_array(s, vector=True)),
+        accelerometer_samples=_detached(manager.accelerometer_samples, lambda s: sample_array(s, vector=True)),
+        quaternion_samples=_detached(getattr(manager, "quaternion_samples", None), _quaternion_array),
         quaternion_frame=getattr(manager, "quaternion_frame", None),
         fit_path=getattr(manager, "fit_path", None),
         telemetry_sync_offset_s=getattr(manager, "telemetry_sync_offset_s", 0.),
