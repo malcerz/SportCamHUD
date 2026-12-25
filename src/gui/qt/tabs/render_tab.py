@@ -4804,8 +4804,6 @@ class RenderTab(QWidget):
 
         if not video_paths:
 
-            from PySide6.QtWidgets import QMessageBox
-
             QMessageBox.warning(self, tr("Kolejka"), tr("Nie wybrano pliku wideo."))
 
             return
