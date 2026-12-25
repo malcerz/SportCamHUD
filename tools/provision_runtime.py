@@ -20,8 +20,8 @@ GitHub Releases are the durable source. GitHub Actions artifacts expire (retenti
 build-pascal-ffmpeg-nvenc13.yml), so the Actions download of the Pascal FFmpeg runtime is used only when
 --pascal-gh-run is given explicitly.
 
-An entry with ``provided_by`` is satisfied by the identical file at that runtime path (the Intel FFmpeg
-DLLs live in runtime/generic/bin in the working tree).
+An entry with ``provided_by`` is the identical file at that runtime path (the FFmpeg DLLs of Intel Native are
+those of runtime/generic/bin): it is copied from there when its own place is empty. ``--check`` accepts either.
 
 Reproducing binaries without an existing installation:
     * Intel Native DLL:   python tools/build_intel_native.py --fetch --verify --install
@@ -458,10 +458,17 @@ def entries() -> list[dict]:
     return sorted(out, key=lambda e: bool(e.get("provided_by")))
 
 
+def _source_names(rel_path: str) -> list[str]:
+    """Places of a runtime file in a source tree: as in the repository, then as in the portable package."""
+    parser = "runtime/telemetry_parser/"
+    return [rel_path, *(["runtime/common/telemetry/telemetry_parser/" + rel_path[len(parser):]]
+                        if rel_path.startswith(parser) else [])]
+
+
 def _copy_from_zip(zf: zipfile.ZipFile, rel_path: str, dst: Path, size: int | None, expected_sha: str) -> str:
     name = Path(rel_path).name
     names = zf.namelist()
-    candidates = [rel_path, f"dist/bin/{name}", f"bin/{name}", name]
+    candidates = [*_source_names(rel_path), f"dist/bin/{name}", f"bin/{name}", name]
     member = next((c for c in candidates if c in names), None)
     if member is None:
         member = next((m for m in names if m.endswith((f"/dist/bin/{name}", f"/bin/{name}"))), None)
@@ -478,7 +485,7 @@ def _copy_from_zip(zf: zipfile.ZipFile, rel_path: str, dst: Path, size: int | No
 def _copy_from_dir(source: Path, rel_path: str, dst: Path, size: int | None, expected_sha: str,
                    extra_subdirs: tuple[str, ...] = ()) -> str:
     name = Path(rel_path).name
-    candidates = [source / rel_path] + [source / sub / name for sub in extra_subdirs]
+    candidates = [source / rel for rel in _source_names(rel_path)] + [source / sub / name for sub in extra_subdirs]
     src = next((c for c in candidates if c.exists()), candidates[0])
     if not src.exists():
         return f"MISSING in source ({src})"
@@ -858,8 +865,12 @@ def main() -> int:
                     state = f"REFUSED: {exc}"
             else:
                 state = "ok"
-                if not dst.exists() and e.get("provided_by") and (ROOT / e["provided_by"]).exists():
-                    dst = ROOT / e["provided_by"]                     # same file at the shared location
+                shared = ROOT / e["provided_by"] if e.get("provided_by") else None
+                if shared is not None and not dst.exists() and shared.exists():
+                    if args.check:
+                        dst = shared                                  # same file at the shared location
+                    elif matches(shared, e):
+                        state = _copy_from_dir(ROOT, e["provided_by"], dst, e["size"], e["sha256"])
                 if not dst.exists():
                     src_root = pascal_source if e["vendor"] == "generic_pascal" else source
                     if args.check:

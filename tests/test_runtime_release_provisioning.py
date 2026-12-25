@@ -152,6 +152,38 @@ def test_release_dir_provisions_missing_files_without_network(tmp_path, monkeypa
     assert keep.read_bytes() == b"local"
 
 
+def test_a_portable_package_restores_a_clean_checkout(tmp_path, monkeypatch, capsys):
+    """P10.61F3A1: the package keeps the DJI parser below runtime/common/telemetry, and a checkout needs its own
+    copies of the FFmpeg DLLs that Intel Native shares with Generic D3D11."""
+    parser = "telemetry_parser/telemetry_parser/telemetry_parser.cp314-win_amd64.pyd"
+    package, root = tmp_path / "package", tmp_path / "checkout"
+    for rel, data in {f"common/telemetry/{parser}": b"parser", "generic/bin/avcodec-63.dll": b"codec"}.items():
+        (package / "runtime" / rel).parent.mkdir(parents=True, exist_ok=True)
+        (package / "runtime" / rel).write_bytes(data)
+
+    def entry(path, data, **extra):
+        return {"path": "runtime/" + path, "vendor": "common", "size": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(), "required": True, **extra}
+    monkeypatch.setattr(pr, "ROOT", root)
+    monkeypatch.setattr(pr, "entries", lambda: [
+        entry(parser, b"parser"), entry("generic/bin/avcodec-63.dll", b"codec"),
+        entry("intel/bin/avcodec-63.dll", b"codec", provided_by="runtime/generic/bin/avcodec-63.dll")])
+    monkeypatch.setattr(pr, "find_legacy_runtime", lambda *_a: [])
+    argv = ["provision_runtime.py", "--no-download", "--vendors", "common"]
+    monkeypatch.setattr(sys, "argv", [*argv, "--from", str(package)])
+    assert pr.main() == 0, capsys.readouterr().out
+    assert (root / "runtime" / parser).read_bytes() == b"parser"
+    assert (root / "runtime/intel/bin/avcodec-63.dll").read_bytes() == b"codec"
+    monkeypatch.setattr(sys, "argv", [*argv, "--check"])
+    assert pr.main() == 0
+
+    (root / "runtime" / parser).unlink()                            # a foreign build is refused, not installed
+    (package / "runtime/common/telemetry" / parser).write_bytes(b"pars3r")
+    monkeypatch.setattr(sys, "argv", [*argv, "--from", str(package)])
+    assert pr.main() == 1 and not (root / "runtime" / parser).exists()
+    assert "REFUSED" in capsys.readouterr().out
+
+
 def test_gpmf_toolchain_pinned_gcc_16_2_0_and_no_old_manifest_names():
     build_gpmf = (pr.ROOT / "tools" / "build_gpmf_native.py").read_text(encoding="utf-8")
     assert "16.2.0" in build_gpmf
