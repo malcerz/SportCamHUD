@@ -964,9 +964,13 @@ def validate_partial_output(
     file_path: Union[str, Path],
     min_duration_s: float = 0.5,
     check_av_timing: bool = False,
+    source_audio_shortfall_s: float = 0.0,
 ) -> tuple[bool, float, dict[str, Any]]:
     """Weryfikuje poprawność kontenera i strumieni w pliku częściowym przy użyciu ffprobe.
     
+    ``source_audio_shortfall_s``: o tyle wcześniej niż obraz kończy się dźwięk samego nagrania
+    (``live_av_mux.source_audio_shortfall_s``). Tylko o tyle może brakować go na końcu filmu.
+
     Zwraca: (is_valid, duration_s, stream_info_dict)
     """
     path = Path(file_path).resolve()
@@ -1012,7 +1016,8 @@ def validate_partial_output(
                 a_s, ad = float(audio.get("start_time", 0)), float(audio["duration"])
                 sample_rate = int(audio.get("sample_rate") or 48000)
                 tolerance = max(0.05, 2 * 1024 / sample_rate)
-                if abs(a_s - vs) > tolerance or abs((a_s + ad) - (vs + vd)) > tolerance:
+                sound_past_picture = (a_s + ad) - (vs + vd)
+                if abs(a_s - vs) > tolerance or not -tolerance - max(0.0, source_audio_shortfall_s) <= sound_past_picture <= tolerance:
                     timing_error = "audio_video_timing_mismatch"
             except (KeyError, TypeError, ValueError, ZeroDivisionError):
                 timing_error = "audio_video_timing_unavailable"

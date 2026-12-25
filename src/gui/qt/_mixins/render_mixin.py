@@ -869,9 +869,16 @@ class RenderMixin:
 
                     final_output = Path(options.get("_resolved_output_path") or options.get("output") or "")
                     ffprobe = self.ffprobe_exe or find_executable("ffprobe")
+                    is_cpu = options.get("encoder") == "cpu"
+                    shortfall_s = 0.0
+                    if is_cpu and not getattr(self, "_cut_regions", None):      # a cut plan fills the sound with silence
+                        from src.ffmpeg.live_av_mux import source_audio_shortfall_s
+                        shortfall_s = source_audio_shortfall_s(
+                            ffprobe or "ffprobe", getattr(self, "video_timeline", None),
+                            options.get("start_frame", 0) or 0, options.get("max_frames"))
                     valid, duration, probe = validate_partial_output(
                         ffprobe or "ffprobe", final_output, min_duration_s=0.0,
-                        check_av_timing=options.get("encoder") == "cpu",
+                        check_av_timing=is_cpu, source_audio_shortfall_s=shortfall_s,
                     )
                     if not valid:
                         raise MuxError(

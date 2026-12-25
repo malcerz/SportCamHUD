@@ -139,6 +139,22 @@ def audio_stream_duration_s(ffprobe_exe: str, media_path: str | Path) -> Optiona
         return None
 
 
+def source_audio_shortfall_s(ffprobe_exe: str, timeline, start_frame: int = 0, max_frames: Optional[int] = None) -> float:
+    """How much earlier than the last exported frame the sound of its own recording ends (0.0: it covers the frame).
+
+    An export without cuts copies the source sound, so exactly this much is missing at the end of a correct film."""
+    clips = getattr(timeline, "clips", None)
+    if not clips:
+        return 0.0
+    frame_s = 1.0 / (clips[-1].fps or 30.0)
+    end_s = timeline.project_duration_s
+    if max_frames:
+        end_s = min(end_s, (int(start_frame) + int(max_frames)) * frame_s)
+    clip, local_s = timeline.global_to_local(end_s - frame_s / 2)      # inside the last frame, never on a clip border
+    audio_s = audio_stream_duration_s(ffprobe_exe, clip.path)
+    return 0.0 if audio_s is None else max(0.0, local_s + frame_s / 2 - audio_s)
+
+
 def last_frame_ts_args(ts_args: list[str], fps_num: int, fps_den: int, total_frames: int,
                        audio_dur: Optional[float]) -> list[str]:
     """P2.G: ``-shortest`` drops the last video frame when the source audio ends inside that frame (GoPro audio is
