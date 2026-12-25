@@ -28,6 +28,9 @@ class AudioSegment:
     start_s: float = 0.0
     # None means "until the end of the source file".
     duration_s: Optional[float] = None
+    # Joined clips: length of the clip's video.  Its sound is continued with silence or cut to it, so the
+    # sound of the following clips stays on their picture (GoPro audio is ~20 ms shorter than the video).
+    fill_to_s: Optional[float] = None
 
 
 @dataclass

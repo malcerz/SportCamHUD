@@ -219,6 +219,7 @@ def build_live_audio_inputs(
 
     input_args: list[str] = []
     labels: list[str] = []
+    fills: list[str] = []
     for ordinal, segment in enumerate(segments):
         index = first_input_index + ordinal
         if audio_by_path[segment.path]:
@@ -236,8 +237,10 @@ def build_live_audio_inputs(
                 "-f", "lavfi", "-t", f"{silence_s:.6f}",
                 "-i", "anullsrc=r=48000:cl=stereo",
             ]
-        labels.append(f"[{index}:a:0]")
-    graph = "".join(labels) + f"concat=n={len(segments)}:v=0:a=1{',apad' if pad_end else ''}[aout]"
+        if segment.fill_to_s:
+            fills.append(f"[{index}:a:0]aresample=async=1:first_pts=0,apad,atrim=end={segment.fill_to_s:.9f}[fit{ordinal}];")
+        labels.append(f"[fit{ordinal}]" if segment.fill_to_s else f"[{index}:a:0]")
+    graph = "".join(fills + labels) + f"concat=n={len(segments)}:v=0:a=1{',apad' if pad_end else ''}[aout]"
     return LiveAudioInputs(
         input_args=input_args,
         map_args=["-filter_complex", graph, "-map", "[aout]"],

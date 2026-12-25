@@ -4040,9 +4040,13 @@ def export_intel_native_d3d11(
 
         render_print(f"[INTEL START STAGE] live_audio_begin qpc_s={time.perf_counter():.9f}", flush=True)
 
+        clip_video_s = ([float(getattr(c, "duration_s", 0.0) or 0.0) or None for c in video_timeline.clips]
+                        if len(native_clip_paths) > 1 and getattr(video_timeline, "clip_count", 0) > 0
+                        else [None] * len(native_clip_paths))
+
         live_audio = build_live_audio_inputs(
 
-            [AudioSegment(path=str(Path(p).resolve())) for p in native_clip_paths],
+            [AudioSegment(path=str(Path(p).resolve()), fill_to_s=s) for p, s in zip(native_clip_paths, clip_video_s)],
 
             first_input_index=1,
 
