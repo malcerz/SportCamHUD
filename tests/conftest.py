@@ -29,6 +29,11 @@ _TEMP_IGNORED = ("pytest-of-", "sc_h_tests_userdata_", "telem_tests_userdata_")
 
 _USER_DATA_ROOT = Path(tempfile.mkdtemp(prefix="sc_h_tests_userdata_"))
 isolate_user_dirs(_USER_DATA_ROOT)
+# Path.home() too: the unpackaged tile cache lives in ~/.telem_map_tiles, and the tests of its migration to the
+# Store location used to open (and copy) the user's own database there.
+for _k in ("USERPROFILE", "HOME"):
+    os.environ[_k] = str(_USER_DATA_ROOT / "home")
+(_USER_DATA_ROOT / "home").mkdir(exist_ok=True)
 
 
 def _rmtree(path) -> None:
