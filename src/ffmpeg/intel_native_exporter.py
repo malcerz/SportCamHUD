@@ -4026,7 +4026,7 @@ def export_intel_native_d3d11(
         from fractions import Fraction
 
         from src.ffmpeg.live_av_mux import (AudioSegment, audio_stream_duration_s, build_live_audio_inputs,
-                                             last_frame_ts_args, raw_video_timestamp_args)
+                                             last_frame_ts_args, live_mux_limit_s, raw_video_timestamp_args)
 
 
 
@@ -4068,6 +4068,9 @@ def export_intel_native_d3d11(
             # The source audio often ends inside the last frame; -shortest then dropped that frame.
             video_ts_args = last_frame_ts_args(video_ts_args, live_fps.numerator, live_fps.denominator, total_frames,
                                                audio_stream_duration_s(live_ffprobe, native_clip_paths[0]))
+
+        mux_limit_s = live_mux_limit_s(duration_s, live_fps.numerator, live_fps.denominator,
+                                       pad_end=bool(shortest_args) and live_audio.mode == "concat_filter")
 
         render_print(f"[INTEL START STAGE] timestamp_args_end qpc_s={time.perf_counter():.9f}", flush=True)
 
@@ -4113,7 +4116,7 @@ def export_intel_native_d3d11(
 
             *shortest_args,
 
-            "-t", f"{duration_s:.6f}",
+            "-t", f"{mux_limit_s:.6f}",
 
             *color_args,
 

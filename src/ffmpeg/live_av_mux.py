@@ -149,6 +149,15 @@ def last_frame_ts_args(ts_args: list[str], fps_num: int, fps_den: int, total_fra
     return [ts_args[0], f"setts=ts=N*{frame}:duration=if(eq(N{comma}{total_frames - 1}){comma}{d_last:.9f}/TB{comma}{frame})"]
 
 
+def live_mux_limit_s(duration_s: float, fps_num: int, fps_den: int, *, pad_end: bool) -> float:
+    """``-t`` of a live mux that also uses ``-shortest``.
+
+    Audio continued with silence (``pad_end``) is cut to whole samples by ``-t``, up to 21 us before the last video
+    frame ends, and ``-shortest`` then drops that frame (two project lengths in five).  One frame of headroom
+    leaves the end to the video."""
+    return duration_s + (fps_den / fps_num if pad_end else 0.0)
+
+
 def build_live_audio_inputs(
     segments: Sequence[AudioSegment],
     first_input_index: int,

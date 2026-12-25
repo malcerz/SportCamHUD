@@ -1,13 +1,14 @@
 """P10.61E3a: a live mux must keep the last video frames when the source audio ends earlier (GoPro: ~20 ms per file).
 
 Real FFmpeg, no GPU: the raw video goes through stdin exactly as from the native exporters."""
+import re
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from src.ffmpeg.live_av_mux import (AudioSegment, audio_stream_duration_s, build_live_audio_inputs, last_frame_ts_args,
-                                    raw_video_timestamp_args)
+                                    live_mux_limit_s, raw_video_timestamp_args)
 
 FFMPEG = Path(__file__).resolve().parents[1] / "runtime/common/ffmpeg/ffmpeg.exe"
 FFPROBE = FFMPEG.with_name("ffprobe.exe")
@@ -24,7 +25,7 @@ def _sources(tmp_path, clips):
     """Raw H.264 of the whole film and per-clip audio files 20 ms shorter than their video."""
     raw = tmp_path / "film.h264"
     _run("-f", "lavfi", "-i", "testsrc2=s=320x180:r=30000/1001", "-frames:v", FRAMES * clips, "-c:v", "libx264",
-         "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-bf", "0", "-f", "h264", raw)
+         "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-bf", "0", "-aud", "1", "-f", "h264", raw)
     files = []
     for i in range(clips):
         files.append(tmp_path / f"clip{i}.mp4")
@@ -32,16 +33,17 @@ def _sources(tmp_path, clips):
     return raw.read_bytes(), files
 
 
-def _mux(tmp_path, raw, files, total, *, fixed):
+def _mux(tmp_path, raw, files, total, *, fixed, headroom=True):
     audio = build_live_audio_inputs([AudioSegment(path=str(f)) for f in files], 1, ffprobe_exe=str(FFPROBE), pad_end=fixed)
     ts = raw_video_timestamp_args(str(FFMPEG), "h264", 30000, 1001)
     if not ts:
         pytest.skip("FFmpeg without input bitstream filters")
     if fixed and audio.mode == "copy":
         ts = last_frame_ts_args(ts, 30000, 1001, total, audio_stream_duration_s(str(FFPROBE), files[0]))
+    limit = live_mux_limit_s(total * 1001 / 30000, 30000, 1001, pad_end=fixed and headroom and audio.mode == "concat_filter")
     out = tmp_path / f"out_{fixed}.mp4"
     _run("-r", "30000/1001", "-f", "h264", *ts, "-i", "pipe:0", *audio.input_args, "-map", "0:v:0", *audio.map_args,
-         "-c:v", "copy", *audio.codec_args, "-shortest", "-t", f"{total*1001/30000:.6f}", out, stdin=raw)
+         "-c:v", "copy", *audio.codec_args, "-shortest", "-t", f"{limit:.6f}", out, stdin=raw)
     probe = subprocess.run([str(FFPROBE), "-v", "error", "-select_streams", "v", "-count_packets", "-show_entries",
                             "stream=nb_read_packets", "-of", "csv=p=0", str(out)], capture_output=True, text=True)
     return int(probe.stdout.strip().strip(",")), audio_stream_duration_s(str(FFPROBE), out)
@@ -66,3 +68,20 @@ def test_joined_audio_is_padded_only_on_request():
     assert "apad" not in " ".join(plain.map_args)
     assert "concat=n=2:v=0:a=1,apad[aout]" in " ".join(padded.map_args)
     assert build_live_audio_inputs(files[:1], 1, pad_end=True).codec_args == ["-c:a", "copy"]   # stays bit-exact
+
+
+def test_joined_clips_keep_the_last_frame_at_every_project_length(tmp_path):
+    """P10.61F3A: the silence-padded audio, cut by -t to whole samples, ended microseconds before the video at two
+    project lengths in five, and -shortest dropped the last frame there.  Five lengths in a row cover the pattern."""
+    raw, files = _sources(tmp_path, 3)
+    starts = [m.start() for m in re.finditer(rb"\x00\x00\x00\x01\x09", raw)]   # access unit delimiters
+    assert len(starts) == FRAMES * 3
+    lost, kept = [], []
+    for total in range(FRAMES * 3 - 5, FRAMES * 3):
+        part = raw[:starts[total]]
+        lost.append(total - _mux(tmp_path, part, files, total, fixed=True, headroom=False)[0])
+        frames, audio_s = _mux(tmp_path, part, files, total, fixed=True)
+        kept.append(total - frames)
+        assert abs(audio_s - total * 1001 / 30000) < 0.05
+    assert any(lost)            # the defect being fixed
+    assert kept == [0] * 5
