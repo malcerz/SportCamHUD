@@ -101,6 +101,30 @@ def exact_audio_seek_args(path: Path | str) -> list[str]:
     return ["-flags2:a", "+skip_manual"] if hides_lead_frames(path) else []
 
 
+def _skipped_start_s(handle: BinaryIO, trak: tuple[int, int]) -> float:
+    """Recording time of the first GPMF sample when the anchor rule takes that sample for the start of a recording.
+
+    The rule (src/multifile.py, the same in the native parser) reads a first STMP below CHAPTER_STMP_MIN_S as a
+    recording that starts at zero.  Cameras write 0 to 0.11 s there; one second or more is the second sample of a
+    recording whose first one was trimmed off, and the HUD ran that much behind the picture (P10.61F3B1)."""
+    from src.multifile import CHAPTER_STMP_MIN_S, REALTIME_STMP_MIN_S, _stmp_time_base, _to_number
+    from src.telemetry_gpmf_new import parse_gpmf
+    table = [b"mdia", b"minf", b"stbl"]
+    sizes = _read(handle, *_find(handle, *trak, [*table, b"stsz"])[0])
+    fixed, count = struct.unpack_from(">II", sizes, 4)
+    small = _find(handle, *trak, [*table, b"stco"])
+    chunks = _read(handle, *(small or _find(handle, *trak, [*table, b"co64"]))[0])
+    # GoPro stores one sample per chunk; two samples tell real time from TimeWarp.
+    parsed = []
+    for i in range(min(2, count, struct.unpack_from(">I", chunks, 4)[0])):
+        handle.seek(struct.unpack_from(">I" if small else ">Q", chunks, 8 + (4 if small else 8) * i)[0])
+        parsed.append(parse_gpmf(handle.read(fixed or struct.unpack_from(">I", sizes, 12 + 4 * i)[0])))
+    stamps = [_to_number(value) for key, value in (parsed[0] if parsed else []) if key == "STMP"]
+    first_s = min((v for v in stamps if v is not None), default=0.0) / 1e6
+    realtime = _stmp_time_base([item for sample in parsed for item in sample])[1]
+    return first_s if realtime and REALTIME_STMP_MIN_S <= first_s < CHAPTER_STMP_MIN_S else 0.0
+
+
 @lru_cache(maxsize=256)
 def _telemetry_lead(path: str, _size: int, _mtime_ns: int) -> float:
     with open(path, "rb") as handle:
@@ -129,11 +153,16 @@ def _telemetry_lead(path: str, _size: int, _mtime_ns: int) -> float:
             if len(shown):
                 scale = _timescale(_read(handle, *_find(handle, *video, [b"mdia", b"mdhd"])[0]))
                 lead += (int(shown.min()) - edits[0][1]) / scale
+        if _read(handle, *formats[0])[12:16] == b"gpmd":
+            try:
+                lead += _skipped_start_s(handle, trak)
+            except (OSError, IndexError, ValueError, TypeError, struct.error):
+                pass                                        # unreadable sample: the tables alone decide
     return lead if abs(lead) >= 0.001 else 0.0
 
 
 def telemetry_lead_s(path: Path | str) -> float:
-    """Seconds from the start of the camera telemetry track to the first frame on screen.
+    """Seconds from the anchor of the camera telemetry (its first sample) to the first frame on screen.
 
     0.0 for a recording as the camera wrote it, a file without a GoPro/DJI
     telemetry track, or one whose tables cannot be read.
