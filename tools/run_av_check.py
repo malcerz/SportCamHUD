@@ -26,13 +26,15 @@ AMD_REFUSAL = "The source audio does not cover this range; re-encoding is forbid
 
 
 def hud_layout(app: Path) -> dict:
-    """The layout of the package with nothing but a large clock on the left and the ISO value on the right, both at the top."""
+    """The layout of the package with nothing but a clock on the left and the ISO value on the right, both at the top.
+
+    CUDA/Legacy gives the clock a fixed fifth of the picture and cuts off a wider one, so the clock stays narrower."""
     layout = json.loads((app / "def_layout.json").read_text(encoding="utf-8-sig"))
     for indicator in layout["indicators"].values():
         if isinstance(indicator, dict):
             indicator["enabled"] = False
     layout["indicators"]["time_display"].update(
-        enabled=True, x=2.0, y=2.0, size=1.0, time_font_size=12.0, icon="none", show_time=True, show_time_label=False,
+        enabled=True, x=2.0, y=2.0, size=1.0, time_font_size=7.0, icon="none", show_time=True, show_time_label=False,
         show_date=False, show_elapsed=False, show_avg_speed=False, time_color="#FFFFFF")
     layout["indicators"]["iso_text"].update(
         enabled=True, x=58.0, y=2.0, form="text", size=12.0, font_size=12.0, decimals=0, icon="none", show_label=False, label="",

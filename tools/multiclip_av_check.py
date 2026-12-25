@@ -47,7 +47,6 @@ TRIMS = {"trimmed": 45, "hidden1": 31, "hidden29": 59}
 SHORT_AUDIO = {"short053": (7, 0.053), "shortaudio": (3, 0.099), "short053b": (5, 0.053), "shortaudiob": (6, 0.099)}
 SKY = 60                                    # code canvas rows without the moving bar: the HUD clock goes there
 HUD_START_S = 0.017                         # GPS time of the first picture: half a frame clear of a full second
-CAMERA_CLOCK_S = 0.1                        # telemetry clock of the camera at the first picture: never exactly zero
 ISO_FIRST = 100                             # ISO value of the first picture of a clip; every further one adds 1
 
 
@@ -150,12 +149,12 @@ def _gps_payload(clip: int, index: int) -> bytes:
     day = 9497                              # 2026-01-01, days since 2000-01-01
     rows = [struct.pack(">7i2H", 5_000_000 + round((start + i * 0.1001) * 900), 5_000_000, 10_000, 10_000, 1000, day,
                         round((10 * 3600 + clip * 60 + HUD_START_S + start + i * 0.1001) * 1000), 150, 3) for i in range(10)]
-    stream = b"".join([klv(b"STMP", b"J", 8, struct.pack(">Q", round((CAMERA_CLOCK_S + start) * 1e6))), klv(b"TSMP", b"L", 4, struct.pack(">I", 10 * (index + 1))),
+    stream = b"".join([klv(b"STMP", b"J", 8, struct.pack(">Q", round(start * 1e6))), klv(b"TSMP", b"L", 4, struct.pack(">I", 10 * (index + 1))),
                        klv(b"STNM", b"c", 1, b"GPS (Lat., Long., Alt., 2D, 3D, days, secs, DOP, fix)"), klv(b"TYPE", b"c", 1, b"lllllllSS"),
                        klv(b"SCAL", b"l", 4, struct.pack(">9i", 10_000_000, 10_000_000, 1000, 1000, 100, 1, 1000, 100, 1)),
                        klv(b"GPS9", b"?", 32, b"".join(rows))])
     values = struct.pack(">30H", *(ISO_FIRST + index * 30 + i for i in range(30)))      # 30 pictures are exactly 1.001 s
-    sensor = b"".join([klv(b"STMP", b"J", 8, struct.pack(">Q", round((CAMERA_CLOCK_S + start) * 1e6))), klv(b"TSMP", b"L", 4, struct.pack(">I", 30 * (index + 1))),
+    sensor = b"".join([klv(b"STMP", b"J", 8, struct.pack(">Q", round(start * 1e6))), klv(b"TSMP", b"L", 4, struct.pack(">I", 30 * (index + 1))),
                        klv(b"STNM", b"c", 1, b"Sensor ISO"), klv(b"ISOE", b"S", 2, values)])
     device = klv(b"DVID", b"L", 4, struct.pack(">I", 1)) + klv(b"DVNM", b"c", 1, b"Check") \
         + klv(b"STRM", b"\0", 1, stream) + klv(b"STRM", b"\0", 1, sensor)

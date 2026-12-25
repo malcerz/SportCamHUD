@@ -38,6 +38,7 @@ def test_map_network_is_locked_while_the_child_renders_and_free_afterwards(tmp_p
             raise RuntimeError("child failed")
         return {"success": True}
 
+    controller = None
     was_allowed = moving_map.is_user_map_network_allowed()
     moving_map.set_map_network_allowed(True)
     try:
@@ -49,8 +50,10 @@ def test_map_network_is_locked_while_the_child_renders_and_free_afterwards(tmp_p
              patch("src.ffmpeg.detection.is_resolution_supported_by_encoder", return_value=(True, "", None)), \
              patch("src.ffmpeg.backend_capabilities.validate_backend_available", return_value=(True, "")), \
              patch("src.ffmpeg.render_errors.preflight_export_storage", return_value={"finalization_reserve_bytes": 0, "probes": {}}), \
+             patch("src.monitoring.cpu_power_monitor.CpuPowerMonitor"), \
              patch("pathlib.Path.exists", return_value=True):
-            run = lambda: _Controller(source)._render_pipeline({"encoder": "amd", "output": str(tmp_path / "out.mp4")})
+            controller = _Controller(source)
+            run = lambda: controller._render_pipeline({"encoder": "amd", "output": str(tmp_path / "out.mp4")})
             if fails:
                 with pytest.raises(Exception, match="child failed"):
                     run()
@@ -60,3 +63,5 @@ def test_map_network_is_locked_while_the_child_renders_and_free_afterwards(tmp_p
         assert moving_map.is_map_network_allowed() and not contract.export_active
     finally:
         moving_map.set_map_network_allowed(was_allowed)
+        if getattr(controller, "_active_storage_monitor", None) is not None:
+            controller._active_storage_monitor.stop()   # the caller of _render_pipeline does it in the program

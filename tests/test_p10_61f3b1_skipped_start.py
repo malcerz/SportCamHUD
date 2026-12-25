@@ -53,8 +53,11 @@ def test_camera_files_time_warp_and_unreadable_samples_are_left_alone(tmp_path):
         out = []
         for value in seconds:
             sample = kit._gps_payload(9, 0)
-            at = sample.index(b"STMP") + 8
-            out.append(sample[:at] + struct.pack(">Q", round(value * 1e6)) + sample[at + 8:])
+            head = b"STMPJ" + struct.pack(">BH", 8, 1)
+            assert sample.count(head) == 2              # one per stream: GPS and ISO
+            parts = sample.split(head)
+            stamp = struct.pack(">Q", round(value * 1e6))
+            out.append(head.join([parts[0], *(stamp + part[8:] for part in parts[1:])]))
         return out
     assert telemetry_lead_s(_film(tmp_path / "camera.mp4", stamped(0.1057, 1.1068))) == 0.0
     assert telemetry_lead_s(_film(tmp_path / "timewarp.mp4", stamped(1.0, 11.0))) == 0.0
