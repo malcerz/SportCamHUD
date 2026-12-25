@@ -4025,8 +4025,8 @@ def export_intel_native_d3d11(
 
         from fractions import Fraction
 
-        from src.ffmpeg.live_av_mux import (AudioSegment, audio_stream_duration_s, build_live_audio_inputs,
-                                             last_frame_ts_args, live_mux_limit_s, raw_video_timestamp_args)
+        from src.ffmpeg.live_av_mux import (AudioSegment, audio_stream_duration_s, build_live_audio_inputs, last_frame_ts_args,
+                                             live_mux_limit_s, raw_video_timestamp_args, shortest_args as copy_shortest_args)
 
 
 
@@ -4070,8 +4070,9 @@ def export_intel_native_d3d11(
         )
         if shortest_args and live_audio.mode == "copy":
             # The source audio often ends inside the last frame; -shortest then dropped that frame.
-            video_ts_args = last_frame_ts_args(video_ts_args, live_fps.numerator, live_fps.denominator, total_frames,
-                                               audio_stream_duration_s(live_ffprobe, native_clip_paths[0]))
+            audio_s = audio_stream_duration_s(live_ffprobe, native_clip_paths[0])
+            video_ts_args = last_frame_ts_args(video_ts_args, live_fps.numerator, live_fps.denominator, total_frames, audio_s)
+            shortest_args = copy_shortest_args(live_fps.numerator, live_fps.denominator, total_frames, audio_s)
 
         mux_limit_s = live_mux_limit_s(duration_s, live_fps.numerator, live_fps.denominator,
                                        pad_end=bool(shortest_args) and live_audio.mode == "concat_filter")

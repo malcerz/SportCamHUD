@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from fractions import Fraction
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
@@ -122,13 +123,18 @@ def probe_duration(ffprobe_exe: str, media_path: str | Path) -> float:
 
 
 def audio_stream_duration_s(ffprobe_exe: str, media_path: str | Path) -> Optional[float]:
-    """Duration of the first audio stream, None when there is none or it cannot be read."""
+    """Duration of the first audio stream, None when there is none or it cannot be read.
+
+    ffprobe rounds ``duration`` to microseconds, often up; the tick count is exact (see last_frame_ts_args)."""
     try:
         result = subprocess.run([ffprobe_exe, "-v", "error", "-select_streams", "a:0", "-show_entries",
-                                 "stream=duration", "-of", "csv=p=0", str(media_path)],
+                                 "stream=duration,duration_ts,time_base", "-of", "json", str(media_path)],
                                 capture_output=True, text=True, timeout=30,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        return float(result.stdout.strip().splitlines()[0])
+        stream = json.loads(result.stdout)["streams"][0]
+        if "duration_ts" in stream:
+            return float(int(stream["duration_ts"]) * Fraction(stream["time_base"]))
+        return float(stream["duration"])
     except Exception:
         return None
 
@@ -137,7 +143,8 @@ def last_frame_ts_args(ts_args: list[str], fps_num: int, fps_den: int, total_fra
                        audio_dur: Optional[float]) -> list[str]:
     """P2.G: ``-shortest`` drops the last video frame when the source audio ends inside that frame (GoPro audio is
     typically ~1 frame shorter than the video: the whole film then lost its final frame).  ``-shortest`` is kept
-    (it trims the audio of cancelled exports); only the last frame's duration is shortened so it ends with the audio."""
+    (it trims the audio of cancelled exports); only the last frame's duration is shortened so it ends with the audio.
+    It must not end later, not even by a rounded microsecond, hence whole ticks rounded down."""
     if not total_frames or audio_dur is None or len(ts_args) != 2:
         return ts_args
     frame_s = fps_den / fps_num
@@ -146,7 +153,15 @@ def last_frame_ts_args(ts_args: list[str], fps_num: int, fps_den: int, total_fra
         return ts_args
     frame = f"{int(fps_den)}/{int(fps_num)}/TB"
     comma = "\\,"  # filter-graph escape for the commas inside the expression
-    return [ts_args[0], f"setts=ts=N*{frame}:duration=if(eq(N{comma}{total_frames - 1}){comma}{d_last:.9f}/TB{comma}{frame})"]
+    return [ts_args[0], f"setts=ts=N*{frame}:duration=if(eq(N{comma}{total_frames - 1}){comma}floor({d_last:.12f}/TB+0.001){comma}{frame})"]
+
+
+def shortest_args(fps_num: int, fps_den: int, total_frames: int, audio_dur: Optional[float]) -> list[str]:
+    """``-shortest``, unless the copied source audio ends before the last frame starts: it would end the film there.
+    Such audio cannot outlast the video, so nothing is left to trim (P10.61F3B)."""
+    if total_frames and audio_dur is not None and audio_dur <= (total_frames - 1) * fps_den / fps_num:
+        return []
+    return ["-shortest"]
 
 
 def live_mux_limit_s(duration_s: float, fps_num: int, fps_den: int, *, pad_end: bool) -> float:

@@ -557,7 +557,7 @@ def build_mux_cmd(ffmpeg_exe: str, plan: GenericPlan, output_file: str, duration
                   preview_port: Optional[int] = None, preview_fps: float = 2.0,
                   preview_w: int = 960, preview_h: int = 540) -> tuple[list[str], str]:
     from src.ffmpeg.gpmf_export import inline_gpmf_mux_args
-    from src.ffmpeg.live_av_mux import AudioSegment, build_live_audio_inputs, raw_video_timestamp_args
+    from src.ffmpeg.live_av_mux import AudioSegment, build_live_audio_inputs, raw_video_timestamp_args, shortest_args
 
     ffprobe = str(Path(ffmpeg_exe).with_name("ffprobe.exe"))
     audio_segments = ([AudioSegment(path=s.path, start_s=s.start, duration_s=s.duration) for s in plan.segments]
@@ -589,6 +589,7 @@ def build_mux_cmd(ffmpeg_exe: str, plan: GenericPlan, output_file: str, duration
             audio = LiveAudioInputs()
     gpmf_inputs, gpmf_maps = inline_gpmf_mux_args(inline_gpmf_plan, 1 + audio.input_count)
     ts_args = raw_video_timestamp_args(ffmpeg_exe, "hevc", plan.fps_num, plan.fps_den, required=True)
+    shortest = [] if gpmf_maps else ["-shortest"]
     if audio.has_audio and not gpmf_maps and total_frames:
         if plan.segments:
             rate = Fraction(plan.fps_num, plan.fps_den)
@@ -597,7 +598,9 @@ def build_mux_cmd(ffmpeg_exe: str, plan: GenericPlan, output_file: str, duration
             seg_audio_dur = total_samples / 48000.0
             ts_args = _last_frame_ts_args(ts_args, plan, total_frames, seg_audio_dur)
         else:
-            ts_args = _last_frame_ts_args(ts_args, plan, total_frames, _audio_duration_s(ffprobe, plan.input_path))
+            audio_dur = _audio_duration_s(ffprobe, plan.input_path)
+            ts_args = _last_frame_ts_args(ts_args, plan, total_frames, audio_dur)
+            shortest = shortest_args(plan.fps_num, plan.fps_den, total_frames, audio_dur)
     primaries, transfer, matrix = COLOR_TAGS[plan.signal]  # P10.53E: follows the signal, not the bit depth
     color = ["-color_primaries", primaries, "-color_trc", transfer, "-colorspace", matrix,
              "-color_range", "pc" if plan.full_range else "tv"]
@@ -608,7 +611,7 @@ def build_mux_cmd(ffmpeg_exe: str, plan: GenericPlan, output_file: str, duration
         *audio.input_args, *gpmf_inputs,
         "-map", "0:v:0", *audio.map_args, *gpmf_maps,
         "-c:v", "copy", *(audio.codec_args if audio.has_audio else ["-an"]),
-        *([] if gpmf_maps else ["-shortest"]),
+        *shortest,
         "-t", f"{duration_s:.6f}",
         *color, "-tag:v", "hvc1",
         str(output_file),
