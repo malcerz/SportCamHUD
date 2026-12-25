@@ -30,7 +30,7 @@ from pathlib import Path
 # -X faulthandler.
 faulthandler.enable(all_threads=False)
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(os.environ.get("PROBE_ROOT") or Path(__file__).resolve().parents[1])  # PROBE_ROOT: an unpacked package
 sys.path.insert(0, str(ROOT))
 os.chdir(ROOT)
 try:

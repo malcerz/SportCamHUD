@@ -1,15 +1,19 @@
-"""Joined-clip check material and an independent frame / A-V sync check of exported films.
+"""Check material (single and joined clips) and an independent frame, sound and HUD check of exported films.
 
-Covers three defects that a frame count or a duration alone does not show: frames hidden by an MP4 edit list,
-a lost last frame, and sound that drifts from clip to clip.  Every picture carries its clip and frame number,
-every clip has unique noise bursts at known frames, so the check needs neither the application nor its plan.
+Covers defects that a frame count or a duration alone does not show: frames hidden by an MP4 edit list, a lost
+last frame, sound that drifts from clip to clip, sound shorter than the picture, cuts inside trimmed clips, and
+a HUD that belongs to another picture.  Every picture carries its clip and frame number, every clip has unique
+noise bursts at known frames, and the "hud" clips have a GPS clock: the time drawn by the HUD is read back from
+the pixels.  The check needs neither the application nor its plan.
+
+tools/run_av_check.py exports every case with one encoder and runs this check.
 
 usage (any Python with numpy, also python\\python.exe of the portable package):
-  multiclip_av_check.py make DIR --ffmpeg FFMPEG.EXE            clips + cases.json (about 1 min, 4K HEVC Main10 HLG)
+  multiclip_av_check.py make DIR --ffmpeg FFMPEG.EXE            clips + cases.json (about 1 min, 4K HEVC Main10 HLG, 3 MB)
   multiclip_av_check.py list DIR                                cases: clips and cuts, ready for tools/cut_export_probe.py
   multiclip_av_check.py verify DIR CASE OUT.MP4 --ffmpeg FFMPEG.EXE [--json FILE] [--max-offset-ms 10]
 
-verify exit code: 0 - every frame in place and all sound within the limit, 1 - otherwise.
+verify exit code: 0 - every frame in place, all sound within the limit and every HUD time right, 1 - otherwise.
 Offset = sound minus picture: positive means that the sound is late.
 """
 from __future__ import annotations
@@ -18,6 +22,7 @@ import argparse
 import hashlib
 import json
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -35,7 +40,13 @@ AUDIO_SHORT_S = 0.020                       # GoPro: the sound of a clip ends ab
 W, H, CELL, COLS, ROWS = 480, 270, 12, 8, 4  # code canvas, scaled 8x to 3840x2160
 CODE_X, CODE_Y = 192, (96, 150)             # the code and its negative, clear of the default HUD layout
 CLIP_FRAMES = {1: 91, 2: 77, 3: 104, 4: 83, 5: 96, 6: 70, 7: 88, 8: 99}
-TRIM_SOURCE, TRIM_FRAMES, TRIM_FIRST = 9, 150, 45   # cut 15 frames behind a key frame: 15 hidden frames
+TRIM_SOURCE, TRIM_FRAMES = 9, 150
+# Lossless trims of clip 9: first picture on screen; the key frame in front of it stays hidden in the file.
+TRIMS = {"trimmed": 45, "hidden1": 31, "hidden29": 59}
+# Copies of a clip whose sound ends earlier: name -> (clip, seconds)
+SHORT_AUDIO = {"short053": (7, 0.053), "shortaudio": (3, 0.099), "short053b": (5, 0.053), "shortaudiob": (6, 0.099)}
+SKY = 60                                    # code canvas rows without the moving bar: the HUD clock goes there
+HUD_START_S = 0.017                         # GPS time of the first picture: half a frame clear of a full second
 
 
 def _code(clip: int, frame: int) -> np.ndarray:
@@ -47,7 +58,7 @@ def _code(clip: int, frame: int) -> np.ndarray:
 def _picture(clip: int, frame: int) -> bytes:
     img = np.broadcast_to(np.linspace(60, 120, W, dtype=np.float32), (H, W)).copy()
     x = (frame * 7 + clip * 40) % W
-    img[:, max(0, x - 6):x + 6] = 170       # moving bar: a repeated or missing frame is visible to the eye too
+    img[SKY:, max(0, x - 6):x + 6] = 170    # moving bar: a repeated or missing frame is visible to the eye too
     bits = np.kron(_code(clip, frame), np.ones((CELL, CELL), dtype=bool))
     for y, block in zip(CODE_Y, (bits, ~bits)):
         img[y:y + ROWS * CELL, CODE_X:CODE_X + COLS * CELL] = np.where(block, 215, 35)
@@ -73,18 +84,23 @@ def _run(command: list, **kwargs) -> subprocess.CompletedProcess:
     return done
 
 
-def _make_clip(ffmpeg: str, folder: Path, clip: int, frames: int) -> Path:
-    out = folder / f"clip{clip:02d}.mp4"
-    sound = np.zeros(round((frames / FPS - AUDIO_SHORT_S) * RATE))
+def _wav(path: Path, clip: int, frames: int, short_s: float) -> Path:
+    sound = np.zeros(round((frames / FPS - short_s) * RATE))
     for k in _burst_frames(frames):
         at, burst = round(k / FPS * RATE), _burst(clip, k)
         part = sound[at:at + burst.size]
         part += burst[:part.size]
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(2), handle.setsampwidth(2), handle.setframerate(RATE)
+        handle.writeframes(np.repeat((sound * 32767).astype("<i2"), 2).tobytes())
+    return path
+
+
+def _make_clip(ffmpeg: str, folder: Path, clip: int, frames: int) -> Path:
+    out = folder / f"clip{clip:02d}.mp4"
+    creation = f"creation_time=2026-01-01T10:{clip:02d}:00Z"
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
-        wav = Path(tmp) / "sound.wav"
-        with wave.open(str(wav), "wb") as handle:
-            handle.setnchannels(2), handle.setsampwidth(2), handle.setframerate(RATE)
-            handle.writeframes(np.repeat((sound * 32767).astype("<i2"), 2).tobytes())
+        wav = _wav(Path(tmp) / "sound.wav", clip, frames, AUDIO_SHORT_S)
         _run([ffmpeg, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{W}x{H}",
               "-r", f"{FPS_NUM}/{FPS_DEN}", "-i", "pipe:0", "-i", wav, "-map", "0:v", "-map", "1:a",
               "-vf", "scale=3840:2160:flags=neighbor,format=yuv420p10le",
@@ -92,31 +108,149 @@ def _make_clip(ffmpeg: str, folder: Path, clip: int, frames: int) -> Path:
               "-x265-params", f"log-level=error:keyint={GOP}:min-keyint={GOP}:scenecut=0:bframes=0:open-gop=0:"
               "pools=6:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc:range=limited",
               "-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc",
-              "-c:a", "aac", "-b:a", "256k", "-video_track_timescale", "30000",
-              "-metadata", f"creation_time=2026-01-01T10:{clip:02d}:00Z", out],
+              "-c:a", "aac", "-b:a", "256k", "-video_track_timescale", "30000", "-metadata", creation, out],
              input=b"".join(_picture(clip, f) for f in range(frames)))
+        for name, (source, short_s) in SHORT_AUDIO.items():
+            if source == clip:
+                _run([ffmpeg, "-y", "-v", "error", "-i", out, "-i", _wav(Path(tmp) / f"{name}.wav", clip, frames, short_s),
+                      "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k",
+                      "-video_track_timescale", "30000", "-metadata", creation, folder / f"{name}.mp4"])
     return out
+
+
+def _box(kind: bytes, *parts: bytes) -> bytes:
+    data = b"".join(parts)
+    return struct.pack(">I4s", 8 + len(data), kind) + data
+
+
+def _table(kind: bytes, *values: int) -> bytes:
+    return _box(kind, struct.pack(f">{len(values) + 1}I", 0, *values))
+
+
+def _boxes(data: bytes, start: int, end: int) -> list[tuple[bytes, int, int]]:
+    """(kind, start of the box, end) of the boxes in data[start:end]."""
+    found = []
+    while start + 8 <= end:
+        size, kind = struct.unpack_from(">I4s", data, start)
+        size = struct.unpack_from(">Q", data, start + 8)[0] if size == 1 else size or end - start
+        found.append((kind, start, start + size))
+        start += size
+    return found
+
+
+def _gps_payload(clip: int, index: int) -> bytes:
+    """One GoPro telemetry sample (1.001 s, ten GPS9 fixes) of a clip that starts at 10:<clip>:00.017 UTC."""
+    def klv(key: bytes, kind: bytes, size: int, data: bytes) -> bytes:
+        return key + kind + struct.pack(">BH", size, len(data) // size) + data + b"\0" * (-len(data) % 4)
+
+    start = index * 1.001
+    day = 9497                              # 2026-01-01, days since 2000-01-01
+    rows = [struct.pack(">7i2H", 5_000_000 + round((start + i * 0.1001) * 900), 5_000_000, 10_000, 10_000, 1000, day,
+                        round((10 * 3600 + clip * 60 + HUD_START_S + start + i * 0.1001) * 1000), 150, 3) for i in range(10)]
+    stream = b"".join([klv(b"STMP", b"J", 8, struct.pack(">Q", round(start * 1e6))), klv(b"TSMP", b"L", 4, struct.pack(">I", 10 * (index + 1))),
+                       klv(b"STNM", b"c", 1, b"GPS (Lat., Long., Alt., 2D, 3D, days, secs, DOP, fix)"), klv(b"TYPE", b"c", 1, b"lllllllSS"),
+                       klv(b"SCAL", b"l", 4, struct.pack(">9i", 10_000_000, 10_000_000, 1000, 1000, 100, 1, 1000, 100, 1)),
+                       klv(b"GPS9", b"?", 32, b"".join(rows))])
+    device = klv(b"DVID", b"L", 4, struct.pack(">I", 1)) + klv(b"DVNM", b"c", 1, b"Check") + klv(b"STRM", b"\0", 1, stream)
+    return klv(b"DEVC", b"\0", 1, device)
+
+
+def _add_gps(source: Path, out: Path, clip: int, frames: int) -> None:
+    """The same film with a GoPro telemetry track (gpmd)."""
+    data = source.read_bytes()
+    top = {kind: (a, b) for kind, a, b in _boxes(data, 0, len(data))}
+    a, b = top[b"moov"]
+    if b != len(data):
+        raise RuntimeError(f"{source}: moov is not the last box")
+    total = round(frames * FPS_DEN / FPS_NUM * 1000)
+    lengths = [1001] * (total // 1001) + ([total % 1001] if total % 1001 else [])
+    samples = [_gps_payload(clip, i) for i in range(len(lengths))]
+    where, offsets = a + 8, []
+    for sample in samples:
+        offsets.append(where)
+        where += len(sample)
+    movie = [data[x:y] for _, x, y in _boxes(data, a + 8, b)]
+    header = bytearray(movie[0])
+    scale, track = struct.unpack_from(">I", header, 20)[0], struct.unpack_from(">I", header, len(header) - 4)[0]
+    struct.pack_into(">I", header, len(header) - 4, track + 1)
+    matrix = struct.pack(">9I", 0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000)
+    trak = _box(b"trak",
+                _box(b"tkhd", struct.pack(">6I", 3, 0, 0, track, 0, total * scale // 1000), b"\0" * 16, matrix, b"\0" * 8),
+                _box(b"mdia", _table(b"mdhd", 0, 0, 1000, total, 0x55C40000), _box(b"hdlr", b"\0" * 8, b"meta", b"\0" * 12, b"GoPro MET\0"),
+                     _box(b"minf", _box(b"nmhd", b"\0" * 4), _box(b"dinf", _box(b"dref", struct.pack(">2I", 0, 1), _table(b"url ")[:8] + b"\0\0\0\1")),
+                          _box(b"stbl", _box(b"stsd", struct.pack(">2I", 0, 1), _box(b"gpmd", b"\0" * 6, b"\0\1")),
+                               _table(b"stts", len(lengths), *(v for n in lengths for v in (1, n))), _table(b"stsc", 1, 1, 1, 1),
+                               _table(b"stsz", 0, len(samples), *map(len, samples)), _table(b"stco", len(samples), *offsets)))))
+    out.write_bytes(data[:a] + _box(b"mdat", *samples) + _box(b"moov", bytes(header), *movie[1:], trak))
+
+
+def _hide_tail(source: Path, out: Path, frames: int) -> None:
+    """The same file with an edit list that ends after `frames` pictures: the rest stays in the file, hidden."""
+    data = bytearray(source.read_bytes())
+    (_, a, b), = (x for x in _boxes(data, 0, len(data)) if x[0] == b"moov")
+    movie = _boxes(data, a + 8, b)
+    scale = struct.unpack_from(">I", data, movie[0][1] + 20)[0]
+    limit = frames * FPS_DEN * scale // FPS_NUM
+    for kind, x, y in movie:
+        for _, x2, y2 in (e for e in _boxes(data, x + 8, y) if kind == b"trak" and e[0] == b"edts"):
+            at = x2 + 8 + 16                # elst: header 8, version and flags 4, count 4, then the duration
+            count = struct.unpack_from(">I", data, at - 4)[0]
+            if count != 1 or struct.unpack_from(">I", data, at)[0] < limit:
+                raise RuntimeError(f"{source}: unexpected edit list")
+            struct.pack_into(">I", data, at, limit)
+    out.write_bytes(data)
 
 
 def make(folder: Path, ffmpeg: str) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(3) as pool:
         list(pool.map(lambda item: _make_clip(ffmpeg, folder, *item), [*CLIP_FRAMES.items(), (TRIM_SOURCE, TRIM_FRAMES)]))
-    source, trimmed = folder / f"clip{TRIM_SOURCE:02d}.mp4", folder / "trimmed.mp4"
-    _run([ffmpeg, "-y", "-v", "error", "-ss", f"{(TRIM_FIRST - 0.5) / FPS:.6f}", "-i", source, "-map", "0", "-c", "copy", trimmed])
     clips = {f"clip{c:02d}.mp4": dict(clip=c, first=0, frames=n) for c, n in CLIP_FRAMES.items()}
-    # Cut half a frame in front of the first picture on screen: a lossless trim starts both at zero, so the file
-    # itself has its sound half a frame late.  That may stay in this clip, but must not move the clips behind it.
-    clips["trimmed.mp4"] = dict(clip=TRIM_SOURCE, first=TRIM_FIRST, frames=TRIM_FRAMES - TRIM_FIRST, late_ms=round(500 / FPS, 2))
+
+    def copy(source: str, name: str, *cut: object) -> Path:
+        # -ss half a frame in front of the first picture on screen, -t half a frame behind the last one
+        _run([ffmpeg, "-y", "-v", "error", *cut, "-i", folder / source, "-map", "0", "-copy_unknown", "-c", "copy", folder / name])
+        return folder / name
+
+    def seconds(frame: int) -> str:
+        return f"{(frame - 0.5) / FPS:.6f}"
+
+    # Such a trim starts picture and sound at zero, so the file itself has its sound half a frame late.  That may
+    # stay in this clip, but must not move the clips behind it.
+    late = round(500 / FPS, 2)
+    trimmed = lambda first, frames: dict(clip=TRIM_SOURCE, first=first, frames=frames, late_ms=late)
+    for name, first in TRIMS.items():
+        copy("clip09.mp4", f"{name}.mp4", "-ss", seconds(first))
+        clips[f"{name}.mp4"] = trimmed(first, TRIM_FRAMES - first)
+    for name, (clip, _) in SHORT_AUDIO.items():
+        clips[f"{name}.mp4"] = dict(clip=clip, first=0, frames=CLIP_FRAMES[clip])
+    # Trimmed endings: packets left out, pictures hidden by the edit list, both ends at once
+    copy("clip08.mp4", "tail.mp4", "-t", seconds(80))
+    clips["tail.mp4"] = dict(clip=8, first=0, frames=80)
+    _hide_tail(folder / "clip04.mp4", folder / "hiddentail.mp4", 71)
+    clips["hiddentail.mp4"] = dict(clip=4, first=0, frames=71)
+    _hide_tail(copy("clip09.mp4", "bothends.tmp.mp4", "-ss", seconds(50)), folder / "bothends.mp4", 80)
+    (folder / "bothends.tmp.mp4").unlink()
+    clips["bothends.mp4"] = trimmed(50, 80)
+    # The same films with a GPS clock
+    for clip in (1, 2, TRIM_SOURCE):
+        frames = CLIP_FRAMES.get(clip, TRIM_FRAMES)
+        _add_gps(folder / f"clip{clip:02d}.mp4", folder / f"hud{clip:02d}.mp4", clip, frames)
+        clips[f"hud{clip:02d}.mp4"] = dict(clip=clip, first=0, frames=frames)
+    copy("hud09.mp4", "hudtrimmed.mp4", "-ss", seconds(TRIMS["trimmed"]))
+    clips["hudtrimmed.mp4"] = trimmed(TRIMS["trimmed"], TRIM_FRAMES - TRIMS["trimmed"])
+
     three, eight = [f"clip{c:02d}.mp4" for c in (1, 2, 3)], [f"clip{c:02d}.mp4" for c in CLIP_FRAMES]
     a, b = CLIP_FRAMES[1], CLIP_FRAMES[1] + CLIP_FRAMES[2]
+    around = lambda name: [three[0], f"{name}.mp4", three[1]]
+    inside = lambda length: [[a + 10, a + 20], [a + 40, a + 55], [a + length - 12, a + length]]     # the last one ends at the border
     cases = {
         "single": dict(clips=three[2:], cuts=[]),
         "three": dict(clips=three, cuts=[]),
         "single_cuts": dict(clips=three[2:], cuts=[[20, 31], [47, 58], [70, 77]]),
         "trimmed": dict(clips=["trimmed.mp4"], cuts=[]),
         "trimmed_first": dict(clips=["trimmed.mp4", *three[:2]], cuts=[]),
-        "trimmed_middle": dict(clips=[three[0], "trimmed.mp4", three[1]], cuts=[]),
+        "trimmed_middle": dict(clips=around("trimmed"), cuts=[]),
         "eight": dict(clips=eight, cuts=[]),
         # over the first border, then up to the second one exactly
         "cuts_on_borders": dict(clips=three, cuts=[[a - 20, a + 15], [b - 25, b]]),
@@ -124,6 +258,31 @@ def make(folder: Path, ffmpeg: str) -> None:
         "cuts_keep_borders": dict(clips=[*three, "trimmed.mp4", "clip04.mp4"], cuts=[[30, 50], [a, a + 10], [b + 40, b + 60]]),
         # single clips whose joined lengths differ by one frame or a few: a lost last frame depends on the length
         **{f"pair_{x}{y}": dict(clips=[f"clip{x:02d}.mp4", f"clip{y:02d}.mp4"], cuts=[]) for x, y in ((1, 2), (4, 5), (6, 7), (2, 8))},
+        # one hidden frame, a whole group of pictures but one
+        "hidden1": dict(clips=["hidden1.mp4"], cuts=[]),
+        "hidden29": dict(clips=["hidden29.mp4"], cuts=[]),
+        "hidden1_middle": dict(clips=around("hidden1"), cuts=[]),
+        "hidden29_middle": dict(clips=around("hidden29"), cuts=[]),
+        "hidden29_cuts": dict(clips=around("hidden29"), cuts=inside(91)),
+        "trimmed_cuts": dict(clips=["trimmed.mp4"], cuts=[[12, 24], [50, 60]]),
+        # endings
+        "tail": dict(clips=["tail.mp4"], cuts=[]),
+        "hiddentail": dict(clips=["hiddentail.mp4"], cuts=[]),
+        "hiddentail_middle": dict(clips=around("hiddentail"), cuts=[]),
+        "bothends": dict(clips=["bothends.mp4"], cuts=[]),
+        "bothends_cuts": dict(clips=around("bothends"), cuts=inside(80)),
+        # sound that ends early: whole film, inside the film, at its end, with cuts, and in many clips one after another
+        "short053": dict(clips=["short053.mp4"], cuts=[]),
+        "short053_middle": dict(clips=around("short053"), cuts=[]),
+        "shortaudio": dict(clips=["shortaudio.mp4"], cuts=[]),
+        "shortaudio_middle": dict(clips=around("shortaudio"), cuts=[]),
+        "shortaudio_last": dict(clips=[*three[:2], "shortaudio.mp4"], cuts=[]),
+        "shortaudio_cuts": dict(clips=around("shortaudio"), cuts=[[a + 20, a + 35], [a + 60, a + 70]]),
+        "short_many": dict(clips=[three[0], "short053.mp4", "shortaudio.mp4", three[1], "short053b.mp4", "shortaudiob.mp4", "clip08.mp4"], cuts=[]),
+        # the time drawn by the HUD against the picture under it
+        "hud": dict(clips=["hud01.mp4"], cuts=[[20, 31], [47, 58]], hud=True),
+        "hud_trimmed": dict(clips=["hudtrimmed.mp4"], cuts=[], hud=True),
+        "hud_trimmed_cuts": dict(clips=["hud01.mp4", "hudtrimmed.mp4", "hud02.mp4"], cuts=[[a - 20, a + 13], [a + 40, a + 55]], hud=True),
     }
     (folder / "cases.json").write_text(json.dumps(dict(fps=[FPS_NUM, FPS_DEN], clips=clips, cases=cases), indent=1), encoding="utf-8")
 
@@ -146,6 +305,37 @@ def _read_codes(ffmpeg: str, movie: Path) -> list[tuple[int, int] | None]:
         value = int("".join("1" if bit else "0" for bit in (a > b).ravel()), 2)
         clip, frame = value >> 26, (value >> 8) & 0x3FFFF
         out.append((clip, frame) if np.abs(a - b).min() > 25 and np.array_equal(_code(clip, frame), a > b) else None)
+    return out
+
+
+def _digit(mask: np.ndarray) -> np.ndarray:
+    """A character cut to its edges, on a fixed grid: independent of the size and position of the text."""
+    rows, cols = np.flatnonzero(mask.any(axis=1)), np.flatnonzero(mask.any(axis=0))
+    part = mask[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
+    y, x = ((np.arange(n) + 0.5) * size / n for n, size in ((36, part.shape[0]), (24, part.shape[1])))
+    return np.append(part[y.astype(int)][:, x.astype(int)].astype(float).ravel(), np.full(200, part.shape[1] / part.shape[0]))
+
+
+def _read_clock(ffmpeg: str, movie: Path) -> list[str | None]:
+    """HH:MM:SS drawn by the HUD in the upper left corner of every picture."""
+    from PIL import Image, ImageDraw, ImageFont
+    font, digits = ImageFont.truetype(str(Path(r"C:\Windows\Fonts\arial.ttf")), 160), []
+    for char in "0123456789":
+        image = Image.new("L", (240, 240))
+        ImageDraw.Draw(image).text((40, 20), char, font=font, fill=255)
+        digits.append(_digit(np.asarray(image) > 128))
+    raw = _run([ffmpeg, "-v", "error", "-i", movie, "-map", "0:v:0", "-fps_mode", "passthrough", "-vf",
+                f"crop=iw/2:ih*{SKY}/{H}:0:0,scale=960:240:flags=area,format=gray", "-f", "rawvideo", "-"]).stdout
+    out: list[str | None] = []
+    for img in np.frombuffer(raw, np.uint8).reshape(-1, 240, 960):
+        level = float(np.median(img))
+        mask = img > (level + float(img.max())) / 2
+        inked = np.flatnonzero(np.diff(np.concatenate([[0], mask.any(axis=0).astype(int), [0]])))
+        parts = [mask[:, x:y] for x, y in zip(inked[::2], inked[1::2])] if img.max() - level > 40 else []
+        heights = [np.ptp(np.flatnonzero(p.any(axis=1))) for p in parts]
+        text = "".join(str(int(np.argmin([np.abs(_digit(p) - d).mean() for d in digits])))
+                       for p, h in zip(parts, heights) if h > 0.85 * max(heights))      # a colon is lower than a digit
+        out.append(f"{text[:2]}:{text[2:4]}:{text[4:]}" if len(text) == 6 and len(parts) == 8 else None)
     return out
 
 
@@ -192,6 +382,7 @@ _BURSTS = {**{c: set(_burst_frames(n)) for c, n in CLIP_FRAMES.items()}, TRIM_SO
 def verify(folder: Path, case: str, movie: Path, ffmpeg: str, limit_ms: float) -> dict:
     ffprobe = str(Path(ffmpeg).with_name("ffprobe" + Path(ffmpeg).suffix))
     want, shown = expected_frames(folder, case), _read_codes(ffmpeg, movie)
+    data = json.loads((folder / "cases.json").read_text(encoding="utf-8"))
     video, audio = _packets(ffprobe, movie, "v:0"), _packets(ffprobe, movie, "a:0")
     times = sorted(p[0] for p in video)
     steps, dts = np.diff(times), [p[1] for p in video]
@@ -207,7 +398,7 @@ def verify(folder: Path, case: str, movie: Path, ffmpeg: str, limit_ms: float) -
             per_clip.setdefault(b["clip"], []).append(b["offset_ms"])
     medians = [round(float(np.median(v)), 2) for v in per_clip.values()]          # in film order
     offsets = [o for v in per_clip.values() for o in v]
-    late = {c["clip"]: c.get("late_ms", 0.0) for c in json.loads((folder / "cases.json").read_text(encoding="utf-8"))["clips"].values()}
+    late = {data["clips"][n]["clip"]: data["clips"][n].get("late_ms", 0.0) for n in data["cases"][case]["clips"]}
     outside = [o for c, v in per_clip.items() for o in v if not -limit_ms <= o <= limit_ms + late.get(c, 0.0)]
     result = dict(
         case=case, movie=str(movie), expected=len(want), frames=len(shown),
@@ -223,8 +414,17 @@ def verify(folder: Path, case: str, movie: Path, ffmpeg: str, limit_ms: float) -
         offset_ms_last=offsets[-1] if offsets else None,
         offset_ms_worst=max(offsets, key=abs) if offsets else None,
         offset_ms_worst_without_timestamps=max(plain, key=abs) if plain else None, detail=bursts)
+    hud_right = True
+    if data["cases"][case].get("hud"):
+        # Minutes and seconds that belong to the picture itself; the hour depends on the time zone of the project.
+        drawn = _read_clock(ffmpeg, movie)
+        clock = [None if f is None else f"{f[0]:02d}:{int(HUD_START_S + f[1] / FPS):02d}" for f in shown]
+        bad = [i for i, (d, c) in enumerate(zip(drawn, clock)) if d is None or d[3:] != c]
+        hud_right = len(drawn) == len(clock) and not bad
+        result.update(hud_frames=len(drawn), hud_wrong=len(bad), hud_unreadable=drawn.count(None),
+                      hud_first_wrong=dict(frame=bad[0], drawn=drawn[bad[0]], expected=clock[bad[0]]) if bad else None)
     result["ok"] = bool(result["wrong"] == 0 and result["pts_regular"] and result["dts_increasing"] and offsets
-                        and not result["bursts_missing"] and not outside)
+                        and not result["bursts_missing"] and not outside and hud_right)
     return result
 
 
