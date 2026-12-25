@@ -2598,25 +2598,28 @@ class RenderMixin:
             except Exception:
                 pref_alive = False
             print(f"[MAP PREFETCH DIAG] MAP_PREFETCH_ALIVE_AT_CHILD_SPAWN={'YES' if pref_alive else 'NO'}", flush=True)
-            child_res = run_amd_render_child(
-                render_kwargs=child_kwargs,
-                preview_config=options.get("_amd_export_preview_config"),
-                progress_cb=lambda val, txt: self.signals.sig_progress.emit(val, txt),
-                on_render_progress=getattr(self, "_emit_render_progress_callback", None),
-                on_preview_frame=(
-                    preview_session.accept_external_frame
-                    if preview_session is not None
-                    and hasattr(preview_session, "accept_external_frame")
-                    else None
-                ),
-                cancel_event=self.render_cancel_event,
-                cancel_reason_provider=lambda: getattr(
-                    self, "_render_cancel_reason", RenderCancelReason.NONE
-                ),
-                active_process_holder=self.render_process_holder,
-                generation_id=int(options.get("_render_generation_id", 0) or 0),
-                export_log_path=options.get("_amd_export_log_path") or None,
-            )
+            # The child locks its own network; map tiles for the preview are fetched by this process.
+            from src.project_preparation import export_phase as _export_phase
+            with _export_phase("amd"):
+                child_res = run_amd_render_child(
+                    render_kwargs=child_kwargs,
+                    preview_config=options.get("_amd_export_preview_config"),
+                    progress_cb=lambda val, txt: self.signals.sig_progress.emit(val, txt),
+                    on_render_progress=getattr(self, "_emit_render_progress_callback", None),
+                    on_preview_frame=(
+                        preview_session.accept_external_frame
+                        if preview_session is not None
+                        and hasattr(preview_session, "accept_external_frame")
+                        else None
+                    ),
+                    cancel_event=self.render_cancel_event,
+                    cancel_reason_provider=lambda: getattr(
+                        self, "_render_cancel_reason", RenderCancelReason.NONE
+                    ),
+                    active_process_holder=self.render_process_holder,
+                    generation_id=int(options.get("_render_generation_id", 0) or 0),
+                    export_log_path=options.get("_amd_export_log_path") or None,
+                )
             out_file = options.get("output", "output.mp4")
             prof_data = child_res.get("profile") if isinstance(child_res, dict) else None
 
