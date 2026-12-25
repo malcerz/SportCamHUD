@@ -74,7 +74,8 @@ def _burst(clip: int, frame: int) -> np.ndarray:
 
 
 def _burst_frames(frames: int) -> list[int]:
-    return sorted({*range(2, frames - 8, 15), frames - 5})
+    # Every fifth picture: silence or foreign sound at either end of a short kept range has to hit one of them.
+    return sorted({*range(2, frames - 8, 5), frames - 5})
 
 
 def _run(command: list, **kwargs) -> subprocess.CompletedProcess:
@@ -263,8 +264,11 @@ def make(folder: Path, ffmpeg: str) -> None:
         "hidden29": dict(clips=["hidden29.mp4"], cuts=[]),
         "hidden1_middle": dict(clips=around("hidden1"), cuts=[]),
         "hidden29_middle": dict(clips=around("hidden29"), cuts=[]),
-        "hidden29_cuts": dict(clips=around("hidden29"), cuts=inside(91)),
-        "trimmed_cuts": dict(clips=["trimmed.mp4"], cuts=[[12, 24], [50, 60]]),
+        "hidden1_cuts": dict(clips=around("hidden1"), cuts=[[76, 98], [205, 210], [225, 240]]),
+        "hidden29_cuts": dict(clips=around("hidden29"), cuts=[[81, 91], [120, 131], [175, 190]]),
+        "hidden29_cuts_border": dict(clips=around("hidden29"), cuts=inside(91)),
+        "trimmed_cuts": dict(clips=around("trimmed"), cuts=[[86, 96], [110, 115], [150, 170]]),
+        "trimmed_single_cuts": dict(clips=["trimmed.mp4"], cuts=[[12, 24], [50, 60]]),
         # endings
         "tail": dict(clips=["tail.mp4"], cuts=[]),
         "hiddentail": dict(clips=["hiddentail.mp4"], cuts=[]),
@@ -276,8 +280,8 @@ def make(folder: Path, ffmpeg: str) -> None:
         "short053_middle": dict(clips=around("short053"), cuts=[]),
         "shortaudio": dict(clips=["shortaudio.mp4"], cuts=[]),
         "shortaudio_middle": dict(clips=around("shortaudio"), cuts=[]),
-        "shortaudio_last": dict(clips=[*three[:2], "shortaudio.mp4"], cuts=[]),
-        "shortaudio_cuts": dict(clips=around("shortaudio"), cuts=[[a + 20, a + 35], [a + 60, a + 70]]),
+        "shortaudio_last": dict(clips=[three[0], "shortaudio.mp4"], cuts=[]),
+        "shortaudio_cuts": dict(clips=around("shortaudio"), cuts=[[60, 70], [a, a + 10], [150, 161]]),
         "short_many": dict(clips=[three[0], "short053.mp4", "shortaudio.mp4", three[1], "short053b.mp4", "shortaudiob.mp4", "clip08.mp4"], cuts=[]),
         # the time drawn by the HUD against the picture under it
         "hud": dict(clips=["hud01.mp4"], cuts=[[20, 31], [47, 58]], hud=True),
