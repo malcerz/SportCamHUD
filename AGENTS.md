@@ -121,3 +121,31 @@ git remote -v
 - Po faktycznym zakończeniu prac i testów wyślij powiadomienie **ntfy na temat `MalcerzPOP`**, podając status, krótki wynik i ścieżkę raportu. Nie umieszczaj danych prywatnych w publicznej treści powiadomienia.
 - Jeśli nie udało się wysłać ntfy, odnotuj ten fakt; nie twierdź, że powiadomienie wysłano.
 - Końcowa odpowiedź agenta ma zawierać zwięźle: `TASK`, `STATUS`, `CHANGED`, `TESTED`, `NOT TESTED`, `PERFORMANCE`, `RISKS`, `REPORT`, `NTFY`.
+
+## 13. Miejsce na dysku i sprzątanie (obowiązkowe)
+
+Dotyczy każdego zadania i każdego hosta, także gdy wynik to `PARTIAL`, `BLOCKED`, `FAIL` lub zadanie anulowano.
+
+**Przed zadaniem**
+
+- Zmierz i zapisz wolne miejsce na każdym dysku, którego użyjesz. Jeśli go brakuje, zgłoś to; nie zwalniaj miejsca kosztem cudzych plików.
+- **Jeden katalog roboczy na zadanie**, poza repozytorium Generic i nie bezpośrednio w katalogu głównym dysku, np. `<dysk>:\_tmp\<ETAP>`. Trafia tam wszystko: worktree, rozpakowane pakiety, `TEMP`, profile i cache testowe, eksporty, logi.
+- Nie powielaj bez potrzeby runtime, repozytoriów ani środowisk Python. Używaj worktree zamiast kolejnego klonu, Pythona z testowanego pakietu i `tools/provision_runtime.py --from`. Oryginalne nagrania czytaj z ich miejsca; kopię rób tylko wtedy, gdy test jej wymaga.
+
+**Przekazywanie**
+
+- Artefakty potrzebne na innych hostach kopiuj na zweryfikowany udział `Z:` (na hoście, który go udostępnia, jest to katalog lokalny) razem z `SHA256SUMS.txt`.
+- Lokalną kopię usuń dopiero po ponownym policzeniu SHA-256 plików odczytanych z udziału. Nie nadpisuj plików innych hostów.
+
+**Po zadaniu**
+
+- Zakończ wszystkie własne procesy: testowe, potomne i obserwatory. Nie zatrzymuj cudzych.
+- Usuń zbędne pliki tymczasowe, worktree, klony, buildy, cache testowe, wyniki eksportu i kopie materiałów. Duże wyniki pośrednie usuwaj już w trakcie, gdy są zmierzone.
+- Przed usunięciem potwierdź, że commity są w gałęzi lub bundle, raporty i wyniki są zapisane, a katalog nie zawiera niezatwierdzonych zmian. Worktree usuwaj przez `git worktree remove` bez `--force`.
+- Zostaw wyłącznie potrzebne raporty, logi, commity i artefakty dystrybucyjne.
+- Nie usuwaj oryginalnych nagrań, danych i cache użytkownika, katalogów innych zadań ani pakietów na udziale, z których ktoś może korzystać. W razie wątpliwości zostaw katalog i opisz go w raporcie.
+
+**Raport**
+
+- Każdy raport ma sekcję `CLEANUP`: wolne miejsce przed i po (w bajtach, dla każdego dysku), listę i rozmiar usuniętych artefaktów, uzasadnienie każdego pozostawionego katalogu oraz potwierdzenie, że nie działa żaden proces zadania.
+- Powiadomienie ntfy wysyłaj dopiero po sprzątaniu. Zadanie bez wykonanego sprzątania nie jest zakończone.
