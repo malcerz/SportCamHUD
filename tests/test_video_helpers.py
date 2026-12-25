@@ -194,7 +194,7 @@ def test_nv_cuda_rotation_uses_cpu_chain(monkeypatch):
     )
     # GPU compositing must be bypassed for the CPU fallback
     assert "overlay_cuda" not in filter_complex
-    assert "hwupload_cuda" not in filter_complex
+    assert "hwupload" not in filter_complex
     # CPU rotation must still be applied
     assert "vflip,hflip" in filter_complex
     # Encoder must receive system-memory frames, not CUDA frames
@@ -225,7 +225,7 @@ def test_nv_cuda_no_rotation_keeps_gpu_chain():
         hwaccel="cuda",
     )
     assert "overlay_cuda" in filter_complex
-    assert "hwupload_cuda" in filter_complex
+    assert "format=yuva420p,hwupload[" in filter_complex
     c_idx = cmd.index("-c:v")
     pix_idx = cmd.index("-pix_fmt", c_idx)
     assert cmd[pix_idx + 1] == "cuda"
@@ -360,7 +360,7 @@ def test_nv_rotation180_cuda_default(monkeypatch):
     assert "vflip,hflip" not in filter_complex
     assert "scale_cuda" in filter_complex
     assert "overlay_cuda" in filter_complex
-    assert "hwupload_cuda" in filter_complex
+    assert "format=yuva420p,hwupload[" in filter_complex
     assert cmd[cmd.index("-pix_fmt", cmd.index("-c:v")) + 1] == "cuda"
     assert cmd[cmd.index("-metadata:s:v:0") + 1] == "rotate=180"
 
@@ -371,7 +371,7 @@ def test_nv_rotation180_cpu_fallback(monkeypatch, env_value):
     monkeypatch.setenv("TELEM_NV_ROT180_CPU_FALLBACK", env_value)
     cmd, filter_complex = _nv_cmd(rotation_degrees=180, container_rotation=180)
     assert "overlay_cuda" not in filter_complex
-    assert "hwupload_cuda" not in filter_complex
+    assert "hwupload" not in filter_complex
     assert "scale_cuda" not in filter_complex
     assert "vflip,hflip" in filter_complex
     assert cmd[cmd.index("-pix_fmt", cmd.index("-c:v")) + 1] == "yuv420p"

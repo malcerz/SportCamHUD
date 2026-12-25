@@ -686,6 +686,19 @@ def get_layout_hud_regions(
     return best_res
 
 
+def share_cuda_device(input_args: list[str]) -> list[str]:
+    """The same input arguments with one named CUDA device for the decoder and for every upload filter.
+
+    ``hwupload_cuda`` opens a CUDA context of its own.  Nothing orders its copies against ``overlay_cuda``, which
+    runs in the context of the decoder, so at full speed the overlay often found the HUD of a picture two later.
+    """
+    args = ["-init_hw_device", "cuda=sc_cuda", "-filter_hw_device", "sc_cuda", *input_args]
+    for i, arg in enumerate(args):
+        if arg == "-hwaccel" and args[i + 1] == "cuda":
+            return [*args[:i + 2], "-hwaccel_device", "sc_cuda", *args[i + 2:]]
+    return args
+
+
 def _build_stream_ffmpeg_cmd(
     ffmpeg_exe: str,
     input_args: list[str],
@@ -804,12 +817,14 @@ intel_codec: str = "hevc",
             input_args = ["-init_hw_device", "qsv=qsv:hw,child_device_type=d3d11va", "-filter_hw_device", "qsv", *input_args]
 
     if encoder == "nv" and not needs_cpu_rotation:
+        if "-init_hw_device" not in input_args:
+            input_args = share_cuda_device(input_args)
         # NOTE: On 10-bit CUDA surfaces (p010le, e.g. GoPro HLG), scale_cuda's generic filter
         # kernels (use_filters=auto or 1) fail to convert p010le to yuv420p when output resolution
         # equals input resolution (producing all zeros / green frames).
         # Specifying 'use_filters=0' forces the fixed-function CUDA kernel (cu_func_fixed), which
         # correctly performs single-pass format conversion and scaling for all resolutions.
-        prefix = "[0:v]" if hwaccel == "cuda" else "[0:v]hwupload_cuda,"
+        prefix = "[0:v]" if hwaccel == "cuda" else "[0:v]hwupload,"
         base_filter = f"{prefix}scale_cuda={render_w}:{render_h}:format=yuv420p:use_filters=0[base]"
     elif encoder == "amd" and not needs_cpu_rotation:
         if effective_rotation == 180:
@@ -911,11 +926,11 @@ intel_codec: str = "hevc",
 
                 if scale_x != 1.0 or scale_y != 1.0:
                     crop_ops.append(
-                        f"[ov_raw_{i}]crop={rw}:{rh}:{atlas_x}:{atlas_y},scale={s_rw}:{s_rh}:flags=bilinear,format=yuva420p,hwupload_cuda[ov_{i}]"
+                        f"[ov_raw_{i}]crop={rw}:{rh}:{atlas_x}:{atlas_y},scale={s_rw}:{s_rh}:flags=bilinear,format=yuva420p,hwupload[ov_{i}]"
                     )
                 else:
                     crop_ops.append(
-                        f"[ov_raw_{i}]crop={rw}:{rh}:{atlas_x}:{atlas_y},format=yuva420p,hwupload_cuda[ov_{i}]"
+                        f"[ov_raw_{i}]crop={rw}:{rh}:{atlas_x}:{atlas_y},format=yuva420p,hwupload[ov_{i}]"
                     )
 
                 next_base = f"[v_step_{i}]" if i < n_reg - 1 else "[vtemp]"
@@ -945,9 +960,9 @@ intel_codec: str = "hevc",
             scaled_hud_y = int(round(eff_hud_y * scale_y))
 
             if scale_x != 1.0 or scale_y != 1.0:
-                ov_input = f"[1:v]setpts=PTS-STARTPTS,format=rgba,scale={scaled_stream_w}:{scaled_stream_h}:flags=bilinear,format=yuva420p,hwupload_cuda[ov]"
+                ov_input = f"[1:v]setpts=PTS-STARTPTS,format=rgba,scale={scaled_stream_w}:{scaled_stream_h}:flags=bilinear,format=yuva420p,hwupload[ov]"
             else:
-                ov_input = "[1:v]setpts=PTS-STARTPTS,format=rgba,format=yuva420p,hwupload_cuda[ov]"
+                ov_input = "[1:v]setpts=PTS-STARTPTS,format=rgba,format=yuva420p,hwupload[ov]"
             ov_op = f"overlay_cuda=x={scaled_hud_x}:y={scaled_hud_y}:shortest=1"
             filter_complex = f"{base_filter};{ov_input};[base][ov]{ov_op}[vtemp]"
         cuda_out_fmt = "p010" if _is_nvidia_10bit(nvidia_codec, is_10bit) else "yuv420p"

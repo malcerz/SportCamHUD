@@ -40,7 +40,7 @@ def test_cuda_main10_and_av1_still_composite_in_8bit_overlay_cuda():
             hwaccel="cuda", is_10bit=True, nvidia_codec=codec,
         )
         assert "format=yuv420p:use_filters=0[base]" in fc
-        assert "format=yuva420p,hwupload_cuda" in fc
+        assert "format=yuva420p,hwupload[" in fc
         assert "overlay_cuda" in fc
         assert "scale_cuda=3840:2160:format=p010:use_filters=0:passthrough=0[vtemp]" in fc
 
