@@ -1147,8 +1147,10 @@ intel_codec: str = "hevc",
         _base_in = filter_complex.find("[0:v]")
         if _base_in < 0:
             raise ValueError("cut regions: base video input [0:v] not found in the filter graph")
+        # setpts drops the fraction: N/FRAME_RATE/TB is often a hair below the whole tick, so every sixth frame came one
+        # tick before its HUD frame and overlay showed the previous one.  ceil() takes the first tick not before it.
         filter_complex = (
-            f"[0:v]select='{select_expr}',setpts=N/FRAME_RATE/TB[v0cut];"
+            f"[0:v]select='{select_expr}',setpts=ceil(N/FRAME_RATE/TB-0.001)[v0cut];"
             + filter_complex[:_base_in] + "[v0cut]" + filter_complex[_base_in + len("[0:v]"):]
         )
         filter_complex += ";[vtemp]null[vout]"
