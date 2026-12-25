@@ -93,6 +93,14 @@ def hides_lead_frames(path: Path | str) -> bool:
     return (video_edit_frames(path) or (0, 0))[0] > 0
 
 
+def exact_audio_seek_args(path: Path | str) -> list[str]:
+    """FFmpeg options for such a file when it is opened with ``-ss``, placed before ``-i``.
+
+    After a seek FFmpeg skips the hidden lead of the sound once more: a kept range after a cut began with sound from
+    up to that much later and ended in silence.  Without the skip the time stamps alone select the range (P10.61F3B)."""
+    return ["-flags2:a", "+skip_manual"] if hides_lead_frames(path) else []
+
+
 @lru_cache(maxsize=256)
 def _telemetry_lead(path: str, _size: int, _mtime_ns: int) -> float:
     with open(path, "rb") as handle:

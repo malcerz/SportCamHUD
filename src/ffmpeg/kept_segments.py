@@ -11,6 +11,7 @@ from pathlib import Path
 import subprocess
 
 from src.export_ranges import ExportRanges
+from src.mp4_edit_list import exact_audio_seek_args
 from src.render_logging import render_print as print
 
 
@@ -82,7 +83,7 @@ def segment_inputs(segments, noautorotate=False):
         # avoids rounding a rational frame timestamp above its actual PTS.
         seek = max(0.0, segment.start - 0.25 / segment.fps)
         # Seeking to 0 would skip an AAC priming packet: the sound then starts 21 ms early.
-        args += ['-threads', str(dec_threads), *(['-ss', f'{seek:.9f}'] if seek > 0 else []),
+        args += ['-threads', str(dec_threads), *([*exact_audio_seek_args(segment.path), '-ss', f'{seek:.9f}'] if seek > 0 else []),
                  '-t', f'{segment.duration + 0.5 / segment.fps:.9f}']
         if noautorotate:
             args += ['-noautorotate']

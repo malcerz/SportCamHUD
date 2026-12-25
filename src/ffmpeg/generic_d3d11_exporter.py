@@ -558,6 +558,7 @@ def build_mux_cmd(ffmpeg_exe: str, plan: GenericPlan, output_file: str, duration
                   preview_w: int = 960, preview_h: int = 540) -> tuple[list[str], str]:
     from src.ffmpeg.gpmf_export import inline_gpmf_mux_args
     from src.ffmpeg.live_av_mux import AudioSegment, build_live_audio_inputs, raw_video_timestamp_args, shortest_args
+    from src.mp4_edit_list import exact_audio_seek_args
 
     ffprobe = str(Path(ffmpeg_exe).with_name("ffprobe.exe"))
     audio_segments = ([AudioSegment(path=s.path, start_s=s.start, duration_s=s.duration) for s in plan.segments]
@@ -574,7 +575,7 @@ def build_mux_cmd(ffmpeg_exe: str, plan: GenericPlan, output_file: str, duration
                 if s.has_audio:
                     # Seeking to 0 skips the AAC priming packet in front of a clip cut or encoded by
                     # FFmpeg; the sound of the whole clip would then start one packet (21 ms) early.
-                    seek = ['-ss', f'{s.start:.9f}'] if s.start > 0 else []
+                    seek = [*exact_audio_seek_args(s.path), '-ss', f'{s.start:.9f}'] if s.start > 0 else []
                     args += [*seek, '-t', f'{s.duration:.9f}', '-i', s.path]
                 else:
                     args += ['-f', 'lavfi', '-t', f'{s.duration:.9f}', '-i', 'anullsrc=r=48000:cl=stereo']

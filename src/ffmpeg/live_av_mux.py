@@ -37,7 +37,7 @@ from src.ffmpeg.live_mux_common import (  # noqa: F401
     ffmpeg_supports_input_bsf,
     raw_video_timestamp_args,
 )
-from src.mp4_edit_list import hides_lead_frames
+from src.mp4_edit_list import exact_audio_seek_args, hides_lead_frames
 
 # Re-encode bitrate for joined multi-segment audio (GoPro sources are
 # ~256 kb/s AAC).  Single-segment audio is still stream-copied.
@@ -238,7 +238,7 @@ def build_live_audio_inputs(
     for ordinal, segment in enumerate(segments):
         index = first_input_index + ordinal
         if audio_by_path[segment.path]:
-            input_args += _source_input(segment)
+            input_args += (exact_audio_seek_args(segment.path) if segment.start_s > 1e-6 else []) + _source_input(segment)
         else:
             # Keep A/V sync across a clip without audio.
             silence_s = segment.duration_s
