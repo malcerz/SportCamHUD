@@ -34,6 +34,8 @@ isolate_user_dirs(_USER_DATA_ROOT)
 for _k in ("USERPROFILE", "HOME"):
     os.environ[_k] = str(_USER_DATA_ROOT / "home")
 (_USER_DATA_ROOT / "home").mkdir(exist_ok=True)
+# Windows Credential Manager has no per-directory isolation: keep credentials in memory, also in subprocesses.
+os.environ["SC_H_CREDENTIAL_STORE_MOCK"] = "1"
 
 
 def _rmtree(path) -> None:

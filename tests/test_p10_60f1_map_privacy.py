@@ -76,7 +76,7 @@ def isolated_map_env(tmp_path, monkeypatch):
     monkeypatch.setattr(mm, "_worker_map_network_locked", False)
     set_map_network_allowed(True)
     store._MOCK_STORE.clear()
-    store.set_mock_mode(False)
+    store.set_mock_mode(True)
 
 
 def test_unset_preference_is_never_treated_as_consent(isolated_map_env):

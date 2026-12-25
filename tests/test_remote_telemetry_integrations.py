@@ -43,7 +43,7 @@ def setup_mock_credentials(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     yield
     credential_store.clear_all_credentials()
-    credential_store.set_mock_mode(False)
+    credential_store.set_mock_mode(True)
 
 
 # ---------------------------------------------------------------------------

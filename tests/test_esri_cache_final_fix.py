@@ -87,7 +87,7 @@ def test_304_updates_etag_and_preserves_image(tmp_path, monkeypatch):
         assert seen[0]['If-None-Match']=='"old"' and meta['etag']=='"new"'
         assert meta['data']==data and meta['expires_at'] > time.time()+86000
     finally:
-        store._MOCK_STORE.clear(); store.set_mock_mode(False)
+        store._MOCK_STORE.clear(); store.set_mock_mode(True)
 
 def test_no_cache_and_expired_offline(tmp_path, monkeypatch):
     from src.integrations import credential_store as store
@@ -107,7 +107,7 @@ def test_no_cache_and_expired_offline(tmp_path, monkeypatch):
         with pytest.raises(EsriError): client.tile(1,2,3)
         assert len(calls)==2
     finally:
-        store._MOCK_STORE.clear(); store.set_mock_mode(False)
+        store._MOCK_STORE.clear(); store.set_mock_mode(True)
 
 def test_no_store_immediate_render_no_cache(tmp_path, monkeypatch):
     from src.integrations import credential_store as store
@@ -125,4 +125,4 @@ def test_no_store_immediate_render_no_cache(tmp_path, monkeypatch):
             assert db.execute('select count(*) from tiles').fetchone()[0]==0
     finally:
         esri_client.clear_ram(); esri_client._validated_key=None
-        store._MOCK_STORE.clear(); store.set_mock_mode(False)
+        store._MOCK_STORE.clear(); store.set_mock_mode(True)

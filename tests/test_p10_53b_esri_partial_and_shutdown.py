@@ -26,7 +26,7 @@ def esri(tmp_path, monkeypatch):
     client._validated_key = "test-p1053b"
     yield client, tmp_path
     store._MOCK_STORE.clear()
-    store.set_mock_mode(False)
+    store.set_mock_mode(True)
 
 
 def _age_tile(db_path, seconds):

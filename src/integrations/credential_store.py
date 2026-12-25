@@ -413,6 +413,8 @@ def clear_all_credentials() -> None:
 
 
 def migrate_legacy_credentials():
+    if is_mock_mode():      # tests: the user's credentials are not read, moved or deleted
+        return
     legacy_targets = {
         "SportCamHUD:garmin:password": "BikeRideHUD:garmin:password",
         "SportCamHUD:garmin:session": "BikeRideHUD:garmin:session",

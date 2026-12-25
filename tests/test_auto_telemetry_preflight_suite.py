@@ -54,7 +54,7 @@ def setup_tmp_cache(tmp_path, monkeypatch):
     monkeypatch.setattr(LoadTab, "_start_multi_info_inspection", lambda self, *a, **k: None)
     yield
     credential_store.clear_all_credentials()
-    credential_store.set_mock_mode(False)
+    credential_store.set_mock_mode(True)
 
 def _local_name(start_utc, ext):
     """Downloaded activities are named after their start in the display time zone (P10.50)."""
