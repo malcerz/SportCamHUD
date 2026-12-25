@@ -2901,7 +2901,7 @@ def export_nvidia_native_d3d11(
 
     audio_concat_path: Optional[Path] = None
     vt_clips = list(getattr(video_timeline, "clips", ()) or ())
-    if export_plan.cut:
+    if export_plan.cut or len(clips_desc) > 1:
         # Same frame plan as the video: exactly the exported source frames, per source clip.
         audio_segments = plan_audio_segments(export_plan, clips_desc, target_fps_num / float(target_fps_den), hidden_leads)
     elif vt_clips:

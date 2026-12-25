@@ -1152,10 +1152,14 @@ intel_codec: str = "hevc",
             + filter_complex[:_base_in] + "[v0cut]" + filter_complex[_base_in + len("[0:v]"):]
         )
         filter_complex += ";[vtemp]null[vout]"
-        # Audio: aselect – tnie ścieżkę audio tak samo jak wideo
+        # Audio: aselect – tnie ścieżkę audio tak samo jak wideo.
+        # GoPro sound ends ~20 ms before its clip's video: aresample turns those
+        # gaps into silence (asetpts would close them, moving every later clip),
+        # and 1 ms blocks keep each cut from being rounded to a 21 ms AAC frame.
         audio_idx = "2" if audio_input_args else "0"
         filter_complex += (
-            f";[{audio_idx}:a]aselect='{select_expr}',asetpts=N/SR/TB[aout]"
+            f";[{audio_idx}:a]aresample=48000:async=1:min_hard_comp=0.002:first_pts=0,"
+            f"asetnsamples=n=48:p=0,aselect='{select_expr}',asetpts=N/SR/TB[aout]"
         )
         print(f"[CUT] select filter: {select_expr}", flush=True)
         v_out_map = "[vout]"

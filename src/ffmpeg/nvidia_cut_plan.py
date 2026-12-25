@@ -170,6 +170,9 @@ def plan_audio_segments(plan: NativeExportPlan, clips: Sequence[Any], fps: float
     ``clips`` are the SOURCE clip descriptors (``path``, ``global_start_frame``, ``frame_count``,
     ``duration_sec``) the DLL decodes. ``hidden_leads`` are frames the DLL decodes but the
     audio time axis does not contain (MP4 edit lists).
+
+    ``fill_to_s`` is the length of the range's video: the sound of a clip rarely ends with its picture (GoPro:
+    about 20 ms earlier), and joined end to end the difference added up from clip to clip.
     """
     from src.ffmpeg.live_mux_common import AudioSegment
 
@@ -186,5 +189,6 @@ def plan_audio_segments(plan: NativeExportPlan, clips: Sequence[Any], fps: float
             local_end_s = (last - clip_start) / fps
             reaches_end = last == clip_end and local_end_s >= float(clip.duration_sec) - 1e-6
             out.append(AudioSegment(path=str(clip.path), start_s=local_start_s - hidden / fps,
-                                    duration_s=None if reaches_end else local_end_s - local_start_s))
+                                    duration_s=None if reaches_end else local_end_s - local_start_s,
+                                    fill_to_s=(last - first) / fps))
     return out

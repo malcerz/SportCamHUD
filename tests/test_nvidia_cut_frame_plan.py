@@ -336,3 +336,56 @@ def test_audio_segments_cover_exactly_the_exported_source_frames():
         ("a.mp4", 2400, 100), ("b.mp4", 500, 200)]
     total_audio = sum(s.duration_s for s in segs)
     assert total_audio == pytest.approx(plan.export_frames / FPS)
+
+
+@pytest.mark.parametrize("cuts, hidden", [((), [0] * 8), ((), [0, 0, 45, 0, 0, 0, 0, 9]), (((40, 60), (190, 200)), [0] * 8)])
+def test_every_joined_range_gets_sound_as_long_as_its_video(cuts, hidden):
+    """GoPro sound ends ~20 ms before the picture: without the fill, clip 8 was heard 140 ms early."""
+    from src.ffmpeg.live_av_mux import build_live_audio_inputs
+    from src.ffmpeg.nvidia_cut_plan import decoder_index_map
+    shown = [91, 77, 104, 83, 96, 70, 88, 99]
+    clips, at = [], 0
+    for i, (n, h) in enumerate(zip(shown, hidden)):
+        clips.append(_Clip(f"{i}.mp4", at, n + h))
+        at += n + h
+    view = _oracle_map(cuts, sum(shown)) if cuts else None
+    index_map = decoder_index_map(view, shown, hidden)
+    plan = plan_native_export(provider_frames=sum(shown) if view is None else len(view), source_frames=at, index_map=index_map)
+    segs = plan_audio_segments(plan, clips, FPS, hidden)
+    assert all(s.fill_to_s for s in segs)
+    assert sum(s.fill_to_s for s in segs) * FPS == pytest.approx(plan.export_frames)
+    if not cuts:
+        assert [round(s.fill_to_s * FPS) for s in segs] == shown
+    graph = " ".join(build_live_audio_inputs(segs, first_input_index=1, has_audio=lambda _path: True).map_args)
+    assert graph.count("atrim=end=") == len(segs)
+
+
+def test_sound_of_joined_clips_with_cuts_stays_on_the_picture_in_the_cuda_command(tmp_path):
+    """CUDA cuts the sound of the joined source with aselect: gaps between clips must stay, cuts must be exact."""
+    import subprocess
+    from src.ffmpeg.command_builder import _build_stream_ffmpeg_cmd
+    from src.ffmpeg.streaming import cut_select_regions
+    ffmpeg = Path(__file__).resolve().parents[1] / "runtime/common/ffmpeg/ffmpeg.exe"
+    if not ffmpeg.is_file():
+        pytest.skip("runtime FFmpeg missing")
+    frames, clicks = 60, (10, 40)
+    click = "+".join(f"between(t,{k / FPS:.6f},{k / FPS + 0.004:.6f})" for k in clicks)
+    clip = tmp_path / "clip.mov"
+    subprocess.run([str(ffmpeg), "-v", "error", "-f", "lavfi", "-i", f"color=s=64x64:r=30000/1001:d={frames / FPS + 0.01}",
+                    "-f", "lavfi", "-i", f"aevalsrc='{click}':s=48000:d={frames / FPS - 0.02}",
+                    "-frames:v", str(frames), "-c:v", "mpeg4", "-c:a", "pcm_s16le", str(clip)], check=True, timeout=60)
+    listing = tmp_path / "list.txt"
+    listing.write_text(f"file '{clip.as_posix()}'\n" * 5, encoding="utf-8")
+    cuts = [(20, 31), (75, 82), (185, 198)]
+    _cmd, graph = _build_stream_ffmpeg_cmd(
+        str(ffmpeg), ["-f", "concat", "-safe", "0", "-i", str(listing)], str(tmp_path / "out.mp4"), canvas_w=64, canvas_h=64,
+        stream_w=2, stream_h=2, render_w=64, render_h=64, resolution_name="source", generation_fps=FPS, encoder="nv",
+        cut_regions=cut_select_regions([(_t(a), _t(b)) for a, b in cuts], FPS))
+    sound_graph = next(part for part in graph.split(";") if part.endswith("[aout]"))
+    raw = subprocess.run([str(ffmpeg), "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing), "-filter_complex",
+                          sound_graph, "-map", "[aout]", "-ac", "1", "-f", "f32le", "-"], check=True, capture_output=True, timeout=60).stdout
+    loud = np.flatnonzero(np.frombuffer(raw, np.float32) > 0.3)
+    heard = loud[np.r_[True, np.diff(loud) > 480]] / 48.0
+    kept = _oracle_map(cuts, 5 * frames).tolist()
+    wanted = [kept.index(c * frames + k) / FPS * 1000 for c in range(5) for k in clicks if c * frames + k in kept]
+    assert len(heard) == len(wanted) == 9 and np.abs(heard - wanted).max() < 2.5
