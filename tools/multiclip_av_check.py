@@ -3,8 +3,8 @@
 Covers defects that a frame count or a duration alone does not show: frames hidden by an MP4 edit list, a lost
 last frame, sound that drifts from clip to clip, sound shorter than the picture, cuts inside trimmed clips, and
 a HUD that belongs to another picture.  Every picture carries its clip and frame number, every clip has unique
-noise bursts at known frames, and the "hud" clips have a GPS clock: the time drawn by the HUD is read back from
-the pixels.  The check needs neither the application nor its plan.
+noise bursts at known frames, and the "hud" clips have a GPS clock and an ISO value of its own for
+every picture: the time and the ISO value drawn by the HUD are read back from the pixels.  The check needs neither the application nor its plan.
 
 tools/run_av_check.py exports every case with one encoder and runs this check.
 
@@ -47,6 +47,8 @@ TRIMS = {"trimmed": 45, "hidden1": 31, "hidden29": 59}
 SHORT_AUDIO = {"short053": (7, 0.053), "shortaudio": (3, 0.099), "short053b": (5, 0.053), "shortaudiob": (6, 0.099)}
 SKY = 60                                    # code canvas rows without the moving bar: the HUD clock goes there
 HUD_START_S = 0.017                         # GPS time of the first picture: half a frame clear of a full second
+CAMERA_CLOCK_S = 0.1                        # telemetry clock of the camera at the first picture: never exactly zero
+ISO_FIRST = 100                             # ISO value of the first picture of a clip; every further one adds 1
 
 
 def _code(clip: int, frame: int) -> np.ndarray:
@@ -140,7 +142,7 @@ def _boxes(data: bytes, start: int, end: int) -> list[tuple[bytes, int, int]]:
 
 
 def _gps_payload(clip: int, index: int) -> bytes:
-    """One GoPro telemetry sample (1.001 s, ten GPS9 fixes) of a clip that starts at 10:<clip>:00.017 UTC."""
+    """One GoPro telemetry sample (1.001 s, ten GPS9 fixes and an ISO value per picture) of a clip that starts at 10:<clip>:00.017 UTC."""
     def klv(key: bytes, kind: bytes, size: int, data: bytes) -> bytes:
         return key + kind + struct.pack(">BH", size, len(data) // size) + data + b"\0" * (-len(data) % 4)
 
@@ -148,11 +150,15 @@ def _gps_payload(clip: int, index: int) -> bytes:
     day = 9497                              # 2026-01-01, days since 2000-01-01
     rows = [struct.pack(">7i2H", 5_000_000 + round((start + i * 0.1001) * 900), 5_000_000, 10_000, 10_000, 1000, day,
                         round((10 * 3600 + clip * 60 + HUD_START_S + start + i * 0.1001) * 1000), 150, 3) for i in range(10)]
-    stream = b"".join([klv(b"STMP", b"J", 8, struct.pack(">Q", round(start * 1e6))), klv(b"TSMP", b"L", 4, struct.pack(">I", 10 * (index + 1))),
+    stream = b"".join([klv(b"STMP", b"J", 8, struct.pack(">Q", round((CAMERA_CLOCK_S + start) * 1e6))), klv(b"TSMP", b"L", 4, struct.pack(">I", 10 * (index + 1))),
                        klv(b"STNM", b"c", 1, b"GPS (Lat., Long., Alt., 2D, 3D, days, secs, DOP, fix)"), klv(b"TYPE", b"c", 1, b"lllllllSS"),
                        klv(b"SCAL", b"l", 4, struct.pack(">9i", 10_000_000, 10_000_000, 1000, 1000, 100, 1, 1000, 100, 1)),
                        klv(b"GPS9", b"?", 32, b"".join(rows))])
-    device = klv(b"DVID", b"L", 4, struct.pack(">I", 1)) + klv(b"DVNM", b"c", 1, b"Check") + klv(b"STRM", b"\0", 1, stream)
+    values = struct.pack(">30H", *(ISO_FIRST + index * 30 + i for i in range(30)))      # 30 pictures are exactly 1.001 s
+    sensor = b"".join([klv(b"STMP", b"J", 8, struct.pack(">Q", round((CAMERA_CLOCK_S + start) * 1e6))), klv(b"TSMP", b"L", 4, struct.pack(">I", 30 * (index + 1))),
+                       klv(b"STNM", b"c", 1, b"Sensor ISO"), klv(b"ISOE", b"S", 2, values)])
+    device = klv(b"DVID", b"L", 4, struct.pack(">I", 1)) + klv(b"DVNM", b"c", 1, b"Check") \
+        + klv(b"STRM", b"\0", 1, stream) + klv(b"STRM", b"\0", 1, sensor)
     return klv(b"DEVC", b"\0", 1, device)
 
 
@@ -320,8 +326,8 @@ def _digit(mask: np.ndarray) -> np.ndarray:
     return np.append(part[y.astype(int)][:, x.astype(int)].astype(float).ravel(), np.full(200, part.shape[1] / part.shape[0]))
 
 
-def _read_clock(ffmpeg: str, movie: Path) -> list[str | None]:
-    """HH:MM:SS drawn by the HUD in the upper left corner of every picture."""
+def _read_hud(ffmpeg: str, movie: Path, half: int) -> list[tuple[str, int]]:
+    """(digits, number of characters) drawn by the HUD at the top of every picture, in its left (0) or right (1) half."""
     from PIL import Image, ImageDraw, ImageFont
     font, digits = ImageFont.truetype(str(Path(r"C:\Windows\Fonts\arial.ttf")), 160), []
     for char in "0123456789":
@@ -329,8 +335,8 @@ def _read_clock(ffmpeg: str, movie: Path) -> list[str | None]:
         ImageDraw.Draw(image).text((40, 20), char, font=font, fill=255)
         digits.append(_digit(np.asarray(image) > 128))
     raw = _run([ffmpeg, "-v", "error", "-i", movie, "-map", "0:v:0", "-fps_mode", "passthrough", "-vf",
-                f"crop=iw/2:ih*{SKY}/{H}:0:0,scale=960:240:flags=area,format=gray", "-f", "rawvideo", "-"]).stdout
-    out: list[str | None] = []
+                f"crop=iw/2:ih*{SKY}/{H}:iw/2*{half}:0,scale=960:240:flags=area,format=gray", "-f", "rawvideo", "-"]).stdout
+    out = []
     for img in np.frombuffer(raw, np.uint8).reshape(-1, 240, 960):
         level = float(np.median(img))
         mask = img > (level + float(img.max())) / 2
@@ -338,9 +344,28 @@ def _read_clock(ffmpeg: str, movie: Path) -> list[str | None]:
         parts = [mask[:, x:y] for x, y in zip(inked[::2], inked[1::2])] if img.max() - level > 40 else []
         heights = [np.ptp(np.flatnonzero(p.any(axis=1))) for p in parts]
         text = "".join(str(int(np.argmin([np.abs(_digit(p) - d).mean() for d in digits])))
-                       for p, h in zip(parts, heights) if h > 0.85 * max(heights))      # a colon is lower than a digit
-        out.append(f"{text[:2]}:{text[2:4]}:{text[4:]}" if len(text) == 6 and len(parts) == 8 else None)
+                       for p, h in zip(parts, heights) if h > 0.85 * max(heights))      # a colon, a point and "m" are lower than a digit
+        out.append((text, len(parts)))
     return out
+
+
+def _read_clock(ffmpeg: str, movie: Path) -> list[str | None]:
+    """HH:MM:SS drawn by the HUD in the upper left corner of every picture."""
+    return [f"{t[:2]}:{t[2:4]}:{t[4:]}" if len(t) == 6 and n == 8 else None for t, n in _read_hud(ffmpeg, movie, 0)]
+
+
+def _hud_shift(ffmpeg: str, movie: Path, shown: list) -> list[float | None]:
+    """Pictures between the ISO value drawn by the HUD and the picture under it, against the rest of the clip.
+
+    The clock changes once a second only.  The ISO value changes with every picture, so a single picture with the
+    HUD of a neighbour is visible.  None: nothing drawn yet, or the last value of the clip, which stays on.
+    """
+    drawn = [int(t) if len(t) == 3 else None for t, _ in _read_hud(ffmpeg, movie, 1)]
+    pairs = [(f[0], d - ISO_FIRST - f[1], d) if d is not None and f is not None else None for d, f in zip(drawn, shown)]
+    clips = {p[0] for p in pairs if p}
+    middle = {c: float(np.median([p[1] for p in pairs if p and p[0] == c])) for c in clips}
+    last = {c: max(p[2] for p in pairs if p and p[0] == c) for c in clips}
+    return [p[1] - middle[p[0]] if p and p[2] < last[p[0]] else None for p in pairs]
 
 
 def _packets(ffprobe: str, movie: Path, stream: str) -> list[tuple[float, float, float]]:
@@ -424,9 +449,14 @@ def verify(folder: Path, case: str, movie: Path, ffmpeg: str, limit_ms: float) -
         drawn = _read_clock(ffmpeg, movie)
         clock = [None if f is None else f"{f[0]:02d}:{int(HUD_START_S + f[1] / FPS):02d}" for f in shown]
         bad = [i for i, (d, c) in enumerate(zip(drawn, clock)) if d is None or d[3:] != c]
-        hud_right = len(drawn) == len(clock) and not bad
+        shift = _hud_shift(ffmpeg, movie, shown)
+        other = [i for i, s in enumerate(shift) if s is not None and abs(s) > 0.5]
+        enough = sum(s is not None for s in shift) > 0.5 * len(shown)
+        hud_right = len(drawn) == len(clock) and not bad and not other and enough
         result.update(hud_frames=len(drawn), hud_wrong=len(bad), hud_unreadable=drawn.count(None),
-                      hud_first_wrong=dict(frame=bad[0], drawn=drawn[bad[0]], expected=clock[bad[0]]) if bad else None)
+                      hud_first_wrong=dict(frame=bad[0], drawn=drawn[bad[0]], expected=clock[bad[0]]) if bad else None,
+                      hud_of_other_picture=len(other), hud_other_shifts={i: shift[i] for i in other[:20]},
+                      hud_pictures_compared=sum(s is not None for s in shift))
     result["ok"] = bool(result["wrong"] == 0 and result["pts_regular"] and result["dts_increasing"] and offsets
                         and not result["bursts_missing"] and not outside and hud_right)
     return result

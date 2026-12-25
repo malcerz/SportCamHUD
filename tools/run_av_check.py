@@ -26,7 +26,7 @@ AMD_REFUSAL = "The source audio does not cover this range; re-encoding is forbid
 
 
 def hud_layout(app: Path) -> dict:
-    """The layout of the package with nothing but a large clock in the upper left corner."""
+    """The layout of the package with nothing but a large clock on the left and the ISO value on the right, both at the top."""
     layout = json.loads((app / "def_layout.json").read_text(encoding="utf-8-sig"))
     for indicator in layout["indicators"].values():
         if isinstance(indicator, dict):
@@ -34,6 +34,9 @@ def hud_layout(app: Path) -> dict:
     layout["indicators"]["time_display"].update(
         enabled=True, x=2.0, y=2.0, size=1.0, time_font_size=12.0, icon="none", show_time=True, show_time_label=False,
         show_date=False, show_elapsed=False, show_avg_speed=False, time_color="#FFFFFF")
+    layout["indicators"]["iso_text"].update(
+        enabled=True, x=58.0, y=2.0, form="text", size=12.0, font_size=12.0, decimals=0, icon="none", show_label=False, label="",
+        unit="", source="gpmf", outline_width=0, text_color="#FFFFFF", rotation="0", text_offset_x=0.0, text_offset_y=0.0)
     layout["custom_texts"] = []
     return layout
 
@@ -77,7 +80,7 @@ def run_case(args: argparse.Namespace, app: Path, work: Path, case: str, spec: d
     data.update(case=case, export_code=code, export_s=round(time.monotonic() - started, 1), movie=movie.name, ok=data["film_ok"] and code == 0)
     data["status"] = "PASS" if data["ok"] else "LIMIT" if refused else "FAIL"
     note = data.get("error", "") if not data["film_ok"] else "" if code == 0 else f"the film is right, but the export ended with {code}"
-    hud = f"hud wrong {data['hud_wrong']}/{data['hud_frames']}  " if "hud_wrong" in data else ""
+    hud = f"hud wrong {data['hud_wrong']}/{data['hud_frames']}, of another picture {data['hud_of_other_picture']}  " if "hud_wrong" in data else ""
     print(f"{data['status']:5} {case:18} frames {data.get('frames')}/{data.get('expected')} wrong {data.get('wrong')}  "
           f"sound per clip [ms] {data.get('offset_ms_by_clip')}  missing {data.get('bursts_missing')}  {hud}{data['export_s']} s  {note}", flush=True)
     return data
