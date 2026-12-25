@@ -62,8 +62,8 @@ def _composition_times(handle: BinaryIO, trak: tuple[int, int]) -> np.ndarray:
     return times + _runs(_read(handle, *offsets[0]), ">i4") if offsets else times
 
 
-def video_edit_frames(path: Path | str) -> Optional[tuple[int, int]]:
-    """``(hidden leading frames, presented frames)`` of the first video track.
+def _edit_frames(path: Path | str) -> Optional[tuple[int, int, int]]:
+    """``(hidden leading frames, presented frames, hidden frames behind them)`` of the first video track.
 
     ``None`` when the file has no single plain edit to apply (no edit list,
     several edits, unreadable tables); the container frame count then stands.
@@ -82,10 +82,21 @@ def video_edit_frames(path: Path | str) -> Optional[tuple[int, int]]:
             media_scale = _timescale(_read(handle, *_find(handle, *trak, [b"mdia", b"mdhd"])[0]))
             times = _composition_times(handle, trak)
         end = media_time + round(duration * media_scale / movie_scale)
-        hidden = int(np.count_nonzero(times < media_time))
-        return hidden, int(np.count_nonzero(times < end)) - hidden
+        hidden, ended = int(np.count_nonzero(times < media_time)), int(np.count_nonzero(times < end))
+        return hidden, ended - hidden, len(times) - ended
     except (OSError, IndexError, ValueError, struct.error, ZeroDivisionError):
         return None
+
+
+def video_edit_frames(path: Path | str) -> Optional[tuple[int, int]]:
+    """``(hidden leading frames, presented frames)`` of the first video track, None as in ``_edit_frames``."""
+    frames = _edit_frames(path)
+    return frames[:2] if frames else None
+
+
+def hidden_tail_frames(path: Path | str) -> int:
+    """Frames stored behind the last one on screen (an ending trimmed without re-encoding)."""
+    return (_edit_frames(path) or (0, 0, 0))[2]
 
 
 def hides_lead_frames(path: Path | str) -> bool:

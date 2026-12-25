@@ -2695,10 +2695,13 @@ def export_nvidia_native_d3d11(
 
     # The DLL (Media Foundation) also decodes frames an MP4 edit list hides: address it on that axis.
     hidden_leads = [int(getattr(c, "hidden_lead_frames", 0) or 0) for c in getattr(source_timeline, "clips", ()) or ()]
-    if any(hidden_leads) and len(hidden_leads) == len(probed_clips_info):
-        cut_index_map = decoder_index_map(cut_index_map, [c["nb_frames"] for c in probed_clips_info], hidden_leads)
-        hud_source_frames += sum(hidden_leads) if hud_source_frames else 0
-        for c_info, hidden in zip(probed_clips_info, hidden_leads):
+    # It reads every clip to the end of its data before it opens the next one, hidden endings included.
+    from src.mp4_edit_list import hidden_tail_frames
+    hidden_tails = [hidden_tail_frames(c["path"]) for c in probed_clips_info[:-1]] + [0]
+    if (any(hidden_leads) or any(hidden_tails)) and len(hidden_leads) == len(probed_clips_info):
+        cut_index_map = decoder_index_map(cut_index_map, [c["nb_frames"] for c in probed_clips_info], hidden_leads, hidden_tails)
+        hud_source_frames += sum(hidden_leads) + sum(hidden_tails) if hud_source_frames else 0
+        for c_info, hidden in zip(probed_clips_info, map(sum, zip(hidden_leads, hidden_tails))):
             c_info["nb_frames"] += hidden
             c_info["dur_s"] += hidden / effective_target_fps
     else:

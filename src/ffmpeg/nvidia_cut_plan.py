@@ -74,13 +74,16 @@ def provider_source_frames(provider: Any) -> Optional[int]:
 
 
 def decoder_index_map(index_map: Optional[Sequence[int]], clip_frames: Sequence[int],
-                      hidden_leads: Sequence[int]) -> np.ndarray:
-    """OUTPUT -> decoder frame map for clips whose MP4 edit list hides leading frames.
+                      hidden_leads: Sequence[int], hidden_tails: Optional[Sequence[int]] = None) -> np.ndarray:
+    """OUTPUT -> decoder frame map for clips whose MP4 edit list hides frames at the start or at the end.
 
     The timeline counts presented frames; Media Foundation also delivers the hidden ones.
     """
     frames = np.asarray(clip_frames, dtype=np.int64)
-    decoded = np.arange(int(frames.sum()), dtype=np.int64) + np.repeat(np.cumsum(hidden_leads), frames)
+    skipped = np.cumsum(hidden_leads)
+    if hidden_tails is not None:                    # an ending moves only the clips behind it
+        skipped = skipped + np.cumsum(hidden_tails) - np.asarray(hidden_tails)
+    decoded = np.arange(int(frames.sum()), dtype=np.int64) + np.repeat(skipped, frames)
     return decoded if index_map is None else decoded[np.asarray(index_map, dtype=np.int64)]
 
 
