@@ -3932,7 +3932,7 @@ def export_intel_native_d3d11(
             "-color_primaries", "bt2020",
             "-color_trc", "arib-std-b67",
             "-colorspace", "bt2020nc",
-            "-color_range", "pc",
+            "-color_range", "pc" if color_plan.full_range else "tv",
         ]
         if codec_id == 2:
             color_args.extend(["-tag:v", "hvc1"])

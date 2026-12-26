@@ -2707,7 +2707,10 @@ __declspec(dllexport) int intel_native_pipeline_init_multi_ex(
         vsi.TransferCharacteristics = 1;  // BT.709
         vsi.MatrixCoefficients = 1;       // BT.709
     } else {
-        vsi.VideoFullRange = (codec_id == INTEL_CODEC_H264) ? 0 : 1; // 0 = Studio range TV (16..235) for H.264 SDR, 1 = Full range PC for HEVC/AV1 HDR
+        // H.264: the VP output is set to BT.709 studio NV12, always limited. HEVC/AV1 HLG: the VP keeps the source code
+        // values (same colour space in and out), so the range is the one of the source; 1 without an explicit config.
+        vsi.VideoFullRange = (codec_id == INTEL_CODEC_H264) ? 0
+            : (g_pipe.color_explicit ? (g_pipe.color_cfg.full_range ? 1 : 0) : 1);
         vsi.ColourDescriptionPresent = 1;
         vsi.ColourPrimaries = (codec_id == INTEL_CODEC_H264) ? 1 : 9; // 1 = BT.709 for H.264 SDR, 9 = BT.2020 for HEVC/AV1 HDR
         vsi.TransferCharacteristics = (codec_id == INTEL_CODEC_H264) ? 1 : 18; // 1 = BT.709, 18 = HLG
