@@ -105,8 +105,9 @@ def main() -> int:
     wanted = [c for c in args.cases.split(",") if c] or list(cases)
     if unknown := set(wanted) - set(cases):
         ap.error(f"unknown case {sorted(unknown)}; known: {', '.join(cases)}")
-    work = (args.work or Path(f"wynik_{args.encoder}")).resolve()
-    work.mkdir(parents=True, exist_ok=True)
+    work = args.work or Path(f"wynik_{args.encoder}")
+    work.mkdir(parents=True, exist_ok=True)     # first: a parent that another run makes meanwhile turns resolve() into \\?\K:\...
+    work = work.resolve()
     app = args.app.resolve()
     (work / "hud_layout.json").write_text(json.dumps(hud_layout(app)), encoding="utf-8")
     with ThreadPoolExecutor(max(1, args.jobs)) as pool:
