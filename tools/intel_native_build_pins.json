@@ -3,14 +3,14 @@
   "description": "Pinned inputs of the production Intel Native DLL (runtime/intel/bin/sc_h_intel_native.dll). tools/build_intel_native.py rebuilds it bit-identically from these inputs and verifies the result against runtime/runtime_manifest.json. The DLL itself is not stored in Git (*.dll is ignored); see Raporty/RAPORT_INTEL_NATIVE_PORTABLE_FINAL.md.",
   "source": {
     "path": "src/native/intel/d3d11_intel_pipeline/sc_h_intel_native.c",
-    "sha256": "976aa326d3bb3b85abff5561102839ec540cab3f0d7c5fbb60ee5b7912adfb60"
+    "sha256": "92f9b54628166d6bd33157c92f4a6694ecb0344e2bce131e8471e18df5c1f3b2"
   },
   "output": {
     "runtime_path": "intel/bin/sc_h_intel_native.dll",
-    "sha256": "7110b6c854af7a978b7d0aa397453ace9386e333581ea99000a8dbd57574e5aa",
-    "size": 283136,
-    "source_date_epoch": 1796819457,
-    "note": "source_date_epoch is the PE TimeDateStamp of the released DLL (2026-12-09 12:30:57 UTC); lld writes SOURCE_DATE_EPOCH into the COFF header and the debug directory, which makes the link deterministic."
+    "sha256": "3adb5966b0241fb944a6bda90762ed5c4333eb4f6822f5ae3f33d2956c07b9bd",
+    "size": 283648,
+    "source_date_epoch": 1798300019,
+    "note": "source_date_epoch is the PE TimeDateStamp of the released DLL (2026-12-26 15:46:59 UTC); lld writes SOURCE_DATE_EPOCH into the COFF header and the debug directory, which makes the link deterministic."
   },
   "toolchain": {
     "name": "llvm-mingw",

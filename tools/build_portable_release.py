@@ -52,7 +52,7 @@ EXPECTED_SHA256 = {
     "runtime/amd/bin/sc_h_amd_native.dll": "976dbb905445e92d94685bfede09a22fac0ae55148e7382ef2c99676e6267c56",
     # Intel Native D3D11/oneVPL, P10.59E1a: SC_H migration + native SC_H_*>TELEM_* env, ABI preserved;
     # previous telem_intel_native.dll 7cc71ac2 (P10.58G) superseded.
-    "runtime/intel/bin/sc_h_intel_native.dll": "7110b6c854af7a978b7d0aa397453ace9386e333581ea99000a8dbd57574e5aa",
+    "runtime/intel/bin/sc_h_intel_native.dll": "3adb5966b0241fb944a6bda90762ed5c4333eb4f6822f5ae3f33d2956c07b9bd",
     # In-house GPL libmpv-2.dll (P10.59L4: mpv v0.41.0-920-gdd5d17d32 + static FFmpeg n9.0.1);
     # replaces unverified shinchiro/mpv-winbuild-cmake build 7079ebfb.
     "libmpv-2.dll": "1323a467ab5bbc1e80d4f042867821167af2616571b2f4ee802c072fd22659d2",

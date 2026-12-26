@@ -65,7 +65,7 @@ def test_source_provenance_manifest_pins_and_no_private_data() -> None:
         "runtime/generic/bin/sc_h_trackup_rotate.dll": "9a521957",
         "runtime/nvidia/bin/sc_h_nvenc_native.dll": "13b67e50",
         "runtime/nvidia/bin/sc_h_nvenc_p400.dll": "f0ff449e",
-        "runtime/intel/bin/sc_h_intel_native.dll": "7110b6c8",
+        "runtime/intel/bin/sc_h_intel_native.dll": "3adb5966",
         "runtime/generic/bin/sc_h_d3d11_generic.dll": "8cd36776",
     }
     by_path = {b["path"]: b for b in data["binaries"]}
