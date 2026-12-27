@@ -41,7 +41,7 @@
       "vendor": "common",
       "required": true,
       "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/gpmf-native-p10-61e3a-d5841598/sc-h-gpmf-native-win-x64.zip",
-      "release_status": "prepared_not_published",
+      "release_status": "published",
       "supersedes_download_url": "https://github.com/malcerz/SportCamHUD/releases/download/gpmf-native-p10-59d1-b22f539d/sc-h-gpmf-native-win-x64.zip"
     }
   ],
@@ -77,7 +77,7 @@
       "vendor": "intel",
       "source_commit": "140a614aca39005290f69ee172fd50efff3e134e",
       "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/sc-h-intel-native-p10-61f3c4-3adb5966/sc-h-intel-native-win-x64.zip",
-      "release_status": "prepared_not_published",
+      "release_status": "published",
       "supersedes_download_url": "https://github.com/malcerz/SportCamHUD/releases/download/sc-h-intel-native-p10-59e1a-7110b6c8/sc-h-intel-native-win-x64.zip"
     },
     {

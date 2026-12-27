@@ -1,5 +1,9 @@
 # SportCamHUD
 
+## 1.19.3
+
+Projekty otwierają się szybciej. Edycję można rozpocząć, gdy program nadal przygotowuje eksport. W ustawieniach można włączyć szczegółowy dziennik wczytywania. [Pełna lista zmian](CHANGELOG.md)
+
 ## 1.19.2
 
 Zaktualizowano pasek profili HUD: oddzielono **Zapisz profil...** od dodawania kafelków (**+**), dodano trwałą listę i kolejność profili (hud_profiles) między uruchomieniami, usuwanie kafelków z listy (−) bez usuwania plików z dysku, pomijanie zbędnego prefetchu mapy oraz bezpieczną migrację profili do MSIX.

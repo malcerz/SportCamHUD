@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.19.3 (2026-12-27)
+
+### Polski
+
+- Projekty otwierają się szybciej. Edycję można rozpocząć, gdy program nadal przygotowuje eksport. W ustawieniach można włączyć szczegółowy dziennik wczytywania.
+- Program zachowuje wyniki obliczeń Lean między sesjami, szybciej przygotowuje kompas i odczytuje dodatkowe dane GPMF w module natywnym.
+- Poprawiono synchronizację dźwięku między klipami. Eksport uwzględnia listy edycji MP4, co poprawia dobór klatek i synchronizację HUD także po wycięciach.
+- Zoptymalizowano eksport Intel Native i poprawiono oznaczenie zakresu ograniczonego w HDR HLG. Dla źródła HLG wybierz HEVC Main10. Intel Native blokuje konwersję do H.264 bez mapowania tonów.
+- Usunięto wyścig w CUDA i zmniejszono obciążenie interfejsu podczas renderowania. Program nie pobiera kafelków map w trakcie renderowania klatek.
+- Poprawiono obsługę kolejki, anulowania i ponawiania eksportu. Aktualizator zachowuje też własne profile i projekty zapisane w katalogach profiles i projects.
+
+### English
+
+- Projects open faster. You can start editing while the app prepares the export. Detailed project loading logs are available in Settings.
+- Lean calculations persist across sessions. Compass preparation is faster, and the native parser reads additional GPMF data.
+- Audio stays in sync across clips. Export now accounts for MP4 edit lists to align frames and HUD timing, including after cuts.
+- Intel Native export is faster and preserves limited-range HDR HLG signalling. Choose HEVC Main10 for HLG footage. Intel Native blocks HLG to H.264 conversion without tone mapping.
+- Fixed a CUDA race and reduced UI load during rendering. Map tiles are no longer downloaded while rendering frames.
+- Improved queue handling, cancellation and retries. The updater also preserves custom profiles and projects in the profiles and projects folders.
+
 ## 1.19.2 (2026-12-17)
 
 ### Polski

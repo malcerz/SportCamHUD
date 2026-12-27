@@ -241,6 +241,11 @@ def plan_intel_native_color(
             )
 
     hlg = signal == INTEL_COLOR_SIGNAL_HLG_BT2020
+    if hlg and family == "H264":
+        raise IntelColorUnsupported(
+            "Intel Native nie mapuje tonów HLG do H.264. Wybierz HEVC Main10. / "
+            "Intel Native cannot tone map HLG to H.264. Choose HEVC Main10."
+        )
     if hlg and family == "HEVC" and out_bits != 10:
         raise IntelColorUnsupported(
             "Materiał HLG (HDR, 10-bit) nie może być zapisany jako HEVC 8-bit SDR bez tone mappingu; "
@@ -251,19 +256,13 @@ def plan_intel_native_color(
     summary = first.summary()
     caps = int(color_caps or 0)
     if not (caps & INTEL_COLOR_CAP_CONFIG):
-        # Legacy DLL (pre-P10.58G): only supports HLG 10-bit full-range (or H.264 legacy VP tonemap).
+        # Legacy DLL (pre-P10.58G): only supports HLG 10-bit full-range.
         if hlg and full and family in ("HEVC", "AV1") and out_bits == 10:
             return IntelColorPlan(False, signal, True, 10, 10, family, codec_key, first.kind, summary)
-        if hlg and family == "H264":
-            return IntelColorPlan(False, INTEL_COLOR_SIGNAL_SDR_BT709, False, 10, 8, family, codec_key, first.kind, summary)
         raise IntelColorUnsupported(
             f"Załadowana biblioteka Intel ({dll_name}) nie obsługuje trybu SDR (wymaga aktualizacji runtime P10.58G) / "
             f"Loaded Intel library ({dll_name}) lacks SDR colour ABI: {summary}"
         )
-
-    if hlg and family == "H264":
-        # Legacy D3D11 VP HLG -> BT.709 Studio NV12 for H.264
-        return IntelColorPlan(False, INTEL_COLOR_SIGNAL_SDR_BT709, False, 10, 8, family, codec_key, first.kind, summary)
 
     need = INTEL_COLOR_CAP_RANGE
     if hlg:

@@ -6,7 +6,7 @@ Nothing is rebuilt: Python runtime, DLLs and telemetry parsers come unchanged fr
 
 Usage:
     python tools/build_sfx_exe.py --zip <portable.zip> --sha256-file <portable.zip.sha256> \
-        --out-dir <dir> [--name SportCamHUD-1.19.0-win64.exe]
+        --out-dir <dir> [--name SportCamHUD-1.19.3-win64.exe]
 """
 
 from __future__ import annotations
@@ -64,8 +64,8 @@ def main() -> int:
     ap.add_argument("--zip", required=True, type=Path)
     ap.add_argument("--sha256-file", required=True, type=Path)
     ap.add_argument("--out-dir", required=True, type=Path)
-    ap.add_argument("--name", default="SportCamHUD-1.19.0-win64.exe")
-    ap.add_argument("--file-version", default="1.19.0.0")
+    ap.add_argument("--name", default="SportCamHUD-1.19.3-win64.exe")
+    ap.add_argument("--file-version", default="1.19.3.0")
     ap.add_argument(
         "--allow-internal-test",
         action="store_true",
@@ -115,7 +115,7 @@ def main() -> int:
         product_version = f"{app_version} (INTERNAL TEST ONLY, commit {commit})"
         print("[*] WARNING: INTERNAL TEST ONLY build — DO NOT PUBLISH PUBLICLY")
     else:
-        product_version = f"{app_version} (portable P10.54, commit {commit})"
+        product_version = f"{app_version} (portable, commit {commit})"
     print(f"[*] app_version={app_version} commit={commit_full} build_id={build_id} entries={len(names)}")
 
     args.out_dir.mkdir(parents=True, exist_ok=True)

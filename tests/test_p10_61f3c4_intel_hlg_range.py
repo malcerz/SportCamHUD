@@ -12,6 +12,7 @@ from src.ffmpeg.hdr_color import KIND_HLG, VideoColorInfo
 from src.ffmpeg.intel_color import (
     INTEL_COLOR_SIGNAL_HLG_BT2020,
     INTEL_COLOR_SIGNAL_SDR_BT709,
+    IntelColorUnsupported,
     IntelColorConfig,
     IntelColorInfo,
     plan_intel_native_color,
@@ -28,6 +29,13 @@ def _hlg(full: bool) -> VideoColorInfo:
     return VideoColorInfo(path="clip.mp4", kind=KIND_HLG, pix_fmt="yuv420p10le", bit_depth=10, color_primaries="bt2020",
                           color_transfer="arib-std-b67", color_space="bt2020nc", color_range="pc" if full else "tv",
                           full_range=full, codec="hevc", width=3840, height=2160, reason="")
+
+
+@pytest.mark.parametrize("full", [False, True])
+@pytest.mark.parametrize("caps", [0, 0xFF])
+def test_hlg_to_h264_needs_tone_mapping(full, caps):
+    with pytest.raises(IntelColorUnsupported, match="HEVC Main10"):
+        plan_intel_native_color("h264", [_hlg(full)], caps)
 
 
 @pytest.mark.parametrize("full", [False, True])

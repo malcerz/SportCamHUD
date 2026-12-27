@@ -731,7 +731,9 @@ namespace SportCamHUDLauncher
             {
                 string relFromInstall = GetRelativePath(installDir, srcFile).Replace('\\', '/');
                 if (newShipped.ContainsKey(relFromInstall)) continue;
-                if (oldShipped != null && oldShipped.ContainsKey(relFromInstall)) continue;
+                string original;
+                if (oldShipped != null && oldShipped.TryGetValue(relFromInstall, out original) &&
+                    string.Equals(HashFile(srcFile), original, StringComparison.OrdinalIgnoreCase)) continue;
                 string dstFile = LP(Path.Combine(stageDir, relFromInstall.Replace('/', '\\')));
                 Directory.CreateDirectory(LP(Path.GetDirectoryName(dstFile)));
                 File.Copy(srcFile, dstFile, true);
@@ -746,6 +748,19 @@ namespace SportCamHUDLauncher
             PreserveExtraSubtree(installDir, stageDir, "presets", oldShipped, newShipped, kept, "user-added preset");
             PreserveExtraSubtree(installDir, stageDir, "wzor", oldShipped, newShipped, kept, "user-added graphic");
             PreserveExtraSubtree(installDir, stageDir, "fonts", oldShipped, newShipped, kept, "user-added font");
+
+            foreach (string folder in new[] { "profiles", "projects", "layouts" })
+                PreserveExtraSubtree(installDir, stageDir, folder, oldShipped, newShipped, kept, null);
+
+            // Loose HUD layouts and queue projects saved next to the executable.
+            foreach (string file in Directory.GetFiles(LP(installDir), "*.json"))
+            {
+                string name = Path.GetFileName(file);
+                if (newShipped.ContainsKey(name) || name.Equals(MarkerName, StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals(FilesRecordName, StringComparison.OrdinalIgnoreCase)) continue;
+                File.Copy(file, LP(Path.Combine(stageDir, name)), false);
+                kept.Add(name);
+            }
 
             // Preserve user cache/ inside installDir if present (e.g. legacy media cache folder).
             string userCacheDir = Path.Combine(installDir, "cache");

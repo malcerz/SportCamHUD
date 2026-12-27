@@ -2,7 +2,7 @@
   "schema": "sportcamhud_source_provenance_v1",
   "project": {
     "name": "SportCamHUD",
-    "version": "1.19.2",
+    "version": "1.19.3",
     "license": "GPL-3.0-or-later",
     "copyright": "Copyright (C) 2024-2026 Malcerz",
     "repository": "https://github.com/malcerz/SportCamHUD",
@@ -54,7 +54,7 @@
         "tag": "gpmf-native-p10-61e3a-d5841598",
         "asset": "sc-h-gpmf-native-win-x64.zip",
         "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/gpmf-native-p10-61e3a-d5841598/sc-h-gpmf-native-win-x64.zip",
-        "status": "PREPARED_NOT_PUBLISHED"
+        "status": "PUBLISHED"
       },
       "corresponding_source_status": "COMPLETE_IN_REPO"
     },
@@ -126,7 +126,7 @@
         "tag": "sc-h-intel-native-p10-61f3c4-3adb5966",
         "asset": "sc-h-intel-native-win-x64.zip",
         "download_url": "https://github.com/malcerz/SportCamHUD/releases/download/sc-h-intel-native-p10-61f3c4-3adb5966/sc-h-intel-native-win-x64.zip",
-        "status": "PREPARED_NOT_PUBLISHED"
+        "status": "PUBLISHED"
       },
       "source_location": "src/native/intel/d3d11_intel_pipeline/sc_h_intel_native.c",
       "corresponding_source_status": "COMPLETE_IN_REPO"

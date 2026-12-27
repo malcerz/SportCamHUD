@@ -1,5 +1,9 @@
 # SportCamHUD
 
+## 1.19.3
+
+Projects open faster. You can start editing while the app prepares the export. Detailed project loading logs are available in Settings. [Full changelog](CHANGELOG.md)
+
 ## 1.19.2
 
 Updated the HUD profile bar with separate **Save profile...** and **`+`** add-profile actions, persistent profile ordering across restarts (`hud_profiles`), non-destructive tile removal (`−`), faster profile switching when map settings are unchanged, and incremental MSIX profile migration.
